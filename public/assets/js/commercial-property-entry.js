@@ -6,6 +6,25 @@
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
   function control(form, name) { return form.elements.namedItem(name) || form.elements.namedItem(name + "[]"); }
   function value(node) { return node && node.multiple ? Array.from(node.selectedOptions, function (option) { return option.value; }) : (node ? node.value : ""); }
+  // Precios con separador de miles (18.000.000) mientras se escriben; el servidor guarda solo los dígitos.
+  function money(text) {
+    var parts = String(text || "").replace(/[^d,]/g, "").split(","), whole = parts[0].replace(/^0+(?=d)/, "");
+    return whole.replace(/B(?=(d{3})+(?!d))/g, ".") + (parts.length > 1 ? "," + parts.slice(1).join("").slice(0, 2) : "");
+  }
+  function formatMoney(node) {
+    var raw = String(node.value || "");
+    // Un valor sin puntos con decimales en punto (IA, borrador anterior) se lee como número.
+    if (/^d+.d{1,2}$/.test(raw)) raw = raw.replace(".", ",");
+    var formatted = money(raw);
+    if (formatted === node.value) return;
+    var focused = document.activeElement === node, caret = focused ? node.selectionStart : 0;
+    var digitsBefore = raw.slice(0, caret).replace(/[^d,]/g, "").length;
+    node.value = formatted;
+    if (!focused) return;
+    var position = 0, seen = 0;
+    while (position < formatted.length && seen < digitsBefore) { if (/[d,]/.test(formatted[position])) seen++; position++; }
+    node.setSelectionRange(position, position);
+  }
   function matches(groups, data) {
     return groups.some(function (clauses) {
       return clauses.every(function (clause) {
@@ -120,6 +139,7 @@
     // La copropiedad solo se pide si pertenece a propiedad horizontal.
     var buildingBlock = root.querySelector("[data-building-block]");
     if (buildingBlock) buildingBlock.hidden = value(control(form, "pertenece_regimen")) !== "Si";
+    form.querySelectorAll("[data-money]").forEach(formatMoney);
     var data = collect(form, definition);
     control(form, "edad_inmueble").value = data.edad_inmueble;
     var reserved = data.modo_ingreso === "adelantado";
@@ -217,6 +237,7 @@
     refresh(root);
     restore(root);
     var entryForm = root.querySelector("form");
+    entryForm.addEventListener("input", function (event) { if (event.target.matches("[data-money]")) formatMoney(event.target); });
     ["input", "change"].forEach(function (type) {
       entryForm.addEventListener(type, function (event) { if (!event.isTrusted || event.target.matches("[data-owner-search],[data-owner-field],[data-feature-search]")) return; root._dirty = true; autosave(root); });
     });

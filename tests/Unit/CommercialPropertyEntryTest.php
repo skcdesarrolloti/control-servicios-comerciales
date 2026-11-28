@@ -68,6 +68,15 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame(serialize(['Si']), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='desea-aviso'", [$code]));
   }
 
+  public function testPricesWithThousandsSeparatorAreSavedAsDigits(): void
+  {
+    $code = $this->service->save(100, $this->input(['precio_arriendo'=>'$ 18.000.000']))['id_inmueble'];
+    self::assertSame('18000000', $this->db->getVar('SELECT precio_arriendo FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+    $html = \SCM\Views\CommercialPropertyEntryView::render($this->service, 100);
+    self::assertMatchesRegularExpression('/name="precio_arriendo" type="text" inputmode="numeric"[^>]*data-money/', $html);
+    self::assertStringNotContainsString('name="precio_administracion" type="number"', $html);
+  }
+
   public function testVisibleLabelsAreCorrectedWithoutTouchingTheExport(): void
   {
     $fields = array_column(CommercialPropertyEntryService::definition()['fields'], null, 'name');

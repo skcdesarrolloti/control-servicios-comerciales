@@ -70,6 +70,9 @@ final class CommercialPropertyEntryService
     return array_map(static fn(array $row): array => ['codigo'=>(string) $row['codigo'], 'estado'=>trim((string) ($row['estado'] ?? '')), 'direccion'=>trim((string) ($row['direccion'] ?? $row['direccion_completa'] ?? '')), 'barrio'=>trim((string) ($row['barrio'] ?? ''))], $rows);
   }
 
+  /** Precios: se escriben con separador de miles y se guardan solo con dígitos. */
+  public const MONEY = ['precio_arriendo', 'precio_venta', 'precio_administracion'];
+
   /** Campos de la copropiedad que se repiten en todos sus inmuebles: zonas sociales y horarios. */
   public const BUILDING_FIELDS = ['zonas_sociales', 'horario-mudanza-inicio-1', 'horario-mudanza-final-1', 'horario-mudanza-inicio-2_copy', 'horario-mudanza-final-2',
     'horario-mudanza-inicio-sabado', 'horario-mudanza-final-sabado', 'horario-zonas-inicio', 'horario-zonas-final', 'horario-gym-inicio', 'horario-gym-final',
@@ -312,6 +315,8 @@ final class CommercialPropertyEntryService
       } else {
         if (!is_scalar($value)) throw new \InvalidArgumentException('Valor inválido en ' . $field['label'] . '.');
         $data[$name] = trim(strip_tags((string) $value));
+        // Los precios llegan con separador de miles (18.000.000): se guardan solo con dígitos.
+        if (in_array($name, self::MONEY, true)) $data[$name] = str_replace(',', '.', str_replace(['$', ' ', '.'], '', $data[$name]));
         if (mb_strlen($data[$name]) > ($field['type'] === 'textarea' ? 20000 : 1000)) throw new \InvalidArgumentException('El campo ' . $field['label'] . ' es demasiado largo.');
       }
     }
