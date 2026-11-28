@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialPropertyAssistant;
+use SCM\Commercial\CommercialPropertyEntryService;
+use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Commercial\MiniMaxChat;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Views\CommercialPropertyEntryView;
+use Tests\Fixtures\CommercialPropertyEntryDatabase;
+
+require_once dirname(__DIR__) . '/Fixtures/CommercialPropertyEntryDatabase.php';
+require_once dirname(__DIR__, 2) . '/src/Core/Helpers.php';
+
+/** IA de Ingresar inmueble: título y descripción (hasta 5 por tarea) y llenado a partir de lo dictado. */
+final class CommercialPropertyAssistantTest extends TestCase
+{
+  private Database $db;
+  private CommercialPropertyEntryService $entry;
+  private array $previous;
+  /** @var list<list<array{role:string,content:string}>> */
+  private array $prompts = [];
+
+  protected function setUp(): void
+  {
+    $this->previous = $_SESSION ?? [];
+    $_SESSION = ['scm_user_id'=>1,'scm_employee_id'=>'101','scm_user_cargo'=>'9','scm_user'=>'Funcionario de prueba'];
+    $this->db = CommercialPropertyEntryDatabase::create();
+    $policy = new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['11']);
+    $this->entry = new CommercialPropertyEntryService($this->db, $policy);
+  }
+
+  protected function tearDown(): void { $_SESSION = $this->previous; }
+
+  private function assistant(string $answer): CommercialPropertyAssistant
+  {
+    return new CommercialPropertyAssistant($this->db, $this->entry, function (array $messages) use ($answer): string { $this->prompts[] = $messages; return $answer; });
+  }
+
+  /** @return array<string,mixed> */
+  private function form(): array
+  {
+    return ['tipo_oferta'=>'117','tipo_inmueble'=>'106','destinacion'=>'121','habitaciones'=>'3','banos'=>'2','area_construida'=>'120','precio_arriendo'=>'2500000','barrio'=>'El Poblado','ciudad'=>'Medellín','pais'=>'Colombia','interiores'=>['Sala','Cocina Integral'],'id_propietario'=>'10','referencia_catastral'=>'NO-DEBE-SALIR'];
+  }
+
+  public function testWritesTitleAndDescriptionWithTheFormDataUpToFiveTimes(): void
+  {
+    $assistant = $this->assistant('```json {"titulo": "Casa en arriendo en El Poblado", "descripcion": "Amplia casa de 3 habitaciones."} ```');
+    $result = $assistant->write(100, $this->form());
+    self::assertSame(['Casa en arriendo en El Poblado', 'Amplia casa de 3 habitaciones.', 4], [$result['titulo'], $result['descripcion'], $result['restantes']]);
+    $prompt = $this->prompts[0][1]['content'];
+    self::assertStringContainsString('Tipo de inmueble: Casa', $prompt, 'La IA recibe las etiquetas, no los códigos.');
+    self::assertStringContainsString('Tipo de oferta: Arriendo', $prompt);
+    self::assertStringContainsString('Características internas: Sala, Cocina Integral', $prompt);
+    self::assertStringNotContainsString('NO-DEBE-SALIR', $prompt, 'Datos internos (referencia catastral, propietario) no van a la IA.');
+    self::assertStringNotContainsString('Propietario de prueba', $prompt);
+    self::assertStringContainsString('asesor', $this->prompts[0][0]['content'], 'La regla de no decir "asesor" va en las instrucciones.');
+
+    for ($i = 0; $i < 4; $i++) $assistant->write(100, $this->form());
+    self::assertSame(0, CommercialPropertyAssistant::remaining(100));
+    $this->expectException(\InvalidArgumentException::class);
+    $assistant->write(100, $this->form());
+  }
+
+  public function testWritingNeedsDataAndTheAi(): void
+  {
+    try { $this->assistant('{}')->write(100, ['tipo_inmueble'=>'106']); self::fail('Se escribió sin datos.'); } catch (\InvalidArgumentException $exception) {}
+    try { (new CommercialPropertyAssistant($this->db, $this->entry, new MiniMaxChat('')))->write(100, $this->form()); self::fail('Sin IA configurada.'); }
+    catch (\RuntimeException $exception) { self::assertStringContainsString('MINIMAX_API_KEY', $exception->getMessage()); }
+    self::assertSame(5, CommercialPropertyAssistant::remaining(100), 'Un intento fallido no gasta versiones.');
+    $this->expectException(CommercialSignAccessDenied::class);
+    $this->assistant('{}')->write(200, $this->form());
+  }
+
+  public function testFillKeepsOnlyCatalogValuesAndNumbers(): void
+  {
+    $assistant = $this->assistant('{"tipo_inmueble": "casa", "tipo_oferta": "Arriendo", "habitaciones": 3, "banos": "2", "precio_arriendo": "2.800.000", "interiores": ["Sala", "Jacuzzi inventado", "cocina integral"], "alrededores": ["Parques cercanos"], "amoblado": "No", "estrato": "99"}');
+    $result = $assistant->fill(100, 'Casa en arriendo de 3 habitaciones y 2 baños con sala y cocina integral, 2.800.000', $this->form());
+    self::assertSame('106', $result['campos']['tipo_inmueble'], 'Por etiqueta se encuentra el valor del catálogo.');
+    self::assertSame('117', $result['campos']['tipo_oferta']);
+    self::assertSame(['3', '2', '2800000'], [$result['campos']['habitaciones'], $result['campos']['banos'], $result['campos']['precio_arriendo']]);
+    self::assertSame(['Sala', 'Cocina Integral'], $result['campos']['interiores'], 'Lo que no está en el catálogo se descarta.');
+    self::assertSame(['Parques cercanos'], $result['campos']['alrededores']);
+    self::assertArrayNotHasKey('estrato', $result['campos']);
+    self::assertStringContainsString('alrededores más comunes en El Poblado', $this->prompts[0][1]['content'], 'La IA conoce lo que tienen los inmuebles del barrio.');
+
+    $this->expectException(\InvalidArgumentException::class);
+    $assistant->fill(100, 'corto', $this->form());
+  }
+
+  public function testFormHasTheTitleStepBeforeThePhotosAndTheAiBoxes(): void
+  {
+    $html = CommercialPropertyEntryView::render($this->entry, 100);
+    self::assertStringContainsString('data-entry-smart', $html);
+    self::assertStringContainsString('data-entry-write', $html);
+    self::assertStringContainsString('Sección 6 de 6', $html);
+    // El título va en el paso 5 y las fotos en el 6.
+    self::assertMatchesRegularExpression('/data-entry-panel="4"[^>]*>.*name="titulo".*data-entry-panel="5"[^>]*>.*data-media-embedded/s', $html);
+  }
+}

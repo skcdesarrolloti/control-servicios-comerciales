@@ -63,7 +63,7 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.screenshot({path:'output/property-features-mobile.png'});
     assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1),false);
     await page.setViewportSize({width:1440,height:1050});
-    await tab(4);
+    await tab(5);
     const photoData = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 2400; canvas.height = 1600; const ctx = canvas.getContext('2d'); const gradient = ctx.createLinearGradient(0,0,2400,1600); gradient.addColorStop(0,'#254c78'); gradient.addColorStop(1,'#bbcce0'); ctx.fillStyle=gradient; ctx.fillRect(0,0,2400,1600); return canvas.toDataURL('image/jpeg').split(',')[1]; });
     const photo = {name:'interior-grande.jpg',mimeType:'image/jpeg',buffer:Buffer.from(photoData,'base64')};
     async function addPhotos() {
@@ -126,7 +126,7 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await root.locator('[data-property-linked-code]').inputValue(),String(code));
     await page.waitForFunction(() => document.querySelector('[data-media-embedded]')?._media?.galeria.length === 2);
     assert.equal(await root.locator('[name="presenta-aviso"]').isDisabled(),true,'¿Presenta aviso? lo calcula el servidor.');
-    await fillRequired(); await tab(4);
+    await fillRequired(); await tab(5);
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:'output/property-entry-mobile.png'});
     assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1),false);

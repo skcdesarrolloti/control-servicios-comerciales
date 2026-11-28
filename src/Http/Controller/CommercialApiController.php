@@ -1381,6 +1381,22 @@ final class CommercialApiController
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
   }
 
+  /** IA de Ingresar inmueble: título y descripción (hasta 5 por tarea) y llenado a partir de lo dictado. */
+  public function propertyAiWrite(array $input): never { $this->propertyAiRequest($input, 'write'); }
+  public function propertyAiFill(array $input): never { $this->propertyAiRequest($input, 'fill'); }
+
+  private function propertyAiRequest(array $input, string $mode): never
+  {
+    $this->verify($input);
+    try {
+      $assistant = new \SCM\Commercial\CommercialPropertyAssistant($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config), \SCM\Commercial\MiniMaxChat::fromConfig($this->config));
+      $taskId = (int) ($input['ticket_pk'] ?? 0);
+      JsonResponse::success($mode === 'write' ? $assistant->write($taskId, $input) : $assistant->fill($taskId, (string) ($input['texto'] ?? ''), $input));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\RuntimeException $exception) { error_log('[inmueble:ia] ' . $exception->getMessage()); JsonResponse::error($exception->getMessage(), 503); }
+  }
+
   /** Referencia catastral repetida: los otros inmuebles que ya la tienen (aviso, no bloquea). */
   public function propertyCadastralCheck(array $input): never
   {

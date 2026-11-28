@@ -35,7 +35,7 @@
 }
 .cpe-steps {
   display:grid;
-  grid-template-columns:repeat(5,1fr);
+  grid-template-columns:repeat(6,1fr);
   padding:6px;
   background:#fff;
   border:1px solid var(--scm-line);

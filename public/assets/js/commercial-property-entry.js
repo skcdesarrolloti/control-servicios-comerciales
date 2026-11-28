@@ -28,13 +28,14 @@
   }
   function step(root, index) {
     var previous = root._step;
-    root._step = Math.max(0, Math.min(4, Number(index)));
+    var last = root.querySelectorAll("[data-entry-panel]").length - 1;
+    root._step = Math.max(0, Math.min(last, Number(index)));
     root.querySelectorAll("[data-entry-panel]").forEach(function (panel) { panel.hidden = Number(panel.dataset.entryPanel) !== root._step; });
     root.querySelectorAll("[data-entry-tab]").forEach(function (button) { button.setAttribute("aria-current", Number(button.dataset.entryTab) === root._step ? "step" : "false"); });
     root.querySelector("[data-entry-prev]").hidden = root._step === 0;
-    root.querySelector("[data-entry-next]").hidden = root._step === 4;
-    root.querySelector("[data-property-submit]").hidden = root._step !== 4;
-    root.querySelector("[data-entry-progress]").textContent = ["Datos del inmueble","Detalles y condiciones","Ubicación del inmueble","Características seleccionables","Fotos, galería y video"][root._step];
+    root.querySelector("[data-entry-next]").hidden = root._step === last;
+    root.querySelector("[data-property-submit]").hidden = root._step !== last;
+    root.querySelector("[data-entry-progress]").textContent = ["Datos del inmueble","Detalles y condiciones","Ubicación del inmueble","Características seleccionables","Título y descripción","Fotos, galería y video"][root._step] || "";
     if (previous !== root._step) root.closest(".commercial-entry-shell").scrollTop = 0;
   }
   function syncChoices(root) {
@@ -248,6 +249,103 @@
     var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // IA (CommercialPropertyAssistant): llenado inteligente en Características y título/descripción antes de las fotos.
+  function formValues(root) {
+    var form = root.querySelector("form"), data = new FormData();
+    Array.from(form.elements).forEach(function (node) {
+      if (!node.name || node.type === "file" || node.disabled) return;
+      if (node.multiple) Array.from(node.selectedOptions).forEach(function (option) { data.append(node.name, option.value); });
+      else data.append(node.name, node.value);
+    });
+    return data;
+  }
+  function postData(action, data) {
+    data.set("action", action); data.set("nonce", runtime.nonce || "");
+    return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (payload) {
+        if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "La IA no respondió. Intenta de nuevo.");
+        return payload.data;
+      });
+    });
+  }
+  function fieldLabel(root, name) {
+    var label = root.querySelector('[data-property-field="' + name + '"] > label');
+    return label ? label.childNodes[0].textContent.replace(" *", "").trim() : name;
+  }
+  function smartStatus(box, text, state) { var status = box.querySelector("[data-entry-smart-status],[data-entry-write-status]"); status.textContent = text; status.dataset.state = state || ""; }
+  async function smartFill(root, box) {
+    var text = box.querySelector("[data-entry-smart-text]").value.trim(), button = box.querySelector("[data-entry-smart-fill]");
+    if (text.length < 15) { smartStatus(box, "Dicta o escribe un poco más de cómo es el inmueble.", "error"); return; }
+    var form = root.querySelector("form"), data = formValues(root);
+    data.set("texto", text);
+    button.disabled = true; smartStatus(box, "Leyendo cómo es el inmueble…", "");
+    try {
+      var result = await postData("commercial_property_ai_fill", data), filled = [];
+      // Primero lo que cambia qué campos se ven (oferta, tipo, propiedad horizontal), luego el resto.
+      var order = ["tipo_oferta", "tipo_inmueble", "destinacion", "pertenece_regimen"];
+      Object.keys(result.campos || {}).sort(function (a, b) { return (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99); }).forEach(function (name) {
+        var node = control(form, name), incoming = result.campos[name];
+        if (!node || node.disabled || node.readOnly) return;
+        if (node.multiple) { Array.from(node.options).forEach(function (option) { if ([].concat(incoming).indexOf(option.value) !== -1) option.selected = true; }); }
+        else node.value = incoming;
+        filled.push(fieldLabel(root, name));
+        refresh(root);
+      });
+      syncChoices(root); root._dirty = true; autosave(root);
+      smartStatus(box, filled.length ? "Listo: se llenaron " + filled.join(", ") + ". Revisa cada sección." : "La IA no encontró datos para llenar en lo que escribiste.", filled.length ? "" : "warn");
+    } catch (exception) { smartStatus(box, exception.message, "error"); }
+    finally { button.disabled = false; }
+  }
+  async function writeTexts(root, box) {
+    var button = box.querySelector("[data-entry-write-run]"), form = root.querySelector("form");
+    button.disabled = true; smartStatus(box, "Escribiendo el título y la descripción…", "");
+    try {
+      var result = await postData("commercial_property_ai_write", formValues(root));
+      var title = control(form, "titulo"), text = control(form, "descripcion");
+      root._writeUndo = { titulo: title.value, descripcion: text.value };
+      title.value = result.titulo; text.value = result.descripcion;
+      box.querySelector("[data-entry-write-undo]").hidden = !(root._writeUndo.titulo || root._writeUndo.descripcion);
+      box.dataset.remaining = result.restantes;
+      box.querySelector("[data-entry-write-label]").textContent = "Generar otra versión";
+      root._dirty = true; autosave(root);
+      smartStatus(box, result.restantes ? "Listo. Edítalos si quieres. Te quedan " + result.restantes + " de 5 versiones." : "Listo. Era la última versión con IA: ajústalos a mano si hace falta.", "");
+      button.disabled = !result.restantes;
+    } catch (exception) { smartStatus(box, exception.message, "error"); button.disabled = Number(box.dataset.remaining) <= 0; }
+  }
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, listening = null;
+  function dictate(box, button) {
+    var area = box.querySelector("[data-entry-smart-text]");
+    if (listening) { listening.stop(); return; }
+    if (!Recognition) { smartStatus(box, "Este navegador no permite dictar. Usa Chrome o Edge, o escribe el texto.", "error"); return; }
+    if (document.featurePolicy && typeof document.featurePolicy.allowsFeature === "function" && !document.featurePolicy.allowsFeature("microphone")) { smartStatus(box, "El servidor del panel tiene bloqueado el micrófono (Permissions-Policy).", "error"); return; }
+    var recognition = new Recognition(), base = area.value.trim();
+    recognition.lang = "es-CO"; recognition.continuous = true; recognition.interimResults = true;
+    recognition.onresult = function (event) {
+      var finalText = "", interim = "";
+      for (var i = 0; i < event.results.length; i++) { if (event.results[i].isFinal) finalText += event.results[i][0].transcript + " "; else interim += event.results[i][0].transcript; }
+      area.value = (base ? base + " " : "") + finalText.trim();
+      smartStatus(box, interim ? "Escuchando: " + interim : "Escuchando… habla con normalidad.", "");
+    };
+    recognition.onerror = function (event) { smartStatus(box, { "not-allowed": "El micrófono está bloqueado: revisa el permiso del sitio y recarga.", "no-speech": "No se escuchó nada. Pulsa Dictar y habla cerca del micrófono.", "audio-capture": "No se encontró un micrófono." }[event.error] || "No se pudo dictar (" + event.error + ").", event.error === "aborted" ? "" : "error"); };
+    recognition.onend = function () { listening = null; button.setAttribute("aria-pressed", "false"); button.classList.remove("is-recording"); button.querySelector("[data-entry-dictate-label]").textContent = "Dictar"; };
+    try { recognition.start(); } catch (_error) { smartStatus(box, "No se pudo iniciar el micrófono.", "error"); return; }
+    listening = recognition; button.setAttribute("aria-pressed", "true"); button.classList.add("is-recording"); button.querySelector("[data-entry-dictate-label]").textContent = "Detener";
+    smartStatus(box, "Escuchando… habla con normalidad.", "");
+  }
+  document.addEventListener("click", function (event) {
+    var smart = event.target.closest("[data-entry-smart]"), write = event.target.closest("[data-entry-write]");
+    var root = (smart || write) && (smart || write).closest("[data-commercial-property-entry]");
+    if (!root) return;
+    if (smart && event.target.closest("[data-entry-smart-fill]")) smartFill(root, smart);
+    if (smart && event.target.closest("[data-entry-dictate]")) dictate(smart, event.target.closest("[data-entry-dictate]"));
+    if (write && event.target.closest("[data-entry-write-run]")) writeTexts(root, write);
+    if (write && event.target.closest("[data-entry-write-undo]") && root._writeUndo) {
+      var form = root.querySelector("form");
+      control(form, "titulo").value = root._writeUndo.titulo; control(form, "descripcion").value = root._writeUndo.descripcion;
+      event.target.closest("[data-entry-write-undo]").hidden = true; autosave(root);
+    }
+  });
+
   // Copropiedad (propiedad horizontal): buscar por nombre o NIT o registrar con los datos básicos (CommercialPropertyBuildingService).
   function buildingView(picker, mode) {
     picker.querySelector("[data-building-selected]").hidden = mode !== "selected";
@@ -632,7 +730,7 @@
     refresh(root); error(root, "");
     if (!form._propertySaved && invalidField(root,form)) return;
     var media = root.querySelector("[data-media-embedded]");
-    try { window.commercialPropertyMedia.validate(media); } catch (exception) { step(root,4); error(root,exception.message); return; }
+    try { window.commercialPropertyMedia.validate(media); } catch (exception) { step(root,media.closest("[data-entry-panel]").dataset.entryPanel); error(root,exception.message); return; }
     var data = new FormData(form); data.set("action", "commercial_property_entry_save"); data.set("nonce", runtime.nonce || "");
     var controls = Array.from(form.querySelectorAll("input,select,textarea,button")).concat(Array.from(root.querySelectorAll("[data-commercial-return-case]"))), disabled = controls.map(function (node) { return node.disabled; });
     var button = form.querySelector("[data-property-submit]");

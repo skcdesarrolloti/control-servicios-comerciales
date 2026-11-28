@@ -355,3 +355,9 @@
 .cpe-cadastral .material-symbols-outlined { color: var(--scm-primary); }
 .cpe-cadastral[hidden], [data-building-block][hidden] { display: none !important; }
 .cpe-autosave { display: block; margin-top: 2px; font-size: 11px; color: var(--scm-muted); }
+
+/* IA de Ingresar inmueble (llenado inteligente y escribir con IA). */
+.cpe-smart { margin: 0 0 20px; }
+.cpe-smart .ccl-hint[data-state="error"] { color: #93000a; font-weight: 600; }
+.cpe-smart .ccl-hint[data-state="warn"] { color: #7a5200; font-weight: 600; }
+.cpe-smart .is-recording { background: #ffdad6; border-color: #ba1a1a; color: #93000a; }
