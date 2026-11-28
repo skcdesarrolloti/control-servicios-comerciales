@@ -11,6 +11,8 @@ final class CommercialPropertyEntryView
     $task = $service->task($taskId); $definition = $service::definition(); $options = $service->options();
     // Con un código adelantado vinculado a la tarea, el formulario solo completa ese código (y propone lo que dejó el aviso nuevo).
     $draft = $service->linkedDraftCode($task); $draftDefaults = $draft > 0 ? $service->draftDefaults($draft) : [];
+    // Sin inmueble vinculado, Ingresar inmueble pregunta primero: generar un código adelantado (para pegar el aviso antes) o ingresarlo completo.
+    $canReserve = $draft === 0 && (int) ($task['id_inmueble'] ?? 0) <= 0 && (int) ($task['id_inmueble_data'] ?? 0) <= 0;
     $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $json = json_encode($definition, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
     $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Encuentra su lugar en el mapa'],['Características','checklist','Lo que hace especial al inmueble'],['Fotos y video','photo_camera','Muéstralo desde su mejor ángulo']];
@@ -22,6 +24,19 @@ final class CommercialPropertyEntryView
     ob_start(); ?>
     <div class="commercial-entry-shell cpe-shell"><section class="csg cpe" data-commercial-property-entry data-property-definition="<?php echo $e($json); ?>">
       <header class="cpe-hero"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">add_home_work</span></span><div><span class="csg-eyebrow">Portafolio comercial <span>/</span> Tarea #<?php echo $e($taskId); ?></span><h1><?php echo $draft > 0 ? 'Completar inmueble #' . $e($draft) : 'Ingresar inmueble'; ?></h1><p><?php echo $e($task['asunto'] ?? 'Todos los detalles de tu próxima publicación, en un solo lugar.'); ?></p></div><button type="button" class="csg-secondary" data-commercial-return-case="<?php echo $e($taskId); ?>"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Volver a la tarea</button></header>
+      <?php if ($canReserve): ?>
+      <div class="csg-choices cpe-start" data-entry-start-choices>
+        <button type="button" class="csg-choice" data-commercial-reserve-code data-ticket-pk="<?php echo $e($taskId); ?>">
+          <span class="csg-choice-icon material-symbols-outlined" aria-hidden="true">pin</span>
+          <span class="csg-choice-tag">Para pegar el aviso primero</span><strong>Generar código adelantado</strong><span>Reserva el código del inmueble y lo vincula a esta tarea. Con él registras el aviso nuevo y completas la información después.</span><span class="csg-choice-action">Generar código <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
+        </button>
+        <button type="button" class="csg-choice" data-entry-start>
+          <span class="csg-choice-icon material-symbols-outlined" aria-hidden="true">add_home_work</span>
+          <span class="csg-choice-tag">Con toda la información a la mano</span><strong>Ingresar desde cero</strong><span>Llena los datos, la ubicación, las características y las fotos del inmueble ahora.</span><span class="csg-choice-action">Ingresar inmueble <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
+        </button>
+      </div>
+      <?php endif; ?>
+      <div class="cpe-body" data-entry-body<?php echo $canReserve ? ' hidden' : ''; ?>>
       <nav class="cpe-steps" aria-label="Secciones del inmueble"><?php foreach ($steps as $index => [$title,$icon,$description]): ?><button type="button" class="cpe-step" data-entry-tab="<?php echo $index; ?>" aria-controls="cpe-panel-<?php echo $index; ?>" aria-current="<?php echo $index === 0 ? 'step' : 'false'; ?>"><span class="cpe-step-number"><?php echo $index + 1; ?></span><span class="material-symbols-outlined" aria-hidden="true"><?php echo $icon; ?></span><span><?php echo $e($title); ?></span></button><?php endforeach; ?></nav>
       <form data-property-entry-form novalidate enctype="multipart/form-data">
         <input type="hidden" name="ticket_pk" value="<?php echo $e($taskId); ?>"><input type="hidden" name="request_id" value="<?php echo bin2hex(random_bytes(16)); ?>">
@@ -65,7 +80,7 @@ final class CommercialPropertyEntryView
         <?php endforeach; ?>
         <div class="csg-error" role="alert" data-property-error hidden></div><p class="cpe-save-status" role="status" data-property-save-status></p>
         <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
-      </form><div class="csg-result" role="status" data-property-result hidden></div>
+      </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
     <?php return (string) ob_get_clean();
   }

@@ -197,6 +197,7 @@
 .commercial-entry-shell, .cpe-shell { background: #faf8ff !important; }
 .csg { color: var(--scm-ink); }
 .csg .material-symbols-outlined { font-size: 20px; line-height: 1; }
+.csg .csg-choice-icon.material-symbols-outlined { font-size: 30px; }
 .csg-heading, .cpe-hero, .cpm-head {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
   margin: 24px 0; padding: 24px !important; background: #fff; border: 1px solid var(--scm-line); border-radius: 24px;

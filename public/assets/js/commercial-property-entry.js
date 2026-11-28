@@ -141,6 +141,15 @@
     var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // Ingresar desde cero: deja la pregunta inicial y muestra el formulario.
+  document.addEventListener("click", function (event) {
+    var start = event.target.closest("[data-entry-start]");
+    if (!start) return;
+    var root = start.closest("[data-commercial-property-entry]");
+    root.querySelector("[data-entry-start-choices]").hidden = true;
+    root.querySelector("[data-entry-body]").hidden = false;
+    var first = root.querySelector("[data-entry-tab]"); if (first) first.focus();
+  });
   document.addEventListener("change", function (event) {
     var root = event.target.closest("[data-commercial-property-entry]");
     if (root && root._definition) refresh(root);

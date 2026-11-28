@@ -329,8 +329,10 @@ en cinco secciones de un mismo formulario. **Guardar inmueble** registra los dat
 y sube la multimedia seleccionada; si una subida falla, el reintento conserva el código
 ya creado. Los códigos adelantados pueden recuperar su multimedia actual antes de guardar.
 
-**Código adelantado** (tareas de captación y recaptación sin inmueble vinculado, mismo permiso
-`ingresar_inmueble`) reserva el código antes de llenar el inmueble, como el formulario
+La tarea tiene un solo botón, **Ingresar inmueble**. Sin inmueble vinculado, primero pregunta:
+**Generar código adelantado** o **Ingresar desde cero** (el formulario completo).
+**Generar código adelantado** (tareas de captación y recaptación sin inmueble vinculado, mismo permiso
+`ingresar_inmueble`) reserva el código antes de llenar el inmueble y vuelve a la tarea, como el formulario
 "Añadir codigo adelantado" de JetFormBuilder: crea el post `inmuebles` privado en
 "En borrador" (con `id_empleado`, `empleado` y `sucursal`) y además su fila en
 `jet_cct_inmuebles`, y lo vincula a la tarea (`id_inmueble` e `id_inmueble_data`). Así el

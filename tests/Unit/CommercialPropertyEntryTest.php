@@ -331,8 +331,15 @@ final class CommercialPropertyEntryTest extends TestCase
     $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>''], ['_ID'=>100]);
     $task = $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID=100');
     $fresh = CommercialTicketModalView::render(['ticket'=>$task,'timeline'=>[]], $this->policy, []);
-    self::assertStringContainsString('data-commercial-reserve-code', $fresh);
+    // Un solo botón en la tarea: Ingresar inmueble pregunta si generar el código adelantado o ingresarlo desde cero.
+    self::assertStringNotContainsString('data-commercial-reserve-code', $fresh);
     self::assertStringContainsString('Ingresar inmueble', $fresh);
+    $chooser = CommercialPropertyEntryView::render($this->service, 100);
+    self::assertStringContainsString('data-entry-start-choices', $chooser);
+    self::assertStringContainsString('data-commercial-reserve-code', $chooser);
+    self::assertStringContainsString('Generar código adelantado', $chooser);
+    self::assertStringContainsString('Ingresar desde cero', $chooser);
+    self::assertStringContainsString('data-entry-body hidden', $chooser);
 
     $code = $this->service->reserve(100)['id_inmueble'];
     $this->db->update('wp_jet_cct_inmuebles', ['presenta_aviso'=>'Si','punto_referencia'=>'Frente a la iglesia'], ['codigo'=>$code]);
@@ -344,6 +351,7 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringContainsString('data-commercial-task-form="sign"', $linked, 'El aviso nuevo se registra con el código antes de llenar el inmueble.');
 
     $form = CommercialPropertyEntryView::render($this->service, 100);
+    self::assertStringNotContainsString('data-entry-start-choices', $form, 'Con el código vinculado el formulario abre directo.');
     self::assertStringContainsString('data-property-linked-code', $form);
     self::assertStringContainsString('value="' . $code . '" readonly', $form);
     self::assertStringNotContainsString('Nuevo inmueble · generar código', $form);

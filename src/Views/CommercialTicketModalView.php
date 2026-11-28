@@ -204,17 +204,14 @@ final class CommercialTicketModalView
         <div class="grid grid-cols-2 gap-2.5">
           <?php /* Las herramientas de inmueble y cotización solo salen en los temas donde se usan (CommercialTaskTools). */ ?>
           <?php
-            // Código adelantado: sin inmueble vinculado se puede reservar el código para pegar el aviso nuevo antes de
-            // llenar el inmueble; con el código en borrador vinculado, el botón del inmueble completa ese código.
+            // Un solo botón: sin inmueble vinculado, Ingresar inmueble pregunta si generar el código adelantado (para pegar el
+            // aviso nuevo antes) o ingresarlo desde cero; con el código en borrador vinculado, completa ese código.
             $canEnterProperty = $policy->canAct('ingresar_inmueble') && CommercialTaskTools::allowsTask(CommercialTaskTools::PROPERTY, $ticket);
             // draft_code lo calcula el servidor desde el post (los códigos de WordPress no tienen fila CCT); si no viene, el estado del CCT.
             $draftCode = isset($detail['draft_code'])
               ? ((int) $detail['draft_code'] > 0 ? (string) (int) $detail['draft_code'] : '')
               : ($propertyCode !== '' && \SCM\Commercial\CommercialPropertyEntryService::isDraftState((string) ($property['estado'] ?? '')) ? $propertyCode : '');
           ?>
-          <?php if ($canEnterProperty && $propertyCode === '' && (int) ($ticket['id_inmueble_data'] ?? 0) <= 0): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-reserve-code data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">pin</span><span>Código adelantado</span></button>
-          <?php endif; ?>
           <?php if ($policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso') && CommercialTaskTools::allowsTask(CommercialTaskTools::SIGN, $ticket)): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="sign" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_photo_alternate</span><span>Aviso nuevo</span></button>
           <?php endif; ?>
