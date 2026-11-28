@@ -24,6 +24,8 @@ final class CommercialPropertyOwnerTest extends TestCase
   private CommercialPropertyEntryService $entry;
   private CommercialPropertyOwnerService $owners;
   private array $previous;
+  /** @var list<array{to:string,subject:string,html:string,options:array<string,mixed>}> */
+  private array $mails = [];
 
   protected function setUp(): void
   {
@@ -32,7 +34,7 @@ final class CommercialPropertyOwnerTest extends TestCase
     $this->db = CommercialPropertyEntryDatabase::create();
     $policy = new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['11']);
     $this->entry = new CommercialPropertyEntryService($this->db, $policy);
-    $this->owners = $this->entry->owners();
+    $this->owners = new CommercialPropertyOwnerService($this->db, $this->entry, function (string $to, string $subject, string $html, array $options): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); });
   }
 
   protected function tearDown(): void { $_SESSION = $this->previous; }
@@ -67,9 +69,26 @@ final class CommercialPropertyOwnerTest extends TestCase
     self::assertSame('3', $row['sucursal']);
     self::assertSame('publish', $row['cct_status']);
 
+    // Correo de bienvenida del hook, encolado al propietario, con el acceso a su menú de propietario (usuario y contraseña: su documento).
+    self::assertCount(1, $this->mails);
+    [$mail] = $this->mails;
+    self::assertSame('ana@example.test', $mail['to']);
+    self::assertSame('Le damos la bienvenida, Ana Pérez', $mail['subject']);
+    self::assertSame('propietario_bienvenida:' . $result['owner']['id'], $mail['options']['dedupe_key']);
+    self::assertStringContainsString('registrado como <b>PROPIETARIO</b>', $mail['html']);
+    self::assertStringContainsString('SKC SuCasa Inmobiliaria', $mail['html']);
+    self::assertStringContainsString('Su consultor/a asignado es', $mail['html']);
+    self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $mail['html']);
+    self::assertStringContainsString('Ver revista', $mail['html']);
+    self::assertStringContainsString('menú de propietario', $mail['html']);
+    self::assertStringContainsString('<b>Usuario:</b> 1017555444 y como <b>Contraseña:</b> 1017555444', $mail['html']);
+    self::assertStringContainsString('href="' . CommercialPropertyOwnerService::OWNER_PORTAL . '"', $mail['html']);
+    self::assertStringContainsString('Entrar a mi menú de propietario', $mail['html']);
+
     // El mismo documento (con otro formato) no se duplica: se devuelve la ficha existente.
     $again = $this->owners->register(100, $this->owner(['documento'=>'1017555444', 'nombre'=>'Otro nombre']));
     self::assertFalse($again['created']);
+    self::assertCount(1, $this->mails, 'Un propietario que ya estaba registrado no recibe otra bienvenida.');
     self::assertSame($result['owner']['id'], $again['owner']['id']);
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_propietarios WHERE documento='1017555444'"));
     self::assertSame('Ana Pérez', $this->db->getVar('SELECT nombre FROM wp_jet_cct_propietarios WHERE _ID=?', [$result['owner']['id']]), 'La ficha existente no se sobrescribe.');

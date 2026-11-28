@@ -7,12 +7,15 @@ namespace SCM\Commercial;
 use PDO;
 use SCM\Core\Auth;
 use SCM\Core\Database;
+use SCM\Support\EmailQueue;
+use SCM\Support\EmailTemplate;
 
 /**
  * Propietario del inmueble en Ingresar inmueble: se busca por nombre o documento (como en el mandato) o se registra
  * con los campos del formulario "Añadir propietario" de JetFormBuilder y la lógica del hook
  * `registro-propietario-v1` (fila en `wp_jet_cct_propietarios`). Un documento ya registrado nunca se duplica: se
- * devuelve esa ficha para usarla.
+ * devuelve esa ficha para usarla. Ya no se crean usuarios de WordPress: el propietario nuevo recibe el correo de
+ * bienvenida del hook, con el acceso a su menú de propietario, encolado en shared-notifications.
  */
 final class CommercialPropertyOwnerService
 {
@@ -24,7 +27,17 @@ final class CommercialPropertyOwnerService
   /** @var array<string,list<string>> */
   private array $columns = [];
 
-  public function __construct(private Database $db, private CommercialPropertyEntryService $entry) {}
+  /** Menú web del propietario: entra con su número de documento como usuario y contraseña (como indica el bot de WhatsApp). */
+  public const OWNER_PORTAL = 'https://sucasainmobiliaria.com.co/propietario/';
+
+  /** @var callable(string,string,string,array<string,mixed>):void */
+  private $enqueue;
+
+  /** @param (callable(string,string,string,array<string,mixed>):void)|null $enqueue */
+  public function __construct(private Database $db, private CommercialPropertyEntryService $entry, ?callable $enqueue = null)
+  {
+    $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
+  }
 
   /**
    * Propietarios por nombre o documento (mínimo 3 caracteres), solo para quien puede ingresar el inmueble de la tarea.
@@ -120,7 +133,7 @@ final class CommercialPropertyOwnerService
     $existing = $this->byDocument($data['documento']);
     if ($existing !== null) return ['owner'=>$existing, 'created'=>false, 'message'=>'Ese documento ya estaba registrado a nombre de ' . $existing['nombre'] . ': quedó seleccionado como propietario.'];
 
-    $employee = $this->db->getRow('SELECT id_empleado, id_sucursal FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `_ID` = ?', [Auth::userId()]);
+    $employee = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `_ID` = ?', [Auth::userId()]);
     if (!$employee || trim((string) $employee['id_empleado']) === '') throw new \RuntimeException('No se pudo identificar al funcionario.');
     $now = date('Y-m-d H:i:s');
     // cct_author_id con el id_empleado real (no el _ID de la sesión); la sucursal es la del funcionario, como id_sucursal del formulario.
@@ -129,7 +142,43 @@ final class CommercialPropertyOwnerService
     $this->db->insert($table, array_intersect_key($row, array_flip($this->columns('jet_cct_propietarios'))));
     $owner = $this->find((int) $this->db->lastInsertId());
     if ($owner === null) throw new \RuntimeException('No se pudo registrar el propietario.');
+    $this->welcome($owner, $employee);
     return ['owner'=>$owner, 'created'=>true, 'message'=>'Propietario ' . $owner['nombre'] . ' registrado y seleccionado.'];
+  }
+
+  /**
+   * Correo de bienvenida del hook `registro-propietario-v1` con el acceso a su menú de propietario (usuario y
+   * contraseña: su número de documento, sin puntos). Firma el representante legal de la sucursal, como el formulario original, y se agrega el
+   * consultor/a que lo registró. Plantilla fija en el código; si la cola falla, el registro sigue.
+   * @param array{id:string,nombre:string,documento:string,correo:string} $owner
+   * @param array<string,mixed> $employee
+   */
+  private function welcome(array $owner, array $employee): void
+  {
+    if (!filter_var($owner['correo'], FILTER_VALIDATE_EMAIL)) return;
+    $e = static fn(string $value): string => EmailTemplate::e($value);
+    $branch = [];
+    if (array_intersect(['representante_legal','celular_legal'], $this->columns('jet_cct_sucursales')) !== []) {
+      $branch = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_sucursales') . '` WHERE `_ID` = ?', [(string) ($employee['id_sucursal'] ?? '')]) ?? [];
+    }
+    $manager = trim((string) ($branch['representante_legal'] ?? ''));
+    $managerPhone = trim((string) ($branch['celular_legal'] ?? ''));
+    $consultant = \SCM\Commercial\Calls\CommercialCallsNotifier::contactLine(['nombre_empleado'=>(string) ($employee['nombre'] ?? ''), 'correo_empleado'=>(string) ($employee['correo'] ?? ''), 'celular_empleado'=>(string) ($employee['celular'] ?? '')]);
+    $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
+    $body = $p('Le damos una cordial bienvenida a <b>SKC SuCasa Inmobiliaria</b>. Nos complace informarle que ha sido registrado como <b>PROPIETARIO</b> en nuestra plataforma.')
+      . $p('<b>Su consultor/a asignado es</b> ' . $e($consultant) . '.')
+      . $p('Ya tiene su <b>menú de propietario</b>, donde puede consultar la información de sus inmuebles. Para entrar utilice como <b>Usuario:</b> ' . $e($owner['documento']) . ' y como <b>Contraseña:</b> ' . $e($owner['documento']) . ' (su número de documento, sin puntos ni espacios).')
+      . '<div style="margin:0 0 18px;text-align:center;">' . EmailTemplate::buttons([['url'=>self::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]) . '</div>'
+      . $p('¡Descubra nuestra revista digital! Manténgase al día con las mejores oportunidades inmobiliarias, consejos exclusivos y tendencias del mercado.')
+      . ($manager !== '' ? $p('Cordialmente:<br><br><b>' . $e($manager) . '</b> - Representante legal' . ($managerPhone !== '' ? ' - ' . $e($managerPhone) : '')) : $p('Cordialmente,<br><b>SKC SuCasa Inmobiliaria</b>'))
+      . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+    $magazine = function_exists('system_image') ? (string) system_image('link_revista', 'https://sucasainmobiliaria.com.co/revista/') : 'https://sucasainmobiliaria.com.co/revista/';
+    $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Apreciado/a ' . $owner['nombre'], $body . '<div style="text-align:center;">' . EmailTemplate::buttons([['url'=>$magazine, 'label'=>'Ver revista']]) . '</div>'));
+    try {
+      ($this->enqueue)($owner['correo'], 'Le damos la bienvenida, ' . $owner['nombre'], $html, ['source_module'=>'propietarios', 'provider'=>'email_smtp', 'destination_name'=>$owner['nombre'], 'dedupe_key'=>'propietario_bienvenida:' . $owner['id']]);
+    } catch (\Throwable $exception) {
+      error_log('[inmueble:propietario-bienvenida] ' . $exception->getMessage());
+    }
   }
 
   /** @return array{id:string,nombre:string,documento:string,celular:string,correo:string,label:string}|null */
