@@ -70,8 +70,8 @@ final class CommercialPropertyEntryService
     return array_map(static fn(array $row): array => ['codigo'=>(string) $row['codigo'], 'estado'=>trim((string) ($row['estado'] ?? '')), 'direccion'=>trim((string) ($row['direccion'] ?? $row['direccion_completa'] ?? '')), 'barrio'=>trim((string) ($row['barrio'] ?? ''))], $rows);
   }
 
-  /** Precios: se escriben con separador de miles y se guardan solo con dígitos. */
-  public const MONEY = ['precio_arriendo', 'precio_venta', 'precio_administracion'];
+  /** Precios y avalúo: se escriben con separador de miles y se guardan solo con dígitos. */
+  public const MONEY = ['precio_arriendo', 'precio_venta', 'precio_administracion', 'avaluo_catastral'];
 
   /** Campos de la copropiedad que se repiten en todos sus inmuebles: zonas sociales y horarios. */
   public const BUILDING_FIELDS = ['zonas_sociales', 'horario-mudanza-inicio-1', 'horario-mudanza-final-1', 'horario-mudanza-inicio-2_copy', 'horario-mudanza-final-2',

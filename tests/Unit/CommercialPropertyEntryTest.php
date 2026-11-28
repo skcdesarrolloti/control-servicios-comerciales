@@ -70,7 +70,8 @@ final class CommercialPropertyEntryTest extends TestCase
 
   public function testPricesWithThousandsSeparatorAreSavedAsDigits(): void
   {
-    $code = $this->service->save(100, $this->input(['precio_arriendo'=>'$ 18.000.000']))['id_inmueble'];
+    $code = $this->service->save(100, $this->input(['precio_arriendo'=>'$ 18.000.000','avaluo_catastral'=>'250.000.000']))['id_inmueble'];
+    self::assertSame('250000000', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='avaluo-catastral'", [$code]));
     self::assertSame('18000000', $this->db->getVar('SELECT precio_arriendo FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
     $html = \SCM\Views\CommercialPropertyEntryView::render($this->service, 100);
     self::assertMatchesRegularExpression('/name="precio_arriendo" type="text" inputmode="numeric"[^>]*data-money/', $html);
