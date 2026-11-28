@@ -88,6 +88,23 @@ final class CommercialPropertyBuildingTest extends TestCase
     self::assertSame(5, $this->entry->draftBuilding((int) $result['id_inmueble']));
   }
 
+  public function testTheNextPropertyOfTheBuildingReusesItsSocialAreasAndSchedules(): void
+  {
+    self::assertSame([], $this->entry->buildingProfile(100, 5)['values'], 'Sin inmuebles de la copropiedad no hay nada que proponer.');
+    $saved = $this->entry->save(100, $this->property(['id_copropiedad'=>'5', 'modo_ingreso'=>'adelantado', 'codigo_adelantado'=>'800', 'zonas_sociales'=>['Piscina','Gimnasio'], 'horario-gym-inicio'=>'05:00', 'horario-gym-final'=>'22:00']));
+    $profile = $this->entry->buildingProfile(100, 5);
+    self::assertSame('inmueble #' . $saved['id_inmueble'], $profile['source']);
+    self::assertSame(['Piscina','Gimnasio'], $profile['values']['zonas_sociales']);
+    self::assertSame(['08:00','12:00','05:00','22:00'], [$profile['values']['horario-mudanza-inicio-1'], $profile['values']['horario-mudanza-final-1'], $profile['values']['horario-gym-inicio'], $profile['values']['horario-gym-final']]);
+    self::assertSame([], $this->entry->buildingProfile(100, 5, (int) $saved['id_inmueble'])['values'], 'El inmueble que se está completando no se propone a sí mismo.');
+
+    // Inmuebles anteriores sin id_copropiedad: se reconocen por el nombre del conjunto.
+    $this->db->insert('wp_postmeta', ['post_id'=>900,'meta_key'=>'nombre-conjuto','meta_value'=>'Conjunto Mirador de Manga']);
+    $this->db->insert('wp_postmeta', ['post_id'=>900,'meta_key'=>'zonas-sociales','meta_value'=>serialize(['Piscina'])]);
+    $mirador = $this->entry->buildings()->register(100, $this->building());
+    self::assertSame(['Piscina'], $this->entry->buildingProfile(100, (int) $mirador['building']['id'])['values']['zonas_sociales']);
+  }
+
   public function testRepeatedCadastralReferenceIsReported(): void
   {
     $this->db->insert('wp_jet_cct_inmuebles', ['codigo'=>'700','referencia_catastral'=>'01-02-0345-0006-000','estado'=>'Publicado','direccion'=>'Cra 1 #2-3','barrio'=>'Manga']);

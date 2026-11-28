@@ -82,7 +82,7 @@ final class CommercialPropertyEntryView
           </section>
         <?php endforeach; ?>
         <div class="csg-error" role="alert" data-property-error hidden></div><p class="cpe-save-status" role="status" data-property-save-status></p>
-        <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
+        <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong><small class="cpe-autosave" data-autosave-status></small></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
       </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
     <?php return (string) ob_get_clean();

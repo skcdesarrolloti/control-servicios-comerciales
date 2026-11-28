@@ -81,12 +81,19 @@
       if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudieron consultar las sugerencias.");
       if (key !== root._neighborhoodKey) return;
       root._suggestions = payload.data.groups;
-      status.textContent = payload.data.sample_size ? "Sugerencias de " + values.barrio + " · basadas en " + payload.data.sample_size + " inmuebles registrados. Revisa cuáles corresponden a este inmueble; no se marcan automáticamente." : "Aún no hay características registradas para " + values.barrio + ". Puedes elegirlas del catálogo completo.";
+      status.textContent = payload.data.sample_size ? "Sugerencias de " + values.barrio + " · basadas en " + payload.data.sample_size + " inmuebles registrados. Revisa cuáles corresponden a este inmueble." : "Aún no hay características registradas para " + values.barrio + ". Puedes elegirlas del catálogo completo.";
       root.querySelectorAll("[data-choice-group]").forEach(function (group) {
         var suggestions = root._suggestions[group.dataset.choiceGroup] || {};
         group.querySelectorAll("[data-choice-value]").forEach(function (button) { var badge = button.querySelector("[data-choice-suggestion]"), count = suggestions[button.dataset.choiceValue]; badge.hidden = !count; badge.textContent = count ? "En " + count + " de " + payload.data.sample_size : ""; });
         var apply = group.querySelector("[data-apply-suggestions]"); if (apply) apply.hidden = !Object.keys(suggestions).length;
       });
+      // Los alrededores son del barrio: si aún no hay ninguno, se marcan los que tiene al menos la mitad de sus inmuebles.
+      var around = control(form, "alrededores"), common = root._suggestions.alrededores || {}, base = (payload.data.with_values || {}).alrededores || 0, needed = Math.max(1, Math.ceil(base / 2));
+      if (around && !around.selectedOptions.length && base) {
+        var marked = 0;
+        Array.from(around.options).forEach(function (option) { if ((common[option.value] || 0) >= needed) { option.selected = true; marked++; } });
+        if (marked) { syncChoices(root); autosave(root); status.textContent += " Marcamos " + marked + " alrededores comunes en " + values.barrio + "; quita los que no apliquen."; }
+      }
     } catch (exception) { if (exception.name !== "AbortError") status.textContent = exception.message + " Puedes seleccionar las características manualmente."; }
   }
   function refresh(root) {
@@ -159,7 +166,7 @@
     root._autosaveTimer = window.setTimeout(function () {
       if (root.querySelector("form")._propertySaved) return;
       try { window.localStorage.setItem(draftKey(root), JSON.stringify(snapshot(root))); } catch (_error) { return; }
-      var status = root.querySelector("[data-property-save-status]");
+      var status = root.querySelector("[data-autosave-status]");
       if (status) status.textContent = "Guardado automáticamente en este equipo · " + new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
     }, 600);
   }
@@ -257,6 +264,27 @@
     // El nombre del conjunto sale de la copropiedad si aún está vacío.
     var complex = control(form, "nombre_del_conjunto"); if (complex && !complex.value.trim()) complex.value = building.nombre;
     root._dirty = true; autosave(root);
+    fillFromBuilding(root, building);
+  }
+  // Lo que ya dejó otro inmueble de la copropiedad (zonas sociales y horarios) llena lo que está vacío.
+  function fillFromBuilding(root, building) {
+    var form = root.querySelector("form"), linked = root.querySelector("[data-property-linked-code]");
+    post("commercial_property_building_profile", { ticket_pk: control(form, "ticket_pk").value, id_copropiedad: building.id, codigo: linked ? linked.value : 0 }).then(function (data) {
+      var filled = [];
+      Object.keys(data.values || {}).forEach(function (name) {
+        var node = control(form, name), incoming = data.values[name];
+        if (!node) return;
+        if (node.multiple) {
+          if (node.selectedOptions.length) return;
+          Array.from(node.options).forEach(function (option) { option.selected = [].concat(incoming).indexOf(option.value) !== -1; });
+          if (node.selectedOptions.length) filled.push(name);
+        } else if (!node.value) { node.value = incoming; filled.push(name); }
+      });
+      if (!filled.length) return;
+      refresh(root); autosave(root);
+      var status = root.querySelector("[data-property-save-status]");
+      status.textContent = "Llenamos " + (filled.indexOf("zonas_sociales") !== -1 ? "las zonas sociales y " : "") + "los horarios de " + building.nombre + " con los del " + data.source + ". Revísalos por si cambiaron.";
+    }).catch(function () {});
   }
   function buildingMissing(root, container) {
     var block = root.querySelector("[data-building-block]");

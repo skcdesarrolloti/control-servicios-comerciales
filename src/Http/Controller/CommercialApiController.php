@@ -1370,6 +1370,17 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[inmueble:copropiedad] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la copropiedad. Intenta de nuevo.', 500); }
   }
 
+  /** Zonas sociales y horarios que ya dejó otro inmueble de la copropiedad (para llenar el formulario). */
+  public function propertyBuildingProfile(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      JsonResponse::success($service->buildingProfile((int) ($input['ticket_pk'] ?? 0), (int) ($input['id_copropiedad'] ?? 0), (int) ($input['codigo'] ?? 0)));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+  }
+
   /** Referencia catastral repetida: los otros inmuebles que ya la tienen (aviso, no bloquea). */
   public function propertyCadastralCheck(array $input): never
   {

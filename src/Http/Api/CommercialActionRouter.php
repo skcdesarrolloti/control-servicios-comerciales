@@ -279,6 +279,7 @@ final class CommercialActionRouter
       'commercial_property_building_search' => 'propertyBuildingSearch',
       'commercial_property_building_save' => 'propertyBuildingSave',
       'commercial_property_cadastral_check' => 'propertyCadastralCheck',
+      'commercial_property_building_profile' => 'propertyBuildingProfile',
       'commercial_property_media_form' => 'propertyMediaForm',
       'commercial_property_media_draft' => 'propertyMediaDraft',
       'commercial_property_media_upload' => 'propertyMediaUpload',

@@ -70,6 +70,44 @@ final class CommercialPropertyEntryService
     return array_map(static fn(array $row): array => ['codigo'=>(string) $row['codigo'], 'estado'=>trim((string) ($row['estado'] ?? '')), 'direccion'=>trim((string) ($row['direccion'] ?? $row['direccion_completa'] ?? '')), 'barrio'=>trim((string) ($row['barrio'] ?? ''))], $rows);
   }
 
+  /** Campos de la copropiedad que se repiten en todos sus inmuebles: zonas sociales y horarios. */
+  public const BUILDING_FIELDS = ['zonas_sociales', 'horario-mudanza-inicio-1', 'horario-mudanza-final-1', 'horario-mudanza-inicio-2_copy', 'horario-mudanza-final-2',
+    'horario-mudanza-inicio-sabado', 'horario-mudanza-final-sabado', 'horario-zonas-inicio', 'horario-zonas-final', 'horario-gym-inicio', 'horario-gym-final',
+    'horario-piscina-inicio', 'horario-piscina-final', 'horario-canchas-inicio', 'horario-canchas-final'];
+
+  /**
+   * Lo que ya se sabe de la copropiedad: zonas sociales y horarios del último inmueble registrado con ella (enlazado
+   * por id_copropiedad o, en los anteriores, con el mismo nombre del conjunto). Así cada registro sirve para el siguiente.
+   * @return array{source:string,values:array<string,string|list<string>>}
+   */
+  public function buildingProfile(int $taskId, int $buildingId, int $exceptCode = 0): array
+  {
+    $this->task($taskId);
+    $building = $this->buildings()->find($buildingId);
+    if ($building === null) throw new \InvalidArgumentException('No se encontró la copropiedad.');
+    $meta = $this->db->table('postmeta');
+    $posts = array_map('intval', $this->db->getCol('SELECT post_id FROM `' . $meta . '` WHERE meta_key=? AND meta_value=? AND post_id<>? ORDER BY post_id DESC LIMIT 10', ['id_copropiedad', (string) $buildingId, $exceptCode]));
+    if ($posts === [] && $building['nombre'] !== '') {
+      $posts = array_map('intval', $this->db->getCol('SELECT post_id FROM `' . $meta . '` WHERE meta_key=? AND LOWER(TRIM(meta_value))=? AND post_id<>? ORDER BY post_id DESC LIMIT 10', [self::definition()['post_map']['nombre_del_conjunto'] ?? 'nombre-conjuto', mb_strtolower(trim($building['nombre'])), $exceptCode]));
+    }
+    $postMap = self::definition()['post_map']; $options = $this->options();
+    foreach ($posts as $post) {
+      $values = [];
+      foreach (self::BUILDING_FIELDS as $field) {
+        $raw = $this->meta($post, (string) ($postMap[$field] ?? $field));
+        if ($field === 'zonas_sociales') {
+          $allowed = array_column($options['zonas_sociales'] ?? [], 'value');
+          $list = array_values(array_unique(array_filter(self::featureValues($raw), static fn(string $value): bool => in_array($value, $allowed, true))));
+          if ($list !== []) $values[$field] = $list;
+        } elseif (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', substr(trim($raw), 0, 5))) {
+          $values[$field] = substr(trim($raw), 0, 5);
+        }
+      }
+      if ($values !== []) return ['source'=>'inmueble #' . $post, 'values'=>$values];
+    }
+    return ['source'=>'', 'values'=>[]];
+  }
+
   /** Copropiedad que ya tiene el código adelantado (para abrir el formulario con ella). */
   public function draftBuilding(int $code): int
   {
@@ -190,15 +228,18 @@ final class CommercialPropertyEntryService
     $where = 'barrio=? AND ciudad=?'; $args = [$neighborhood['value'],$neighborhood['ciudad']];
     if (in_array('pais', $columns, true)) { $where .= ' AND pais=?'; $args[] = $neighborhood['pais']; }
     $rows = $this->db->getResults('SELECT interiores,exteriores,alrededores,zonas_sociales FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE ' . $where . ' ORDER BY _ID DESC LIMIT 200', $args);
-    $groups = [];
+    $groups = []; $withValues = [];
     foreach (['interiores','exteriores','alrededores','zonas_sociales'] as $field) {
-      $counts = []; $allowed = array_column($this->options()[$field] ?? [], 'value');
+      $counts = []; $allowed = array_column($this->options()[$field] ?? [], 'value'); $withValues[$field] = 0;
       foreach ($rows as $row) {
-        foreach (array_unique(self::featureValues($row[$field] ?? '')) as $value) if (in_array($value, $allowed, true)) $counts[$value] = ($counts[$value] ?? 0) + 1;
+        $found = array_values(array_filter(array_unique(self::featureValues($row[$field] ?? '')), static fn(string $value): bool => in_array($value, $allowed, true)));
+        if ($found !== []) $withValues[$field]++;
+        foreach ($found as $value) $counts[$value] = ($counts[$value] ?? 0) + 1;
       }
       arsort($counts); $groups[$field] = $counts;
     }
-    return ['barrio'=>$neighborhood['value'],'sample_size'=>count($rows),'groups'=>$groups];
+    // with_values: cuántos inmuebles del barrio sí registraron cada grupo (base para marcar los alrededores comunes).
+    return ['barrio'=>$neighborhood['value'],'sample_size'=>count($rows),'groups'=>$groups,'with_values'=>$withValues];
   }
 
   public static function featureValues($raw, int $depth = 0): array
