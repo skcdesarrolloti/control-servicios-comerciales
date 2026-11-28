@@ -24,7 +24,7 @@ final class CommercialPropertyEntryDatabase
       'jet_rel_941'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],
       'jet_rel_658'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],
       'jet_cct_inmuebles'=>array_merge(array_values(array_filter(CommercialPropertyEntryService::definition()['cct_map'])), ['foto_portada','galeria','video','id_copropiedad']),
-      'jet_cct_tickets'=>['id_inmueble_data','id_propietario'],
+      'jet_cct_tickets'=>['id_inmueble_data','id_propietario','medio'],
     ];
     foreach ($definitions as $definition) {
       $existing = $db->getVar('SELECT id FROM wp_jet_post_types WHERE id=?', [$definition['id']]);

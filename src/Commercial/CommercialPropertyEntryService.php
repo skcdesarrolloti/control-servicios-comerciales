@@ -294,9 +294,23 @@ final class CommercialPropertyEntryService
     return $data;
   }
 
+  /**
+   * Procedencia del inmueble: es el medio con que se creó la tarea y no se cambia en el formulario. Se toma la opción del
+   * glosario que coincide con el medio (sin distinguir mayúsculas ni tildes) o, si no hay, el medio tal como está.
+   * Vacío solo si la tarea no tiene medio (tareas antiguas): entonces se elige en el formulario.
+   */
+  public function taskOrigin(array $task): string
+  {
+    $medio = trim(strip_tags((string) ($task['medio'] ?? '')));
+    if ($medio === '') return '';
+    $key = static fn(string $text): string => mb_strtolower(trim(strtr($text, ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','Á'=>'a','É'=>'e','Í'=>'i','Ó'=>'o','Ú'=>'u','ñ'=>'n','Ñ'=>'n'])));
+    foreach ($this->options()['procedencia'] ?? [] as $choice) if ($key($choice['value']) === $key($medio) || $key($choice['label']) === $key($medio)) return $choice['value'];
+    return mb_substr($medio, 0, 120);
+  }
+
   public function validate(int $taskId, array $input): array
   {
-    $this->task($taskId);
+    $origin = $this->taskOrigin($this->task($taskId));
     $mode = $input['modo_ingreso'] ?? '';
     if (!in_array($mode, ['nuevo','adelantado'], true)) throw new \InvalidArgumentException('Elige cómo ingresar el inmueble.');
     $data = ['modo_ingreso'=>$mode];
@@ -307,6 +321,7 @@ final class CommercialPropertyEntryService
       if ($field['type'] === 'media') continue;
       // ¿Presenta aviso? no lo elige el funcionario: lo calcula el servidor (más abajo) según el aviso nuevo registrado.
       if ($name === 'presenta-aviso') { $data[$name] = ''; continue; }
+      if ($name === 'procedencia' && $origin !== '') { $data[$name] = $origin; continue; }
       $value = $input[$name] ?? (self::multiple($field) ? [] : '');
       if (self::multiple($field)) {
         if (!is_array($value) || count($value) > 100) throw new \InvalidArgumentException('Selección inválida en ' . $field['label'] . '.');
@@ -345,6 +360,7 @@ final class CommercialPropertyEntryService
         if (!ctype_digit((string) $value) || !$this->db->getVar('SELECT `_ID` FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $value])) throw new \InvalidArgumentException('Busca el propietario o regístralo.');
         continue;
       }
+      if ($name === 'procedencia' && $origin !== '') continue;
       if ($field['source'] !== '') foreach ((array) $value as $item) if (!in_array((string) $item, array_column($options[$name] ?? [], 'value'), true)) throw new \InvalidArgumentException('Selecciona una opción válida en ' . $field['label'] . '.');
       if (in_array($field['type'], ['number','calculated'], true) && (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0 || (float) $value > 1e16)) throw new \InvalidArgumentException('Escribe un número válido en ' . $field['label'] . '.');
       if ($field['type'] === 'time' && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', (string) $value)) throw new \InvalidArgumentException('Hora inválida en ' . $field['label'] . '.');

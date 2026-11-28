@@ -11,6 +11,7 @@ final class CommercialPropertyEntryView
     $task = $service->task($taskId); $definition = $service::definition(); $options = $service->options();
     // Con un código adelantado vinculado a la tarea, el formulario solo completa ese código (y propone lo que dejó el aviso nuevo).
     $draft = $service->linkedDraftCode($task); $draftDefaults = $draft > 0 ? $service->draftDefaults($draft) : [];
+    $origin = $service->taskOrigin($task); // Procedencia = medio de la tarea, no se cambia.
     // Sin inmueble vinculado, Ingresar inmueble pregunta primero: generar un código adelantado (para pegar el aviso antes) o ingresarlo completo.
     $canReserve = $draft === 0 && (int) ($task['id_inmueble'] ?? 0) <= 0 && (int) ($task['id_inmueble_data'] ?? 0) <= 0;
     $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -62,6 +63,7 @@ final class CommercialPropertyEntryView
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
                 <?php if ($name === 'presenta-aviso'): ?><p class="csg-help">Se marca solo: «Sí» cuando ya se registró el aviso nuevo de este código. Si el inmueble se registra antes de montar el aviso, queda en «No».</p><?php endif; ?>
                 <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
+                <?php elseif ($name === 'procedencia' && $origin !== ''): ?><select id="<?php echo $e($id); ?>" name="procedencia" data-locked aria-describedby="cpe-procedencia-help"><option value="<?php echo $e($origin); ?>" selected><?php echo $e(self::choiceLabel($options['procedencia'] ?? [], $origin)); ?></option></select><p class="csg-help" id="cpe-procedencia-help">Es el medio con el que se creó la tarea; no se cambia aquí.</p>
                 <?php elseif ($field['source'] !== ''): ?>
                   <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
@@ -96,6 +98,13 @@ final class CommercialPropertyEntryView
    * Copropiedad (solo si pertenece a propiedad horizontal): se busca por nombre o NIT o se registra con los datos
    * básicos de la hoja de cierre (CommercialPropertyBuildingService). Se envía como id_copropiedad.
    */
+  /** @param list<array{value:string,label:string}> $choices */
+  private static function choiceLabel(array $choices, string $value): string
+  {
+    foreach ($choices as $choice) if ($choice['value'] === $value) return $choice['label'];
+    return $value;
+  }
+
   private static function buildingPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string
   {
     $building = $service->buildings()->find($selectedId);

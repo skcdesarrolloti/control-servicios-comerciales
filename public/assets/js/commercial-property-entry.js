@@ -152,7 +152,7 @@
       container.hidden = !visible;
       var node = container.querySelector("input,select,textarea");
       // ¿Presenta aviso? lo calcula el servidor según el aviso registrado: se muestra bloqueado.
-      node.disabled = !visible || !!form._propertySaved || field.name === "presenta-aviso";
+      node.disabled = !visible || !!form._propertySaved || field.name === "presenta-aviso" || node.hasAttribute("data-locked");
       node.required = visible && field.required;
     });
     root.querySelectorAll(".cpe-section").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
@@ -215,7 +215,7 @@
     names.forEach(function (name) {
       if (name === "id_propietario" || name === "__building") return;
       var node = form.elements.namedItem(name);
-      if (!node || node instanceof RadioNodeList) return;
+      if (!node || node instanceof RadioNodeList || node.hasAttribute("data-locked")) return;
       if (node.multiple) Array.from(node.options).forEach(function (option) { option.selected = draft.values[name].indexOf(option.value) !== -1; });
       else node.value = draft.values[name];
       if (["modo_ingreso","pais","departamento","ciudad","barrio"].indexOf(name) !== -1) refresh(root);

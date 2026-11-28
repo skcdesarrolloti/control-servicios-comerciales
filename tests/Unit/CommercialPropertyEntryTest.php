@@ -78,6 +78,22 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringNotContainsString('name="precio_administracion" type="number"', $html);
   }
 
+  public function testOriginIsTheTaskMediumAndCannotBeChanged(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['medio'=>'WhatsApp'], ['_ID'=>100]);
+    $html = \SCM\Views\CommercialPropertyEntryView::render($this->service, 100);
+    self::assertMatchesRegularExpression('#name="procedencia" data-locked[^>]*><option value="Whatsapp" selected>Whatsapp</option></select>#', $html);
+    $code = $this->service->save(100, $this->input(['procedencia'=>'Club PPH']))['id_inmueble'];
+    self::assertSame('Whatsapp', $this->db->getVar('SELECT procedencia FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+  }
+
+  public function testOriginOutsideTheGlossaryIsKeptAsTheTaskMedium(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['medio'=>'Feria inmobiliaria'], ['_ID'=>100]);
+    $code = $this->service->save(100, $this->input(['procedencia'=>'Internet']))['id_inmueble'];
+    self::assertSame('Feria inmobiliaria', $this->db->getVar('SELECT procedencia FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+  }
+
   public function testVisibleLabelsAreCorrectedWithoutTouchingTheExport(): void
   {
     $fields = array_column(CommercialPropertyEntryService::definition()['fields'], null, 'name');
