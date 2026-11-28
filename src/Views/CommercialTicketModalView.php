@@ -220,7 +220,8 @@ final class CommercialTicketModalView
           <?php elseif ($canEnterProperty): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="property" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_home_work</span><span>Ingresar inmueble</span></button>
           <?php endif; ?>
-          <?php if ($policy->canAct('inmueble_multimedia') && CommercialTaskTools::allowsTask(CommercialTaskTools::MEDIA, $ticket) && ($propertyCode !== '' || (int) ($ticket['id_inmueble_data'] ?? 0) > 0)): ?>
+          <?php /* En Captación y Recaptación la multimedia va dentro de Ingresar inmueble; el botón aparte queda para Actualización. */ ?>
+          <?php if ($policy->canAct('inmueble_multimedia') && CommercialTaskTools::allowsTask(CommercialTaskTools::MEDIA, $ticket) && !CommercialTaskTools::allowsTask(CommercialTaskTools::PROPERTY, $ticket) && ($propertyCode !== '' || (int) ($ticket['id_inmueble_data'] ?? 0) > 0)): ?>
             <button type="button" class="csg-secondary" data-commercial-task-form="media" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">photo_library</span><span>Multimedia del inmueble</span></button>
           <?php endif; ?>
           <?php if ($policy->canAct('cotizacion_crear') && CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $ticket)): ?>

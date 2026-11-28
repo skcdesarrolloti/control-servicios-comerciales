@@ -119,7 +119,34 @@ final class CommercialPropertyEntryTest extends TestCase
     $result = $this->service->save(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','presenta-aviso'=>'Si']));
     self::assertSame(800, $result['id_inmueble']);
     self::assertSame($before, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_posts'));
-    self::assertSame('Si', $this->db->getVar('SELECT presenta_aviso FROM wp_jet_cct_inmuebles WHERE codigo=800'));
+    self::assertSame('No', $this->db->getVar('SELECT presenta_aviso FROM wp_jet_cct_inmuebles WHERE codigo=800'), '¿Presenta aviso? no lo elige el funcionario: sin aviso registrado es No.');
+  }
+
+  public function testCartagenaComesFirstAndOfferAndUseAreIconCards(): void
+  {
+    $this->db->insert('wp_jet_cct_departamentos', ['departamento'=>'Bolívar','pais'=>'Colombia']);
+    $this->db->insert('wp_jet_cct_ciudades', ['ciudad'=>'Cartagena','departamento'=>'Bolívar','pais'=>'Colombia']);
+    $this->db->insert('wp_jet_cct_ciudades', ['ciudad'=>'Bogotá','departamento'=>'Cundinamarca','pais'=>'Colombia']);
+    $service = new CommercialPropertyEntryService($this->db, $this->policy);
+    $options = $service->options();
+    self::assertSame('Colombia', $options['pais'][0]['value']);
+    self::assertSame('Bolívar', $options['departamento'][0]['value']);
+    self::assertSame('Cartagena', $options['ciudad'][0]['value']);
+    $html = CommercialPropertyEntryView::render($service, 100);
+    foreach (['tipo_oferta','destinacion','tipo_inmueble'] as $name) self::assertStringContainsString('data-choice-group="' . $name . '"', $html);
+    self::assertStringContainsString('fa-key', $html, 'Arriendo con su ícono.');
+    self::assertMatchesRegularExpression('/<option value="Colombia"[^>]*selected/', $html, 'Colombia ya elegida.');
+    self::assertStringContainsString('data-entry-file', $html, 'Uso del suelo como zona para el PDF.');
+  }
+
+  public function testPresentsSignOnlyWhenTheNewSignWasRegistered(): void
+  {
+    self::assertSame('No', $this->service->validate(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','presenta-aviso'=>'Si']))['presenta-aviso']);
+    self::assertSame('No', $this->service->draftDefaults(800)['presenta-aviso']);
+    $this->db->insert('wp_jet_cct_retoques', ['tipo_aviso'=>'Nuevo','id_inmueble'=>'800','pego_aviso'=>'Si']);
+    self::assertSame('Si', $this->service->validate(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','presenta-aviso'=>'No']))['presenta-aviso']);
+    self::assertSame('Si', $this->service->draftDefaults(800)['presenta-aviso']);
+    self::assertSame('No', $this->service->validate(100, $this->input(['request_id'=>str_repeat('e',32)]))['presenta-aviso'], 'Un inmueble nuevo aún no tiene aviso.');
   }
 
   public function testRetriedSubmissionDoesNotDuplicateBusinessRecords(): void
@@ -191,7 +218,7 @@ final class CommercialPropertyEntryTest extends TestCase
     $task = $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID=100');
     $buttons = fn(array $ticket): string => CommercialTicketModalView::render(['ticket'=>$ticket,'timeline'=>[]], $this->policy, []);
     $captacion = $buttons($task);
-    self::assertStringContainsString('data-commercial-task-form="media"', $captacion);
+    self::assertStringNotContainsString('data-commercial-task-form="media"', $captacion, 'En Captación la multimedia va dentro de Ingresar inmueble.');
     self::assertStringNotContainsString('data-commercial-task-form="quote"', $captacion, 'Captación no cotiza.');
 
     $rent = $buttons(['tema_ayuda'=>'Arriendo'] + $task);

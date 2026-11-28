@@ -109,7 +109,8 @@
       var visible = (!field.reserved_only || reserved) && field.when.every(function (group) { return matches(group, data); });
       container.hidden = !visible;
       var node = container.querySelector("input,select,textarea");
-      node.disabled = !visible || !!form._propertySaved;
+      // ¿Presenta aviso? lo calcula el servidor según el aviso registrado: se muestra bloqueado.
+      node.disabled = !visible || !!form._propertySaved || field.name === "presenta-aviso";
       node.required = visible && field.required;
     });
     root.querySelectorAll(".cpe-section").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
@@ -121,10 +122,85 @@
       if (media._media.max_gallery !== limit) window.commercialPropertyMedia.setLimit(media,limit);
     }
   }
+  // Autoguardado en este equipo (por tarea y código): lo escrito se recupera si se cierra la ventana o se recarga la
+  // página. Las fotos no se guardan aquí (siguen en el formulario hasta guardar el inmueble).
+  var SKIP = ["request_id", "ticket_pk", "id_ticket", "ruta", "edad_inmueble", "presenta-aviso", "codigo_adelantado"];
+  function draftKey(root) {
+    var form = root.querySelector("form"), linked = root.querySelector("[data-property-linked-code]");
+    return "scm-property-entry:" + control(form, "ticket_pk").value + ":" + (linked ? linked.value : "nuevo");
+  }
+  function snapshot(root) {
+    var form = root.querySelector("form"), data = {};
+    Array.from(form.elements).forEach(function (node) {
+      if (!node.name || node.type === "file" || node.type === "hidden" || SKIP.indexOf(node.name.replace(/\[\]$/, "")) !== -1) return;
+      data[node.name] = node.multiple ? Array.from(node.selectedOptions, function (option) { return option.value; }) : node.value;
+    });
+    var owner = control(form, "id_propietario"), picked = owner && owner.selectedOptions[0];
+    return { saved: Date.now(), values: data, owner: picked && picked.value ? { id: picked.value, label: picked.textContent } : null, owner_card: owner && owner.value ? { nombre: root.querySelector("[data-owner-name]").textContent, meta: root.querySelector("[data-owner-meta]").textContent } : null };
+  }
+  function autosave(root) {
+    window.clearTimeout(root._autosaveTimer);
+    root._autosaveTimer = window.setTimeout(function () {
+      if (root.querySelector("form")._propertySaved) return;
+      try { window.localStorage.setItem(draftKey(root), JSON.stringify(snapshot(root))); } catch (_error) { return; }
+      var status = root.querySelector("[data-property-save-status]");
+      if (status) status.textContent = "Guardado automáticamente en este equipo · " + new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+    }, 600);
+  }
+  function restore(root) {
+    var raw = null; try { raw = window.localStorage.getItem(draftKey(root)); } catch (_error) {}
+    if (!raw) return;
+    var draft; try { draft = JSON.parse(raw); } catch (_error) { return; }
+    if (!draft || !draft.values || Date.now() - draft.saved > 30 * 864e5) return;
+    var form = root.querySelector("form");
+    if (draft.owner) {
+      var owner = control(form, "id_propietario");
+      Array.from(owner.options).forEach(function (option) { if (option.value) option.remove(); });
+      owner.add(new Option(draft.owner.label, draft.owner.id, true, true));
+      var picker = root.querySelector("[data-owner-picker]");
+      if (picker && draft.owner_card) { picker.querySelector("[data-owner-name]").textContent = draft.owner_card.nombre; picker.querySelector("[data-owner-meta]").textContent = draft.owner_card.meta; ownerView(picker, "selected"); }
+    }
+    // Primero el modo y la ubicación (de ellos dependen otros campos), después el resto.
+    var names = Object.keys(draft.values).sort(function (a, b) { var first = ["modo_ingreso","pais","departamento","ciudad","barrio"]; return (first.indexOf(a) + 1 || 99) - (first.indexOf(b) + 1 || 99); });
+    names.forEach(function (name) {
+      if (name === "id_propietario") return;
+      var node = form.elements.namedItem(name);
+      if (!node || node instanceof RadioNodeList) return;
+      if (node.multiple) Array.from(node.options).forEach(function (option) { option.selected = draft.values[name].indexOf(option.value) !== -1; });
+      else node.value = draft.values[name];
+      if (["modo_ingreso","pais","departamento","ciudad","barrio"].indexOf(name) !== -1) refresh(root);
+    });
+    refresh(root);
+    var chooser = root.querySelector("[data-entry-start-choices]");
+    if (chooser) { chooser.hidden = true; root.querySelector("[data-entry-body]").hidden = false; }
+    root._dirty = true;
+    var notice = document.createElement("div");
+    notice.className = "cpe-restored"; notice.setAttribute("role", "status"); notice.setAttribute("data-entry-restored", "");
+    var text = document.createElement("span"); text.textContent = "Recuperamos lo que llevabas (" + new Date(draft.saved).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" }) + "). Las fotos hay que volver a agregarlas.";
+    var discard = document.createElement("button"); discard.type = "button"; discard.className = "csg-secondary"; discard.textContent = "Empezar de nuevo"; discard.setAttribute("data-entry-discard", "");
+    notice.append(text, discard);
+    root.querySelector(".cpe-steps").before(notice);
+  }
   window.initCommercialPropertyEntry = function (root) {
     root._definition = JSON.parse(root.dataset.propertyDefinition);
     window.initCommercialPropertyMedia(root.querySelector("[data-media-embedded]"));
     refresh(root);
+    restore(root);
+    var entryForm = root.querySelector("form");
+    ["input", "change"].forEach(function (type) {
+      entryForm.addEventListener(type, function (event) { if (!event.isTrusted || event.target.matches("[data-owner-search],[data-owner-field],[data-feature-search]")) return; root._dirty = true; autosave(root); });
+    });
+    root.addEventListener("click", function (event) {
+      if (event.target.closest("[data-choice-value]")) { root._dirty = true; autosave(root); }
+      if (event.target.closest("[data-entry-discard]")) {
+        try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
+        root._dirty = false;
+        // Vuelve a cargar el formulario vacío desde la tarea.
+        var pk = control(entryForm, "ticket_pk").value, reopen = document.createElement("button");
+        reopen.type = "button"; reopen.hidden = true; reopen.setAttribute("data-commercial-task-form", "property"); reopen.setAttribute("data-ticket-pk", pk);
+        root.append(reopen); reopen.click();
+      }
+    });
     step(root,0);
     // Código adelantado vinculado a la tarea: trae la multimedia que ya tenga, como al escribir el código.
     var linked = root.querySelector("[data-property-linked-code]");
@@ -169,6 +245,7 @@
     picker.querySelector("[data-owner-results]").replaceChildren();
     picker.querySelector("[data-owner-search]").value = "";
     ownerView(picker, "selected"); error(root, "");
+    if (root._definition) { root._dirty = true; autosave(root); }
   }
   function ownerField(picker, name) { return picker.querySelector('[data-owner-field="' + name + '"]'); }
   function ownerRefresh(picker) {
@@ -235,6 +312,14 @@
       }).catch(function (exception) { list.replaceChildren(); var item = document.createElement("li"); item.className = "csg-help"; item.textContent = exception.message; list.append(item); });
     }, 300);
   });
+  // Uso del suelo: muestra el nombre del PDF elegido.
+  document.addEventListener("change", function (event) {
+    var file = event.target.closest("[data-entry-file]");
+    if (!file) return;
+    var chosen = event.target.files && event.target.files[0];
+    file.classList.toggle("has-file", !!chosen);
+    file.querySelector("[data-entry-file-name]").textContent = chosen ? chosen.name : "Seleccionar el PDF";
+  });
   document.addEventListener("change", function (event) {
     var picker = event.target.closest("[data-owner-picker]");
     if (picker && event.target.matches("[data-owner-field]")) ownerRefresh(picker);
@@ -286,6 +371,8 @@
         payload = await response.json();
         if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo guardar el inmueble.");
         form._propertySaved = payload.data;
+        // Los datos ya quedaron en el servidor: el autoguardado de este equipo ya no hace falta.
+        try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
       }
       root.querySelector("[data-property-save-status]").textContent = "Datos guardados. Guardando fotos y video…";
       await window.commercialPropertyMedia.save(media,form._propertySaved.id_inmueble);
@@ -294,7 +381,7 @@
       var result = root.querySelector("[data-property-result]"); result.replaceChildren();
       var text = document.createElement("p"); text.textContent = "Inmueble #" + payload.data.id_inmueble + " guardado con su portada, galería y video. La tarea quedó por publicar."; result.append(text);
       var back = document.createElement("button"); back.type = "button"; back.textContent = "Volver a la tarea"; back.className = "csg-primary"; back.setAttribute("data-commercial-return-case",media._media.ticket_pk); result.append(back);
-      result.hidden = false; result.scrollIntoView({ block: "nearest" });
+      result.hidden = false; result.scrollIntoView({ block: "nearest" }); root._dirty = false;
       root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
     } catch (exception) { error(root, (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. Reintenta la multimedia sin crear otro registro. " : "") + (exception.message || "No se pudo guardar el inmueble.")); }
     finally { controls.forEach(function (node, index) { node.disabled = form._propertySaved && !media.contains(node) && node.matches("input,select,textarea") ? true : disabled[index]; }); button.textContent = form._propertySaved ? "Reintentar multimedia" : "Guardar inmueble"; form._saving = false; }

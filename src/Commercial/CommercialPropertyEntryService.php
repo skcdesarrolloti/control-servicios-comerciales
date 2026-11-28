@@ -143,6 +143,12 @@ final class CommercialPropertyEntryService
       }
       if ($field['source'] !== '') $this->catalogs[$field['name']] = array_map(static fn(array $choice): array => array_merge($choice, ['value'=>(string) $choice['value'], 'label'=>(string) $choice['label']]), $choices);
     }
+    // Casi todos los inmuebles son de Cartagena: Colombia, Bolívar y Cartagena van de primeros en su lista.
+    foreach (['pais'=>'colombia', 'departamento'=>'bolivar', 'ciudad'=>'cartagena'] as $name => $first) {
+      if (!isset($this->catalogs[$name])) continue;
+      $starts = static fn(array $choice): bool => str_starts_with(strtr(mb_strtolower(trim($choice['label'])), ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']), $first);
+      usort($this->catalogs[$name], static fn(array $a, array $b): int => (int) $starts($b) <=> (int) $starts($a));
+    }
     return $this->catalogs;
   }
 
@@ -229,6 +235,8 @@ final class CommercialPropertyEntryService
       $name = $field['name'];
       if ($name === 'id_ticket') { $data[$name] = $taskId; continue; }
       if ($field['type'] === 'media') continue;
+      // ¿Presenta aviso? no lo elige el funcionario: lo calcula el servidor (más abajo) según el aviso nuevo registrado.
+      if ($name === 'presenta-aviso') { $data[$name] = ''; continue; }
       $value = $input[$name] ?? (self::multiple($field) ? [] : '');
       if (self::multiple($field)) {
         if (!is_array($value) || count($value) > 100) throw new \InvalidArgumentException('Selección inválida en ' . $field['label'] . '.');
@@ -241,6 +249,8 @@ final class CommercialPropertyEntryService
       }
     }
     $data = self::derived($data);
+    $draftCode = $mode === 'adelantado' ? (int) filter_var($input['codigo_adelantado'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'default'=>0]]) : 0;
+    $data['presenta-aviso'] = $draftCode > 0 && $this->signInstalled($draftCode) ? 'Si' : 'No';
     foreach ($options['barrio'] ?? [] as $choice) {
       if ($choice['value'] === $data['barrio'] && ($choice['ciudad'] ?? '') === $data['ciudad'] && ($choice['pais'] ?? '') === $data['pais']) { $data['ruta'] = (string) ($choice['ruta_asignada'] ?? ''); break; }
     }
@@ -486,12 +496,24 @@ final class CommercialPropertyEntryService
     return $code;
   }
 
+  /**
+   * ¿Ya se montó el aviso de este código? Sí cuando Aviso nuevo (o un retoque) registró que se pegó: el inmueble queda
+   * con presenta_aviso = Si o hay un registro en Avisos con pego_aviso = Si. Si el inmueble se registra antes del aviso, es No.
+   */
+  public function signInstalled(int $code): bool
+  {
+    if ($code <= 0) return false;
+    if (trim((string) $this->db->getVar('SELECT presenta_aviso FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code])) === 'Si') return true;
+    try {
+      return (bool) $this->db->getVar('SELECT `_ID` FROM `' . $this->db->table('jet_cct_retoques') . '` WHERE id_inmueble=? AND pego_aviso=? LIMIT 1', [(string) $code, 'Si']);
+    } catch (\Throwable) { return false; }
+  }
+
   /** Lo que el aviso nuevo ya dejó en el código adelantado y el formulario propone al completarlo. */
   public function draftDefaults(int $code): array
   {
     $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
-    $sign = trim((string) ($row['presenta_aviso'] ?? ''));
-    return array_filter(['presenta-aviso'=>in_array($sign, ['Si','No'], true) ? $sign : '', 'punto_referencia'=>trim((string) ($row['punto_referencia'] ?? ''))], static fn(string $value): bool => $value !== '');
+    return array_filter(['presenta-aviso'=>$this->signInstalled($code) ? 'Si' : 'No', 'punto_referencia'=>trim((string) ($row['punto_referencia'] ?? ''))], static fn(string $value): bool => $value !== '');
   }
 
   /**

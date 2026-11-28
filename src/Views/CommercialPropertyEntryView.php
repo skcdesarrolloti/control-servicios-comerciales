@@ -52,11 +52,12 @@ final class CommercialPropertyEntryView
                 $name = $field['name']; $id = 'cpe-' . $name; $multiple = $service::multiple($field);
                 $feature = in_array($name, ['interiores','exteriores','alrededores','zonas_sociales'], true);
                 $choices = $options[$name] ?? [];
-                $cards = $feature || $name === 'tipo_inmueble' || ($field['source'] === 'glossary' && $field['glossary'] === 175);
+                $cards = $feature || in_array($name, ['tipo_inmueble','tipo_oferta','destinacion'], true) || ($field['source'] === 'glossary' && $field['glossary'] === 175);
                 $label = ['interiores'=>'Características internas','exteriores'=>'Características externas','alrededores'=>'Alrededores','zonas_sociales'=>'Zonas sociales'][$name] ?? ($field['label'] === $name ? ucfirst(str_replace('_', ' ', $name)) : $field['label']);
-                $default = $name === 'id_ticket' ? (string) $taskId : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : (string) ($draftDefaults[$name] ?? '')));
+                $default = $name === 'id_ticket' ? (string) $taskId : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : ($name === 'pais' && ($draftDefaults[$name] ?? '') === '' ? 'Colombia' : (string) ($draftDefaults[$name] ?? ''))));
               ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || $name === 'id_propietario' || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
+                <?php if ($name === 'presenta-aviso'): ?><p class="csg-help">Se marca solo: «Sí» cuando ya se registró el aviso nuevo de este código. Si el inmueble se registra antes de montar el aviso, queda en «No».</p><?php endif; ?>
                 <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
                 <?php elseif ($field['source'] !== ''): ?>
                   <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ''; ?>>
@@ -72,7 +73,7 @@ final class CommercialPropertyEntryView
                     </div>
                   <?php endif; ?>
                 <?php elseif ($field['type'] === 'textarea'): ?><textarea id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" rows="4" maxlength="20000"></textarea>
-                <?php elseif ($field['type'] === 'media'): ?><input id="<?php echo $e($id); ?>" name="uso_suelo" type="file" accept="application/pdf"><p class="csg-help">Opcional. PDF de hasta 6 MB.</p>
+                <?php elseif ($field['type'] === 'media'): ?><label class="cpe-file" for="<?php echo $e($id); ?>" data-entry-file><span class="material-symbols-outlined" aria-hidden="true">upload_file</span><span><strong data-entry-file-name>Seleccionar el PDF</strong><small>Opcional · PDF de hasta 6 MB · arrástralo aquí o pulsa para elegir</small></span><input id="<?php echo $e($id); ?>" name="uso_suelo" type="file" accept="application/pdf"></label>
                 <?php else: $type = in_array($field['type'], ['number','calculated'], true) ? 'number' : (in_array($field['type'], ['date','time'], true) ? $field['type'] : 'text'); ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="<?php echo $e($type); ?>" value="<?php echo $e($default); ?>"<?php echo $type === 'number' ? ' min="0" step="any"' : ''; ?><?php echo in_array($name, ['id_ticket','ruta','edad_inmueble'], true) ? ' readonly' : ''; ?>><?php endif; ?>
               </div><?php endforeach; ?></div></details>
             <?php endforeach; ?>

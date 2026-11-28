@@ -862,6 +862,20 @@
     }
   }
 
+  // Ingresar inmueble con cambios sin guardar: cerrar la ventana o volver a la tarea pide confirmación (lo escrito
+  // queda en el autoguardado de commercial-property-entry.js y se recupera al volver a abrir el formulario).
+  function leaveEntryForm(action) {
+    var entry = caseContent && caseContent.querySelector("[data-commercial-property-entry]");
+    if (!entry || !entry._dirty) { action(); return; }
+    confirmInPanel({
+      tone: "primary",
+      icon: "edit_note",
+      title: "¿Salir sin guardar el inmueble?",
+      text: "Lo que llevas queda guardado en este equipo y se recupera cuando vuelvas a abrir Ingresar inmueble en esta tarea.",
+      confirm: "Salir",
+    }).then(function (ok) { if (ok) action(); });
+  }
+
   // La hoja de cierre (commercial-mandates.js) recarga la tarea abierta al cerrar su ventana si se guardó algo.
   window.SCMCommercialReloadCase = function (ticketPk) {
     if (caseModal && caseModal.classList.contains("open")) loadCase(String(ticketPk), true);
@@ -2247,7 +2261,7 @@
         return;
       }
       if (event.target === caseModal || event.target.closest("[data-commercial-close-case]")) {
-        showCaseModal(false);
+        leaveEntryForm(function () { showCaseModal(false); });
         return;
       }
       if (handleTimelineClick(event)) return;
@@ -2257,7 +2271,7 @@
       var reserveButton = event.target.closest("[data-commercial-reserve-code]");
       if (reserveButton) { reserveAdvanceCode(reserveButton); return; }
       var returnToCase = event.target.closest("[data-commercial-return-case]");
-      if (returnToCase) { loadCase(returnToCase.getAttribute("data-commercial-return-case"), false); return; }
+      if (returnToCase) { leaveEntryForm(function () { loadCase(returnToCase.getAttribute("data-commercial-return-case"), false); }); return; }
       if (workflowButton) {
         openWorkflow(workflowButton);
         return;
@@ -2533,7 +2547,7 @@
     else if (document.getElementById("commercial-property-modal") && document.getElementById("commercial-property-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-property-modal"), false);
     else if (document.getElementById("commercial-sign-detail-modal") && document.getElementById("commercial-sign-detail-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-sign-detail-modal"), false);
     else if (document.getElementById("commercial-property-detail-modal") && document.getElementById("commercial-property-detail-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-property-detail-modal"), false);
-    else if (caseModal && caseModal.classList.contains("open")) showCaseModal(false);
+    else if (caseModal && caseModal.classList.contains("open")) leaveEntryForm(function () { showCaseModal(false); });
     else if (refreshAdvisoryModalRef() && advisoryModal.classList.contains("open")) showAdvisoryModal(false, advisoryModal, advisoryQueueActive);
     else if (permissionModal && permissionModal.classList.contains("open")) setPermissionModal(false);
     var drawer = document.getElementById("side-drawer");

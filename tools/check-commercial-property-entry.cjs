@@ -117,24 +117,22 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await root.locator('[data-property-result]').waitFor({state:'visible'});
     assert.equal(entries,1,'Reintentar multimedia debe conservar el inmueble existente.');
     await root.locator('[data-property-result] [data-commercial-return-case]').click();
-    await page.locator('[data-commercial-task-form=media]').click();
-    const standalone = page.locator('[data-commercial-property-media]');
-    await standalone.waitFor();
-    assert.equal(await standalone.evaluate(node => node._media.id_inmueble),code);
-    assert.equal(await standalone.locator('[data-media-gallery] img').count(),2);
-    await standalone.locator('[data-commercial-return-case]').click();
+    // En Captación la multimedia va dentro del formulario: la tarea no muestra el botón aparte.
+    await page.locator('[data-commercial-task-form=property]').waitFor();
+    assert.equal(await page.locator('[data-commercial-task-form=media]').count(),0);
+    // El inmueble guardado queda en borrador: el formulario vuelve a abrir con su código fijo y su multimedia.
     await page.locator('[data-commercial-task-form=property]').click();
     await root.waitFor();
-    await root.locator('[name=modo_ingreso]').selectOption('adelantado');
-    await root.locator('[name=codigo_adelantado]').fill('800');
-    await fillRequired(); await fillField('presenta-aviso','No'); await tab(4);
-    await addPhotos();
+    assert.equal(await root.locator('[data-property-linked-code]').inputValue(),String(code));
+    await page.waitForFunction(() => document.querySelector('[data-media-embedded]')?._media?.galeria.length === 2);
+    assert.equal(await root.locator('[name="presenta-aviso"]').isDisabled(),true,'¿Presenta aviso? lo calcula el servidor.');
+    await fillRequired(); await tab(4);
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:'output/property-entry-mobile.png'});
     assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1),false);
     await root.locator('[data-property-submit]').click();
     await root.locator('[data-property-result]').waitFor({state:'visible'});
-    assert.equal(await root.evaluate(node => node.querySelector('form')._propertySaved.id_inmueble),800);
+    assert.equal(await root.evaluate(node => node.querySelector('form')._propertySaved.id_inmueble),code);
     assert.deepEqual(errors,[]);
     console.log('Property entry: OK (inline media/editor, icon cards, neighborhood suggestions, search, single save, retry without duplicates, reserved code, permissions, mobile and 422 feedback).');
   } finally { await browser.close(); }
