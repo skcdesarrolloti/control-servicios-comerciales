@@ -8,21 +8,21 @@
   function value(node) { return node && node.multiple ? Array.from(node.selectedOptions, function (option) { return option.value; }) : (node ? node.value : ""); }
   // Precios con separador de miles (18.000.000) mientras se escriben; el servidor guarda solo los dígitos.
   function money(text) {
-    var parts = String(text || "").replace(/[^d,]/g, "").split(","), whole = parts[0].replace(/^0+(?=d)/, "");
-    return whole.replace(/B(?=(d{3})+(?!d))/g, ".") + (parts.length > 1 ? "," + parts.slice(1).join("").slice(0, 2) : "");
+    var parts = String(text || "").replace(/[^\d,]/g, "").split(","), whole = parts[0].replace(/^0+(?=\d)/, "");
+    return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (parts.length > 1 ? "," + parts.slice(1).join("").slice(0, 2) : "");
   }
   function formatMoney(node) {
-    var raw = String(node.value || "");
-    // Un valor sin puntos con decimales en punto (IA, borrador anterior) se lee como número.
-    if (/^d+.d{1,2}$/.test(raw)) raw = raw.replace(".", ",");
+    var raw = String(node.value || ""), focused = document.activeElement === node;
+    // Un valor puesto por la IA o un borrador anterior (1500000.5) trae el decimal con punto; al escribir, el punto es de miles.
+    if (!focused && /^\d+\.\d{1,2}$/.test(raw)) raw = raw.replace(".", ",");
     var formatted = money(raw);
     if (formatted === node.value) return;
-    var focused = document.activeElement === node, caret = focused ? node.selectionStart : 0;
-    var digitsBefore = raw.slice(0, caret).replace(/[^d,]/g, "").length;
+    var caret = focused ? node.selectionStart : 0;
+    var digitsBefore = raw.slice(0, caret).replace(/[^\d,]/g, "").length;
     node.value = formatted;
     if (!focused) return;
     var position = 0, seen = 0;
-    while (position < formatted.length && seen < digitsBefore) { if (/[d,]/.test(formatted[position])) seen++; position++; }
+    while (position < formatted.length && seen < digitsBefore) { if (/[\d,]/.test(formatted[position])) seen++; position++; }
     node.setSelectionRange(position, position);
   }
   function matches(groups, data) {
