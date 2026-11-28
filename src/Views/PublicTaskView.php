@@ -79,7 +79,7 @@ final class PublicTaskView
         $html .= '<div><dt>' . $label . '</dt><dd>' . $e($value) . '</dd></div>';
       }
     }
-    $html .= '</dl>' . self::whatsappButton($task) . '</section>';
+    $html .= '</dl></section>';
 
     // Lo más reciente queda al final del historial: con más de una entrada, un botón lleva directo allá.
     $html .= '<section class="ptk-history" aria-labelledby="ptk-history-title"><div class="ptk-history-head"><h2 id="ptk-history-title" class="ptk-title">Historial de la tarea</h2>'
@@ -140,7 +140,9 @@ final class PublicTaskView
       $contact = array_filter([$task['celular_consultor'] !== '' ? 'Celular: ' . $task['celular_consultor'] : '', $task['correo_consultor'] !== '' ? 'Correo: ' . $task['correo_consultor'] : '']);
       $html .= '<footer class="ptk-signoff"><p class="ptk-muted-xs">Su consultor/a asignado</p><p class="ptk-signoff-name">' . $e($task['consultor']) . '</p>'
         . ($contact !== [] ? '<p class="ptk-muted-xs">' . $e(implode(' · ', $contact)) . '</p>' : '')
-        . '<p class="ptk-muted-xs">SKC SuCasa Inmobiliaria</p></footer>';
+        . '<p class="ptk-muted-xs">SKC SuCasa Inmobiliaria</p>'
+        // Al final, para escribirle después de leer o responder la tarea (la respuesta suele llegar por WhatsApp).
+        . self::whatsappButton($task) . '</footer>';
     }
     return $html . '</div></article></main>'
       . '<dialog data-evidence-dialog class="ptk-preview"><div class="ptk-preview-head"><h2 data-preview-title>Adjunto</h2><button type="button" data-close-preview class="ptk-ghost">Cerrar</button></div><div data-preview-body class="ptk-preview-body"></div></dialog>'
