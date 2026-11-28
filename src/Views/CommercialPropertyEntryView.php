@@ -15,10 +15,10 @@ final class CommercialPropertyEntryView
     $canReserve = $draft === 0 && (int) ($task['id_inmueble'] ?? 0) <= 0 && (int) ($task['id_inmueble_data'] ?? 0) <= 0;
     $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $json = json_encode($definition, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
-    $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Encuentra su lugar en el mapa'],['Características','checklist','Lo que hace especial al inmueble'],['Fotos y video','photo_camera','Muéstralo desde su mejor ángulo']];
+    $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Dónde queda el inmueble'],['Características','checklist','Lo que hace especial al inmueble'],['Fotos y video','photo_camera','Las mejores fotos cuentan su historia']];
     $panels = [[],[],[],[],[]];
     foreach ($definition['fields'] as $field) {
-      $step = match ($field['section']) { 'Datos de ingreso','Describe el inmueble','Cuéntanos sobre el inmueble'=>0, 'Ubicación del inmueble'=>2, 'Algunos Detalles de tu inmueble','zonas sociales'=>3, default=>1 };
+      $step = match ($field['section']) { 'Datos de ingreso','Título y descripción','Oferta y tipo de inmueble'=>0, 'Ubicación del inmueble'=>2, 'Características del inmueble','Zonas sociales'=>3, default=>1 };
       $panels[$step][$field['section']][] = $field;
     }
     ob_start(); ?>
@@ -47,7 +47,7 @@ final class CommercialPropertyEntryView
             <?php elseif ($index === 0): ?><div class="cpe-mode csg-grid"><div><label for="cpe-mode">¿Cómo deseas ingresar el inmueble?</label><select id="cpe-mode" name="modo_ingreso"><option value="nuevo">Nuevo inmueble · generar código</option><option value="adelantado">Completar un código adelantado</option></select></div><div data-property-reserved hidden><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" min="1" step="1" inputmode="numeric"><p class="csg-help">Completa un inmueble en borrador asignado a tu usuario.</p></div></div><?php endif; ?>
             <?php if ($index === 3): ?><div class="cpe-neighborhood" role="status" data-neighborhood-status><span class="material-symbols-outlined" aria-hidden="true">location_on</span><span>Elige un barrio en Ubicación para ver las características registradas en esa zona. Marca solo las que tenga este inmueble.</span></div><?php endif; ?>
             <?php foreach ($panels[$index] as $section => $fields): ?>
-              <details class="cpe-section" open><summary><?php echo $e($section === 'zonas sociales' ? 'Zonas sociales' : $section); ?></summary><div class="csg-grid">
+              <details class="cpe-section" open><summary><?php echo $e($section); ?></summary><div class="csg-grid">
               <?php foreach ($fields as $field):
                 $name = $field['name']; $id = 'cpe-' . $name; $multiple = $service::multiple($field);
                 $feature = in_array($name, ['interiores','exteriores','alrededores','zonas_sociales'], true);

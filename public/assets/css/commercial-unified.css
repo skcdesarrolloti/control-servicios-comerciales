@@ -236,7 +236,8 @@
 .csg input:read-only, .csg select:disabled, .cpe input:read-only { background: var(--scm-line); color: var(--scm-muted); }
 .cpe .cpe-search { background: var(--scm-soft); border: 1px solid var(--scm-field-line); border-radius: 12px; }
 .csg.cpe .cpe-search input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 42px; background: transparent !important; border: 0 !important; box-shadow: none !important; }
-.cpe .cpm-intro .cpe-icon { display: none; }
+/* Dentro del formulario, la sección Fotos y video ya tiene su encabezado: no se repite el de Multimedia. */
+.cpe .cpm-intro { display: none; }
 .cpe .cpe-search:focus-within { background: #fff; outline: none; border-color: var(--scm-primary); box-shadow: 0 0 0 1px var(--scm-primary); }
 .cpe-search > .material-symbols-outlined { color: var(--scm-muted); }
 

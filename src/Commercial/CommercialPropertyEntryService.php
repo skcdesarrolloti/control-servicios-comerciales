@@ -16,10 +16,51 @@ final class CommercialPropertyEntryService
 
   public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = []) {}
 
+  /**
+   * Nombres visibles de los campos: los del export de JetFormBuilder vienen sin tildes, con "Ticket" y etiquetas
+   * repetidas ("Inicio"/"Final"). Se corrigen aquí (no en el JSON, que regenera tools/import-property-entry-form.cjs).
+   */
+  public const LABELS = [
+    'tipo_captacion'=>'Tipo de captación', 'codigo_anterior'=>'Código anterior', 'id_ticket'=>'Tarea',
+    'titulo'=>'Título', 'descripcion'=>'Descripción', 'destinacion'=>'Destinación',
+    'area_construida'=>'Área construida (m²)', 'area_terreno'=>'Área del terreno (m²)', 'tiene_deposito'=>'¿Tiene depósito?',
+    'habitaciones'=>'Habitaciones', 'banos'=>'Baños', 'parqueaderos'=>'Parqueaderos', 'piso'=>'Piso',
+    'precio_arriendo'=>'Precio de arriendo', 'precio_venta'=>'Precio de venta', 'precio_administracion'=>'Precio de administración',
+    'ano_construccion'=>'Año de construcción', 'avaluo_catastral'=>'Avalúo catastral', 'fecha_avaluo'=>'Fecha del avalúo',
+    'matricula_inmobiliaria'=>'Matrícula inmobiliaria',
+    'pais'=>'País', 'direccion_completa'=>'Dirección completa', 'direccion_fisica'=>'Dirección física', 'codigo_postal'=>'Código postal',
+    'tipo_apartamento'=>'Tipo de apartamento',
+    'horario-mudanza-inicio-1'=>'Mudanzas: inicio de la franja 1', 'horario-mudanza-final-1'=>'Mudanzas: fin de la franja 1',
+    'horario-mudanza-inicio-2_copy'=>'Mudanzas: inicio de la franja 2', 'horario-mudanza-final-2'=>'Mudanzas: fin de la franja 2',
+    'horario-mudanza-inicio-sabado'=>'Mudanzas: inicio el sábado', 'horario-mudanza-final-sabado'=>'Mudanzas: fin el sábado',
+    'horario-zonas-inicio'=>'Zonas comunes: inicio', 'horario-zonas-final'=>'Zonas comunes: fin',
+    'horario-gym-inicio'=>'Gimnasio: inicio', 'horario-gym-final'=>'Gimnasio: fin',
+    'horario-piscina-inicio'=>'Piscina: inicio', 'horario-piscina-final'=>'Piscina: fin',
+    'horario-canchas-inicio'=>'Canchas: inicio', 'horario-canchas-final'=>'Canchas: fin',
+    'ubicacion_llaves'=>'Ubicación de las llaves', 'contacto_llaves'=>'Persona que tiene las llaves', 'telefono_llaves'=>'Teléfono de esa persona',
+    'donde_llaves'=>'¿Dónde se encuentran las llaves?',
+    'datos_adicionales_per'=>'Información adicional', 'tipo_vehiculo_per'=>'Tipo de vehículo', 'tipo_embarcacion_per'=>'Tipo de embarcación',
+    'tipo_tecnologia_per'=>'Tipo de tecnología',
+  ];
+
+  /** Títulos visibles de las secciones del export (se conservan los originales en el JSON). */
+  public const SECTIONS = [
+    'Describe el inmueble'=>'Título y descripción', 'Cuéntanos sobre el inmueble'=>'Oferta y tipo de inmueble',
+    'Algunos Detalles de tu inmueble'=>'Características del inmueble', 'zonas sociales'=>'Zonas sociales',
+    'Datos de llamada'=>'Llaves del inmueble',
+  ];
+
   public static function definition(): array
   {
     static $definition;
-    return $definition ??= json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/resources/forms/property-entry.json'), true, 512, JSON_THROW_ON_ERROR);
+    if ($definition !== null) return $definition;
+    $definition = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/resources/forms/property-entry.json'), true, 512, JSON_THROW_ON_ERROR);
+    foreach ($definition['fields'] as &$field) {
+      $field['label'] = self::LABELS[$field['name']] ?? $field['label'];
+      $field['section'] = self::SECTIONS[$field['section']] ?? $field['section'];
+    }
+    unset($field);
+    return $definition;
   }
 
   /** Tarea de la herramienta: ingresar el inmueble (ingresar_inmueble) o su multimedia (inmueble_multimedia). */

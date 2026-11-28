@@ -68,6 +68,23 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame(serialize(['Si']), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='desea-aviso'", [$code]));
   }
 
+  public function testVisibleLabelsAreCorrectedWithoutTouchingTheExport(): void
+  {
+    $fields = array_column(CommercialPropertyEntryService::definition()['fields'], null, 'name');
+    foreach (array_keys(CommercialPropertyEntryService::LABELS) as $name) self::assertArrayHasKey($name, $fields, 'La etiqueta corregida debe corresponder a un campo del formulario: ' . $name);
+    self::assertSame('Tarea', $fields['id_ticket']['label']);
+    self::assertSame('Tipo de captación', $fields['tipo_captacion']['label']);
+    self::assertSame('Características del inmueble', $fields['interiores']['section']);
+    self::assertSame('Llaves del inmueble', $fields['ubicacion_llaves']['section']);
+    $hours = array_column(array_filter($fields, static fn(array $field): bool => $field['section'] === 'Horarios'), 'label');
+    self::assertSame(count($hours), count(array_unique($hours)), 'Cada horario dice a qué corresponde (no "Inicio"/"Final" repetidos).');
+
+    $html = CommercialPropertyEntryView::render($this->service, 100);
+    foreach (['>Ticket', 'Tipo de captacion', 'Algunos Detalles', 'Datos de llamada', 'Muéstralo', 'Encuentra su lugar'] as $old) self::assertStringNotContainsString($old, $html);
+    self::assertStringContainsString('Gimnasio: inicio', $html);
+    self::assertSame(1, substr_count($html, 'Las mejores fotos cuentan su historia') - substr_count($html, 'class="cpm-intro"'), 'Fotos y video tiene un solo encabezado visible.');
+  }
+
   public function testNeighborhoodSuggestionsDecodeLegacyValuesAndStayWithinCity(): void
   {
     $this->db->update('wp_jet_cct_inmuebles', ['interiores'=>serialize([json_encode(['Sala','Sala','Cocina Integral'])])], ['codigo'=>500]);
