@@ -4205,6 +4205,7 @@ final class CommercialDashboardView
     $canChangeStatus = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_cambiar_estado');
     $canSeeHistory = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_ver_historial');
     $canTransfer = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_transferir');
+    $canUnpublish = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_despublicar');
     $canHighlight = !$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar');
     $statusScopeAll = !$policy instanceof CommercialAccessPolicy || $policy->canSeeAll('inmuebles');
     $myEmployeeId = trim(Auth::employeeId());
@@ -4463,6 +4464,11 @@ final class CommercialDashboardView
             <?php if ($canTransfer && $isMine): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-transfer="<?php echo esc_attr($codigo); ?>" data-current-name="<?php echo esc_attr($funcionarioNombre); ?>" data-current-id="<?php echo esc_attr(trim((string) ($row['id_funcionario'] ?? ''))); ?>" title="Transferir inmueble" aria-label="Transferir el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">person_add</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($canUnpublish && $isMine && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" title="Despublicar inmueble" aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px]">unpublished</span>
               </button>
             <?php endif; ?>
             <?php if ($canChangeStatus && $isMine): ?>
@@ -5206,7 +5212,7 @@ final class CommercialDashboardView
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],
     'Contratos de mandato' => ['mandato_crear', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
-    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
+    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar'],
   ];

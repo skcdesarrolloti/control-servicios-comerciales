@@ -1989,6 +1989,32 @@ final class CommercialApiController
     JsonResponse::ok($res);
   }
 
+  /** Despublicar inmueble (listado de Inmuebles): opciones del formulario y despublicación. */
+  public function propertyUnpublishForm(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyUnpublishService($this->db, $this->policy, $this->settings);
+      $property = $service->property((string) ($input['codigo'] ?? ''));
+      JsonResponse::success(['codigo'=>(string) $property['codigo'], 'estado'=>(string) ($property['estado'] ?? '')] + $service->options());
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+  }
+
+  public function propertyUnpublish(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyUnpublishService($this->db, $this->policy, $this->settings);
+      $file = $_FILES['evidencia'] ?? null;
+      $store = is_array($file) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+        ? static fn(): array => StoredFileService::fromRuntime()->storeNotificationMedia($file, 'image') : null;
+      JsonResponse::success($service->unpublish((string) ($input['codigo'] ?? ''), $input, $store));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:despublicar] ' . $exception->getMessage()); JsonResponse::error('No se pudo despublicar el inmueble. Intenta de nuevo.', 500); }
+  }
+
   /**
    * Las acciones sobre un inmueble desde su tarjeta: vista Inmuebles, el permiso de la acción y, quien no ve todo el
    * inventario, solo sus inmuebles (id_funcionario = su id_empleado).

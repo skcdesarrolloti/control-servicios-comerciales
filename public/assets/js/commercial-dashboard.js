@@ -226,6 +226,67 @@
     });
   }
 
+  // Despublicar inmueble (CommercialPropertyUnpublishService): estado, motivo, información adicional y evidencia, con
+  // el diseño de los popups del panel. Los portales lo retiran solos en su próxima sincronización.
+  var UNPUBLISH_ICONS = { Arrendado: "key", Vendido: "sell", Desistido: "do_not_disturb_on", Ocupado: "person_pin_circle", Vetado: "block" };
+  function openPropertyUnpublish(button) {
+    var code = button.getAttribute("data-commercial-property-unpublish") || "";
+    if (!code || button.disabled) return;
+    button.disabled = true;
+    request("commercial_property_unpublish_form", { codigo: code }).then(function (data) {
+      var previous = document.querySelector("[data-commercial-unpublish-dialog]");
+      if (previous) previous.remove();
+      var dialog = document.createElement("div");
+      dialog.className = "fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-[#061D49]/55 backdrop-blur-sm";
+      dialog.setAttribute("data-commercial-unpublish-dialog", "");
+      dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); dialog.setAttribute("aria-labelledby", "scm-unpublish-title");
+      var states = (data.estados || []).map(function (state, index) {
+        return '<label class="cursor-pointer"><input type="radio" name="estado" value="' + escapeHtml(state) + '" class="peer sr-only"' + (index === 0 ? " required" : "") + '>' +
+          '<span class="flex flex-col items-center gap-1 px-3 py-3 rounded-2xl border border-surface-container bg-white text-xs font-semibold text-on-surface peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-checked:bg-[#fff8e1] peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary transition-colors">' +
+          '<span class="material-symbols-outlined text-[22px]">' + (UNPUBLISH_ICONS[state] || "unpublished") + "</span>" + escapeHtml(state) + "</span></label>";
+      }).join("");
+      var reasons = (data.motivos || []).map(function (item) { return '<option value="' + escapeHtml(item.value) + '">' + escapeHtml(item.label) + "</option>"; }).join("");
+      var field = "w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2.5 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none";
+      dialog.innerHTML =
+        '<form class="bg-white w-full max-w-lg rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]" data-unpublish-form>' +
+          '<header class="px-6 pt-6 pb-4 flex items-start gap-3 border-b border-surface-container">' +
+            '<span class="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined">unpublished</span></span>' +
+            '<div class="min-w-0"><h3 class="text-base font-bold text-[#061D49]" id="scm-unpublish-title">Despublicar inmueble #' + escapeHtml(code) + '</h3>' +
+            '<p class="text-xs text-secondary mt-1 leading-relaxed">Sale del sitio web y los portales lo retiran en su próxima sincronización. Se avisa al propietario y al consultor/a del inmueble.</p></div></header>' +
+          '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
+            '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Cómo queda el inmueble? *</legend><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">' + states + "</div></fieldset>" +
+            '<label class="block text-xs font-bold text-on-surface">Motivo de la despublicación *<select name="motivo" required class="mt-1.5 ' + field + '"><option value="">Selecciona el motivo</option>' + reasons + "</select></label>" +
+            '<label class="block text-xs font-bold text-on-surface">Información adicional <span class="font-normal text-secondary">(opcional)</span><textarea name="informacion" rows="3" maxlength="2000" class="mt-1.5 ' + field + '" placeholder="Evidencia o razón de la despublicación"></textarea></label>' +
+            '<label class="block text-xs font-bold text-on-surface">Evidencia <span class="font-normal text-secondary">(opcional · JPG o PNG)</span><input type="file" name="evidencia" accept="image/jpeg,image/png" class="mt-1.5 ' + field + '"></label>' +
+            '<p class="text-xs text-rose-700 font-semibold" role="alert" data-unpublish-error hidden></p>' +
+          "</div>" +
+          '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
+            '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-unpublish-cancel>Cancelar</button>' +
+            '<button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-unpublish-submit><span class="material-symbols-outlined text-[15px]">unpublished</span><span>Despublicar</span></button>' +
+          "</footer></form>";
+      document.body.appendChild(dialog);
+      var form = dialog.querySelector("[data-unpublish-form]"), error = dialog.querySelector("[data-unpublish-error]");
+      var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };
+      dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-unpublish-cancel]")) close(); });
+      dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } });
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        error.hidden = true;
+        if (!form.reportValidity()) return;
+        var submit = form.querySelector("[data-unpublish-submit]"), body = new FormData(form);
+        body.set("codigo", code);
+        submit.disabled = true;
+        request("commercial_property_unpublish", body).then(function (result) {
+          close();
+          notify("success", result.message || "Inmueble despublicado.");
+          window.setTimeout(function () { window.location.reload(); }, 900);
+        }).catch(function (err) { error.textContent = err.message || "No se pudo despublicar."; error.hidden = false; submit.disabled = false; });
+      });
+      var first = form.querySelector('input[name="estado"]'); if (first) first.focus();
+    }).catch(function (err) { notify("error", err.message || "No se pudo abrir el formulario."); })
+      .then(function () { button.disabled = false; });
+  }
+
   function escapeHtml(value) {
     return String(value || "")
       .replace(/&/g, "&amp;")
@@ -1896,6 +1957,12 @@
     if (transferBtn) {
       event.preventDefault();
       openPropertyTransferPopup(transferBtn);
+      return;
+    }
+    var unpublishBtn = event.target.closest("[data-commercial-property-unpublish]");
+    if (unpublishBtn) {
+      event.preventDefault();
+      openPropertyUnpublish(unpublishBtn);
       return;
     }
     var statusBtn = event.target.closest("[data-commercial-property-status]");

@@ -63,6 +63,12 @@ final class CommercialInternalNotifications
         'mandato_aprobado' => ['label' => 'Mandato aprobado por el propietario', 'description' => 'El propietario revisó y aprobó el contrato: ya puede enviarse a firma. Quien creó el mandato lo recibe siempre. Por WhatsApp, cada uno con su enlace al mandato.', 'channel' => 'Correo y WhatsApp'],
       ],
     ],
+    'inmuebles' => [
+      'label' => 'Inmuebles',
+      'items' => [
+        'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
+      ],
+    ],
     'promocion' => [
       'label' => 'Promoción',
       'items' => [
