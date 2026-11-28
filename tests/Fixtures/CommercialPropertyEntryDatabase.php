@@ -16,7 +16,8 @@ final class CommercialPropertyEntryDatabase
     $db = CommercialSignDatabase::create($dsn);
     $definitions = json_decode((string) file_get_contents(__DIR__ . '/property-entry-catalogs.json'), true, 512, JSON_THROW_ON_ERROR);
     $tables = [
-      'jet_cct_propietarios'=>['nombre','documento','celular','correo'],
+      'jet_cct_propietarios'=>['nombre','documento','celular','correo','id_propietario','sucursal','tipo_persona','tipo_documento','expedicion','nombre_juridico','documento_juridico','indicativo','direccion','pais','departamento','ciudad','cumpleanos','sexo'],
+      'jet_cct_paises'=>['pais','codigo'],
       'jet_cct_sucursales'=>['correo_comercial','celular_comercial'],
       'jet_cct_recaptaciones'=>['fecha','id_inmueble','id_empleado','id_ticket','empleado'],
       'jet_rel_941'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],
@@ -48,6 +49,14 @@ final class CommercialPropertyEntryDatabase
       foreach ($values as $value) if (!$db->getVar('SELECT _ID FROM `wp_jet_cct_' . $table . '` WHERE valor=?', [$value])) $db->insert('wp_jet_cct_' . $table, ['valor'=>$value,'etiqueta'=>$value]);
     }
     if (!$db->getVar('SELECT interiores FROM wp_jet_cct_inmuebles WHERE codigo=500')) $db->update('wp_jet_cct_inmuebles', ['interiores'=>serialize(['Sala','Cocina Integral']),'exteriores'=>serialize(['Jardin']),'alrededores'=>serialize([json_encode(['Parques cercanos','Cerca a colegio'])])], ['codigo'=>'500']);
+    // Glosarios y países del registro de propietario (formulario "Añadir propietario").
+    foreach ([272=>['Tipo de persona',['Natural','Juridica']],1=>['Tipo de documento',['Cédula de ciudadanía','NIT','Cédula de extranjería']],1047=>['Sexo',['Femenino','Masculino']]] as $id => [$label,$values]) {
+      if (!$db->getVar('SELECT id FROM wp_jet_post_types WHERE id=?', [$id])) $db->insert('wp_jet_post_types', ['id'=>$id,'status'=>'glossary','labels'=>serialize(['name'=>$label]),'args'=>serialize(['source'=>'manual']),'meta_fields'=>serialize(array_map(static fn(string $value): array => ['value'=>$value,'label'=>$value,'is_checked'=>false], $values))]);
+    }
+    foreach (['Colombia'=>'+57','Estados Unidos'=>'+1'] as $country => $code) {
+      if ($db->getVar('SELECT _ID FROM wp_jet_cct_paises WHERE pais=?', [$country])) $db->update('wp_jet_cct_paises', ['codigo'=>$code], ['pais'=>$country]);
+      else $db->insert('wp_jet_cct_paises', ['pais'=>$country,'codigo'=>$code]);
+    }
     if ($db->getVar('SELECT ID FROM wp_posts LIMIT 1')) return $db;
     foreach ([103=>['Apartaestudio','tipo-de-inmueble'],104=>['Apartamento','tipo-de-inmueble'],106=>['Casa','tipo-de-inmueble'],113=>['Lote','tipo-de-inmueble'],117=>['Arriendo','gestion'],118=>['Arriendo/Venta','gestion'],119=>['Venta','gestion'],121=>['Vivienda','destinacion'],122=>['Comercio','destinacion']] as $id => [$label,$taxonomy]) {
       $db->insert('wp_terms', ['term_id'=>$id,'name'=>$label]); $db->insert('wp_term_taxonomy', ['term_taxonomy_id'=>$id,'term_id'=>$id,'taxonomy'=>$taxonomy]);

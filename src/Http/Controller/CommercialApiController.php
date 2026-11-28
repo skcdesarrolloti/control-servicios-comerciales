@@ -1350,6 +1350,22 @@ final class CommercialApiController
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
   }
 
+  /** Propietario de Ingresar inmueble: buscar por nombre o documento, o registrarlo (mismo permiso y tarea del formulario). */
+  public function propertyOwnerSearch(array $input): never { $this->propertyOwnerRequest($input, false); }
+  public function propertyOwnerSave(array $input): never { $this->propertyOwnerRequest($input, true); }
+
+  private function propertyOwnerRequest(array $input, bool $save): never
+  {
+    $this->verify($input);
+    try {
+      $owners = new \SCM\Commercial\CommercialPropertyOwnerService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config));
+      $taskId = (int) ($input['ticket_pk'] ?? 0);
+      JsonResponse::success($save ? $owners->register($taskId, $input) : ['items'=>$owners->search($taskId, (string) ($input['q'] ?? ''))]);
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar el propietario. Intenta de nuevo.', 500); }
+  }
+
   public function propertyMediaForm(array $input): never { $this->propertyMediaRequest($input, 'form'); }
   public function propertyMediaDraft(array $input): never { $this->propertyMediaRequest($input, 'draft'); }
   public function propertyMediaUpload(array $input): never { $this->propertyMediaRequest($input, 'upload'); }

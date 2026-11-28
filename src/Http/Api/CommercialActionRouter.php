@@ -273,6 +273,8 @@ final class CommercialActionRouter
       'commercial_property_entry_save' => 'propertyEntrySave',
       'commercial_property_reserve_code' => 'propertyReserveCode',
       'commercial_property_neighborhood' => 'propertyNeighborhood',
+      'commercial_property_owner_search' => 'propertyOwnerSearch',
+      'commercial_property_owner_save' => 'propertyOwnerSave',
       'commercial_property_media_form' => 'propertyMediaForm',
       'commercial_property_media_draft' => 'propertyMediaDraft',
       'commercial_property_media_upload' => 'propertyMediaUpload',

@@ -50,6 +50,12 @@ final class CommercialPropertyEntryService
     'Datos de llamada'=>'Llaves del inmueble',
   ];
 
+  /** Búsqueda y registro del propietario del formulario. */
+  public function owners(): CommercialPropertyOwnerService
+  {
+    return new CommercialPropertyOwnerService($this->db, $this);
+  }
+
   public static function definition(): array
   {
     static $definition;
@@ -112,6 +118,9 @@ final class CommercialPropertyEntryService
         }
       } elseif ($field['source'] === 'terms') {
         $choices = $this->db->getResults('SELECT CAST(t.term_id AS CHAR) AS value,t.name AS label FROM `' . $this->db->table('terms') . '` t JOIN `' . $this->db->table('term_taxonomy') . '` tt ON tt.term_id=t.term_id WHERE tt.taxonomy=? ORDER BY t.name', [$field['taxonomy']]);
+      } elseif ($field['source'] === 'generate' && $field['name'] === 'id_propietario') {
+        // Propietarios: no se cargan todos (son miles); se buscan o se registran (CommercialPropertyOwnerService).
+        $choices = [];
       } elseif ($field['source'] === 'generate') {
         [$query, $valueColumn, $labelColumn] = explode('|', $field['query']);
         $definition = $definitions[(int) $query] ?? [];
@@ -241,6 +250,10 @@ final class CommercialPropertyEntryService
       $value = $data[$name] ?? '';
       if ($field['required'] && $field['type'] !== 'media' && ($value === '' || $value === [])) throw new \InvalidArgumentException('Completa ' . $field['label'] . '.');
       if ($value === '' || $value === [] || $name === 'id_ticket') continue;
+      if ($name === 'id_propietario') {
+        if (!ctype_digit((string) $value) || !$this->db->getVar('SELECT `_ID` FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $value])) throw new \InvalidArgumentException('Busca el propietario o regístralo.');
+        continue;
+      }
       if ($field['source'] !== '') foreach ((array) $value as $item) if (!in_array((string) $item, array_column($options[$name] ?? [], 'value'), true)) throw new \InvalidArgumentException('Selecciona una opción válida en ' . $field['label'] . '.');
       if (in_array($field['type'], ['number','calculated'], true) && (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0 || (float) $value > 1e16)) throw new \InvalidArgumentException('Escribe un número válido en ' . $field['label'] . '.');
       if ($field['type'] === 'time' && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', (string) $value)) throw new \InvalidArgumentException('Hora inválida en ' . $field['label'] . '.');

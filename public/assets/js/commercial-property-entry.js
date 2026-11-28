@@ -51,7 +51,9 @@
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
     var details = invalid.closest("details"); if (details) details.open = true;
-    if (invalid.classList.contains("cpe-native-choice")) {
+    if (invalid.classList.contains("cpe-owner-native")) {
+      error(root, "Busca el propietario o regístralo."); var search = root.querySelector("[data-owner-search]"); if (search && search.offsetParent) search.focus();
+    } else if (invalid.classList.contains("cpe-native-choice")) {
       var group = invalid.parentElement.querySelector("[data-choice-group]"); error(root, "Completa " + invalid.getAttribute("aria-label") + "."); group.querySelector("button").focus();
     } else { invalid.reportValidity(); invalid.focus(); }
     return true;
@@ -141,6 +143,103 @@
     var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // Propietario: buscar por nombre o documento o registrarlo (CommercialPropertyOwnerService), como en el mandato.
+  function post(action, values) {
+    var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name, values[name]); });
+    data.set("action", action); data.set("nonce", runtime.nonce || "");
+    return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" }).then(function (response) {
+      return response.json().then(function (payload) {
+        if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo completar la acción.");
+        return payload.data;
+      });
+    });
+  }
+  function ownerView(picker, mode) {
+    picker.querySelector("[data-owner-selected]").hidden = mode !== "selected";
+    picker.querySelector("[data-owner-finder]").hidden = mode !== "finder";
+    picker.querySelector("[data-owner-form]").hidden = mode !== "form";
+  }
+  function pickOwner(picker, owner) {
+    var root = picker.closest("[data-commercial-property-entry]"), select = control(root.querySelector("form"), "id_propietario");
+    Array.from(select.options).forEach(function (option) { if (option.value) option.remove(); });
+    select.add(new Option(owner.label, owner.id, true, true));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    picker.querySelector("[data-owner-name]").textContent = owner.nombre;
+    picker.querySelector("[data-owner-meta]").textContent = [owner.documento, owner.celular, owner.correo].filter(Boolean).join(" · ");
+    picker.querySelector("[data-owner-results]").replaceChildren();
+    picker.querySelector("[data-owner-search]").value = "";
+    ownerView(picker, "selected"); error(root, "");
+  }
+  function ownerField(picker, name) { return picker.querySelector('[data-owner-field="' + name + '"]'); }
+  function ownerRefresh(picker) {
+    var juridica = /^jur[ií]dica$/i.test(ownerField(picker, "tipo_persona").value);
+    picker.querySelector("[data-owner-legal]").hidden = !juridica;
+    var state = ownerField(picker, "departamento").value, city = ownerField(picker, "ciudad");
+    Array.from(city.options).forEach(function (option) { if (option.value) option.hidden = !!state && option.dataset.departamento !== state; });
+    if (city.selectedOptions[0] && city.selectedOptions[0].hidden) city.value = "";
+  }
+  async function saveOwner(picker) {
+    var box = picker.querySelector("[data-owner-error]"), button = picker.querySelector("[data-owner-save]"), values = { ticket_pk: picker.dataset.ticketPk };
+    box.hidden = true;
+    var missing = Array.from(picker.querySelectorAll("[data-owner-required]")).find(function (node) { return !node.closest("[hidden]") && !node.value.trim(); });
+    if (missing) { box.textContent = "Completa " + missing.closest("div").querySelector("label").textContent.replace(" *", "") + "."; box.hidden = false; missing.focus(); return; }
+    var email = ownerField(picker, "correo"); if (!email.checkValidity()) { box.textContent = "Escribe un correo válido."; box.hidden = false; email.focus(); return; }
+    picker.querySelectorAll("[data-owner-field]").forEach(function (node) { if (!node.closest("[hidden]")) values[node.dataset.ownerField] = node.value.trim(); });
+    button.disabled = true;
+    try {
+      var data = await post("commercial_property_owner_save", values);
+      pickOwner(picker, data.owner); picker.querySelector("[data-owner-change]").focus();
+      picker.querySelectorAll("[data-owner-field]").forEach(function (node) { node.value = ""; });
+      var status = picker.closest("[data-commercial-property-entry]").querySelector("[data-property-save-status]"); if (status) status.textContent = data.message || "";
+    } catch (exception) { box.textContent = exception.message; box.hidden = false; }
+    finally { button.disabled = false; }
+  }
+  document.addEventListener("click", function (event) {
+    var picker = event.target.closest("[data-owner-picker]");
+    if (!picker) return;
+    if (event.target.closest("[data-owner-change]")) { ownerView(picker, "finder"); picker.querySelector("[data-owner-search]").focus(); return; }
+    if (event.target.closest("[data-owner-cancel]")) { ownerView(picker, control(picker.closest("form"), "id_propietario").value ? "selected" : "finder"); return; }
+    if (event.target.closest("[data-owner-save]")) { saveOwner(picker); return; }
+    if (event.target.closest("[data-owner-new]")) {
+      // Lo que se buscó llena el nombre o el documento del registro.
+      var text = picker.querySelector("[data-owner-search]").value.trim();
+      if (text) ownerField(picker, /\d{4,}/.test(text) ? "documento" : "nombre").value = text;
+      ownerView(picker, "form"); ownerRefresh(picker); ownerField(picker, "tipo_persona").focus(); return;
+    }
+    var result = event.target.closest("[data-owner-result]");
+    if (result) pickOwner(picker, result._owner);
+  });
+  // Enter dentro del propietario no envía el formulario del inmueble: en el registro guarda el propietario.
+  document.addEventListener("keydown", function (event) {
+    var picker = event.key === "Enter" && event.target.closest("[data-owner-picker]");
+    if (!picker || event.target.matches("button")) return;
+    event.preventDefault();
+    if (event.target.matches("[data-owner-field]")) saveOwner(picker);
+  });
+  document.addEventListener("input", function (event) {
+    if (!event.target.matches("[data-owner-search]")) return;
+    var picker = event.target.closest("[data-owner-picker]"), list = picker.querySelector("[data-owner-results]"), query = event.target.value.trim();
+    window.clearTimeout(picker._timer);
+    if (query.length < 3) { list.replaceChildren(); return; }
+    picker._timer = window.setTimeout(function () {
+      post("commercial_property_owner_search", { ticket_pk: picker.dataset.ticketPk, q: query }).then(function (data) {
+        if (event.target.value.trim() !== query) return;
+        list.replaceChildren();
+        (data.items || []).forEach(function (owner) {
+          var item = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span");
+          button.type = "button"; button.className = "cpe-owner-result"; button.setAttribute("data-owner-result", ""); button._owner = owner;
+          name.textContent = owner.nombre; meta.textContent = [owner.documento, owner.celular].filter(Boolean).join(" · ");
+          button.append(name, meta); item.append(button); list.append(item);
+        });
+        if (!list.children.length) { var empty = document.createElement("li"); empty.className = "csg-help"; empty.textContent = "No hay propietarios con ese nombre o documento. Regístralo con el botón de abajo."; list.append(empty); }
+      }).catch(function (exception) { list.replaceChildren(); var item = document.createElement("li"); item.className = "csg-help"; item.textContent = exception.message; list.append(item); });
+    }, 300);
+  });
+  document.addEventListener("change", function (event) {
+    var picker = event.target.closest("[data-owner-picker]");
+    if (picker && event.target.matches("[data-owner-field]")) ownerRefresh(picker);
+  });
+
   // Ingresar desde cero: deja la pregunta inicial y muestra el formulario.
   document.addEventListener("click", function (event) {
     var start = event.target.closest("[data-entry-start]");

@@ -55,9 +55,10 @@ final class CommercialPropertyEntryView
                 $cards = $feature || $name === 'tipo_inmueble' || ($field['source'] === 'glossary' && $field['glossary'] === 175);
                 $label = ['interiores'=>'Características internas','exteriores'=>'Características externas','alrededores'=>'Alrededores','zonas_sociales'=>'Zonas sociales'][$name] ?? ($field['label'] === $name ? ucfirst(str_replace('_', ' ', $name)) : $field['label']);
                 $default = $name === 'id_ticket' ? (string) $taskId : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : (string) ($draftDefaults[$name] ?? '')));
-              ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
+              ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || $name === 'id_propietario' || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
-                <?php if ($field['source'] !== ''): ?>
+                <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
+                <?php elseif ($field['source'] !== ''): ?>
                   <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ''; ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
                     <?php foreach ($choices as $choice): ?><option value="<?php echo $e($choice['value']); ?>"<?php echo $choice['value'] === $default ? ' selected' : ''; ?><?php foreach (['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal'] as $extra) if (isset($choice[$extra])) echo ' data-' . $extra . '="' . $e($choice[$extra]) . '"'; ?>><?php echo $e($choice['label'] . ($name === 'id_propietario' ? ' · #' . $choice['value'] : '')); ?></option><?php endforeach; ?>
@@ -82,6 +83,61 @@ final class CommercialPropertyEntryView
         <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
       </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
+    <?php return (string) ob_get_clean();
+  }
+
+  /**
+   * Propietario: se busca por nombre o documento (como en el mandato) o se registra con los campos del formulario
+   * "Añadir propietario". El select oculto conserva el valor para la validación del formulario.
+   */
+  private static function ownerPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string
+  {
+    $owners = $service->owners(); $owner = $owners->find($selectedId); $options = $owners->options();
+    $select = static function (string $name, string $label, array $items, string $placeholder = 'Selecciona una opción') use ($e): string {
+      $html = '<div><label for="cpe-owner-' . $name . '">' . $e($label) . ' *</label><select id="cpe-owner-' . $name . '" data-owner-field="' . $name . '" data-owner-required><option value="">' . $e($placeholder) . '</option>';
+      foreach ($items as $item) {
+        $html .= '<option value="' . $e($item['value']) . '"';
+        foreach (['pais','departamento'] as $extra) if (isset($item[$extra])) $html .= ' data-' . $extra . '="' . $e($item[$extra]) . '"';
+        $html .= '>' . $e($item['label']) . '</option>';
+      }
+      return $html . '</select></div>';
+    };
+    $input = static fn(string $name, string $label, string $type = 'text', bool $required = true, string $extra = ''): string => '<div><label for="cpe-owner-' . $name . '">' . $e($label) . ($required ? ' *' : '') . '</label><input id="cpe-owner-' . $name . '" type="' . $type . '" data-owner-field="' . $name . '"' . ($required ? ' data-owner-required' : '') . $extra . '></div>';
+    ob_start(); ?>
+    <select id="cpe-id_propietario" name="id_propietario" class="cpe-native-choice cpe-owner-native" tabindex="-1" aria-label="Propietario"><option value="">Sin propietario</option><?php if ($owner): ?><option value="<?php echo $e($owner['id']); ?>" selected><?php echo $e($owner['label']); ?></option><?php endif; ?></select>
+    <div class="cpe-owner" data-owner-picker data-ticket-pk="<?php echo $e($taskId); ?>">
+      <div class="cpe-owner-selected" data-owner-selected<?php echo $owner ? '' : ' hidden'; ?>>
+        <span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">person</span></span>
+        <div><strong data-owner-name><?php echo $e($owner['nombre'] ?? ''); ?></strong><span data-owner-meta><?php echo $e($owner ? implode(' · ', array_filter([$owner['documento'], $owner['celular'], $owner['correo']])) : ''); ?></span></div>
+        <button type="button" class="csg-secondary" data-owner-change><span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>Cambiar</button>
+      </div>
+      <div class="cpe-owner-finder" data-owner-finder<?php echo $owner ? ' hidden' : ''; ?>>
+        <label class="cpe-search"><span class="material-symbols-outlined" aria-hidden="true">person_search</span><input type="search" placeholder="Busca por nombre o documento (mínimo 3 caracteres)" aria-label="Buscar propietario" autocomplete="off" data-owner-search></label>
+        <ul class="cpe-owner-results" data-owner-results aria-live="polite"></ul>
+        <button type="button" class="csg-secondary" data-owner-new><span class="material-symbols-outlined" aria-hidden="true">person_add</span>Registrar propietario nuevo</button>
+      </div>
+      <div class="cpe-owner-new" data-owner-form hidden>
+        <div class="cpe-owner-new-head"><span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">person_add</span></span><div><strong>Nuevo propietario</strong><span>Queda registrado en Propietarios y seleccionado para este inmueble.</span></div></div>
+        <div class="csg-grid">
+          <?php echo $select('tipo_persona', 'Tipo de persona', $options['tipo_persona']); ?>
+          <?php echo $input('nombre', 'Nombre completo'); ?>
+          <?php echo $select('tipo_documento', 'Tipo de documento', $options['tipo_documento']); ?>
+          <div><label for="cpe-owner-documento">Documento *</label><input id="cpe-owner-documento" type="text" inputmode="numeric" data-owner-field="documento" data-owner-required><p class="csg-help">Sin puntos ni espacios.</p></div>
+          <?php echo $input('expedicion', 'Lugar de expedición'); ?>
+          <?php echo $select('sexo', 'Sexo', $options['sexo']); ?>
+          <div class="csg-full" data-owner-legal hidden><div class="csg-grid"><?php echo $input('representante_legal', 'Representante legal'); ?><?php echo $input('documento_legal', 'Documento del representante legal'); ?></div></div>
+          <?php echo $select('indicativo', 'País', $options['indicativo']); ?>
+          <?php echo $input('celular', 'Celular', 'tel', true, ' inputmode="numeric"'); ?>
+          <?php echo $input('correo', 'Correo', 'email'); ?>
+          <?php echo $input('direccion', 'Dirección'); ?>
+          <?php echo $select('departamento', 'Departamento', $options['departamento'], 'Si no es de Colombia, elige OTRO'); ?>
+          <?php echo $select('ciudad', 'Ciudad', $options['ciudad'], 'Si no es de Colombia, elige OTRO'); ?>
+          <?php echo $input('cumpleanos', 'Cumpleaños', 'date', false, ' max="' . date('Y-m-d') . '"'); ?>
+        </div>
+        <p class="csg-error" role="alert" data-owner-error hidden></p>
+        <div class="cpe-owner-actions"><button type="button" class="csg-secondary" data-owner-cancel>Cancelar</button><button type="button" class="csg-primary" data-owner-save><span class="material-symbols-outlined" aria-hidden="true">check</span>Guardar propietario</button></div>
+      </div>
+    </div>
     <?php return (string) ob_get_clean();
   }
 }
