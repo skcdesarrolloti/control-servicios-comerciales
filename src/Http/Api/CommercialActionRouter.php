@@ -275,6 +275,7 @@ final class CommercialActionRouter
       'commercial_property_neighborhood' => 'propertyNeighborhood',
       'commercial_property_owner_search' => 'propertyOwnerSearch',
       'commercial_property_owner_save' => 'propertyOwnerSave',
+      'commercial_property_neighborhood_save' => 'propertyNeighborhoodSave',
       'commercial_property_media_form' => 'propertyMediaForm',
       'commercial_property_media_draft' => 'propertyMediaDraft',
       'commercial_property_media_upload' => 'propertyMediaUpload',

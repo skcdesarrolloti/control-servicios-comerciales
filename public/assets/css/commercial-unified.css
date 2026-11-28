@@ -345,3 +345,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px;
   background: #fff8e1; border: 1px solid rgba(248, 207, 74, .55); border-radius: 16px; font-size: 13px; color: var(--scm-ink);
 }
+
+/* Barrio: buscar o registrar (CommercialPropertyEntryView::neighborhoodPicker). */
+.cpe-coords { display: flex; gap: 10px; flex-wrap: wrap; }
+.cpe-coords input { flex: 1 1 260px; }

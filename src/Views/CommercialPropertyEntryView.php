@@ -55,15 +55,16 @@ final class CommercialPropertyEntryView
                 $cards = $feature || in_array($name, ['tipo_inmueble','tipo_oferta','destinacion'], true) || ($field['source'] === 'glossary' && $field['glossary'] === 175);
                 $label = ['interiores'=>'Características internas','exteriores'=>'Características externas','alrededores'=>'Alrededores','zonas_sociales'=>'Zonas sociales'][$name] ?? ($field['label'] === $name ? ucfirst(str_replace('_', ' ', $name)) : $field['label']);
                 $default = $name === 'id_ticket' ? (string) $taskId : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : ($name === 'pais' && ($draftDefaults[$name] ?? '') === '' ? 'Colombia' : (string) ($draftDefaults[$name] ?? ''))));
-              ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || $name === 'id_propietario' || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
+              ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || in_array($name, ['id_propietario','barrio'], true) || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
                 <?php if ($name === 'presenta-aviso'): ?><p class="csg-help">Se marca solo: «Sí» cuando ya se registró el aviso nuevo de este código. Si el inmueble se registra antes de montar el aviso, queda en «No».</p><?php endif; ?>
                 <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
                 <?php elseif ($field['source'] !== ''): ?>
-                  <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ''; ?>>
+                  <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
                     <?php foreach ($choices as $choice): ?><option value="<?php echo $e($choice['value']); ?>"<?php echo $choice['value'] === $default ? ' selected' : ''; ?><?php foreach (['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal'] as $extra) if (isset($choice[$extra])) echo ' data-' . $extra . '="' . $e($choice[$extra]) . '"'; ?>><?php echo $e($choice['label'] . ($name === 'id_propietario' ? ' · #' . $choice['value'] : '')); ?></option><?php endforeach; ?>
                   </select>
+                  <?php if ($name === 'barrio') echo self::neighborhoodPicker($taskId, $e); ?>
                   <?php if ($cards): ?>
                     <div class="cpe-choice-group" data-choice-group="<?php echo $e($name); ?>">
                       <?php if ($feature): ?><div class="cpe-feature-tools"><label class="cpe-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" placeholder="Buscar una característica…" aria-label="<?php echo $e('Buscar en ' . $label); ?>" data-feature-search></label><button type="button" class="csg-secondary" data-apply-suggestions hidden>Marcar sugeridas</button></div><?php endif; ?>
@@ -84,6 +85,39 @@ final class CommercialPropertyEntryView
         <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
       </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
+    <?php return (string) ob_get_clean();
+  }
+
+  /**
+   * Barrio: se busca entre los de la ciudad elegida (el select oculto conserva el valor y sus datos: ruta, coordenadas y
+   * código postal) o se registra si no existe (CommercialPropertyNeighborhoodService, sin duplicar).
+   */
+  private static function neighborhoodPicker(int $taskId, \Closure $e): string
+  {
+    ob_start(); ?>
+    <div class="cpe-owner cpe-place" data-barrio-picker data-ticket-pk="<?php echo $e($taskId); ?>">
+      <div class="cpe-owner-selected" data-barrio-selected hidden>
+        <span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">location_city</span></span>
+        <div><strong data-barrio-name></strong><span data-barrio-meta></span></div>
+        <button type="button" class="csg-secondary" data-barrio-change><span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>Cambiar</button>
+      </div>
+      <div class="cpe-owner-finder" data-barrio-finder>
+        <label class="cpe-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" placeholder="Busca el barrio en la ciudad elegida" aria-label="Buscar barrio" autocomplete="off" data-barrio-search></label>
+        <ul class="cpe-owner-results" data-barrio-results aria-live="polite"></ul>
+        <button type="button" class="csg-secondary" data-barrio-new><span class="material-symbols-outlined" aria-hidden="true">add_location_alt</span>Registrar barrio nuevo</button>
+      </div>
+      <div class="cpe-owner-new" data-barrio-form hidden>
+        <div class="cpe-owner-new-head"><span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">add_location_alt</span></span><div><strong>Nuevo barrio</strong><span data-barrio-city-note>Queda en el catálogo de barrios de la ciudad elegida y seleccionado para este inmueble.</span></div></div>
+        <div class="csg-grid">
+          <div><label for="cpe-barrio-nombre">Nombre del barrio *</label><input id="cpe-barrio-nombre" type="text" maxlength="80" data-barrio-field="barrio"></div>
+          <div><label for="cpe-barrio-ruta">Ruta *</label><select id="cpe-barrio-ruta" data-barrio-field="ruta_asignada"><option value="">Selecciona la ruta</option></select><p class="csg-help">Las rutas de los barrios de esta ciudad.</p></div>
+          <div class="csg-full"><label for="cpe-barrio-coordenadas">Ubicación del barrio *</label><div class="cpe-coords"><input id="cpe-barrio-coordenadas" type="text" placeholder="Pega el enlace de Google Maps o escribe latitud, longitud" data-barrio-coords><button type="button" class="csg-secondary" data-barrio-locate><span class="material-symbols-outlined" aria-hidden="true">my_location</span>Usar mi ubicación</button></div><p class="csg-help" data-barrio-coords-help>Ejemplo: 10.4236, -75.5478</p></div>
+          <div><label for="cpe-barrio-postal">Código postal</label><input id="cpe-barrio-postal" type="text" inputmode="numeric" maxlength="10" data-barrio-field="codigo_postal"></div>
+        </div>
+        <p class="csg-error" role="alert" data-barrio-error hidden></p>
+        <div class="cpe-owner-actions"><button type="button" class="csg-secondary" data-barrio-cancel>Cancelar</button><button type="button" class="csg-primary" data-barrio-save><span class="material-symbols-outlined" aria-hidden="true">check</span>Guardar barrio</button></div>
+      </div>
+    </div>
     <?php return (string) ob_get_clean();
   }
 

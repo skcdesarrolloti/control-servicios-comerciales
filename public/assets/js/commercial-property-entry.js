@@ -51,7 +51,9 @@
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
     var details = invalid.closest("details"); if (details) details.open = true;
-    if (invalid.classList.contains("cpe-owner-native")) {
+    if (invalid.classList.contains("cpe-barrio-native")) {
+      error(root, "Busca el barrio o regístralo."); var place = root.querySelector("[data-barrio-search]"); if (place && place.offsetParent) place.focus();
+    } else if (invalid.classList.contains("cpe-owner-native")) {
       error(root, "Busca el propietario o regístralo."); var search = root.querySelector("[data-owner-search]"); if (search && search.offsetParent) search.focus();
     } else if (invalid.classList.contains("cpe-native-choice")) {
       var group = invalid.parentElement.querySelector("[data-choice-group]"); error(root, "Completa " + invalid.getAttribute("aria-label") + "."); group.querySelector("button").focus();
@@ -98,6 +100,14 @@
     });
     var neighborhood = control(form, "barrio").selectedOptions[0];
     control(form, "ruta").value = neighborhood ? neighborhood.dataset.ruta_asignada || "" : "";
+    // Al cambiar de barrio, sus coordenadas y código postal llenan los del inmueble (se pueden ajustar después).
+    var picked = neighborhood && neighborhood.value ? neighborhood.value + "|" + (neighborhood.dataset.ciudad || "") : "";
+    if (root._barrioValue === undefined) root._barrioValue = picked; // el barrio con el que abre no cambia lo guardado
+    if (picked !== root._barrioValue) {
+      if (neighborhood && neighborhood.value) ["latitud", "longitud", "codigo_postal"].forEach(function (name) { var node = control(form, name); if (node && neighborhood.dataset[name]) node.value = neighborhood.dataset[name]; });
+      root._barrioValue = picked;
+    }
+    barrioSync(root);
     var data = collect(form, definition);
     control(form, "edad_inmueble").value = data.edad_inmueble;
     var reserved = data.modo_ingreso === "adelantado";
@@ -219,6 +229,130 @@
     var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // Barrio: buscar entre los de la ciudad elegida o registrarlo (CommercialPropertyNeighborhoodService, sin duplicar).
+  function plain(text) { return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
+  function barrioView(picker, mode) {
+    picker._mode = mode;
+    picker.querySelector("[data-barrio-selected]").hidden = mode !== "selected";
+    picker.querySelector("[data-barrio-finder]").hidden = mode !== "finder";
+    picker.querySelector("[data-barrio-form]").hidden = mode !== "form";
+  }
+  function barrioSync(root) {
+    var picker = root.querySelector("[data-barrio-picker]");
+    if (!picker) return;
+    var form = root.querySelector("form"), option = control(form, "barrio").selectedOptions[0], city = value(control(form, "ciudad"));
+    var search = picker.querySelector("[data-barrio-search]");
+    search.disabled = !city; search.placeholder = city ? "Busca el barrio en " + city : "Elige primero la ciudad";
+    picker.querySelector("[data-barrio-new]").disabled = !city;
+    if (option && option.value) {
+      picker.querySelector("[data-barrio-name]").textContent = option.textContent;
+      picker.querySelector("[data-barrio-meta]").textContent = [option.dataset.ciudad, option.dataset.ruta_asignada ? "Ruta " + option.dataset.ruta_asignada : "", option.dataset.codigo_postal ? "Código postal " + option.dataset.codigo_postal : ""].filter(Boolean).join(" · ");
+      // Si la persona abrió el buscador o el registro, se respeta (recalcular el formulario no lo cierra).
+      if (!picker._mode || picker._mode === "selected") barrioView(picker, "selected");
+    } else if (picker._mode !== "form") barrioView(picker, "finder");
+  }
+  function cityOptions(root) {
+    return Array.from(control(root.querySelector("form"), "barrio").options).filter(function (option) { return option.value && !option.hidden; });
+  }
+  function parseCoords(text) {
+    var match = /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(text) || /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(text) || /[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(text) || /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+    if (!match) return null;
+    var lat = Number(match[1]), lng = Number(match[2]);
+    return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) ? { lat: lat, lng: lng } : null;
+  }
+  function coordsHelp(picker) {
+    var coords = parseCoords(picker.querySelector("[data-barrio-coords]").value), help = picker.querySelector("[data-barrio-coords-help]");
+    help.textContent = coords ? "Latitud " + coords.lat.toFixed(6) + " · Longitud " + coords.lng.toFixed(6) : "Ejemplo: 10.4236, -75.5478";
+    return coords;
+  }
+  async function saveBarrio(picker) {
+    var root = picker.closest("[data-commercial-property-entry]"), form = root.querySelector("form"), box = picker.querySelector("[data-barrio-error]"), button = picker.querySelector("[data-barrio-save]");
+    box.hidden = true;
+    var name = picker.querySelector('[data-barrio-field="barrio"]'), route = picker.querySelector('[data-barrio-field="ruta_asignada"]'), coords = coordsHelp(picker);
+    var problem = name.value.trim().length < 3 ? [name, "Escribe el nombre del barrio."] : (!route.value ? [route, "Elige la ruta del barrio."] : (!coords ? [picker.querySelector("[data-barrio-coords]"), "Pega el enlace de Google Maps, escribe latitud y longitud o usa tu ubicación."] : null));
+    if (problem) { box.textContent = problem[1]; box.hidden = false; problem[0].focus(); return; }
+    button.disabled = true;
+    try {
+      var data = await post("commercial_property_neighborhood_save", { ticket_pk: picker.dataset.ticketPk, pais: value(control(form, "pais")), departamento: value(control(form, "departamento")), ciudad: value(control(form, "ciudad")), barrio: name.value.trim(), ruta_asignada: route.value, latitud: coords.lat, longitud: coords.lng, codigo_postal: picker.querySelector('[data-barrio-field="codigo_postal"]').value.trim() });
+      var select = control(form, "barrio"), saved = data.neighborhood, option = Array.from(select.options).find(function (item) { return item.value === saved.value && item.dataset.ciudad === saved.ciudad; });
+      if (!option) {
+        option = new Option(saved.label, saved.value);
+        ["pais", "departamento", "ciudad", "ruta_asignada", "latitud", "longitud", "codigo_postal"].forEach(function (key) { option.dataset[key] = saved[key] || ""; });
+        select.add(option);
+      }
+      select.value = saved.value;
+      picker.querySelectorAll("[data-barrio-field],[data-barrio-coords]").forEach(function (node) { node.value = ""; });
+      barrioView(picker, "selected");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      root._dirty = true; autosave(root);
+      root.querySelector("[data-property-save-status]").textContent = data.message || "";
+      picker.querySelector("[data-barrio-change]").focus();
+    } catch (exception) { box.textContent = exception.message; box.hidden = false; }
+    finally { button.disabled = false; }
+  }
+  document.addEventListener("click", function (event) {
+    var picker = event.target.closest("[data-barrio-picker]");
+    if (!picker) return;
+    var root = picker.closest("[data-commercial-property-entry]");
+    if (event.target.closest("[data-barrio-change]")) { barrioView(picker, "finder"); picker.querySelector("[data-barrio-search]").focus(); return; }
+    if (event.target.closest("[data-barrio-cancel]")) { barrioView(picker, value(control(root.querySelector("form"), "barrio")) ? "selected" : "finder"); return; }
+    if (event.target.closest("[data-barrio-save]")) { saveBarrio(picker); return; }
+    if (event.target.closest("[data-barrio-locate]")) {
+      var help = picker.querySelector("[data-barrio-coords-help]");
+      if (!navigator.geolocation) { help.textContent = "Este equipo no permite tomar la ubicación: pega el enlace de Google Maps."; return; }
+      help.textContent = "Tomando tu ubicación…";
+      navigator.geolocation.getCurrentPosition(function (position) { picker.querySelector("[data-barrio-coords]").value = position.coords.latitude.toFixed(7) + ", " + position.coords.longitude.toFixed(7); coordsHelp(picker); },
+        function () { help.textContent = "No se pudo tomar la ubicación. Permite el acceso o pega el enlace de Google Maps."; }, { enableHighAccuracy: true, timeout: 15000 });
+      return;
+    }
+    if (event.target.closest("[data-barrio-new]")) {
+      var options = cityOptions(root), routes = [];
+      (options.length ? options : Array.from(control(root.querySelector("form"), "barrio").options)).forEach(function (option) { var route = option.dataset.ruta_asignada; if (route && routes.indexOf(route) === -1) routes.push(route); });
+      routes.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+      var routeSelect = picker.querySelector('[data-barrio-field="ruta_asignada"]');
+      routeSelect.replaceChildren(new Option("Selecciona la ruta", ""));
+      routes.forEach(function (route) { routeSelect.add(new Option(route, route)); });
+      picker.querySelector('[data-barrio-field="barrio"]').value = picker.querySelector("[data-barrio-search]").value.trim();
+      picker.querySelector("[data-barrio-city-note]").textContent = "Queda en el catálogo de barrios de " + value(control(root.querySelector("form"), "ciudad")) + " y seleccionado para este inmueble.";
+      barrioView(picker, "form"); picker.querySelector('[data-barrio-field="barrio"]').focus();
+      return;
+    }
+    var result = event.target.closest("[data-barrio-result]");
+    if (result) {
+      var select = control(root.querySelector("form"), "barrio");
+      select.value = result.dataset.barrioResult;
+      picker.querySelector("[data-barrio-results]").replaceChildren(); picker.querySelector("[data-barrio-search]").value = "";
+      barrioView(picker, "selected");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      root._dirty = true; autosave(root);
+    }
+  });
+  document.addEventListener("input", function (event) {
+    var picker = event.target.closest("[data-barrio-picker]");
+    if (!picker) return;
+    if (event.target.matches("[data-barrio-coords]")) { coordsHelp(picker); return; }
+    if (!event.target.matches("[data-barrio-search]")) return;
+    var root = picker.closest("[data-commercial-property-entry]"), list = picker.querySelector("[data-barrio-results]"), needle = plain(event.target.value);
+    list.replaceChildren();
+    if (needle.length < 2) return;
+    var found = cityOptions(root).filter(function (option) { return plain(option.textContent).indexOf(needle) !== -1; });
+    found.sort(function (a, b) { return (plain(a.textContent).indexOf(needle) === 0 ? 0 : 1) - (plain(b.textContent).indexOf(needle) === 0 ? 0 : 1) || a.textContent.localeCompare(b.textContent, "es"); });
+    found.slice(0, 20).forEach(function (option) {
+      var item = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span");
+      button.type = "button"; button.className = "cpe-owner-result"; button.setAttribute("data-barrio-result", option.value);
+      name.textContent = option.textContent; meta.textContent = option.dataset.ruta_asignada ? "Ruta " + option.dataset.ruta_asignada : "";
+      button.append(name, meta); item.append(button); list.append(item);
+    });
+    if (!found.length) { var empty = document.createElement("li"); empty.className = "csg-help"; empty.textContent = "No hay un barrio con ese nombre en esta ciudad. Regístralo con el botón de abajo."; list.append(empty); }
+  });
+  document.addEventListener("keydown", function (event) {
+    var picker = event.key === "Enter" && event.target.closest("[data-barrio-picker]");
+    if (!picker || event.target.matches("button")) return;
+    event.preventDefault();
+    if (event.target.matches("[data-barrio-search]")) { var first = picker.querySelector("[data-barrio-result]"); if (first) first.click(); }
+    else saveBarrio(picker);
+  });
+
   // Propietario: buscar por nombre o documento o registrarlo (CommercialPropertyOwnerService), como en el mandato.
   function post(action, values) {
     var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name, values[name]); });

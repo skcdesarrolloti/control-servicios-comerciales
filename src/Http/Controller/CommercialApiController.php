@@ -1354,6 +1354,18 @@ final class CommercialApiController
   public function propertyOwnerSearch(array $input): never { $this->propertyOwnerRequest($input, false); }
   public function propertyOwnerSave(array $input): never { $this->propertyOwnerRequest($input, true); }
 
+  /** Barrio nuevo desde Ingresar inmueble (sin duplicar el de la misma ciudad). */
+  public function propertyNeighborhoodSave(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyNeighborhoodService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config));
+      JsonResponse::success($service->register((int) ($input['ticket_pk'] ?? 0), $input));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:barrio] ' . $exception->getMessage()); JsonResponse::error('No se pudo registrar el barrio. Intenta de nuevo.', 500); }
+  }
+
   private function propertyOwnerRequest(array $input, bool $save): never
   {
     $this->verify($input);
