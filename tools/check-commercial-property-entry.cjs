@@ -79,7 +79,7 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const editor = page.locator('dialog.cpm-editor');
     await editor.waitFor();
     await page.waitForFunction(() => document.querySelector('.cpm-editor-status')?.textContent.includes('px'));
-    assert.equal(await editor.locator('[data-edit=save]').evaluate(node => getComputedStyle(node).backgroundColor),'rgb(16, 46, 88)');
+    assert.equal(await editor.locator('[data-edit=save]').evaluate(node => getComputedStyle(node).backgroundColor),'rgb(115, 92, 0)');
     await editor.locator('[data-setting=ratio]').uncheck();
     await editor.locator('[data-setting=width]').fill('1200'); await editor.locator('[data-setting=height]').fill('800');
     await editor.locator('[data-edit=size]').click();

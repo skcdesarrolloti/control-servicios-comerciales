@@ -22,8 +22,8 @@ final class CommercialSignView
     };
     ob_start(); ?>
     <section class="csg" data-commercial-signs<?php if ($context): ?> data-sign-task="<?php echo $e($context['id_ticket']); ?>" data-sign-property="<?php echo $e($context['id_inmueble'] ?? ''); ?>"<?php endif; ?>>
-      <?php if ($context): ?><button type="button" class="csg-secondary" data-commercial-return-case="<?php echo $e($context['id_ticket']); ?>">Volver a la tarea</button><?php endif; ?>
-      <div class="csg-heading"><span class="csg-eyebrow">Actividades comerciales</span><h1>Añadir aviso</h1><p>Registra la instalación o el retoque de un aviso y deja constancia de tu visita al inmueble.</p></div>
+      <?php if ($context): ?><button type="button" class="csg-secondary csg-return" data-commercial-return-case="<?php echo $e($context['id_ticket']); ?>"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Volver a la tarea</button><?php endif; ?>
+      <div class="csg-heading"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">signpost</span></span><div><span class="csg-eyebrow">Actividades comerciales</span><h1>Añadir aviso</h1><p>Registra la instalación o el retoque de un aviso y deja constancia de tu visita al inmueble.</p></div></div>
       <div class="csg-choices" data-sign-choices>
         <button type="button" class="csg-choice" data-sign-type="Nuevo" aria-controls="csg-form" aria-expanded="false">
           <span class="csg-choice-icon material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>

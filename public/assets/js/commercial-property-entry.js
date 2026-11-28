@@ -66,7 +66,7 @@
     root.querySelectorAll("[data-choice-suggestion]").forEach(function (badge) { badge.hidden = true; });
     root.querySelectorAll("[data-apply-suggestions]").forEach(function (button) { button.hidden = true; });
     root._suggestions = {};
-    var status = root.querySelector("[data-neighborhood-status] span");
+    var status = root.querySelector("[data-neighborhood-status] span:not(.material-symbols-outlined)");
     if (!values.barrio) { status.textContent = "Elige un barrio en Ubicación para consultar sugerencias. Las selecciones que ya hiciste se conservan."; return; }
     status.textContent = "Consultando características registradas en " + values.barrio + "…";
     var abort = new AbortController(); root._neighborhoodRequest = abort;

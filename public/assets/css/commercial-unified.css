@@ -188,3 +188,116 @@
 
 /* Solicitud sin tarea en el historial: botón Crear tarea y debajo su estado. */
 .ccl-task-button + .ccl-muted { display: block; margin-top: 4px; font-size: 11px; }
+
+/*
+ * Aviso (`csg`), Ingresar inmueble (`cpe`) y Multimedia del inmueble (`cpm`): el mismo diseño de Inmuebles.
+ * Encabezado en tarjeta con ícono, secciones del formulario como pestañas tipo píldora, campos suaves,
+ * botón principal dorado y tarjetas con las líneas del panel (los íconos de las características siguen siendo los suyos).
+ */
+.commercial-entry-shell, .cpe-shell { background: #faf8ff !important; }
+.csg { color: var(--scm-ink); }
+.csg .material-symbols-outlined { font-size: 20px; line-height: 1; }
+.csg-heading, .cpe-hero, .cpm-head {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  margin: 24px 0; padding: 24px !important; background: #fff; border: 1px solid var(--scm-line); border-radius: 24px;
+}
+.csg-heading > div, .cpe-hero > div, .cpm-head > div { flex: 1 1 320px; min-width: 0; }
+.csg-heading h1, .cpe-hero h1, .cpm-head h1 { margin: 2px 0 0 !important; font-size: 24px !important; line-height: 1.25; letter-spacing: 0 !important; font-weight: 700; color: var(--scm-ink); }
+.csg-heading p, .cpe-hero p, .cpm-head p { margin: 4px 0 0 !important; font-size: 14px; color: var(--scm-muted); }
+.csg-eyebrow, .cpe-hero .csg-eyebrow { font-size: 11px; letter-spacing: .08em; color: var(--scm-muted); }
+.cpe-hero .csg-eyebrow span { color: var(--scm-field-line); }
+.commercial-entry-shell .csg-form-heading.cpm-head { position: static; }
+.csg > .csg-return { margin-top: 16px; }
+.csg > .csg-return + .csg-heading { margin-top: 12px; }
+.csg-section legend > span { background: var(--scm-primary); }
+
+/* Botones */
+.csg-primary {
+  border-radius: 12px; background: var(--scm-primary); border-color: var(--scm-primary); color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 25, 68, .08);
+}
+.csg-primary:hover { background: rgba(115, 92, 0, .9); }
+.csg-secondary, .cpe-footer .csg-secondary {
+  border-radius: 12px; background: var(--scm-soft); border: 1px solid rgba(208, 198, 174, .3); color: var(--scm-ink);
+}
+.csg-secondary:hover { background: var(--scm-line); }
+.cpm-editor .csg-primary { background: var(--scm-primary); border-color: var(--scm-primary); border-radius: 12px; }
+
+/* Campos */
+.csg label, .cpe label { color: var(--scm-ink); }
+.csg input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), .csg select, .csg textarea,
+.cpe input:not([type=hidden]):not([type=checkbox]):not([type=radio]), .cpe select, .cpe textarea {
+  background: var(--scm-soft); border: 1px solid var(--scm-field-line) !important; border-radius: 12px !important; color: var(--scm-ink);
+}
+.csg input:focus, .csg select:focus, .csg textarea:focus, .cpe input:focus, .cpe select:focus, .cpe textarea:focus {
+  background: #fff; border-color: var(--scm-primary) !important; outline: none; box-shadow: 0 0 0 1px var(--scm-primary) !important;
+}
+.csg input:read-only, .csg select:disabled, .cpe input:read-only { background: var(--scm-line); color: var(--scm-muted); }
+.cpe .cpe-search { background: var(--scm-soft); border: 1px solid var(--scm-field-line); border-radius: 12px; }
+.csg.cpe .cpe-search input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 42px; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.cpe .cpm-intro .cpe-icon { display: none; }
+.cpe .cpe-search:focus-within { background: #fff; outline: none; border-color: var(--scm-primary); box-shadow: 0 0 0 1px var(--scm-primary); }
+.cpe-search > .material-symbols-outlined { color: var(--scm-muted); }
+
+/* Secciones del formulario: píldoras como los estados de Inmuebles. */
+.cpe-steps { padding: 8px; gap: 8px; background: #fff; border: 0; border-radius: 16px; box-shadow: 0 1px 2px rgba(0, 25, 68, .06); }
+.cpe-step { border-radius: 12px; background: var(--scm-line); color: var(--scm-ink); font-weight: 500; min-height: 44px; padding: 8px; }
+.cpe-step:hover { background: var(--scm-soft-hover); }
+.cpe-step[aria-current=step] { background: var(--scm-active); color: #fff; box-shadow: 0 1px 2px rgba(0, 25, 68, .12); }
+.cpe-step-number { background: #fff; color: var(--scm-muted); font-weight: 700; }
+.cpe-step[aria-current=step] .cpe-step-number { background: var(--scm-gold); color: var(--scm-ink); }
+.cpe-step .material-symbols-outlined { font-size: 18px; }
+
+/* Tarjetas y encabezado de cada sección */
+.cpe-icon {
+  width: 44px; height: 44px; border: 0; border-radius: 14px; background: rgba(115, 92, 0, .1); color: var(--scm-primary);
+}
+.cpe-icon .material-symbols-outlined { font-size: 24px; }
+.cpe-kicker { color: var(--scm-muted); }
+.cpe-panel-heading h2, .cpm-intro h2 { color: var(--scm-ink); letter-spacing: 0; }
+.cpe-mode, .cpe-section, .csg-section, .cpm-upload-section, .cpm-video, .csg-choice {
+  border: 1px solid var(--scm-line); border-radius: 16px; box-shadow: none;
+}
+.cpe-section > summary, .csg-section legend, .cpm-upload-section legend { color: var(--scm-ink); }
+.cpe-neighborhood { background: #fff8e1; border: 1px solid rgba(248, 207, 74, .55); color: var(--scm-ink); }
+.cpe-neighborhood > .material-symbols-outlined { color: var(--scm-primary); }
+
+/* Tarjetas de opciones (tipo de inmueble y características) */
+.cpe-choice { border-color: var(--scm-line); color: var(--scm-muted); }
+.cpe-choice > i { color: var(--scm-muted); }
+.cpe-choice > span:first-of-type { color: var(--scm-ink); }
+.cpe-choice:hover { background: var(--scm-soft); border-color: var(--scm-field-line); }
+.cpe-choice[aria-pressed=true] { background: #fff8e1; border-color: var(--scm-primary); box-shadow: inset 0 0 0 1px var(--scm-primary); }
+.cpe-choice[aria-pressed=true] > i { color: var(--scm-primary); }
+.cpe-choice-mark { border-color: var(--scm-field-line); }
+.cpe-choice[aria-pressed=true] .cpe-choice-mark { background: var(--scm-primary); border-color: var(--scm-primary); }
+.cpe-selected-count { color: var(--scm-primary); font-weight: 600; }
+.csg-choice-icon { background: rgba(115, 92, 0, .1); color: var(--scm-primary); }
+.csg-choice:nth-child(2) .csg-choice-icon { background: var(--scm-line); color: var(--scm-active); }
+.csg-choice:hover { border-color: var(--scm-primary); }
+.csg-choice-action { color: var(--scm-primary); }
+.csg-location { background: var(--scm-soft); }
+.csg-location > .material-symbols-outlined, .csg-location a { color: var(--scm-primary); }
+
+/* Multimedia */
+.cpm .cpm-dropzone { background: var(--scm-soft); border-color: var(--scm-field-line); border-radius: 16px; }
+.cpm-dropzone > .material-symbols-outlined { font-size: 28px; color: var(--scm-primary); }
+.cpm-dropzone.is-dragging { background: #fff8e1; border-color: var(--scm-primary); }
+.cpm-rules .material-symbols-outlined { font-size: 16px; }
+.cpm [data-media-status] { color: var(--scm-primary); }
+
+/* Pie fijo con las acciones */
+.cpe-footer { border-top-color: var(--scm-line); }
+.cpe-footer strong, .cpe-save-status { color: var(--scm-ink); }
+.cpe-footer .material-symbols-outlined { font-size: 18px; }
+@media (max-width: 760px) {
+  .csg-heading, .cpe-hero, .cpm-head { align-items: flex-start; padding: 18px !important; }
+  .csg-heading > div, .cpe-hero > div, .cpm-head > div { flex-basis: auto; }
+  /* En móvil solo la sección actual muestra su nombre; las demás, su ícono. */
+  .cpe-steps { display: flex; gap: 6px; }
+  .cpe-step { flex: 0 0 44px; flex-direction: row; gap: 6px; min-width: 0; min-height: 44px; padding: 8px 6px; font-size: 12px; }
+  .cpe-step[aria-current=step] { flex: 1 1 0; overflow: hidden; }
+  .cpe-step[aria-current=step] > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cpe-step:not([aria-current=step]) > span:not(.material-symbols-outlined) { display: none; }
+  .cpe-step .material-symbols-outlined { font-size: 20px; }
+}
