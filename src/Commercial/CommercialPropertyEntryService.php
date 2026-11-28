@@ -50,6 +50,32 @@ final class CommercialPropertyEntryService
     'Datos de llamada'=>'Llaves del inmueble',
   ];
 
+  /** Búsqueda y registro de la copropiedad (propiedad horizontal). */
+  public function buildings(): CommercialPropertyBuildingService
+  {
+    return new CommercialPropertyBuildingService($this->db, $this);
+  }
+
+  /**
+   * Otros inmuebles con la misma referencia catastral (sin espacios, puntos ni guiones), sin contar el código que se
+   * está completando: el formulario avisa para no registrar dos veces el mismo inmueble.
+   * @return list<array{codigo:string,estado:string,direccion:string,barrio:string}>
+   */
+  public function cadastralMatches(int $taskId, string $reference, int $exceptCode = 0): array
+  {
+    $this->task($taskId);
+    $key = (string) preg_replace('/[\s.\-]+/', '', mb_strtoupper(trim(mb_substr($reference, 0, 60))));
+    if (strlen($key) < 5) return [];
+    $rows = $this->db->getResults('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE REPLACE(REPLACE(REPLACE(UPPER(referencia_catastral), \' \', \'\'), \'.\', \'\'), \'-\', \'\') = ? AND codigo <> ? LIMIT 5', [$key, (string) $exceptCode]);
+    return array_map(static fn(array $row): array => ['codigo'=>(string) $row['codigo'], 'estado'=>trim((string) ($row['estado'] ?? '')), 'direccion'=>trim((string) ($row['direccion'] ?? $row['direccion_completa'] ?? '')), 'barrio'=>trim((string) ($row['barrio'] ?? ''))], $rows);
+  }
+
+  /** Copropiedad que ya tiene el código adelantado (para abrir el formulario con ella). */
+  public function draftBuilding(int $code): int
+  {
+    return $code > 0 ? (int) $this->meta($code, 'id_copropiedad') : 0;
+  }
+
   /** Búsqueda y registro del propietario del formulario. */
   public function owners(): CommercialPropertyOwnerService
   {
@@ -251,6 +277,15 @@ final class CommercialPropertyEntryService
     $data = self::derived($data);
     $draftCode = $mode === 'adelantado' ? (int) filter_var($input['codigo_adelantado'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'default'=>0]]) : 0;
     $data['presenta-aviso'] = $draftCode > 0 && $this->signInstalled($draftCode) ? 'Si' : 'No';
+    // Propiedad horizontal: la copropiedad se elige o se registra (CommercialPropertyBuildingService) y da el nombre del conjunto.
+    $data['id_copropiedad'] = '';
+    if (($data['pertenece_regimen'] ?? '') === 'Si') {
+      $buildingId = trim((string) (is_scalar($input['id_copropiedad'] ?? null) ? $input['id_copropiedad'] : ''));
+      $building = ctype_digit($buildingId) ? $this->buildings()->find((int) $buildingId) : null;
+      if ($building === null) throw new \InvalidArgumentException('Busca la copropiedad del inmueble o regístrala.');
+      $data['id_copropiedad'] = $building['id'];
+      if (($data['nombre_del_conjunto'] ?? '') === '') $data['nombre_del_conjunto'] = $building['nombre'];
+    }
     foreach ($options['barrio'] ?? [] as $choice) {
       if ($choice['value'] === $data['barrio'] && ($choice['ciudad'] ?? '') === $data['ciudad'] && ($choice['pais'] ?? '') === $data['pais']) { $data['ruta'] = (string) ($choice['ruta_asignada'] ?? ''); break; }
     }
@@ -376,6 +411,7 @@ final class CommercialPropertyEntryService
       }
       foreach ($definition['post_defaults'] as $default) $this->setMeta($code, $default['key'], $default['value']);
       $this->setMeta($code, 'presenta-aviso', $data['presenta-aviso']);
+      $this->setMeta($code, 'id_copropiedad', $data['id_copropiedad']);
       $this->setMeta($code, 'id_empleado', $employee['id_empleado']);
       $this->setMeta($code, 'empleado', $employee['nombre']);
       $this->setMeta($code, 'email-empleado', $employee['correo'] ?? '');
@@ -389,6 +425,7 @@ final class CommercialPropertyEntryService
       $cct = [];
       foreach ($definition['cct_map'] as $field => $column) if ($column !== '' && $column !== '_ID') $cct[$column] = is_array($data[$field] ?? '') ? serialize($data[$field]) : ($data[$field] ?? '');
       $cct = array_merge($common, $cct, $definition['cct_defaults'], ['codigo'=>$code,'propietario'=>$owner['nombre'],'id_ticket'=>$taskId,'presenta_aviso'=>$data['presenta-aviso'],'referencia_catastral'=>$data['referencia_catastral'],'estrato'=>$data['estrato'],'procedencia'=>$data['procedencia']]);
+      if (in_array('id_copropiedad', $this->columns('jet_cct_inmuebles'), true)) $cct['id_copropiedad'] = $data['id_copropiedad'];
       if ($property) { $propertyId = (int) $property['_ID']; unset($cct['cct_created']); $this->update('jet_cct_inmuebles', $cct, ['_ID'=>$propertyId]); }
       else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
       $this->setMeta($code, 'id_inmueble_data', $propertyId);

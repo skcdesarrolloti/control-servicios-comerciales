@@ -76,7 +76,7 @@ final class CommercialPropertyEntryView
                 <?php elseif ($field['type'] === 'textarea'): ?><textarea id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" rows="4" maxlength="20000"></textarea>
                 <?php elseif ($field['type'] === 'media'): ?><label class="cpe-file" for="<?php echo $e($id); ?>" data-entry-file><span class="material-symbols-outlined" aria-hidden="true">upload_file</span><span><strong data-entry-file-name>Seleccionar el PDF</strong><small>Opcional · PDF de hasta 6 MB · arrástralo aquí o pulsa para elegir</small></span><input id="<?php echo $e($id); ?>" name="uso_suelo" type="file" accept="application/pdf"></label>
                 <?php else: $type = in_array($field['type'], ['number','calculated'], true) ? 'number' : (in_array($field['type'], ['date','time'], true) ? $field['type'] : 'text'); ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="<?php echo $e($type); ?>" value="<?php echo $e($default); ?>"<?php echo $type === 'number' ? ' min="0" step="any"' : ''; ?><?php echo in_array($name, ['id_ticket','ruta','edad_inmueble'], true) ? ' readonly' : ''; ?>><?php endif; ?>
-              </div><?php endforeach; ?></div></details>
+              </div><?php if ($name === 'pertenece_regimen') echo self::buildingPicker($service, $taskId, $service->draftBuilding($draft), $e); ?><?php if ($name === 'referencia_catastral'): ?><div class="csg-full cpe-cadastral" data-cadastral-warning hidden role="status"></div><?php endif; ?><?php endforeach; ?></div></details>
             <?php endforeach; ?>
             <?php if ($index === 4) echo CommercialPropertyMediaView::embedded($taskId); ?>
           </section>
@@ -85,6 +85,50 @@ final class CommercialPropertyEntryView
         <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
       </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
+    <?php return (string) ob_get_clean();
+  }
+
+  /**
+   * Copropiedad (solo si pertenece a propiedad horizontal): se busca por nombre o NIT o se registra con los datos
+   * básicos de la hoja de cierre (CommercialPropertyBuildingService). Se envía como id_copropiedad.
+   */
+  private static function buildingPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string
+  {
+    $building = $service->buildings()->find($selectedId);
+    $input = static fn(string $name, string $label, string $type = 'text', bool $required = true, string $extra = ''): string => '<div><label for="cpe-building-' . $name . '">' . $e($label) . ($required ? ' *' : '') . '</label><input id="cpe-building-' . $name . '" type="' . $type . '" data-building-field="' . $name . '"' . ($required ? ' data-building-required' : '') . $extra . '></div>';
+    ob_start(); ?>
+    <div class="csg-full" data-building-block hidden>
+      <label for="cpe-building-search">Copropiedad *</label>
+      <input type="hidden" name="id_copropiedad" value="<?php echo $e($building['id'] ?? ''); ?>" data-building-id>
+      <div class="cpe-owner" data-building-picker data-ticket-pk="<?php echo $e($taskId); ?>">
+        <div class="cpe-owner-selected" data-building-selected<?php echo $building ? '' : ' hidden'; ?>>
+          <span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">apartment</span></span>
+          <div><strong data-building-name><?php echo $e($building['nombre'] ?? ''); ?></strong><span data-building-meta><?php echo $e($building ? implode(' · ', array_filter(['NIT ' . $building['nit'], $building['administrador'], $building['contacto']])) : ''); ?></span></div>
+          <button type="button" class="csg-secondary" data-building-change><span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>Cambiar</button>
+        </div>
+        <div class="cpe-owner-finder" data-building-finder<?php echo $building ? ' hidden' : ''; ?>>
+          <label class="cpe-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="cpe-building-search" type="search" placeholder="Busca la copropiedad por nombre o NIT (mínimo 3 caracteres)" aria-label="Buscar copropiedad" autocomplete="off" data-building-search></label>
+          <ul class="cpe-owner-results" data-building-results aria-live="polite"></ul>
+          <button type="button" class="csg-secondary" data-building-new><span class="material-symbols-outlined" aria-hidden="true">domain_add</span>Registrar copropiedad nueva</button>
+        </div>
+        <div class="cpe-owner-new" data-building-form hidden>
+          <div class="cpe-owner-new-head"><span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">domain_add</span></span><div><strong>Nueva copropiedad</strong><span>Con los datos básicos, como en la hoja de cierre. Queda registrada y seleccionada para este inmueble.</span></div></div>
+          <div class="csg-grid">
+            <?php echo $input('copropiedad', 'Nombre de la copropiedad'); ?>
+            <?php echo $input('nit', 'NIT', 'text', true, ' inputmode="numeric"'); ?>
+            <?php echo $input('administrador', 'Administrador'); ?>
+            <?php echo $input('contacto', 'Celular', 'tel', true, ' inputmode="numeric"'); ?>
+            <?php echo $input('correo', 'Correo', 'email'); ?>
+            <?php echo $input('direccion', 'Dirección', 'text', false); ?>
+            <div><label for="cpe-building-tipo_cuenta">Tipo de cuenta</label><select id="cpe-building-tipo_cuenta" data-building-field="tipo_cuenta"><option value="">Sin cuenta por ahora</option><option value="Ahorros">Ahorros</option><option value="Corriente">Corriente</option></select></div>
+            <?php echo $input('numero_cuenta', 'Número de cuenta', 'text', false, ' inputmode="numeric"'); ?>
+            <?php echo $input('banco', 'Banco', 'text', false); ?>
+          </div>
+          <p class="csg-error" role="alert" data-building-error hidden></p>
+          <div class="cpe-owner-actions"><button type="button" class="csg-secondary" data-building-cancel>Cancelar</button><button type="button" class="csg-primary" data-building-save><span class="material-symbols-outlined" aria-hidden="true">check</span>Guardar copropiedad</button></div>
+        </div>
+      </div>
+    </div>
     <?php return (string) ob_get_clean();
   }
 

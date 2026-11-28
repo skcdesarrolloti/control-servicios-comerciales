@@ -47,6 +47,7 @@
     });
   }
   function invalidField(root, container) {
+    if (buildingMissing(root, container)) return true;
     var invalid = Array.from(container.querySelectorAll("input,select,textarea")).find(function (node) { return node.willValidate && !node.validity.valid; });
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
@@ -108,6 +109,9 @@
       root._barrioValue = picked;
     }
     barrioSync(root);
+    // La copropiedad solo se pide si pertenece a propiedad horizontal.
+    var buildingBlock = root.querySelector("[data-building-block]");
+    if (buildingBlock) buildingBlock.hidden = value(control(form, "pertenece_regimen")) !== "Si";
     var data = collect(form, definition);
     control(form, "edad_inmueble").value = data.edad_inmueble;
     var reserved = data.modo_ingreso === "adelantado";
@@ -146,6 +150,8 @@
       data[node.name] = node.multiple ? Array.from(node.selectedOptions, function (option) { return option.value; }) : node.value;
     });
     var owner = control(form, "id_propietario"), picked = owner && owner.selectedOptions[0];
+    var buildingId = root.querySelector("[data-building-id]");
+    data.__building = buildingId && buildingId.value ? { id: buildingId.value, nombre: root.querySelector("[data-building-name]").textContent, meta: root.querySelector("[data-building-meta]").textContent } : null;
     return { saved: Date.now(), values: data, owner: picked && picked.value ? { id: picked.value, label: picked.textContent } : null, owner_card: owner && owner.value ? { nombre: root.querySelector("[data-owner-name]").textContent, meta: root.querySelector("[data-owner-meta]").textContent } : null };
   }
   function autosave(root) {
@@ -172,8 +178,14 @@
     }
     // Primero el modo y la ubicación (de ellos dependen otros campos), después el resto.
     var names = Object.keys(draft.values).sort(function (a, b) { var first = ["modo_ingreso","pais","departamento","ciudad","barrio"]; return (first.indexOf(a) + 1 || 99) - (first.indexOf(b) + 1 || 99); });
+    var building = draft.values.__building, buildingPicker = root.querySelector("[data-building-picker]");
+    if (building && buildingPicker) {
+      root.querySelector("[data-building-id]").value = building.id;
+      buildingPicker.querySelector("[data-building-name]").textContent = building.nombre; buildingPicker.querySelector("[data-building-meta]").textContent = building.meta;
+      buildingView(buildingPicker, "selected");
+    }
     names.forEach(function (name) {
-      if (name === "id_propietario") return;
+      if (name === "id_propietario" || name === "__building") return;
       var node = form.elements.namedItem(name);
       if (!node || node instanceof RadioNodeList) return;
       if (node.multiple) Array.from(node.options).forEach(function (option) { option.selected = draft.values[name].indexOf(option.value) !== -1; });
@@ -229,6 +241,105 @@
     var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // Copropiedad (propiedad horizontal): buscar por nombre o NIT o registrar con los datos básicos (CommercialPropertyBuildingService).
+  function buildingView(picker, mode) {
+    picker.querySelector("[data-building-selected]").hidden = mode !== "selected";
+    picker.querySelector("[data-building-finder]").hidden = mode !== "finder";
+    picker.querySelector("[data-building-form]").hidden = mode !== "form";
+  }
+  function pickBuilding(picker, building) {
+    var root = picker.closest("[data-commercial-property-entry]"), form = root.querySelector("form");
+    root.querySelector("[data-building-id]").value = building.id;
+    picker.querySelector("[data-building-name]").textContent = building.nombre;
+    picker.querySelector("[data-building-meta]").textContent = ["NIT " + building.nit, building.administrador, building.contacto].filter(function (part) { return part && part !== "NIT "; }).join(" · ");
+    picker.querySelector("[data-building-results]").replaceChildren(); picker.querySelector("[data-building-search]").value = "";
+    buildingView(picker, "selected"); error(root, "");
+    // El nombre del conjunto sale de la copropiedad si aún está vacío.
+    var complex = control(form, "nombre_del_conjunto"); if (complex && !complex.value.trim()) complex.value = building.nombre;
+    root._dirty = true; autosave(root);
+  }
+  function buildingMissing(root, container) {
+    var block = root.querySelector("[data-building-block]");
+    if (!block || block.hidden || !container.contains(block) || root.querySelector("[data-building-id]").value) return false;
+    step(root, block.closest("[data-entry-panel]").dataset.entryPanel);
+    error(root, "El inmueble pertenece a propiedad horizontal: busca la copropiedad o regístrala.");
+    var search = block.querySelector("[data-building-search]"); if (search && search.offsetParent) search.focus();
+    return true;
+  }
+  async function saveBuilding(picker) {
+    var box = picker.querySelector("[data-building-error]"), button = picker.querySelector("[data-building-save]"), values = { ticket_pk: picker.dataset.ticketPk };
+    box.hidden = true;
+    var missing = Array.from(picker.querySelectorAll("[data-building-required]")).find(function (node) { return !node.value.trim(); });
+    if (missing) { box.textContent = "Completa " + missing.closest("div").querySelector("label").textContent.replace(" *", "") + "."; box.hidden = false; missing.focus(); return; }
+    var email = picker.querySelector('[data-building-field="correo"]'); if (!email.checkValidity()) { box.textContent = "Escribe un correo válido."; box.hidden = false; email.focus(); return; }
+    picker.querySelectorAll("[data-building-field]").forEach(function (node) { values[node.dataset.buildingField] = node.value.trim(); });
+    button.disabled = true;
+    try {
+      var data = await post("commercial_property_building_save", values);
+      pickBuilding(picker, data.building);
+      picker.querySelectorAll("[data-building-field]").forEach(function (node) { node.value = ""; });
+      picker.closest("[data-commercial-property-entry]").querySelector("[data-property-save-status]").textContent = data.message || "";
+      picker.querySelector("[data-building-change]").focus();
+    } catch (exception) { box.textContent = exception.message; box.hidden = false; }
+    finally { button.disabled = false; }
+  }
+  document.addEventListener("click", function (event) {
+    var picker = event.target.closest("[data-building-picker]");
+    if (!picker) return;
+    if (event.target.closest("[data-building-change]")) { buildingView(picker, "finder"); picker.querySelector("[data-building-search]").focus(); return; }
+    if (event.target.closest("[data-building-cancel]")) { buildingView(picker, picker.closest("[data-commercial-property-entry]").querySelector("[data-building-id]").value ? "selected" : "finder"); return; }
+    if (event.target.closest("[data-building-save]")) { saveBuilding(picker); return; }
+    if (event.target.closest("[data-building-new]")) {
+      var text = picker.querySelector("[data-building-search]").value.trim();
+      if (text) picker.querySelector(/^\d[\d.\-\s]{4,}$/.test(text) ? '[data-building-field="nit"]' : '[data-building-field="copropiedad"]').value = text;
+      buildingView(picker, "form"); picker.querySelector('[data-building-field="copropiedad"]').focus(); return;
+    }
+    var result = event.target.closest("[data-building-result]");
+    if (result) pickBuilding(picker, result._building);
+  });
+  document.addEventListener("input", function (event) {
+    if (!event.target.matches("[data-building-search]")) return;
+    var picker = event.target.closest("[data-building-picker]"), list = picker.querySelector("[data-building-results]"), query = event.target.value.trim();
+    window.clearTimeout(picker._timer);
+    if (query.length < 3) { list.replaceChildren(); return; }
+    picker._timer = window.setTimeout(function () {
+      post("commercial_property_building_search", { ticket_pk: picker.dataset.ticketPk, q: query }).then(function (data) {
+        if (event.target.value.trim() !== query) return;
+        list.replaceChildren();
+        (data.items || []).forEach(function (building) {
+          var item = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span");
+          button.type = "button"; button.className = "cpe-owner-result"; button.setAttribute("data-building-result", ""); button._building = building;
+          name.textContent = building.nombre; meta.textContent = [building.nit ? "NIT " + building.nit : "", building.administrador].filter(Boolean).join(" · ");
+          button.append(name, meta); item.append(button); list.append(item);
+        });
+        if (!list.children.length) { var empty = document.createElement("li"); empty.className = "csg-help"; empty.textContent = "No hay copropiedades con ese nombre o NIT. Regístrala con el botón de abajo."; list.append(empty); }
+      }).catch(function (exception) { list.replaceChildren(); var item = document.createElement("li"); item.className = "csg-help"; item.textContent = exception.message; list.append(item); });
+    }, 300);
+  });
+  document.addEventListener("keydown", function (event) {
+    var picker = event.key === "Enter" && event.target.closest("[data-building-picker]");
+    if (!picker || event.target.matches("button")) return;
+    event.preventDefault();
+    if (event.target.matches("[data-building-field]")) saveBuilding(picker);
+  });
+
+  // Referencia catastral repetida: avisa qué inmuebles ya la tienen (no bloquea; puede ser una recaptación).
+  document.addEventListener("change", function (event) {
+    if (event.target.name !== "referencia_catastral") return;
+    var root = event.target.closest("[data-commercial-property-entry]"), box = root && root.querySelector("[data-cadastral-warning]");
+    if (!box) return;
+    var form = root.querySelector("form"), reference = event.target.value.trim(), linked = root.querySelector("[data-property-linked-code]");
+    box.hidden = true; box.replaceChildren();
+    if (reference.replace(/[\s.\-]/g, "").length < 5) return;
+    post("commercial_property_cadastral_check", { ticket_pk: control(form, "ticket_pk").value, referencia: reference, codigo: linked ? linked.value : (control(form, "codigo_adelantado").value || 0) }).then(function (data) {
+      if (event.target.value.trim() !== reference || !(data.items || []).length) return;
+      var icon = document.createElement("span"); icon.className = "material-symbols-outlined"; icon.setAttribute("aria-hidden", "true"); icon.textContent = "warning";
+      var text = document.createElement("span");
+      text.textContent = "Esta referencia catastral ya está registrada en " + data.items.map(function (item) { return "el inmueble #" + item.codigo + [item.estado, item.direccion, item.barrio].filter(Boolean).map(function (part) { return " · " + part; }).join(""); }).join("; ") + ". Revisa que no sea el mismo inmueble (si es una recaptación, usa el código anterior).";
+      box.append(icon, text); box.hidden = false;
+    }).catch(function () {});
+  });
+
   // Barrio: buscar entre los de la ciudad elegida o registrarlo (CommercialPropertyNeighborhoodService, sin duplicar).
   function plain(text) { return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
   function barrioView(picker, mode) {

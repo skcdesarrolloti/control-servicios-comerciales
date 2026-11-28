@@ -1354,6 +1354,32 @@ final class CommercialApiController
   public function propertyOwnerSearch(array $input): never { $this->propertyOwnerRequest($input, false); }
   public function propertyOwnerSave(array $input): never { $this->propertyOwnerRequest($input, true); }
 
+  /** Copropiedad del inmueble (propiedad horizontal): buscarla o registrarla con los datos básicos de la hoja de cierre. */
+  public function propertyBuildingSearch(array $input): never { $this->propertyBuildingRequest($input, false); }
+  public function propertyBuildingSave(array $input): never { $this->propertyBuildingRequest($input, true); }
+
+  private function propertyBuildingRequest(array $input, bool $save): never
+  {
+    $this->verify($input);
+    try {
+      $buildings = (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config))->buildings();
+      $taskId = (int) ($input['ticket_pk'] ?? 0);
+      JsonResponse::success($save ? $buildings->register($taskId, $input) : ['items'=>$buildings->search($taskId, (string) ($input['q'] ?? ''))]);
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:copropiedad] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la copropiedad. Intenta de nuevo.', 500); }
+  }
+
+  /** Referencia catastral repetida: los otros inmuebles que ya la tienen (aviso, no bloquea). */
+  public function propertyCadastralCheck(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      JsonResponse::success(['items'=>$service->cadastralMatches((int) ($input['ticket_pk'] ?? 0), (string) ($input['referencia'] ?? ''), (int) ($input['codigo'] ?? 0))]);
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+  }
+
   /** Barrio nuevo desde Ingresar inmueble (sin duplicar el de la misma ciudad). */
   public function propertyNeighborhoodSave(array $input): never
   {

@@ -18,11 +18,12 @@ final class CommercialPropertyEntryDatabase
     $tables = [
       'jet_cct_propietarios'=>['nombre','documento','celular','correo','id_propietario','sucursal','tipo_persona','tipo_documento','expedicion','nombre_juridico','documento_juridico','indicativo','direccion','pais','departamento','ciudad','cumpleanos','sexo'],
       'jet_cct_paises'=>['pais','codigo'],
+      'jet_cct_copropiedades'=>['copropiedad','nit','administrador','contacto','correo','indicativo','direccion','barrio','tipo_cuenta','numero_cuenta','banco','id_inmueble'],
       'jet_cct_sucursales'=>['correo_comercial','celular_comercial'],
       'jet_cct_recaptaciones'=>['fecha','id_inmueble','id_empleado','id_ticket','empleado'],
       'jet_rel_941'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],
       'jet_rel_658'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],
-      'jet_cct_inmuebles'=>array_merge(array_values(array_filter(CommercialPropertyEntryService::definition()['cct_map'])), ['foto_portada','galeria','video']),
+      'jet_cct_inmuebles'=>array_merge(array_values(array_filter(CommercialPropertyEntryService::definition()['cct_map'])), ['foto_portada','galeria','video','id_copropiedad']),
       'jet_cct_tickets'=>['id_inmueble_data','id_propietario'],
     ];
     foreach ($definitions as $definition) {
@@ -57,6 +58,7 @@ final class CommercialPropertyEntryDatabase
       if ($db->getVar('SELECT _ID FROM wp_jet_cct_paises WHERE pais=?', [$country])) $db->update('wp_jet_cct_paises', ['codigo'=>$code], ['pais'=>$country]);
       else $db->insert('wp_jet_cct_paises', ['pais'=>$country,'codigo'=>$code]);
     }
+    if (!$db->getVar('SELECT _ID FROM wp_jet_cct_copropiedades LIMIT 1')) $db->insert('wp_jet_cct_copropiedades', ['_ID'=>5,'copropiedad'=>'Edificio Torres del Mar','nit'=>'900.555.123-4','administrador'=>'Marta Díaz','contacto'=>'3007778899','correo'=>'admin@torres.test']);
     if ($db->getVar('SELECT ID FROM wp_posts LIMIT 1')) return $db;
     foreach ([103=>['Apartaestudio','tipo-de-inmueble'],104=>['Apartamento','tipo-de-inmueble'],106=>['Casa','tipo-de-inmueble'],113=>['Lote','tipo-de-inmueble'],117=>['Arriendo','gestion'],118=>['Arriendo/Venta','gestion'],119=>['Venta','gestion'],121=>['Vivienda','destinacion'],122=>['Comercio','destinacion']] as $id => [$label,$taxonomy]) {
       $db->insert('wp_terms', ['term_id'=>$id,'name'=>$label]); $db->insert('wp_term_taxonomy', ['term_taxonomy_id'=>$id,'term_id'=>$id,'taxonomy'=>$taxonomy]);
