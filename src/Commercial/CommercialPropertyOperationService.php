@@ -10,6 +10,8 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
+use SCM\Support\SharedNotificationsBridge;
+use SCM\Commercial\Calls\CommercialCallsNotifier;
 
 /**
  * Editar, actualizar y publicar un inmueble con el formulario de ingreso (CommercialPropertyEntryService), como los
@@ -21,6 +23,9 @@ use SCM\Support\EmailTemplate;
  *  - publicar (en borrador): primero se guardan los datos y las fotos; publish() exige la portada y publica: post y CCT
  *    en Publico, portales, la tarea Cerrada como Captado o Recaptado, historial "Publicado", el mensaje de la tarea
  *    (hook crear-reporte-publicacion), los puntos del aliado PPH (hook asignar-puntos-efectivo-inmueble) y los avisos.
+ * Avisos (shared-notifications, siempre activos, plantillas fijas en docs/plantillas-whatsapp-inmuebles.md): al propietario
+ * por correo y WhatsApp (al publicar, con el PDF de términos y condiciones, PromotionTermsPdf), y por correo y WhatsApp
+ * al consultor/a asignado, a quien ingresó el inmueble y a Notificaciones internas; quien lo hace no recibe su WhatsApp.
  * El consultor/a del inmueble solo se cambia con el permiso de transferir (CommercialPropertyTransfer).
  * Los portales leen el estado del inmueble en sus sincronizaciones (portales-sucasa): no se llama al hook portales.
  */
@@ -31,19 +36,37 @@ final class CommercialPropertyOperationService
   /** Aliado del Club PPH que recibe los puntos del fondo solidario (hook asignar-puntos-efectivo-inmueble). */
   public const PPH_FUND_FOUNDER = 703;
   public const PROPERTY_URL = 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-';
+  /** Al propietario: publicar lleva de encabezado el PDF de términos y condiciones; actualizar, sin encabezado. */
+  public const TEMPLATE_OWNER = ['publicar'=>'scm_inmueble_publicado_propietario_v1', 'actualizar'=>'scm_inmueble_actualizado_propietario_v1'];
+  /** Al consultor/a, a quien ingresó el inmueble y a Notificaciones internas. */
+  public const TEMPLATE_STAFF = 'scm_inmueble_movimiento_funcionario_v1';
+  /** Más grande no se adjunta el PDF de términos al correo (queda el botón). */
+  private const MAX_ATTACHMENT = 10 * 1024 * 1024;
 
   /** @var array<string,list<string>> */
   private array $columns = [];
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
+  /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
+  private $whatsapp;
+  /** @var callable():?string */
+  private $terms;
 
   /**
    * @param list<string> $cargoIds Cargos comerciales (a quién se puede asignar el inmueble).
-   * @param (callable(string|list<string>,string,string,array<string,mixed>):void)|null $enqueue
+   * @param (callable(string|list<string>,string,string,array<string,mixed>):void)|null $enqueue Correo; por defecto, shared-notifications.
+   * @param (callable(string,string,list<array<string,mixed>>,array<string,mixed>):void)|null $whatsapp Por defecto, shared-notifications.
+   * @param (callable():?string)|null $terms Ruta del PDF de términos (PromotionTermsPdf::ensure) para adjuntarlo al correo.
    */
-  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private Settings $settings, private CommercialPropertyEntryService $entry, private array $cargoIds = [], ?callable $enqueue = null)
+  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private Settings $settings, private CommercialPropertyEntryService $entry, private array $cargoIds = [], ?callable $enqueue = null, ?callable $whatsapp = null, ?callable $terms = null)
   {
     $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
+    $this->whatsapp = $whatsapp ?? static function (string $phone, string $template, array $components, array $options) use ($db): void {
+      $bridge = new SharedNotificationsBridge($db);
+      $queue = $bridge->queue();
+      if ($queue !== null) $queue->enqueueWhatsAppOfficialTemplate($phone, $template, $components, $options + ['project_code'=>$bridge->projectCode(), 'created_by'=>'control-servicios-comerciales']);
+    };
+    $this->terms = $terms ?? static fn(): ?string => PromotionTermsPdf::fromRuntime()?->ensure();
   }
 
   /** @return list<array{value:string,label:string}> Motivos de actualización (glosario 514). */
@@ -200,7 +223,7 @@ final class CommercialPropertyOperationService
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $exception;
     }
-    $this->notify('publicar', $code, $actor, '');
+    $this->notify('publicar', $code, $actor, 'Publicado en la página web y los portales' . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''));
     return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ' publicado' . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
   }
 
@@ -233,12 +256,17 @@ final class CommercialPropertyOperationService
     $this->setMeta($code, 'punto_pph', 'Si');
   }
 
-  /** Avisos de actualizar y publicar (cola de shared-notifications): propietario, consultor/a y Notificaciones internas. */
+  /**
+   * Avisos de actualizar y publicar: propietario (correo y WhatsApp, salvo que bloqueó el canal en su ficha), y el
+   * consultor/a asignado, quien ingresó el inmueble y Notificaciones internas (correo y WhatsApp; quien lo hizo no
+   * recibe su propio WhatsApp). $detail: qué se actualizó, o cómo quedó la publicación.
+   */
   private function notify(string $operation, int $code, array $actor, string $detail): void
   {
     $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
     $consultant = $this->employee(trim($this->meta($code, 'id_empleado')) ?: (string) ($cct['id_funcionario'] ?? '')) ?? [];
     $owner = $this->owner($code, $cct);
+    $ownerName = trim((string) ($owner['nombre'] ?? ''));
     $e = static fn(string $value): string => EmailTemplate::e($value);
     $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
     $closing = $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
@@ -246,40 +274,106 @@ final class CommercialPropertyOperationService
     $subject = 'Inmueble #' . $code . ($published ? ' publicado' : ' actualizado');
     $view = ['url'=>self::PROPERTY_URL . $code, 'label'=>$published ? 'Ver mi inmueble publicado' : 'Ver el inmueble'];
     $by = trim((string) ($actor['nombre'] ?? ''));
-    $send = function ($to, string $title, string $body, string $dedupe, array $buttons) use ($subject): void {
-      if ($to === [] || $to === '') return;
-      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
-      try { ($this->enqueue)($to, $subject, $html, ['source_module'=>'inmuebles', 'provider'=>'email_smtp', 'dedupe_key'=>$dedupe]); }
-      catch (\Throwable $exception) { error_log('[inmueble:' . $this->eventFor($subject) . '] ' . $exception->getMessage()); }
-    };
     $key = self::EVENTS[$operation] . ':' . $code . ':' . date('YmdHi');
-    $change = $detail !== '' ? $p('Se actualizó: <b>' . $e($detail) . '</b>') : '';
-    if (filter_var((string) ($owner['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) {
-      $line = \SCM\Commercial\Calls\CommercialCallsNotifier::contactLine(['nombre_empleado'=>(string) ($consultant['nombre'] ?? ''), 'correo_empleado'=>(string) ($consultant['correo'] ?? ''), 'celular_empleado'=>(string) ($consultant['celular'] ?? '')]);
+    $change = !$published && $detail !== '' ? $p('Se actualizó: <b>' . $e($detail) . '</b>') : '';
+    $line = CommercialCallsNotifier::contactLine(['nombre_empleado'=>(string) ($consultant['nombre'] ?? ''), 'correo_empleado'=>(string) ($consultant['correo'] ?? ''), 'celular_empleado'=>(string) ($consultant['celular'] ?? '')]);
+
+    // Propietario.
+    if ((int) ($owner['bloqueo_email'] ?? 0) !== 1 && filter_var((string) ($owner['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) {
+      $terms = $published ? ($this->terms)() : null;
+      $attachments = $terms !== null && is_file($terms) && filesize($terms) <= self::MAX_ATTACHMENT ? [['path'=>$terms, 'name'=>PromotionTermsPdf::FILENAME]] : [];
       $intro = $published
         ? $p('Nuestro equipo publicó su inmueble <b>#' . $e((string) $code) . '</b> y desde hoy inicia su promoción comercial, sin costo para usted.') . $p('Lo mostramos en nuestra página web y en portales especializados (Fincaraíz, Ciencuadras, Proppit), con seguimiento de interesados, coordinación de visitas y acompañamiento en la negociación.')
+          . $p(($attachments !== [] ? 'Le adjuntamos' : 'Le compartimos') . ' los <b>términos y condiciones de publicación, comercialización y administración inmobiliaria</b>.')
         : $p('Su inmueble <b>#' . $e((string) $code) . '</b> fue actualizado por ' . $e($by) . '.') . $change;
-      $send((string) $owner['correo'], 'Apreciado/a ' . trim((string) ($owner['nombre'] ?? '')),
+      $buttons = [$view];
+      if ($published) $buttons[] = ['url'=>PromotionTermsPdf::url(), 'label'=>'Términos y condiciones'];
+      $buttons[] = ['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario'];
+      $this->mail((string) $owner['correo'], $subject, 'Apreciado/a ' . $ownerName,
         $intro . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('En su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
-        $key . ':propietario', [$view, ['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]);
+        $key . ':propietario', $buttons, $attachments);
     }
-    $staff = $p('El inmueble <b>#' . $e((string) $code) . '</b> fue ' . ($published ? 'publicado' : 'actualizado') . ' por <b>' . $e($by) . '</b>.') . $change . $closing;
-    $buttons = [$view, ['url'=>(defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/?tab=inmuebles', 'label'=>'Ver el portafolio']];
-    if (filter_var((string) ($consultant['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) $send((string) $consultant['correo'], 'Apreciado/a ' . trim((string) ($consultant['nombre'] ?? '')), $staff, $key . ':consultor', $buttons);
-    $internal = array_values(array_diff((new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENTS[$operation]), [strtolower((string) ($consultant['correo'] ?? ''))]));
-    if ($internal !== []) $send($internal, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':internos', $buttons);
+    if ((int) ($owner['bloqueo_whatsapp'] ?? 0) !== 1) {
+      $indicative = (string) preg_replace('/\D+/', '', (string) ($owner['indicativo'] ?? '')) ?: '57';
+      $values = $published ? [$ownerName ?: 'propietario/a', (string) $code, $line] : [$ownerName ?: 'propietario/a', (string) $code, $detail ?: 'Información del inmueble', $line];
+      $header = $published ? ['type'=>'header', 'parameters'=>[['type'=>'document', 'document'=>['link'=>PromotionTermsPdf::url(), 'filename'=>PromotionTermsPdf::FILENAME]]]] : null;
+      $this->whatsappTo((string) ($owner['celular'] ?? ''), $indicative, self::TEMPLATE_OWNER[$operation], $values, (string) $code, $key . ':propietario:whatsapp', $header);
+    }
+
+    // Funcionarios: consultor/a asignado, quien ingresó el inmueble y Notificaciones internas.
+    $people = [];
+    foreach ([$consultant, $this->entrant($code)] as $person) {
+      $id = trim((string) ($person['id_empleado'] ?? ''));
+      if ($id !== '') $people[$id] ??= ['id'=>$id, 'nombre'=>trim((string) ($person['nombre'] ?? '')), 'correo'=>trim((string) ($person['correo'] ?? '')), 'celular'=>trim((string) ($person['celular'] ?? '')), 'directo'=>true];
+    }
+    foreach ((new CommercialInternalNotifications($this->db, $this->settings))->recipients(self::EVENTS[$operation]) as $person) $people[$person['id']] ??= $person + ['directo'=>false];
+    $staff = $p('El inmueble <b>#' . $e((string) $code) . '</b>' . ($ownerName !== '' ? ' del propietario <b>' . $e($ownerName) . '</b>' : '') . ' fue ' . ($published ? 'publicado' : 'actualizado') . ' por <b>' . $e($by) . '</b>.')
+      . ($detail !== '' ? $p(($published ? '' : 'Se actualizó: ') . '<b>' . $e($detail) . '</b>.') : '') . $closing;
+    $staffButtons = [$view, ['url'=>(defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/?tab=inmuebles', 'label'=>'Ver el portafolio']];
+    $copies = [];
+    foreach ($people as $person) {
+      if (!filter_var($person['correo'], FILTER_VALIDATE_EMAIL)) continue;
+      if ($person['directo']) $this->mail($person['correo'], $subject, 'Apreciado/a ' . $person['nombre'], $staff, $key . ':funcionario:' . $person['id'], $staffButtons);
+      else $copies[strtolower($person['correo'])] = $person['correo'];
+    }
+    if ($copies !== []) $this->mail(array_values($copies), $subject, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':internos', $staffButtons);
+    $actorId = trim((string) ($actor['id_empleado'] ?? ''));
+    foreach ($people as $person) {
+      if ($person['id'] === $actorId) continue;
+      $this->whatsappTo($person['celular'], '57', self::TEMPLATE_STAFF, [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $code, $ownerName ?: 'sin nombre', $published ? 'publicado' : 'actualizado', $by ?: 'el equipo comercial', $detail ?: 'Sin observaciones'],
+        (string) $code, $key . ':funcionario:' . $person['id'] . ':whatsapp');
+    }
   }
 
-  private function eventFor(string $subject): string
+  /**
+   * @param string|list<string> $to
+   * @param list<array{url:string,label:string}> $buttons
+   * @param list<array{path:string,name:string}> $attachments
+   */
+  private function mail($to, string $subject, string $title, string $body, string $dedupe, array $buttons, array $attachments = []): void
   {
-    return str_ends_with($subject, 'publicado') ? 'publicar' : 'actualizar';
+    if ($to === [] || $to === '') return;
+    $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
+    $options = ['source_module'=>'inmuebles', 'provider'=>'email_smtp', 'dedupe_key'=>$dedupe];
+    if ($attachments !== []) $options['payload'] = ['attachments'=>$attachments];
+    try { ($this->enqueue)($to, $subject, $html, $options); }
+    catch (\Throwable $exception) { error_log('[inmuebles:correo] ' . $exception->getMessage()); }
+  }
+
+  /**
+   * @param list<string> $values Variables del cuerpo: Meta no acepta vacíos, saltos de línea ni textos muy largos.
+   * @param array<string,mixed>|null $header
+   */
+  private function whatsappTo(string $rawPhone, string $country, string $template, array $values, string $buttonValue, string $dedupe, ?array $header = null): void
+  {
+    $phone = CommercialCallsNotifier::phone($rawPhone, $country);
+    if ($phone === '') return;
+    $parameters = array_map(static function (string $value): array {
+      $text = trim((string) preg_replace('/\s+/u', ' ', $value));
+      return ['type'=>'text', 'text'=>$text !== '' ? mb_substr($text, 0, 180) : '-'];
+    }, $values);
+    $components = array_values(array_filter([$header, ['type'=>'body', 'parameters'=>$parameters], ['type'=>'button', 'sub_type'=>'url', 'index'=>'0', 'parameters'=>[['type'=>'text', 'text'=>$buttonValue]]]]));
+    try { ($this->whatsapp)($phone, $template, $components, ['source_module'=>'inmuebles-whatsapp', 'dedupe_key'=>$dedupe, 'priority'=>100, 'template_language'=>CommercialCallsNotifier::TEMPLATE_LANGUAGE]); }
+    catch (\Throwable $exception) { error_log('[inmuebles:whatsapp] ' . $exception->getMessage()); }
+  }
+
+  /**
+   * Quien ingresó el inmueble: el funcionario de su historial de captación (el post_author de WordPress es el usuario de
+   * WordPress, no el id_empleado, así que no sirve). Sin ese historial, solo avisa al consultor/a asignado.
+   * @return array<string,mixed>
+   */
+  private function entrant(int $code): array
+  {
+    if ($this->columns('jet_cct_historial_del_inmueble') === []) return [];
+    $id = trim((string) $this->db->getVar('SELECT id_empleado FROM `' . $this->db->table('jet_cct_historial_del_inmueble') . '` WHERE id_inmueble=? AND tipo_reporte IN (?,?) ORDER BY `_ID` ASC LIMIT 1', [(string) $code, 'Captación', 'Captacion']));
+    return $this->employee($id) ?? [];
   }
 
   /** @return array<string,mixed> */
   private function owner(int $code, array $cct): array
   {
     $ownerId = trim($this->meta($code, 'id_propietario')) ?: trim((string) ($cct['id_propietario'] ?? ''));
-    return ctype_digit($ownerId) ? ($this->db->getRow('SELECT nombre, correo FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $ownerId]) ?? []) : [];
+    return ctype_digit($ownerId) ? ($this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $ownerId]) ?? []) : [];
   }
 
   /** @return array<string,mixed> */

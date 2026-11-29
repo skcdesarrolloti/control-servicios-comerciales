@@ -1,0 +1,124 @@
+# Plantillas de WhatsApp de inmuebles (publicar y actualizar)
+
+Las envía `CommercialPropertyOperationService` al publicar o actualizar un inmueble desde el panel. Van por `shared-notifications`, siempre activas, con los nombres fijos en el código (`TEMPLATE_OWNER`, `TEMPLATE_STAFF`, idioma `es_CO`): llegan en cuanto Meta apruebe cada plantilla.
+
+Créalas en **Meta Business Suite → Administrador de WhatsApp → Plantillas de mensajes → Crear plantilla**, en la misma cuenta que usa el panel. Para las tres:
+
+- Categoría **Utilidad**.
+- Idioma **Spanish (COL)** (`es_CO`).
+- Tipo de variable **Número**.
+- Pie de página `SKC SuCasa Inmobiliaria`.
+- Un botón **Ir al sitio web** con URL **Dinámica**. En **URL del sitio web** va todo lo que está antes de `{{1}}`, y el panel completa el final con el código del inmueble. En **URL de muestra** va la URL completa. Deja sin marcar **Permite que Meta use el seguimiento de enlaces**.
+
+Quién recibe cada aviso:
+
+- **Propietario:** correo y WhatsApp, salvo que haya bloqueado el canal en su ficha.
+- **Funcionarios** (por correo y WhatsApp):
+  - el consultor/a asignado;
+  - quien ingresó el inmueble, tomado de su historial de captación;
+  - los marcados en **Configuración › Notificaciones internas › Inmuebles** (Inmueble publicado / Inmueble actualizado).
+- Quien publica o actualiza no recibe su propio WhatsApp.
+
+## 1. `scm_inmueble_publicado_propietario_v1`
+
+Para el propietario, al publicarse su inmueble.
+
+**Encabezado:** en "Muestra de contenido multimedia" elige **Documento** y sube como ejemplo el PDF de términos y condiciones (`https://sucasainmobiliaria.com.co/dashboard-comercial/public/terminos-promocion.php`). El panel envía ese PDF (`terminos-y-condiciones-skc-sucasa-inmobiliaria.pdf`), con el membrete en cada hoja. Se arma con `PromotionTermsPdf` a partir de la página de términos de la web.
+
+```text
+Hola *{{1}}.*
+
+Nuestro equipo publicó su inmueble *#{{2}}* y desde hoy inicia su promoción comercial, sin costo para usted.
+
+Lo mostramos en nuestra página web y en portales especializados (Fincaraíz, Ciencuadras, Proppit), con seguimiento de interesados, coordinación de visitas y acompañamiento en la negociación.
+
+Le compartimos los términos y condiciones de publicación, comercialización y administración inmobiliaria en el documento adjunto.
+
+*Su consultor/a asignado es* {{3}}.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Luis Prada
+- `{{2}}` 84016
+- `{{3}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
+
+Botón `Ver mi inmueble`:
+
+- URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
+- URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
+
+## 2. `scm_inmueble_actualizado_propietario_v1`
+
+Para el propietario, al actualizarse su inmueble (ya publicado). `{{3}}` es lo que se actualizó (el motivo y la información adicional del formulario). Sin encabezado.
+
+```text
+Hola *{{1}}.*
+
+Actualizamos la información de su inmueble *#{{2}}* en nuestra página web y en los portales.
+
+*Se actualizó:* {{3}}.
+
+*Su consultor/a asignado es* {{4}}.
+
+Si algo no coincide con su inmueble, comuníquese con su consultor/a.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Luis Prada
+- `{{2}}` 84016
+- `{{3}}` Precio. El propietario bajó el canon
+- `{{4}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
+
+Botón `Ver mi inmueble`:
+
+- URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
+- URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
+
+## 3. `scm_inmueble_movimiento_funcionario_v1`
+
+Para los funcionarios (consultor/a asignado, quien ingresó el inmueble y Notificaciones internas) al publicar o actualizar. Sin encabezado.
+
+```text
+Hola *{{1}}.*
+
+El inmueble *#{{2}}* del propietario *{{3}}* fue *{{4}}* por {{5}}.
+
+*Detalle:* {{6}}.
+
+Consulta el inmueble desde el botón.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Variables:
+
+- `{{1}}`: primer nombre de quien recibe.
+- `{{4}}`: `publicado` o `actualizado`.
+- `{{6}}`: al publicar, cómo quedó: `Publicado en la página web y los portales; la tarea #1686 quedó cerrada como Captado`. Al actualizar, qué se actualizó.
+
+Ejemplos:
+
+- `{{1}}` Jocabeth
+- `{{2}}` 84016
+- `{{3}}` Luis Prada
+- `{{4}}` publicado
+- `{{5}}` Royner Guardo
+- `{{6}}` Publicado en la página web y los portales; la tarea #1686 quedó cerrada como Captado
+
+Botón `Ver inmueble`:
+
+- URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
+- URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
+
+## PDF de términos y condiciones
+
+- Lo genera `PromotionTermsPdf` (Chromium, hoja carta, membrete `resources/assets/membrete-sucasa.jpg` en cada hoja, estilos en `public/assets/css/terms-document.css`).
+- Se guarda en `storage/uploads/terminos/` y se sirve en `public/terminos-promocion.php`, que es la dirección que descarga Meta.
+- Va adjunto al correo de "Inmueble publicado" y como documento en el WhatsApp. Si en algún momento no se puede generar, el enlace abre la página de términos de la web.
+- El texto es el de la página de términos de la web (versión 4.0, 27 de noviembre de 2026). Si cambia la página, se actualizan `VERSION`, `UPDATED` y `sections()` en `src/Commercial/PromotionTermsPdf.php`, y el PDF se vuelve a generar solo.

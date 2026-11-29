@@ -9,6 +9,7 @@ use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\CommercialPropertyOperationService;
 use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Commercial\PromotionTermsPdf;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Views\CommercialDashboardView;
@@ -25,6 +26,8 @@ final class CommercialPropertyOperationTest extends TestCase
   private array $previous;
   /** @var list<array{to:string|list<string>,subject:string,html:string}> */
   private array $mails = [];
+  /** @var list<array{phone:string,template:string,components:list<array<string,mixed>>}> */
+  private array $whatsapps = [];
   private int $code = 0;
 
   protected function setUp(): void
@@ -42,6 +45,9 @@ final class CommercialPropertyOperationTest extends TestCase
     foreach (['total_puntos','membresia','fecha_actividad','puntos_fondo'] as $column) if (!in_array($column, $existing, true)) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_club_pph ADD COLUMN ' . $column . ' TEXT');
     $this->db->insert('wp_jet_post_types', ['id'=>CommercialPropertyOperationService::GLOSSARY_UPDATE,'status'=>'glossary','labels'=>serialize(['name'=>'Actualización']),'args'=>serialize([]),'meta_fields'=>serialize([['value'=>'Precio','label'=>'Precio'],['value'=>'Fotos','label'=>'Fotos']])]);
     $this->code = (int) $this->entry()->save(100, $this->input())['id_inmueble'];
+    // Lo ingresó otra persona (303) y el consultor/a asignado es quien actualiza o publica (101).
+    $this->db->insert('wp_jet_cct_funcionarios', ['_ID'=>303,'id_empleado'=>'303','nombre'=>'Laura Ingreso','correo'=>'ingreso@example.test','celular'=>'3003030303','activo'=>'Si']);
+    $this->db->update('wp_jet_cct_historial_del_inmueble', ['id_empleado'=>'303'], ['id_inmueble'=>(string) $this->code,'tipo_reporte'=>'Captación']);
   }
 
   protected function tearDown(): void { $_SESSION = $this->previous; }
@@ -63,7 +69,10 @@ final class CommercialPropertyOperationTest extends TestCase
 
   private function operations(CommercialPropertyEntryService $entry): CommercialPropertyOperationService
   {
-    return new CommercialPropertyOperationService($this->db, $this->policy(), new Settings($this->db, false, 'control_servicios_comerciales_config'), $entry, ['11'], function ($to, string $subject, string $html): void { $this->mails[] = compact('to', 'subject', 'html'); });
+    return new CommercialPropertyOperationService($this->db, $this->policy(), new Settings($this->db, false, 'control_servicios_comerciales_config'), $entry, ['11'],
+      function ($to, string $subject, string $html, array $options = []): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); },
+      function (string $phone, string $template, array $components): void { $this->whatsapps[] = compact('phone', 'template', 'components'); },
+      fn(): ?string => __FILE__);
   }
 
   private function meta(string $key): string
@@ -134,6 +143,24 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertStringContainsString('Su consultor/a asignado es', $owner);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $owner);
     self::assertStringContainsString('inmuebles/inmueble-' . $this->code, $owner);
+    self::assertContains('ingreso@example.test', $to, 'Quien ingresó el inmueble recibe el aviso.');
+
+    $owner = $this->whatsapp('+573000000000');
+    self::assertSame(CommercialPropertyOperationService::TEMPLATE_OWNER['actualizar'], $owner['template']);
+    self::assertSame(['body','button'], array_column($owner['components'], 'type'));
+    self::assertSame(['Propietario de prueba', (string) $this->code, 'Precio. El propietario bajó el canon.'], array_slice(array_column($owner['components'][0]['parameters'], 'text'), 0, 3));
+    self::assertStringContainsString('Correo: consultor@example.test', $owner['components'][0]['parameters'][3]['text']);
+    $staff = $this->whatsapp('+573003030303');
+    self::assertSame(CommercialPropertyOperationService::TEMPLATE_STAFF, $staff['template']);
+    self::assertSame(['Laura', (string) $this->code, 'Propietario de prueba', 'actualizado', 'Funcionario de prueba', 'Precio. El propietario bajó el canon.'], array_column($staff['components'][0]['parameters'], 'text'));
+    self::assertCount(2, $this->whatsapps, 'Quien actualiza no recibe su propio WhatsApp.');
+  }
+
+  /** @return array{phone:string,template:string,components:list<array<string,mixed>>} */
+  private function whatsapp(string $phone): array
+  {
+    foreach ($this->whatsapps as $message) if ($message['phone'] === $phone) return $message;
+    self::fail('No se envió WhatsApp a ' . $phone . ': ' . implode(', ', array_column($this->whatsapps, 'phone')));
   }
 
   public function testPublishingNeedsTheCoverClosesTheTaskAndAwardsPphPoints(): void
@@ -167,7 +194,17 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertSame('Si', $this->meta('punto_pph'));
     $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
     self::assertContains('owner@example.test', $to);
-    self::assertStringContainsString('publicado', $this->mails[array_search('owner@example.test', $to, true)]['subject']);
+    $mail = $this->mails[array_search('owner@example.test', $to, true)];
+    self::assertStringContainsString('publicado', $mail['subject']);
+    self::assertStringContainsString('href="' . PromotionTermsPdf::url() . '"', $mail['html']);
+    self::assertSame('terminos-y-condiciones-skc-sucasa-inmobiliaria.pdf', $mail['options']['payload']['attachments'][0]['name'], 'El correo lleva el PDF de términos adjunto.');
+    self::assertContains('ingreso@example.test', $to);
+    $owner = $this->whatsapp('+573000000000');
+    self::assertSame(CommercialPropertyOperationService::TEMPLATE_OWNER['publicar'], $owner['template']);
+    self::assertSame('document', $owner['components'][0]['parameters'][0]['type'], 'El WhatsApp lleva el PDF de términos.');
+    self::assertSame(PromotionTermsPdf::url(), $owner['components'][0]['parameters'][0]['document']['link']);
+    self::assertSame((string) $this->code, $owner['components'][2]['parameters'][0]['text']);
+    self::assertSame('publicado', $this->whatsapp('+573003030303')['components'][0]['parameters'][3]['text']);
 
     $this->expectException(\InvalidArgumentException::class);
     $operations->publish($this->code); // Ya es público.

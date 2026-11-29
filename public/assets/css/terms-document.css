@@ -1,0 +1,43 @@
+/* PDF de términos y condiciones de publicación (PromotionTermsPdf, Chromium). Mismo esquema que quote-document.css:
+   hoja carta sin márgenes, membrete en <html> repetido cada 279,4 mm y el relleno de .td repetido en cada hoja
+   (box-decoration-break: clone) para dejar libres el logo, el NIT y los contactos del membrete. */
+@font-face { font-family:'SCM Acta Sans'; src:url('../fonts/noto-sans.ttf') format('truetype'); font-style:normal; font-weight:100 900; }
+@page { size:letter; margin:0; }
+html,body.td-page { margin:0; padding:0; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+body.td-page { background:transparent; }
+.td { padding:46mm 20mm 40mm; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.td { --navy:#061d49; --blue:#1e3c76; --gold:#f8cf4a; --ink:#1f2a3d; --muted:#5b6780; --line:#e2e6ef; --soft:#f4f6fb; color:var(--ink); font:10.5px/1.55 Poppins,'SCM Acta Sans',Arial,sans-serif; }
+.td * { box-sizing:border-box; }
+.td h1,.td h2,.td h3 { color:var(--navy); line-height:1.25; break-after:avoid; }
+.td p { margin:0 0 2.5mm; text-align:justify; }
+.td-eyebrow { margin:0; font-size:8.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--gold); }
+.td-head { padding:5mm 6mm; border-radius:4mm; background:var(--navy); color:#fff; break-inside:avoid; }
+.td-head h1 { margin:1mm 0 3mm; font-size:18px; color:#fff; }
+.td-facts { display:grid; grid-template-columns:repeat(4,auto); gap:2mm 6mm; margin:0; }
+.td-facts dt { font-size:7.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--gold); }
+.td-facts dd { margin:0; font-size:9.5px; color:#fff; }
+.td-part { margin:7mm 0 2mm; padding-bottom:1.5mm; border-bottom:.6mm solid var(--gold); font-size:12px; font-weight:700; color:var(--navy); text-align:left; break-after:avoid; }
+.td-part span { color:var(--blue); text-transform:uppercase; letter-spacing:.05em; font-size:9px; margin-right:1.5mm; }
+.td-section { margin-top:4mm; }
+.td-section h2 { display:flex; align-items:center; gap:2.5mm; margin:0 0 2mm; font-size:13.5px; }
+.td-section h2 span { display:inline-flex; align-items:center; justify-content:center; width:7mm; height:7mm; border-radius:2mm; background:var(--navy); color:var(--gold); font-size:9.5px; }
+.td-section h3 { margin:3.5mm 0 1.5mm; font-size:11px; }
+.td-section h3 span { color:var(--blue); margin-right:1.5mm; }
+.td-highlight { display:flex; gap:4mm; align-items:center; margin:3mm 0; padding:3.5mm 4mm; border-radius:3mm; background:var(--soft); border:1px solid var(--line); break-inside:avoid; }
+.td-highlight b { font-size:24px; color:var(--navy); }
+.td-highlight div { display:flex; flex-direction:column; }
+.td-highlight strong { color:var(--navy); }
+.td-table { width:100%; margin:2mm 0 3mm; border-collapse:collapse; break-inside:avoid; }
+.td-table th { padding:2mm 2.5mm; background:var(--navy); color:#fff; font-size:9px; text-align:left; }
+.td-table td { padding:2mm 2.5mm; border-bottom:1px solid var(--line); }
+.td-table tr td:nth-child(2) { font-weight:700; color:var(--navy); white-space:nowrap; }
+.td-cards { display:grid; grid-template-columns:1fr 1fr; gap:2.5mm; margin:2.5mm 0 3mm; }
+.td-card { display:flex; flex-direction:column; gap:.6mm; padding:2.8mm 3.2mm; border-radius:2.5mm; border:1px solid var(--line); background:#fff; break-inside:avoid; }
+.td-card strong { color:var(--navy); font-size:10.5px; }
+.td-card span { color:var(--muted); font-size:9.5px; }
+.td-cards-soft .td-card { background:var(--soft); }
+.td-note { font-size:9.5px; color:var(--muted); }
+.td-foot { margin-top:7mm; padding:4mm 6mm; border-radius:4mm; background:var(--navy); color:#fff; text-align:center; break-inside:avoid; }
+.td-foot p { margin:0 0 1mm; text-align:center; }
+.td-foot b { color:var(--gold); }
+.td-small { font-size:8.5px; opacity:.85; }
