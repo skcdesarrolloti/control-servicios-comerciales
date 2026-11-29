@@ -36,7 +36,10 @@ final class CommercialPropertyOperationService
   /** Aliado del Club PPH que recibe los puntos del fondo solidario (hook asignar-puntos-efectivo-inmueble). */
   public const PPH_FUND_FOUNDER = 703;
   public const PROPERTY_URL = 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-';
-  /** Al propietario: publicar lleva de encabezado el PDF de términos y condiciones; actualizar, sin encabezado. */
+  /**
+   * Al propietario: publicar lleva de encabezado el PDF de términos y condiciones; actualizar, sin encabezado. Las dos
+   * tienen un segundo botón estático al menú de propietario (CommercialPropertyOwnerService::OWNER_PORTAL), sin parámetros.
+   */
   public const TEMPLATE_OWNER = ['publicar'=>'scm_inmueble_publicado_propietario_v1', 'actualizar'=>'scm_inmueble_actualizado_propietario_v1'];
   /** Al consultor/a, a quien ingresó el inmueble y a Notificaciones internas. */
   public const TEMPLATE_STAFF = 'scm_inmueble_movimiento_funcionario_v1';

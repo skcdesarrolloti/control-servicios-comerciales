@@ -8,7 +8,9 @@ Créalas en **Meta Business Suite → Administrador de WhatsApp → Plantillas d
 - Idioma **Spanish (COL)** (`es_CO`).
 - Tipo de variable **Número**.
 - Pie de página `SKC SuCasa Inmobiliaria`.
-- Un botón **Ir al sitio web** con URL **Dinámica**. En **URL del sitio web** va todo lo que está antes de `{{1}}`, y el panel completa el final con el código del inmueble. En **URL de muestra** va la URL completa. Deja sin marcar **Permite que Meta use el seguimiento de enlaces**.
+- Un botón **Ir al sitio web** con URL **Dinámica** (el inmueble). En **URL del sitio web** va todo lo que está antes de `{{1}}`, y el panel completa el final con el código del inmueble. En **URL de muestra** va la URL completa. Deja sin marcar **Permite que Meta use el seguimiento de enlaces**.
+
+Las dos plantillas del propietario llevan además un segundo botón **Ir al sitio web** con URL **Estática**: `Entrar a mi menú de propietario`, con `https://sucasainmobiliaria.com.co/propietario/`. El panel no le manda datos a ese botón: Meta lo envía tal cual.
 
 Quién recibe cada aviso:
 
@@ -36,6 +38,8 @@ Le compartimos los términos y condiciones de publicación, comercialización y 
 
 *Su consultor/a asignado es* {{3}}.
 
+En su menú de propietario puede consultar la información y el avance de sus inmuebles. Su usuario y contraseña son su número de documento.
+
 *Construimos confianza, protegemos su patrimonio.*
 ```
 
@@ -45,10 +49,12 @@ Ejemplos:
 - `{{2}}` 84016
 - `{{3}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
-Botón `Ver mi inmueble`:
+Botón 1 `Ver mi inmueble` (dinámico):
 
 - URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
 - URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
+
+Botón 2 `Entrar a mi menú de propietario` (estático): `https://sucasainmobiliaria.com.co/propietario/`
 
 ## 2. `scm_inmueble_actualizado_propietario_v1`
 
@@ -63,7 +69,7 @@ Actualizamos la información de su inmueble *#{{2}}* en nuestra página web y en
 
 *Su consultor/a asignado es* {{4}}.
 
-Si algo no coincide con su inmueble, comuníquese con su consultor/a.
+Si algo no coincide con su inmueble, comuníquese con su consultor/a. En su menú de propietario puede consultar la información de sus inmuebles; su usuario y contraseña son su número de documento.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -75,10 +81,12 @@ Ejemplos:
 - `{{3}}` Precio. El propietario bajó el canon
 - `{{4}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
-Botón `Ver mi inmueble`:
+Botón 1 `Ver mi inmueble` (dinámico):
 
 - URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
 - URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
+
+Botón 2 `Entrar a mi menú de propietario` (estático): `https://sucasainmobiliaria.com.co/propietario/`
 
 ## 3. `scm_inmueble_movimiento_funcionario_v1`
 
