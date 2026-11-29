@@ -11,7 +11,9 @@ use SCM\Core\Database;
  * - write(): título y descripción para publicar, con todo lo que ya tiene el formulario y, como referencia de estilo,
  *   títulos de inmuebles parecidos ya registrados. Hasta MAX_TEXTS veces por tarea (se cuenta en el servidor).
  * - fill(): lo que el funcionario dicta o escribe del inmueble se vuelve campos del formulario, solo con valores de sus
- *   catálogos; los alrededores y las zonas sociales también pueden salir de lo que tienen los inmuebles del barrio.
+ *   catálogos. La IA recibe lo que el formulario ya tiene: eso no se cambia (los campos llenos se dejan como están y, si
+ *   lo dictado es distinto, se avisa en "diferencias") y las características solo se suman. Los alrededores también
+ *   pueden salir de los comunes del barrio; las zonas sociales son de la copropiedad y solo se marcan si se dicen.
  * La IA nunca inventa: lo que no se dijo se deja vacío y el funcionario revisa antes de guardar.
  */
 final class CommercialPropertyAssistant
@@ -67,13 +69,13 @@ final class CommercialPropertyAssistant
 
   /**
    * @param array<string,mixed> $input Lo que lleva el formulario (barrio y ciudad para usar lo que se sabe del barrio).
-   * @return array{campos:array<string,string|list<string>>,llenados:list<string>}
+   * @return array{campos:array<string,string|list<string>>,llenados:list<string>,diferencias:list<string>}
    */
   public function fill(int $taskId, string $text, array $input): array
   {
     $this->entry->task($taskId);
     $text = trim(mb_substr((string) preg_replace('/\s+/u', ' ', $text), 0, 4000));
-    if (mb_strlen($text) < 15) throw new \InvalidArgumentException('Dicta o escribe un poco más de cómo es el inmueble.');
+    if (mb_strlen($text) < 15) throw new \InvalidArgumentException('Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).');
     $options = $this->entry->options();
     $catalog = [];
     foreach (array_merge(self::CHOICES, self::FEATURES) as $field) $catalog[$field] = array_map(static fn(array $choice): string => $choice['value'] === $choice['label'] ? $choice['value'] : $choice['value'] . ' = ' . $choice['label'], $options[$field] ?? []);
@@ -81,18 +83,20 @@ final class CommercialPropertyAssistant
     $barrio = is_scalar($input['barrio'] ?? null) ? trim((string) $input['barrio']) : '';
     if ($barrio !== '') {
       try {
-        $stats = $this->entry->neighborhoodSuggestions($taskId, ['barrio'=>$barrio, 'ciudad'=>(string) ($input['ciudad'] ?? ''), 'pais'=>(string) ($input['pais'] ?? '')]);
-        foreach (['alrededores', 'zonas_sociales'] as $field) if ($stats['groups'][$field] ?? []) $known[] = $field . ' más comunes en ' . $barrio . ': ' . implode(', ', array_slice(array_keys($stats['groups'][$field]), 0, 10));
+        $stats = $this->entry->neighborhoodSuggestions($taskId, ['barrio'=>$barrio, 'ciudad'=>(string) ($input['ciudad'] ?? ''), 'pais'=>(string) ($input['pais'] ?? ''), 'tipo_inmueble'=>(string) (is_scalar($input['tipo_inmueble'] ?? null) ? $input['tipo_inmueble'] : '')]);
+        if ($stats['common']['alrededores'] ?? []) $known[] = 'alrededores más comunes en ' . $barrio . ': ' . implode(', ', array_slice(array_keys($stats['common']['alrededores']), 0, 10));
       } catch (\InvalidArgumentException) {}
     }
     $messages = [
       ['role'=>'system', 'content'=>"Conviertes lo que un funcionario inmobiliario dicta sobre un inmueble en los campos de un formulario.\n"
         . "Reglas: usa SOLO lo que dice el texto; si algo no se menciona, no lo incluyas. Para campos de opción y características usa EXACTAMENTE uno de los valores del catálogo (lo que va antes de \" = \"). "
         . "Números sin puntos ni símbolos (precios en pesos colombianos completos: \"2 millones\" = 2000000). Sí/No van como el catálogo (Si o No).\n"
-        . "Alrededores y zonas sociales: además de lo mencionado, puedes agregar los más comunes del barrio solo si el texto dice que el inmueble está en ese barrio o conjunto.\n"
+        . "Alrededores: además de lo mencionado, puedes agregar los más comunes del barrio solo si el texto dice que el inmueble está en ese barrio. Zonas sociales y características internas o externas: SOLO las que el texto menciona.\n"
+        . "El formulario ya tiene algunos datos: no los repitas salvo que el texto diga claramente otro valor.\n"
         . "Responde SOLO un objeto JSON con los campos que puedas llenar, por ejemplo {\"habitaciones\": 3, \"interiores\": [\"Sala\"]}."],
       ['role'=>'user', 'content'=>"Catálogos:\n" . implode("\n", array_map(static fn(string $field, array $values): string => $field . ': ' . implode(' | ', $values), array_keys($catalog), $catalog))
         . "\nCampos numéricos: " . implode(', ', self::NUMBERS)
+        . (($filled = $this->summary($input)) !== [] ? "\n\nLo que ya tiene el formulario:\n- " . implode("\n- ", $filled) : '')
         . ($known !== [] ? "\n\nLo que se sabe del barrio:\n- " . implode("\n- ", $known) : '')
         . "\n\nTexto del funcionario:\n" . $text],
     ];
@@ -115,7 +119,26 @@ final class CommercialPropertyAssistant
       }
       if ($values !== []) $fields[$field] = array_values(array_unique($values));
     }
-    return ['campos'=>$fields, 'llenados'=>array_keys($fields)];
+    // Lo que ya está lleno no se cambia: si la IA trae otro valor, se avisa; las características solo se suman.
+    $differences = [];
+    $labels = array_column(CommercialPropertyEntryService::definition()['fields'], 'label', 'name');
+    foreach ($fields as $field => $value) {
+      $current = $input[$field] ?? null;
+      if (is_array($value)) {
+        $have = array_map('strval', array_filter(is_array($current) ? $current : [], 'is_scalar'));
+        $new = array_values(array_diff($value, $have));
+        if ($new === []) unset($fields[$field]); else $fields[$field] = $new;
+        continue;
+      }
+      $current = is_scalar($current) ? trim((string) $current) : '';
+      if ($current === '') continue;
+      unset($fields[$field]);
+      if (in_array($field, self::NUMBERS, true) ? (float) str_replace(['.', ',', '$', ' '], ['', '.', '', ''], $current) === (float) $value : $current === $value) continue;
+      $choices = array_column($options[$field] ?? [], 'label', 'value');
+      $label = CommercialPropertyEntryService::LABELS[$field] ?? ($labels[$field] ?? $field);
+      $differences[] = $label . ': dijiste ' . ($choices[$value] ?? $value) . ' y el formulario tiene ' . ($choices[$current] ?? $current);
+    }
+    return ['campos'=>$fields, 'llenados'=>array_keys($fields), 'diferencias'=>$differences];
   }
 
   /** Valor del catálogo que corresponde a lo que respondió la IA (por valor o por etiqueta, sin tildes ni mayúsculas). */

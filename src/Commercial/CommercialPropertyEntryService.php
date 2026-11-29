@@ -281,6 +281,18 @@ final class CommercialPropertyEntryService
     return $this->catalogs;
   }
 
+  /** Mínimo de inmuebles parecidos (mismo barrio y tipo) para decir que una característica interna o externa es común. */
+  public const SIMILAR_MIN = 3;
+
+  /**
+   * Características comunes en el barrio, cada grupo con su fuente:
+   * - alrededores: son del barrio; comunes = las que tiene al menos la mitad de sus inmuebles (se marcan solas).
+   * - interiores y exteriores: son de cada inmueble; solo se dicen comunes en los del mismo tipo (al menos la mitad de
+   *   SIMILAR_MIN o más) y nunca se marcan solas: son una pista.
+   * - zonas sociales: son de la copropiedad (buildingProfile), no del barrio: aquí no se sugieren.
+   * groups: cuántos inmuebles tienen cada característica (para la IA y las pruebas); common: las comunes por grupo.
+   * @param array<string,mixed> $input barrio, ciudad, pais y, si ya se eligió, tipo_inmueble.
+   */
   public function neighborhoodSuggestions(int $taskId, array $input): array
   {
     $this->task($taskId);
@@ -292,19 +304,28 @@ final class CommercialPropertyEntryService
     $columns = $this->columns('jet_cct_inmuebles');
     $where = 'barrio=? AND ciudad=?'; $args = [$neighborhood['value'],$neighborhood['ciudad']];
     if (in_array('pais', $columns, true)) { $where .= ' AND pais=?'; $args[] = $neighborhood['pais']; }
-    $rows = $this->db->getResults('SELECT interiores,exteriores,alrededores,zonas_sociales FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE ' . $where . ' ORDER BY _ID DESC LIMIT 200', $args);
-    $groups = []; $withValues = [];
+    $typeColumn = in_array('tipo_inmueble', $columns, true) ? ',tipo_inmueble' : '';
+    $rows = $this->db->getResults('SELECT interiores,exteriores,alrededores,zonas_sociales' . $typeColumn . ' FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE ' . $where . ' ORDER BY _ID DESC LIMIT 200', $args);
+    // Tipo elegido en el formulario (término) → su nombre, que es lo que guarda la tabla de inmuebles.
+    $type = '';
+    foreach ($this->options()['tipo_inmueble'] ?? [] as $choice) if ($choice['value'] === (string) (is_scalar($input['tipo_inmueble'] ?? null) ? $input['tipo_inmueble'] : '')) $type = $choice['label'];
+    $similar = $type === '' ? [] : array_values(array_filter($rows, static fn(array $row): bool => CommercialPropertyNeighborhoodService::normalize((string) ($row['tipo_inmueble'] ?? '')) === CommercialPropertyNeighborhoodService::normalize($type)));
+    $groups = []; $withValues = []; $common = [];
     foreach (['interiores','exteriores','alrededores','zonas_sociales'] as $field) {
+      $source = $field === 'alrededores' ? $rows : ($field === 'zonas_sociales' ? [] : $similar);
       $counts = []; $allowed = array_column($this->options()[$field] ?? [], 'value'); $withValues[$field] = 0;
-      foreach ($rows as $row) {
+      foreach ($source as $row) {
         $found = array_values(array_filter(array_unique(self::featureValues($row[$field] ?? '')), static fn(string $value): bool => in_array($value, $allowed, true)));
         if ($found !== []) $withValues[$field]++;
         foreach ($found as $value) $counts[$value] = ($counts[$value] ?? 0) + 1;
       }
       arsort($counts); $groups[$field] = $counts;
+      $enough = $field === 'alrededores' ? $withValues[$field] > 0 : $withValues[$field] >= self::SIMILAR_MIN;
+      $needed = (int) max(1, ceil($withValues[$field] / 2));
+      $common[$field] = $enough ? array_filter($counts, static fn(int $count): bool => $count >= $needed) : [];
     }
-    // with_values: cuántos inmuebles del barrio sí registraron cada grupo (base para marcar los alrededores comunes).
-    return ['barrio'=>$neighborhood['value'],'sample_size'=>count($rows),'groups'=>$groups,'with_values'=>$withValues];
+    // with_values: cuántos inmuebles de cada fuente sí registraron el grupo (la base de "común").
+    return ['barrio'=>$neighborhood['value'],'tipo'=>$type,'sample_size'=>count($rows),'similar_size'=>count($similar),'groups'=>$groups,'common'=>$common,'with_values'=>$withValues];
   }
 
   public static function featureValues($raw, int $depth = 0): array

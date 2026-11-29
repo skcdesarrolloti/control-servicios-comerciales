@@ -125,8 +125,19 @@ final class CommercialPropertyEntryTest extends TestCase
     $this->db->insert('wp_jet_cct_inmuebles', ['codigo'=>'700','barrio'=>'El Poblado','ciudad'=>'Otra ciudad','interiores'=>serialize(['Sala'])]);
     $result = $this->service->neighborhoodSuggestions(100,['barrio'=>'El Poblado','ciudad'=>'Medellín','pais'=>'Colombia']);
     self::assertSame(1,$result['sample_size']);
-    self::assertSame(1,$result['groups']['interiores']['Sala']);
+    self::assertSame([],$result['groups']['interiores'], 'Sin tipo de inmueble no se sugieren características internas.');
     self::assertSame(1,$result['groups']['alrededores']['Parques cercanos']);
+    self::assertSame(['Parques cercanos'=>1,'Cerca a colegio'=>1],$result['common']['alrededores'], 'Los alrededores son del barrio.');
+
+    // Internas: solo "comunes" en al menos la mitad de los inmuebles del mismo tipo, y con SIMILAR_MIN o más.
+    $this->db->update('wp_jet_cct_inmuebles', ['interiores'=>serialize(['Sala','Cocina Integral']),'zonas_sociales'=>serialize(['Piscina'])], ['codigo'=>500]);
+    foreach ([['Sala'],['Sala','Balcon'],['Baño']] as $i => $features) $this->db->insert('wp_jet_cct_inmuebles', ['codigo'=>(string) (710 + $i),'barrio'=>'El Poblado','ciudad'=>'Medellín','tipo_inmueble'=>$i === 2 ? 'Apartamento' : 'casa','interiores'=>serialize($features)]);
+    $casas = $this->service->neighborhoodSuggestions(100,['barrio'=>'El Poblado','ciudad'=>'Medellín','pais'=>'Colombia','tipo_inmueble'=>'106']);
+    self::assertSame(['Casa',3],[$casas['tipo'],$casas['similar_size']]);
+    self::assertSame(['Sala'=>3],$casas['common']['interiores'], 'Cocina y balcón están en menos de la mitad de las casas; el apartamento no cuenta.');
+    self::assertSame([],$casas['common']['zonas_sociales'], 'Las zonas sociales salen de la copropiedad, no del barrio.');
+    $apartamentos = $this->service->neighborhoodSuggestions(100,['barrio'=>'El Poblado','ciudad'=>'Medellín','pais'=>'Colombia','tipo_inmueble'=>'104']);
+    self::assertSame([],$apartamentos['common']['interiores'], 'Con menos de ' . CommercialPropertyEntryService::SIMILAR_MIN . ' inmuebles parecidos no hay pista.');
     self::assertArrayNotHasKey('properties',$result);
     self::assertSame(['Sala','Cocina Integral'], array_values(array_unique($this->service::featureValues(serialize([json_encode(['Sala','Sala','Cocina Integral'])])))));
   }

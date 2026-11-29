@@ -361,3 +361,9 @@
 .cpe-smart .ccl-hint[data-state="error"] { color: #93000a; font-weight: 600; }
 .cpe-smart .ccl-hint[data-state="warn"] { color: #7a5200; font-weight: 600; }
 .cpe-smart .is-recording { background: #ffdad6; border-color: #ba1a1a; color: #93000a; }
+/* Lo que ya tiene el formulario y lo que falta por dictar. */
+.cpe-smart-known { display: grid; gap: 6px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--scm-soft); border: 1px solid var(--scm-line); font-size: 12.5px; line-height: 1.5; color: var(--scm-ink); }
+.cpe-smart-known p { margin: 0; }
+.cpe-smart-known p:empty { display: none; }
+.cpe-smart-known strong { font-weight: 700; }
+.cpe-smart-known [data-entry-smart-missing] strong { color: var(--scm-primary); }

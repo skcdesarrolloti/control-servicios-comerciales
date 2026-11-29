@@ -81,9 +81,12 @@
     } else { invalid.reportValidity(); invalid.focus(); }
     return true;
   }
+  // Características comunes (CommercialPropertyEntryService::neighborhoodSuggestions): los alrededores son del barrio y
+  // se marcan solos los comunes; las internas y externas solo llevan una pista si son comunes en inmuebles del mismo
+  // tipo (nunca se marcan solas); las zonas sociales salen de la copropiedad, no del barrio.
   async function neighborhood(root) {
     var form = root.querySelector("form");
-    var values = {barrio:value(control(form,"barrio")),ciudad:value(control(form,"ciudad")),pais:value(control(form,"pais"))};
+    var values = {barrio:value(control(form,"barrio")),ciudad:value(control(form,"ciudad")),pais:value(control(form,"pais")),tipo_inmueble:value(control(form,"tipo_inmueble"))};
     var key = JSON.stringify(values);
     if (key === root._neighborhoodKey) return;
     root._neighborhoodKey = key;
@@ -92,28 +95,38 @@
     root.querySelectorAll("[data-apply-suggestions]").forEach(function (button) { button.hidden = true; });
     root._suggestions = {};
     var status = root.querySelector("[data-neighborhood-status] span:not(.material-symbols-outlined)");
-    if (!values.barrio) { status.textContent = "Elige un barrio en Ubicación para consultar sugerencias. Las selecciones que ya hiciste se conservan."; return; }
-    status.textContent = "Consultando características registradas en " + values.barrio + "…";
+    if (!values.barrio) { status.textContent = "Elige un barrio en Ubicación para ver los alrededores comunes de la zona. Las selecciones que ya hiciste se conservan."; return; }
+    status.textContent = "Consultando lo que se sabe de " + values.barrio + "…";
     var abort = new AbortController(); root._neighborhoodRequest = abort;
     try {
       var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name,values[name]); }); data.set("ticket_pk", control(form,"ticket_pk").value); data.set("action","commercial_property_neighborhood"); data.set("nonce",runtime.nonce || "");
       var response = await fetch(runtime.ajaxUrl || "api.php", {method:"POST",body:data,credentials:"same-origin",signal:abort.signal}); var payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudieron consultar las sugerencias.");
       if (key !== root._neighborhoodKey) return;
-      root._suggestions = payload.data.groups;
-      status.textContent = payload.data.sample_size ? "Sugerencias de " + values.barrio + " · basadas en " + payload.data.sample_size + " inmuebles registrados. Revisa cuáles corresponden a este inmueble." : "Aún no hay características registradas para " + values.barrio + ". Puedes elegirlas del catálogo completo.";
+      var result = payload.data, common = result.common || {}, base = result.with_values || {};
+      root._suggestions = common;
+      var kind = (result.tipo || "inmuebles").toLowerCase();
       root.querySelectorAll("[data-choice-group]").forEach(function (group) {
-        var suggestions = root._suggestions[group.dataset.choiceGroup] || {};
-        group.querySelectorAll("[data-choice-value]").forEach(function (button) { var badge = button.querySelector("[data-choice-suggestion]"), count = suggestions[button.dataset.choiceValue]; badge.hidden = !count; badge.textContent = count ? "En " + count + " de " + payload.data.sample_size : ""; });
-        var apply = group.querySelector("[data-apply-suggestions]"); if (apply) apply.hidden = !Object.keys(suggestions).length;
+        var name = group.dataset.choiceGroup, found = common[name] || {};
+        group.querySelectorAll("[data-choice-value]").forEach(function (button) {
+          var badge = button.querySelector("[data-choice-suggestion]"), count = found[button.dataset.choiceValue];
+          if (!badge) return;
+          badge.hidden = !count;
+          badge.textContent = !count ? "" : name === "alrededores" ? "Común en el barrio" : "Común en " + kind;
+          badge.title = count ? "Lo tienen " + count + " de " + base[name] + (name === "alrededores" ? " inmuebles de " : " " + kind + " de ") + values.barrio : "";
+        });
+        var apply = group.querySelector("[data-apply-suggestions]"); if (apply) apply.hidden = name !== "alrededores" || !Object.keys(found).length;
       });
-      // Los alrededores son del barrio: si aún no hay ninguno, se marcan los que tiene al menos la mitad de sus inmuebles.
-      var around = control(form, "alrededores"), common = root._suggestions.alrededores || {}, base = (payload.data.with_values || {}).alrededores || 0, needed = Math.max(1, Math.ceil(base / 2));
-      if (around && !around.selectedOptions.length && base) {
+      var notes = [];
+      var around = control(form, "alrededores"), aroundCommon = common.alrededores || {};
+      if (around && !around.selectedOptions.length) {
         var marked = 0;
-        Array.from(around.options).forEach(function (option) { if ((common[option.value] || 0) >= needed) { option.selected = true; marked++; } });
-        if (marked) { syncChoices(root); autosave(root); status.textContent += " Marcamos " + marked + " alrededores comunes en " + values.barrio + "; quita los que no apliquen."; }
+        Array.from(around.options).forEach(function (option) { if (aroundCommon[option.value]) { option.selected = true; marked++; } });
+        if (marked) { syncChoices(root); autosave(root); notes.push("Marcamos " + marked + " alrededores comunes en " + values.barrio + "; quita los que no apliquen."); }
       }
+      var hints = Object.keys(common.interiores || {}).length + Object.keys(common.exteriores || {}).length;
+      if (hints) notes.push("En las características internas y externas, «Común en " + kind + "» es solo una pista: marca únicamente las que tenga este inmueble.");
+      status.textContent = result.sample_size ? (notes.join(" ") || "No hay alrededores comunes registrados en " + values.barrio + ". Elige las características del catálogo.") : "Aún no hay inmuebles registrados en " + values.barrio + ". Elige las características del catálogo.";
     } catch (exception) { if (exception.name !== "AbortError") status.textContent = exception.message + " Puedes seleccionar las características manualmente."; }
   }
   function refresh(root) {
@@ -163,6 +176,7 @@
       var limit = Math.max(label && /^(local|lote|bodega)s?$/i.test(label.textContent.trim()) ? 6 : 12, media._media.baseline_gallery || 0);
       if (media._media.max_gallery !== limit) window.commercialPropertyMedia.setLimit(media,limit);
     }
+    smartKnown(root);
   }
   // Autoguardado en este equipo (por tarea y código): lo escrito se recupera si se cierra la ventana o se recarga la
   // página. Las fotos no se guardan aquí (siguen en el formulario hasta guardar el inmueble).
@@ -293,27 +307,64 @@
     var label = root.querySelector('[data-property-field="' + name + '"] > label');
     return label ? label.childNodes[0].textContent.replace(" *", "").trim() : name;
   }
+  // Llenado inteligente: lo que ya tiene el formulario y lo que falta, para dictar solo eso.
+  var SMART_FIELDS = ["tipo_oferta", "tipo_inmueble", "destinacion", "barrio", "estrato", "pertenece_regimen", "habitaciones", "banos", "area_construida", "area_privada", "area_terreno", "piso", "tiene_parqueadero", "parqueaderos", "tiene_deposito", "tiene_vigilancia", "amoblado", "ano_construccion", "precio_arriendo", "precio_venta", "precio_administracion", "interiores", "exteriores", "alrededores", "zonas_sociales"];
+  var SMART_EXAMPLES = {
+    lote: "Ej.: Lote esquinero de 300 metros, plano, con servicios de agua y luz, cerca a la avenida principal. Venta 450.000.000.",
+    local: "Ej.: Local de 60 metros en primer piso, con baño, vitrina a la calle y cortina metálica, zona de alto flujo. Arriendo 3.500.000.",
+    bodega: "Ej.: Bodega de 400 metros, altura de 8 metros, con oficina, baño y portón para camiones. Arriendo 9.000.000.",
+    oficina: "Ej.: Oficina de 45 metros en piso 10, con baño privado, aire acondicionado y un parqueadero. Arriendo 2.200.000 más administración 380.000.",
+    casa: "Ej.: Casa de 2 pisos con 4 habitaciones y 3 baños, 180 metros, patio, terraza, cocina integral y garaje para 2 carros. Venta 650.000.000.",
+    apartamento: "Ej.: 3 habitaciones y 2 baños, 85 metros, piso 7 con balcón y vista al mar, cocina integral, aire acondicionado, parqueadero cubierto. Arriendo 2.800.000 más administración 450.000."
+  };
+  function smartText(node) {
+    if (node.multiple) return node.selectedOptions.length ? node.selectedOptions.length + "" : "";
+    if (node.tagName === "SELECT") return node.value && node.selectedOptions[0] ? node.selectedOptions[0].textContent.trim() : "";
+    return String(node.value || "").trim();
+  }
+  function smartKnown(root) {
+    var box = root.querySelector("[data-entry-smart-known]"); if (!box) return;
+    var form = root.querySelector("form"), have = [], missing = [];
+    SMART_FIELDS.forEach(function (name) {
+      var node = control(form, name), container = root.querySelector('[data-property-field="' + name + '"]');
+      if (!node || !container || container.hidden) return;
+      var text = smartText(node), label = fieldLabel(root, name);
+      if (!text) missing.push(label);
+      else have.push(node.multiple ? label + " (" + text + ")" : label + ": " + text);
+    });
+    var haveNode = box.querySelector("[data-entry-smart-have]"), missingNode = box.querySelector("[data-entry-smart-missing]");
+    haveNode.replaceChildren(); missingNode.replaceChildren();
+    if (have.length) { var a = document.createElement("strong"); a.textContent = "Ya tenemos: "; haveNode.append(a, have.join(" · ")); }
+    if (missing.length) { var b = document.createElement("strong"); b.textContent = "Falta (díctalo): "; missingNode.append(b, missing.join(", ")); }
+    else if (have.length) missingNode.textContent = "Ya están todos los datos principales; dicta solo si quieres agregar algo.";
+    var type = control(form, "tipo_inmueble"), label = type && type.selectedOptions[0] && type.value ? type.selectedOptions[0].textContent.trim().toLowerCase() : "";
+    var key = Object.keys(SMART_EXAMPLES).find(function (word) { return label.indexOf(word) !== -1; }) || "apartamento";
+    var area = root.querySelector("[data-entry-smart-text]"); if (area) area.placeholder = SMART_EXAMPLES[key];
+  }
   function smartStatus(box, text, state) { var status = box.querySelector("[data-entry-smart-status],[data-entry-write-status]"); status.textContent = text; status.dataset.state = state || ""; }
   async function smartFill(root, box) {
     var text = box.querySelector("[data-entry-smart-text]").value.trim(), button = box.querySelector("[data-entry-smart-fill]");
-    if (text.length < 15) { smartStatus(box, "Dicta o escribe un poco más de cómo es el inmueble.", "error"); return; }
+    if (text.length < 15) { smartStatus(box, "Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).", "error"); return; }
     var form = root.querySelector("form"), data = formValues(root);
     data.set("texto", text);
     button.disabled = true; smartStatus(box, "Leyendo cómo es el inmueble…", "");
     try {
-      var result = await postData("commercial_property_ai_fill", data), filled = [];
+      var result = await postData("commercial_property_ai_fill", data), filled = [], added = 0;
       // Primero lo que cambia qué campos se ven (oferta, tipo, propiedad horizontal), luego el resto.
       var order = ["tipo_oferta", "tipo_inmueble", "destinacion", "pertenece_regimen"];
       Object.keys(result.campos || {}).sort(function (a, b) { return (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99); }).forEach(function (name) {
         var node = control(form, name), incoming = result.campos[name];
         if (!node || node.disabled || node.readOnly) return;
-        if (node.multiple) { Array.from(node.options).forEach(function (option) { if ([].concat(incoming).indexOf(option.value) !== -1) option.selected = true; }); }
-        else node.value = incoming;
+        // Lo que ya está lleno no se cambia: las características se suman y los demás campos solo se llenan si están vacíos.
+        if (node.multiple) { var before = node.selectedOptions.length; Array.from(node.options).forEach(function (option) { if ([].concat(incoming).indexOf(option.value) !== -1) option.selected = true; }); if (node.selectedOptions.length === before) return; added += node.selectedOptions.length - before; }
+        else { if (String(node.value || "").trim() !== "") return; node.value = incoming; if (node.matches("[data-money]")) formatMoney(node); }
         filled.push(fieldLabel(root, name));
         refresh(root);
       });
-      syncChoices(root); root._dirty = true; autosave(root);
-      smartStatus(box, filled.length ? "Listo: se llenaron " + filled.join(", ") + ". Revisa cada sección." : "La IA no encontró datos para llenar en lo que escribiste.", filled.length ? "" : "warn");
+      syncChoices(root); root._dirty = true; autosave(root); neighborhood(root);
+      var differences = result.diferencias || [], message = filled.length ? "Listo: se llenaron " + filled.join(", ") + (added ? " (" + added + " características nuevas)" : "") + ". Revisa cada sección." : "No había nada nuevo para llenar en lo que escribiste.";
+      if (differences.length) message += " No cambiamos lo que ya estaba lleno: " + differences.join("; ") + ". Si lo dictado es lo correcto, corrígelo a mano.";
+      smartStatus(box, message, differences.length || !filled.length ? "warn" : "");
     } catch (exception) { smartStatus(box, exception.message, "error"); }
     finally { button.disabled = false; }
   }
@@ -729,7 +780,7 @@
   document.addEventListener("change", function (event) {
     var root = event.target.closest("[data-commercial-property-entry]");
     if (root && root._definition) refresh(root);
-    if (root && ["pais","departamento","ciudad","barrio"].indexOf(event.target.name) !== -1) neighborhood(root);
+    if (root && ["pais","departamento","ciudad","barrio","tipo_inmueble"].indexOf(event.target.name) !== -1) neighborhood(root);
     if (root && event.target.name === "modo_ingreso") { window.commercialPropertyMedia.resetDraft(root.querySelector("[data-media-embedded]")); refresh(root); }
     if (root && event.target.name === "codigo_adelantado") {
       var media = root.querySelector("[data-media-embedded]");

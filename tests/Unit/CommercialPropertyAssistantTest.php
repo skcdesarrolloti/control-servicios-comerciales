@@ -80,15 +80,24 @@ final class CommercialPropertyAssistantTest extends TestCase
 
   public function testFillKeepsOnlyCatalogValuesAndNumbers(): void
   {
-    $assistant = $this->assistant('{"tipo_inmueble": "casa", "tipo_oferta": "Arriendo", "habitaciones": 3, "banos": "2", "precio_arriendo": "2.800.000", "interiores": ["Sala", "Jacuzzi inventado", "cocina integral"], "alrededores": ["Parques cercanos"], "amoblado": "No", "estrato": "99"}');
-    $result = $assistant->fill(100, 'Casa en arriendo de 3 habitaciones y 2 baños con sala y cocina integral, 2.800.000', $this->form());
+    $answer = '{"tipo_inmueble": "casa", "tipo_oferta": "Arriendo", "habitaciones": 3, "banos": "2", "precio_arriendo": "2.800.000", "interiores": ["Sala", "Jacuzzi inventado", "cocina integral"], "alrededores": ["Parques cercanos"], "amoblado": "No", "estrato": "99"}';
+    $result = $this->assistant($answer)->fill(100, 'Casa en arriendo de 3 habitaciones y 2 baños con sala y cocina integral, 2.800.000', ['barrio'=>'El Poblado','ciudad'=>'Medellín','pais'=>'Colombia']);
     self::assertSame('106', $result['campos']['tipo_inmueble'], 'Por etiqueta se encuentra el valor del catálogo.');
     self::assertSame('117', $result['campos']['tipo_oferta']);
     self::assertSame(['3', '2', '2800000'], [$result['campos']['habitaciones'], $result['campos']['banos'], $result['campos']['precio_arriendo']]);
     self::assertSame(['Sala', 'Cocina Integral'], $result['campos']['interiores'], 'Lo que no está en el catálogo se descarta.');
     self::assertSame(['Parques cercanos'], $result['campos']['alrededores']);
     self::assertArrayNotHasKey('estrato', $result['campos']);
-    self::assertStringContainsString('alrededores más comunes en El Poblado', $this->prompts[0][1]['content'], 'La IA conoce lo que tienen los inmuebles del barrio.');
+    self::assertStringContainsString('alrededores más comunes en El Poblado', $this->prompts[0][1]['content'], 'La IA conoce los alrededores comunes del barrio.');
+    self::assertStringNotContainsString('zonas_sociales más comunes', $this->prompts[0][1]['content'], 'Las zonas sociales no salen del barrio.');
+
+    // Con el formulario lleno: lo que ya tiene no se cambia, lo distinto se avisa y las características solo se suman.
+    $result = $this->assistant(str_replace('"habitaciones": 3', '"habitaciones": 4', str_replace('"cocina integral"', '"cocina integral", "Balcon"', $answer)))->fill(100, 'Casa de 4 habitaciones con sala, cocina integral y balcón', $this->form());
+    self::assertSame(['amoblado', 'interiores', 'alrededores'], array_keys($result['campos']));
+    self::assertSame(['Balcon'], $result['campos']['interiores']);
+    self::assertSame(['Habitaciones: dijiste 4 y el formulario tiene 3', 'Precio de arriendo: dijiste 2800000 y el formulario tiene 2500000'], $result['diferencias']);
+    self::assertStringContainsString('Lo que ya tiene el formulario', $this->prompts[1][1]['content']);
+    $assistant = $this->assistant('{}');
 
     $this->expectException(\InvalidArgumentException::class);
     $assistant->fill(100, 'corto', $this->form());
@@ -98,6 +107,9 @@ final class CommercialPropertyAssistantTest extends TestCase
   {
     $html = CommercialPropertyEntryView::render($this->entry, 100);
     self::assertStringContainsString('data-entry-smart', $html);
+    self::assertStringContainsString('data-entry-smart-known', $html, 'El llenado inteligente muestra lo que ya se tiene y lo que falta.');
+    self::assertStringContainsString('Marcar comunes del barrio', $html);
+    self::assertStringNotContainsString('Marcar sugeridas', $html);
     self::assertStringContainsString('data-entry-write', $html);
     self::assertStringContainsString('Sección 6 de 6', $html);
     // El título va en el paso 5 y las fotos en el 6.
