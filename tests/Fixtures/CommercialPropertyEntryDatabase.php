@@ -18,7 +18,7 @@ final class CommercialPropertyEntryDatabase
     $tables = [
       'jet_cct_propietarios'=>['nombre','documento','celular','correo','id_propietario','sucursal','tipo_persona','tipo_documento','expedicion','nombre_juridico','documento_juridico','indicativo','direccion','pais','departamento','ciudad','cumpleanos','sexo'],
       'jet_cct_paises'=>['pais','codigo'],
-      'jet_cct_copropiedades'=>['copropiedad','nit','administrador','contacto','correo','indicativo','direccion','barrio','tipo_cuenta','numero_cuenta','banco','id_inmueble'],
+      'jet_cct_copropiedades'=>array_merge(['copropiedad','nit','administrador','contacto','correo','indicativo','direccion','barrio','tipo_cuenta','numero_cuenta','banco','id_inmueble'], array_values(CommercialPropertyEntryService::BUILDING_SCHEDULES)),
       'jet_cct_sucursales'=>['correo_comercial','celular_comercial'],
       'jet_cct_recaptaciones'=>['fecha','id_inmueble','id_empleado','id_ticket','empleado'],
       'jet_rel_941'=>['created','rel_id','parent_rel','parent_object_id','child_object_id'],

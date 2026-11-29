@@ -90,13 +90,24 @@ final class CommercialPropertyBuildingTest extends TestCase
 
   public function testTheNextPropertyOfTheBuildingReusesItsSocialAreasAndSchedules(): void
   {
-    self::assertSame([], $this->entry->buildingProfile(100, 5)['values'], 'Sin inmuebles de la copropiedad no hay nada que proponer.');
-    $saved = $this->entry->save(100, $this->property(['id_copropiedad'=>'5', 'modo_ingreso'=>'adelantado', 'codigo_adelantado'=>'800', 'zonas_sociales'=>['Piscina','Gimnasio'], 'horario-gym-inicio'=>'05:00', 'horario-gym-final'=>'22:00']));
+    $empty = $this->entry->buildingProfile(100, 5);
+    self::assertSame(CommercialPropertyEntryService::DEFAULT_SCHEDULES, $empty['values'], 'Sin datos de la copropiedad se proponen los horarios habituales.');
+    self::assertStringContainsString('horarios habituales', $empty['message']);
+    $saved = $this->entry->save(100, $this->property(['id_copropiedad'=>'5', 'modo_ingreso'=>'adelantado', 'codigo_adelantado'=>'800', 'zonas_sociales'=>['Piscina','Gimnasio'], 'horario-mudanza-inicio-1'=>'07:00', 'horario-gym-inicio'=>'06:00', 'horario-gym-final'=>'21:00']));
+    $building = $this->db->getRow('SELECT * FROM wp_jet_cct_copropiedades WHERE _ID=5');
+    self::assertSame(['07:00','12:00','06:00','21:00',null], [$building['horario_mudanza_inicio_1'], $building['horario_mudanza_final_1'], $building['horario_gym_inicio'], $building['horario_gym_final'], $building['horario_piscina_inicio']], 'Los horarios llenados quedan en la copropiedad; los vacíos no.');
     $profile = $this->entry->buildingProfile(100, 5);
     self::assertSame('inmueble #' . $saved['id_inmueble'], $profile['source']);
     self::assertSame(['Piscina','Gimnasio'], $profile['values']['zonas_sociales']);
-    self::assertSame(['08:00','12:00','05:00','22:00'], [$profile['values']['horario-mudanza-inicio-1'], $profile['values']['horario-mudanza-final-1'], $profile['values']['horario-gym-inicio'], $profile['values']['horario-gym-final']]);
-    self::assertSame([], $this->entry->buildingProfile(100, 5, (int) $saved['id_inmueble'])['values'], 'El inmueble que se está completando no se propone a sí mismo.');
+    self::assertSame(['07:00','12:00','06:00','21:00','09:00'], [$profile['values']['horario-mudanza-inicio-1'], $profile['values']['horario-mudanza-final-1'], $profile['values']['horario-gym-inicio'], $profile['values']['horario-gym-final'], $profile['values']['horario-piscina-inicio']]);
+    self::assertStringContainsString('guardados en Edificio Torres del Mar', $profile['message']);
+    $self = $this->entry->buildingProfile(100, 5, (int) $saved['id_inmueble'])['values'];
+    self::assertArrayNotHasKey('zonas_sociales', $self, 'El inmueble que se está completando no se propone a sí mismo.');
+    self::assertSame('06:00', $self['horario-gym-inicio'], 'Los horarios vienen de la copropiedad.');
+
+    // Lo guardado en la copropiedad manda sobre el último inmueble.
+    $this->db->update('wp_jet_cct_copropiedades', ['horario_gym_inicio'=>'04:30'], ['_ID'=>5]);
+    self::assertSame('04:30', $this->entry->buildingProfile(100, 5)['values']['horario-gym-inicio']);
 
     // Inmuebles anteriores sin id_copropiedad: se reconocen por el nombre del conjunto.
     $this->db->insert('wp_postmeta', ['post_id'=>900,'meta_key'=>'nombre-conjuto','meta_value'=>'Conjunto Mirador de Manga']);

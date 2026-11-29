@@ -79,36 +79,98 @@ final class CommercialPropertyEntryService
     'horario-piscina-inicio', 'horario-piscina-final', 'horario-canchas-inicio', 'horario-canchas-final'];
 
   /**
-   * Lo que ya se sabe de la copropiedad: zonas sociales y horarios del último inmueble registrado con ella (enlazado
-   * por id_copropiedad o, en los anteriores, con el mismo nombre del conjunto). Así cada registro sirve para el siguiente.
-   * @return array{source:string,values:array<string,string|list<string>>}
+   * Horarios que se guardan en la copropiedad (wp_jet_cct_copropiedades): campo del formulario => columna. Las columnas
+   * se crean con bin/add-building-schedule-fields.php; mientras no existan, los horarios salen del último inmueble.
+   */
+  public const BUILDING_SCHEDULES = [
+    'horario-mudanza-inicio-1'=>'horario_mudanza_inicio_1', 'horario-mudanza-final-1'=>'horario_mudanza_final_1',
+    'horario-mudanza-inicio-2_copy'=>'horario_mudanza_inicio_2', 'horario-mudanza-final-2'=>'horario_mudanza_final_2',
+    'horario-mudanza-inicio-sabado'=>'horario_mudanza_inicio_sabado', 'horario-mudanza-final-sabado'=>'horario_mudanza_final_sabado',
+    'horario-zonas-inicio'=>'horario_zonas_inicio', 'horario-zonas-final'=>'horario_zonas_final',
+    'horario-gym-inicio'=>'horario_gym_inicio', 'horario-gym-final'=>'horario_gym_final',
+    'horario-piscina-inicio'=>'horario_piscina_inicio', 'horario-piscina-final'=>'horario_piscina_final',
+    'horario-canchas-inicio'=>'horario_canchas_inicio', 'horario-canchas-final'=>'horario_canchas_final',
+  ];
+
+  /** Horarios habituales de las copropiedades en Colombia: llenan lo que la copropiedad todavía no tiene. */
+  public const DEFAULT_SCHEDULES = [
+    'horario-mudanza-inicio-1'=>'08:00', 'horario-mudanza-final-1'=>'12:00', 'horario-mudanza-inicio-2_copy'=>'14:00', 'horario-mudanza-final-2'=>'17:00',
+    'horario-mudanza-inicio-sabado'=>'08:00', 'horario-mudanza-final-sabado'=>'12:00', 'horario-zonas-inicio'=>'08:00', 'horario-zonas-final'=>'22:00',
+    'horario-gym-inicio'=>'05:00', 'horario-gym-final'=>'22:00', 'horario-piscina-inicio'=>'09:00', 'horario-piscina-final'=>'19:00',
+    'horario-canchas-inicio'=>'07:00', 'horario-canchas-final'=>'21:00',
+  ];
+
+  /**
+   * Lo que ya se sabe de la copropiedad para llenar el formulario: los horarios guardados en la copropiedad; si no los
+   * tiene, los del último inmueble registrado con ella (enlazado por id_copropiedad o, en los anteriores, con el mismo
+   * nombre del conjunto), que también da las zonas sociales; y lo que falte, con los horarios habituales.
+   * @return array{source:string,values:array<string,string|list<string>>,message:string}
    */
   public function buildingProfile(int $taskId, int $buildingId, int $exceptCode = 0): array
   {
     $this->task($taskId);
     $building = $this->buildings()->find($buildingId);
     if ($building === null) throw new \InvalidArgumentException('No se encontró la copropiedad.');
+    $values = []; $sources = [];
+    $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_copropiedades') . '` WHERE `_ID` = ? LIMIT 1', [$buildingId]) ?: [];
+    foreach (self::BUILDING_SCHEDULES as $field => $column) if (($time = self::time((string) ($row[$column] ?? ''))) !== '') $values[$field] = $time;
+    if ($values !== []) $sources[] = 'los horarios guardados en ' . $building['nombre'];
     $meta = $this->db->table('postmeta');
     $posts = array_map('intval', $this->db->getCol('SELECT post_id FROM `' . $meta . '` WHERE meta_key=? AND meta_value=? AND post_id<>? ORDER BY post_id DESC LIMIT 10', ['id_copropiedad', (string) $buildingId, $exceptCode]));
     if ($posts === [] && $building['nombre'] !== '') {
       $posts = array_map('intval', $this->db->getCol('SELECT post_id FROM `' . $meta . '` WHERE meta_key=? AND LOWER(TRIM(meta_value))=? AND post_id<>? ORDER BY post_id DESC LIMIT 10', [self::definition()['post_map']['nombre_del_conjunto'] ?? 'nombre-conjuto', mb_strtolower(trim($building['nombre'])), $exceptCode]));
     }
-    $postMap = self::definition()['post_map']; $options = $this->options();
+    $postMap = self::definition()['post_map']; $options = $this->options(); $source = '';
     foreach ($posts as $post) {
-      $values = [];
+      $found = [];
       foreach (self::BUILDING_FIELDS as $field) {
         $raw = $this->meta($post, (string) ($postMap[$field] ?? $field));
         if ($field === 'zonas_sociales') {
           $allowed = array_column($options['zonas_sociales'] ?? [], 'value');
           $list = array_values(array_unique(array_filter(self::featureValues($raw), static fn(string $value): bool => in_array($value, $allowed, true))));
-          if ($list !== []) $values[$field] = $list;
-        } elseif (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', substr(trim($raw), 0, 5))) {
-          $values[$field] = substr(trim($raw), 0, 5);
+          if ($list !== []) $found[$field] = $list;
+        } elseif (($time = self::time($raw)) !== '') {
+          $found[$field] = $time;
         }
       }
-      if ($values !== []) return ['source'=>'inmueble #' . $post, 'values'=>$values];
+      if ($found === []) continue;
+      // Lo guardado en la copropiedad manda sobre el inmueble anterior; de este se toma lo que falte.
+      $added = array_diff_key($found, $values);
+      $values += $added;
+      if ($added !== []) {
+        $source = 'inmueble #' . $post;
+        $sources[] = (isset($added['zonas_sociales']) ? 'las zonas sociales' . (count($added) > 1 ? ' y los horarios' : '') : 'los horarios') . ' del inmueble #' . $post;
+      }
+      break;
     }
-    return ['source'=>'', 'values'=>[]];
+    $defaults = array_diff_key(self::DEFAULT_SCHEDULES, $values);
+    $values += $defaults;
+    if ($defaults !== []) $sources[] = 'los horarios habituales de una copropiedad' . (count($defaults) < count(self::DEFAULT_SCHEDULES) ? ' en lo que faltaba' : '');
+    $last = (string) array_pop($sources);
+    $message = 'Llenamos ' . ($sources !== [] ? implode(', ', $sources) . ' y ' : '') . $last . '. Revísalos y ajústalos si son distintos: al guardar el inmueble quedan en la copropiedad.';
+    return ['source'=>$source, 'values'=>$values, 'message'=>$message];
+  }
+
+  /** Hora HH:MM válida (de "08:00" o "08:00:00"), o vacío. */
+  private static function time(string $raw): string
+  {
+    $time = substr(trim($raw), 0, 5);
+    return preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $time) ? $time : '';
+  }
+
+  /**
+   * Los horarios del inmueble quedan en su copropiedad (los que se llenaron; los vacíos no borran lo guardado), para
+   * que el siguiente inmueble del conjunto los traiga. Solo las columnas que existan (bin/add-building-schedule-fields.php).
+   * @param array<string,mixed> $data
+   */
+  private function saveBuildingSchedules(array $data, string $now): void
+  {
+    if (($data['id_copropiedad'] ?? '') === '') return;
+    $columns = $this->columns('jet_cct_copropiedades'); $row = [];
+    foreach (self::BUILDING_SCHEDULES as $field => $column) if (in_array($column, $columns, true) && ($time = self::time((string) ($data[$field] ?? ''))) !== '') $row[$column] = $time;
+    if ($row === []) return;
+    if (in_array('cct_modified', $columns, true)) $row['cct_modified'] = $now;
+    $this->update('jet_cct_copropiedades', $row, ['_ID'=>(int) $data['id_copropiedad']]);
   }
 
   /** Copropiedad que ya tiene el código adelantado (para abrir el formulario con ella). */
@@ -474,6 +536,7 @@ final class CommercialPropertyEntryService
       foreach ($definition['post_defaults'] as $default) $this->setMeta($code, $default['key'], $default['value']);
       $this->setMeta($code, 'presenta-aviso', $data['presenta-aviso']);
       $this->setMeta($code, 'id_copropiedad', $data['id_copropiedad']);
+      $this->saveBuildingSchedules($data, $date);
       $this->setMeta($code, 'id_empleado', $employee['id_empleado']);
       $this->setMeta($code, 'empleado', $employee['nombre']);
       $this->setMeta($code, 'email-empleado', $employee['correo'] ?? '');

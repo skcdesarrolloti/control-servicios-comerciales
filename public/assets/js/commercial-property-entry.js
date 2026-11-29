@@ -402,7 +402,7 @@
       if (!filled.length) return;
       refresh(root); autosave(root);
       var status = root.querySelector("[data-property-save-status]");
-      status.textContent = "Llenamos " + (filled.indexOf("zonas_sociales") !== -1 ? "las zonas sociales y " : "") + "los horarios de " + building.nombre + " con los del " + data.source + ". Revísalos por si cambiaron.";
+      status.textContent = data.message || "Llenamos los horarios de " + building.nombre + ". Revísalos por si cambiaron.";
     }).catch(function () {});
   }
   function buildingMissing(root, container) {
