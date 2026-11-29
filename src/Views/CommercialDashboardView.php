@@ -4206,6 +4206,12 @@ final class CommercialDashboardView
     $canSeeHistory = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_ver_historial');
     $canTransfer = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_transferir');
     $canUnpublish = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_despublicar');
+    // Editar y publicar (en borrador) y actualizar (públicos) abren el formulario de ingreso con todo lo guardado.
+    $operationButtons = [
+      'editar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_editar'), true, 'edit', 'Editar inmueble'],
+      'publicar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_publicar'), true, 'public', 'Publicar inmueble'],
+      'actualizar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar'), false, 'edit_note', 'Actualizar inmueble'],
+    ];
     $canHighlight = !$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar');
     $statusScopeAll = !$policy instanceof CommercialAccessPolicy || $policy->canSeeAll('inmuebles');
     $myEmployeeId = trim(Auth::employeeId());
@@ -4466,6 +4472,14 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[16px]">person_add</span>
               </button>
             <?php endif; ?>
+            <?php $isDraft = \SCM\Commercial\CommercialPropertyEntryService::isDraftState($estado); ?>
+            <?php foreach ($operationButtons as $operationKey => [$allowed, $forDraft, $operationIcon, $operationLabel]): ?>
+              <?php if ($allowed && $isMine && ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true))): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-operation="<?php echo esc_attr($operationKey); ?>" data-property-code="<?php echo esc_attr($codigo); ?>" title="<?php echo esc_attr($operationLabel); ?>" aria-label="<?php echo esc_attr($operationLabel . ' #' . $codigo); ?>">
+                <span class="material-symbols-outlined text-[16px]"><?php echo esc_html($operationIcon); ?></span>
+              </button>
+              <?php endif; ?>
+            <?php endforeach; ?>
             <?php if ($canUnpublish && $isMine && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" title="Despublicar inmueble" aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">unpublished</span>
@@ -5212,7 +5226,7 @@ final class CommercialDashboardView
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],
     'Contratos de mandato' => ['mandato_crear', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
-    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
+    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar'],
   ];

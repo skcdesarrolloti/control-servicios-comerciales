@@ -88,6 +88,8 @@ final class CommercialPropertyMediaService
 
   public function draftContext(int $taskId, int $code): array
   {
+    // Desde el listado (editar, actualizar o publicar) el inmueble del formulario ya está autorizado: sus fotos actuales.
+    if ($taskId <= 0 && ($this->config['property_scope']['code'] ?? 0) === $code) return $this->context($taskId, $code);
     (new CommercialPropertyEntryService($this->db, $this->policy, $this->config))->task($taskId, 'inmueble_multimedia');
     $post = $this->db->getRow('SELECT ID,post_author FROM `' . $this->db->table('posts') . '` WHERE ID=? AND post_type=? AND post_status<>?', [$code,'inmuebles','trash']);
     if (!$post) throw new \InvalidArgumentException('No se encontró el código adelantado.');

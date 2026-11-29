@@ -1,6 +1,21 @@
-# Inmuebles: editar, actualizar y publicar (pendiente)
+# Inmuebles: editar, actualizar y publicar
+
+> **Hecho el 2026-11-29** (ver README, "Editar, actualizar y publicar inmueble"). Lo de abajo queda como referencia de lo que hacían los formularios de WordPress. Pendiente solo lo de la sección "Por probar en el servidor".
+
+## Por probar en el servidor
+
+- Los correos de actualizar y publicar salen por `shared-notifications` (en el fixture local no hay cola): revisar que lleguen al propietario, al consultor/a y a los marcados en Notificaciones internas › Inmuebles (Inmueble actualizado / Inmueble publicado). Hay que marcar ahí a quienes recibían `comercial_correo`.
+- Dar en Configurar permisos "Actualizar inmueble" y "Publicar inmueble" a los cargos que corresponda (son opcionales). "Editar inmueble" lo tienen quienes ya podían ingresar inmuebles.
+- Puntos PPH: confirmar con un inmueble del Club PPH que el aliado, el fondo y el aliado fundador (703) suman como en WordPress.
+
 
 Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueble**, **Actualizar inmueble** y **Publicar inmueble** de WordPress (los JSON se pasaron en el chat). **Despublicar inmueble** ya está hecho (commit `7111bec`, `CommercialPropertyUnpublishService`) y sirve de modelo para lo que sigue: servicio propio, acciones `*_form` / acción en `CommercialActionRouter`, permiso opcional en `CommercialAccessPolicy`, evento en `CommercialInternalNotifications` y popup con el estilo del panel.
+
+## Decisiones del usuario (2026-11-29)
+
+- Publicar cierra la tarea como WordPress: `estado` Cerrado + `estado_comercial` Captado o Recaptado (si el inmueble estaba en borrador).
+- El consultor/a del inmueble solo se cambia en Editar/Actualizar con el permiso `inmueble_transferir`; sin él, el campo sale bloqueado.
+- Publicar exige la foto de portada; si falta, avisa y no publica.
 
 ## Lo que ya existe y se reutiliza
 

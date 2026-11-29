@@ -3,18 +3,31 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\CommercialPropertyEntryService;
+use SCM\Commercial\CommercialPropertyOperationService;
 
 final class CommercialPropertyEntryView
 {
-  public static function render(CommercialPropertyEntryService $service, int $taskId): string
+  /**
+   * @param string $operation ingresar (desde la tarea) o editar, actualizar y publicar el inmueble $code (desde el listado
+   *   de Inmuebles con $taskId 0, o editar desde la tarea): el mismo formulario con todo lo guardado.
+   */
+  public static function render(CommercialPropertyEntryService $service, int $taskId, string $operation = 'ingresar', int $code = 0, ?CommercialPropertyOperationService $operations = null): string
   {
     $task = $service->task($taskId); $definition = $service::definition(); $options = $service->options();
+    $isOperation = $operation !== 'ingresar' && $code > 0;
     // Con un código adelantado vinculado a la tarea, el formulario solo completa ese código (y propone lo que dejó el aviso nuevo).
-    $draft = $service->linkedDraftCode($task); $draftDefaults = $draft > 0 ? $service->draftDefaults($draft) : [];
-    $origin = $service->taskOrigin($task); // Procedencia = medio de la tarea, no se cambia.
+    $draft = $isOperation ? $code : $service->linkedDraftCode($task); $draftDefaults = $draft > 0 ? $service->draftDefaults($draft) : [];
+    $saved = $draftDefaults['procedencia'] ?? '';
+    $origin = $isOperation && is_string($saved) && $saved !== '' ? $saved : $service->taskOrigin($task); // Procedencia = medio de la tarea, no se cambia.
     // Sin inmueble vinculado, Ingresar inmueble pregunta primero: generar un código adelantado (para pegar el aviso antes) o ingresarlo completo.
-    $canReserve = $draft === 0 && (int) ($task['id_inmueble'] ?? 0) <= 0 && (int) ($task['id_inmueble_data'] ?? 0) <= 0;
+    $canReserve = !$isOperation && $draft === 0 && (int) ($task['id_inmueble'] ?? 0) <= 0 && (int) ($task['id_inmueble_data'] ?? 0) <= 0;
+    $heading = ['editar'=>'Editar inmueble #', 'actualizar'=>'Actualizar inmueble #', 'publicar'=>'Publicar inmueble #'][$operation] ?? '';
+    $submit = ['editar'=>'Guardar cambios', 'actualizar'=>'Actualizar inmueble', 'publicar'=>'Publicar inmueble'][$operation] ?? 'Guardar inmueble';
+    $intro = ['editar'=>'Revisa y corrige la información del inmueble. Sigue en borrador hasta que se publique.', 'actualizar'=>'Cambia lo que sea necesario y cuenta qué se actualizó: avisamos al propietario y al consultor/a.', 'publicar'=>'Revisa toda la información y las fotos: al publicar, el inmueble sale en la página y los portales, y la tarea se cierra.'][$operation] ?? '';
     $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    // Editar, actualizar y publicar no exigen tarea (hay inmuebles antiguos sin ella).
+    if ($isOperation) foreach ($definition['fields'] as &$field) if ($field['name'] === 'id_ticket') $field['required'] = false;
+    unset($field);
     $json = json_encode($definition, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
     $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Dónde queda el inmueble'],['Características','checklist','Lo que hace especial al inmueble'],['Título y descripción','edit_note','Cómo se presentará el inmueble'],['Fotos y video','photo_camera','Las mejores fotos cuentan su historia']];
     // El título y la descripción van al final (antes de las fotos): así la IA los escribe con todo lo demás ya lleno.
@@ -25,7 +38,7 @@ final class CommercialPropertyEntryView
     }
     ob_start(); ?>
     <div class="commercial-entry-shell cpe-shell"><section class="csg cpe" data-commercial-property-entry data-property-definition="<?php echo $e($json); ?>">
-      <header class="cpe-hero"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">add_home_work</span></span><div><span class="csg-eyebrow">Portafolio comercial <span>/</span> Tarea #<?php echo $e($taskId); ?></span><h1><?php echo $draft > 0 ? 'Completar inmueble #' . $e($draft) : 'Ingresar inmueble'; ?></h1><p><?php echo $e($task['asunto'] ?? 'Todos los detalles de tu próxima publicación, en un solo lugar.'); ?></p></div><button type="button" class="csg-secondary" data-commercial-return-case="<?php echo $e($taskId); ?>"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Volver a la tarea</button></header>
+      <header class="cpe-hero"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">add_home_work</span></span><div><span class="csg-eyebrow">Portafolio comercial <span>/</span> <?php echo $taskId > 0 ? 'Tarea #' . $e($taskId) : 'Inmuebles'; ?></span><h1><?php echo $isOperation ? $e($heading . $code) : ($draft > 0 ? 'Completar inmueble #' . $e($draft) : 'Ingresar inmueble'); ?></h1><p><?php echo $e($isOperation ? $intro : ($task['asunto'] ?? 'Todos los detalles de tu próxima publicación, en un solo lugar.')); ?></p></div><?php if ($taskId > 0): ?><button type="button" class="csg-secondary" data-commercial-return-case="<?php echo $e($taskId); ?>"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Volver a la tarea</button><?php else: ?><button type="button" class="csg-secondary" data-commercial-close-property-form><span class="material-symbols-outlined" aria-hidden="true">close</span> Cerrar</button><?php endif; ?></header>
       <?php if ($canReserve): ?>
       <div class="csg-choices cpe-start" data-entry-start-choices>
         <button type="button" class="csg-choice" data-commercial-reserve-code data-ticket-pk="<?php echo $e($taskId); ?>">
@@ -41,11 +54,12 @@ final class CommercialPropertyEntryView
       <div class="cpe-body" data-entry-body<?php echo $canReserve ? ' hidden' : ''; ?>>
       <nav class="cpe-steps" aria-label="Secciones del inmueble"><?php foreach ($steps as $index => [$title,$icon,$description]): ?><button type="button" class="cpe-step" data-entry-tab="<?php echo $index; ?>" aria-controls="cpe-panel-<?php echo $index; ?>" aria-current="<?php echo $index === 0 ? 'step' : 'false'; ?>"><span class="cpe-step-number"><?php echo $index + 1; ?></span><span class="material-symbols-outlined" aria-hidden="true"><?php echo $icon; ?></span><span><?php echo $e($title); ?></span></button><?php endforeach; ?></nav>
       <form data-property-entry-form novalidate enctype="multipart/form-data">
-        <input type="hidden" name="ticket_pk" value="<?php echo $e($taskId); ?>"><input type="hidden" name="request_id" value="<?php echo bin2hex(random_bytes(16)); ?>">
+        <input type="hidden" name="ticket_pk" value="<?php echo $e($taskId); ?>"><input type="hidden" name="request_id" value="<?php echo bin2hex(random_bytes(16)); ?>"><?php if ($isOperation): ?><input type="hidden" name="operacion" value="<?php echo $e($operation); ?>" data-property-operation><input type="hidden" name="codigo_operacion" value="<?php echo $e($code); ?>"><?php endif; ?>
         <?php foreach ($steps as $index => [$title,$icon,$description]): ?>
           <section class="cpe-panel" id="cpe-panel-<?php echo $index; ?>" data-entry-panel="<?php echo $index; ?>"<?php echo $index ? ' hidden' : ''; ?> aria-label="<?php echo $e($title); ?>">
             <div class="cpe-panel-heading"><span class="cpe-icon"><span class="material-symbols-outlined" aria-hidden="true"><?php echo $icon; ?></span></span><div><span class="cpe-kicker">Sección <?php echo $index + 1; ?> de <?php echo count($steps); ?></span><h2><?php echo $e($description); ?></h2></div></div>
-            <?php if ($index === 0 && $draft > 0): ?><div class="cpe-mode csg-grid"><div><label for="cpe-mode">¿Cómo deseas ingresar el inmueble?</label><select id="cpe-mode" name="modo_ingreso"><option value="adelantado" selected>Completar el código adelantado de la tarea</option></select></div><div data-property-reserved><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" value="<?php echo $e($draft); ?>" readonly data-property-linked-code><p class="csg-help">Código #<?php echo $e($draft); ?> vinculado a esta tarea. La información se guarda con ese código.</p></div></div>
+            <?php if ($index === 0 && $isOperation): echo self::operationBlock($operation, $code, $operations, $e); ?>
+            <?php elseif ($index === 0 && $draft > 0): ?><div class="cpe-mode csg-grid"><div><label for="cpe-mode">¿Cómo deseas ingresar el inmueble?</label><select id="cpe-mode" name="modo_ingreso"><option value="adelantado" selected>Completar el código adelantado de la tarea</option></select></div><div data-property-reserved><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" value="<?php echo $e($draft); ?>" readonly data-property-linked-code><p class="csg-help">Código #<?php echo $e($draft); ?> vinculado a esta tarea. La información se guarda con ese código.</p></div></div>
             <?php elseif ($index === 0): ?><div class="cpe-mode csg-grid"><div><label for="cpe-mode">¿Cómo deseas ingresar el inmueble?</label><select id="cpe-mode" name="modo_ingreso"><option value="nuevo">Nuevo inmueble · generar código</option><option value="adelantado">Completar un código adelantado</option></select></div><div data-property-reserved hidden><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" min="1" step="1" inputmode="numeric"><p class="csg-help">Completa un inmueble en borrador asignado a tu usuario.</p></div></div><?php endif; ?>
             <?php if ($index === 3): ?><section class="ccl-smart cpe-smart" data-entry-smart aria-labelledby="cpe-smart-title"><div class="ccl-smart-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">auto_awesome</span></span><div><h3 id="cpe-smart-title">Llenado inteligente</h3><p>Dicta o escribe solo lo que falta: la IA marca las características que menciones y llena habitaciones, baños, áreas, precios y lo demás. Lo que ya está lleno no se cambia; si lo que dices es distinto, te avisa. Revisa todo antes de guardar.</p></div></div><div class="cpe-smart-known" data-entry-smart-known><p data-entry-smart-have></p><p data-entry-smart-missing></p></div><label class="ccl-field" for="cpe-smart-text"><span>Cómo es el inmueble</span><textarea id="cpe-smart-text" rows="3" data-entry-smart-text placeholder="Ej.: Apartamento de 3 habitaciones y 2 baños, 85 metros, piso 7 con balcón y vista al mar, cocina integral, aire acondicionado, parqueadero cubierto, edificio con piscina y gimnasio. Arriendo 2.800.000 más administración 450.000."></textarea></label><div class="ccl-smart-actions"><button type="button" class="csg-secondary" data-entry-dictate aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span data-entry-dictate-label>Dictar</span></button><button type="button" class="csg-primary" data-entry-smart-fill><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>Llenar con IA</button><p class="ccl-hint" data-entry-smart-status role="status" aria-live="polite"></p></div></section><?php endif; ?>
             <?php if ($index === 4): $remaining = \SCM\Commercial\CommercialPropertyAssistant::remaining($taskId); ?><section class="ccl-smart cpe-smart" data-entry-write data-remaining="<?php echo $e($remaining); ?>" aria-labelledby="cpe-write-title"><div class="ccl-smart-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">edit_note</span></span><div><h3 id="cpe-write-title">Escribir con IA</h3><p>La IA escribe el título y la descripción con todo lo que ya llenaste y con el estilo de los inmuebles publicados en la zona. Puedes generar hasta <?php echo \SCM\Commercial\CommercialPropertyAssistant::MAX_TEXTS; ?> versiones y editarlas.</p></div></div><div class="ccl-smart-actions"><button type="button" class="csg-primary" data-entry-write-run<?php echo $remaining ? '' : ' disabled'; ?>><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span data-entry-write-label>Generar título y descripción</span></button><button type="button" class="csg-secondary" data-entry-write-undo hidden><span class="material-symbols-outlined" aria-hidden="true">undo</span>Volver a la versión anterior</button><p class="ccl-hint" data-entry-write-status role="status" aria-live="polite"><?php echo $remaining ? 'Te quedan ' . $e($remaining) . ' de ' . \SCM\Commercial\CommercialPropertyAssistant::MAX_TEXTS . '.' : 'Ya usaste las ' . \SCM\Commercial\CommercialPropertyAssistant::MAX_TEXTS . ' versiones de esta tarea.'; ?></p></div></section><?php endif; ?>
@@ -58,7 +72,11 @@ final class CommercialPropertyEntryView
                 $choices = $options[$name] ?? [];
                 $cards = $feature || in_array($name, ['tipo_inmueble','tipo_oferta','destinacion','tipo_apartamento'], true) || ($field['source'] === 'glossary' && $field['glossary'] === 175);
                 $label = ['interiores'=>'Características internas','exteriores'=>'Características externas','alrededores'=>'Alrededores','zonas_sociales'=>'Zonas sociales'][$name] ?? ($field['label'] === $name ? ucfirst(str_replace('_', ' ', $name)) : $field['label']);
-                $default = $name === 'id_ticket' ? (string) $taskId : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : ($name === 'pais' && ($draftDefaults[$name] ?? '') === '' ? 'Colombia' : (string) ($draftDefaults[$name] ?? ''))));
+                $savedValue = $draftDefaults[$name] ?? '';
+                $selected = is_array($savedValue) ? array_map('strval', $savedValue) : [];
+                $savedValue = is_array($savedValue) ? (string) ($savedValue[0] ?? '') : (string) $savedValue;
+                $default = $name === 'id_ticket' ? ($taskId > 0 ? (string) $taskId : (string) ($isOperation && ($linked = $service->linkedTask($code)) > 0 ? $linked : '')) : ($savedValue !== '' ? $savedValue : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : ($name === 'pais' ? 'Colombia' : ''))));
+                if ($selected === [] && $default !== '') $selected = [$default];
               ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || in_array($name, ['id_propietario','barrio'], true) || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
                 <?php if ($name === 'presenta-aviso'): ?><p class="csg-help">Se marca solo: «Sí» cuando ya se registró el aviso nuevo de este código. Si el inmueble se registra antes de montar el aviso, queda en «No».</p><?php endif; ?>
@@ -67,7 +85,7 @@ final class CommercialPropertyEntryView
                 <?php elseif ($field['source'] !== ''): ?>
                   <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
-                    <?php foreach ($choices as $choice): ?><option value="<?php echo $e($choice['value']); ?>"<?php echo $choice['value'] === $default ? ' selected' : ''; ?><?php foreach (['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal'] as $extra) if (isset($choice[$extra])) echo ' data-' . $extra . '="' . $e($choice[$extra]) . '"'; ?>><?php echo $e($choice['label'] . ($name === 'id_propietario' ? ' · #' . $choice['value'] : '')); ?></option><?php endforeach; ?>
+                    <?php foreach ($choices as $choice): ?><option value="<?php echo $e($choice['value']); ?>"<?php echo in_array($choice['value'], $selected, true) ? ' selected' : ''; ?><?php foreach (['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal'] as $extra) if (isset($choice[$extra])) echo ' data-' . $extra . '="' . $e($choice[$extra]) . '"'; ?>><?php echo $e($choice['label'] . ($name === 'id_propietario' ? ' · #' . $choice['value'] : '')); ?></option><?php endforeach; ?>
                   </select>
                   <?php if ($name === 'barrio') echo self::neighborhoodPicker($taskId, $e); ?>
                   <?php if ($cards): ?>
@@ -78,19 +96,45 @@ final class CommercialPropertyEntryView
                       </div><p class="csg-help" data-feature-empty hidden>No hay características que coincidan con la búsqueda.</p>
                     </div>
                   <?php endif; ?>
-                <?php elseif ($field['type'] === 'textarea'): ?><textarea id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" rows="4" maxlength="20000"></textarea>
+                <?php elseif ($field['type'] === 'textarea'): ?><textarea id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" rows="4" maxlength="20000"><?php echo $e($default); ?></textarea>
                 <?php elseif ($field['type'] === 'media'): ?><label class="cpe-file" for="<?php echo $e($id); ?>" data-entry-file><span class="material-symbols-outlined" aria-hidden="true">upload_file</span><span><strong data-entry-file-name>Seleccionar el PDF</strong><small>Opcional · PDF de hasta 6 MB · arrástralo aquí o pulsa para elegir</small></span><input id="<?php echo $e($id); ?>" name="uso_suelo" type="file" accept="application/pdf"></label>
                 <?php elseif (in_array($name, CommercialPropertyEntryService::MONEY, true)): ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="text" inputmode="numeric" autocomplete="off" maxlength="25" pattern="[0-9.]*(,[0-9]+)?" placeholder="0" data-money value="<?php echo $e(is_numeric($default) ? number_format((float) $default, 0, ',', '.') : $default); ?>">
                 <?php else: $type = in_array($field['type'], ['number','calculated'], true) ? 'number' : (in_array($field['type'], ['date','time'], true) ? $field['type'] : 'text'); ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="<?php echo $e($type); ?>" value="<?php echo $e($default); ?>"<?php echo $type === 'number' ? ' min="0" step="any"' : ''; ?><?php echo in_array($name, ['id_ticket','ruta','edad_inmueble'], true) ? ' readonly' : ''; ?>><?php endif; ?>
               </div><?php if ($name === 'pertenece_regimen') echo self::buildingPicker($service, $taskId, $service->draftBuilding($draft), $e); ?><?php if ($name === 'referencia_catastral'): ?><div class="csg-full cpe-cadastral" data-cadastral-warning hidden role="status"></div><?php endif; ?><?php endforeach; ?></div></details>
             <?php endforeach; ?>
-            <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId); ?>
+            <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId, $isOperation && $taskId === 0 ? ['operacion'=>$operation,'codigo_operacion'=>$code] : []); ?>
           </section>
         <?php endforeach; ?>
         <div class="csg-error" role="alert" data-property-error hidden></div><p class="cpe-save-status" role="status" data-property-save-status></p>
-        <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong><small class="cpe-autosave" data-autosave-status></small></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true">check</span> Guardar inmueble</button></div></footer>
+        <footer class="cpe-footer"><div><span class="cpe-kicker">Registro del inmueble</span><strong data-entry-progress>Datos del inmueble</strong><small class="cpe-autosave" data-autosave-status></small></div><div class="cpe-footer-actions"><button type="button" class="csg-secondary" data-entry-prev hidden>Anterior</button><button type="button" class="csg-primary" data-entry-next>Continuar <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button type="submit" class="csg-primary" data-property-submit hidden><span class="material-symbols-outlined" aria-hidden="true"><?php echo $operation === 'publicar' ? 'public' : 'check'; ?></span> <span data-property-submit-label><?php echo $e($submit); ?></span></button></div></footer>
       </form><div class="csg-result" role="status" data-property-result hidden></div></div>
     </section></div>
+    <?php return (string) ob_get_clean();
+  }
+
+  /**
+   * Encabezado de editar, actualizar y publicar: el código (como un código adelantado), el consultor/a asignado (solo se
+   * cambia con el permiso de transferir) y, al actualizar, qué se actualizó con su información y evidencia.
+   */
+  private static function operationBlock(string $operation, int $code, ?CommercialPropertyOperationService $operations, \Closure $e): string
+  {
+    $consultants = $operations ? $operations->consultants() : [];
+    $current = $operations ? $operations->assignedConsultant($code) : ['id'=>'', 'name'=>''];
+    ob_start(); ?>
+    <input type="hidden" name="modo_ingreso" value="adelantado"><div data-property-reserved hidden><input type="hidden" name="codigo_adelantado" value="<?php echo $e($code); ?>" data-property-linked-code></div>
+    <div class="cpe-mode csg-grid" data-property-operation-block>
+      <div><label for="cpe-consultant">Consultor/a asignado</label>
+        <?php if ($consultants !== []): $found = false; ?><select id="cpe-consultant" name="id_empleado_asignado"><?php foreach ($consultants as $person): $found = $found || $person['id'] === $current['id']; ?><option value="<?php echo $e($person['id']); ?>"<?php echo $person['id'] === $current['id'] ? ' selected' : ''; ?>><?php echo $e($person['name']); ?></option><?php endforeach; ?><?php if (!$found && $current['id'] !== ''): ?><option value="<?php echo $e($current['id']); ?>" selected><?php echo $e($current['name'] ?: '#' . $current['id']); ?></option><?php endif; ?></select><p class="csg-help">Al cambiarlo, el inmueble queda trasladado a esa persona (con su historial).</p>
+        <?php else: ?><input id="cpe-consultant" type="text" value="<?php echo $e($current['name'] ?: ($current['id'] !== '' ? '#' . $current['id'] : 'Sin asignar')); ?>" readonly><p class="csg-help">Para cambiarlo se necesita el permiso de transferir inmuebles.</p><?php endif; ?>
+      </div>
+      <?php if ($operation === 'actualizar'): $reasons = $operations ? $operations->updateReasons() : []; ?>
+      <div><label for="cpe-update-reason">¿Qué se actualizó? *</label><select id="cpe-update-reason" name="observacion_actualizacion" data-operation-required><option value="">Selecciona una opción</option><?php foreach ($reasons as $reason): ?><option value="<?php echo $e($reason['value']); ?>"><?php echo $e($reason['label']); ?></option><?php endforeach; ?></select></div>
+      <div class="csg-full"><label for="cpe-update-notes">Información adicional <span class="csg-help">(opcional)</span></label><textarea id="cpe-update-notes" name="evidencia_texto" rows="2" maxlength="2000" placeholder="Detalle o razón de la actualización"></textarea></div>
+      <div class="csg-full"><label class="cpe-file" for="cpe-update-evidence" data-entry-file><span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span><span><strong data-entry-file-name>Seleccionar la evidencia</strong><small>Opcional · JPG o PNG · por ejemplo, la conversación con el propietario</small></span><input id="cpe-update-evidence" name="evidencia_imagen" type="file" accept="image/jpeg,image/png"></label></div>
+      <?php elseif ($operation === 'publicar'): ?>
+      <div class="csg-full cpe-neighborhood" role="note"><span class="material-symbols-outlined" aria-hidden="true">public</span><span>Al publicar, el inmueble queda <b>Público</b> en la página y los portales, la tarea de la captación se cierra (Captado o Recaptado), el aliado PPH suma sus puntos si llegó por el Club y avisamos al propietario y al consultor/a. Necesita la foto de portada.</span></div>
+      <?php endif; ?>
+    </div>
     <?php return (string) ob_get_clean();
   }
 

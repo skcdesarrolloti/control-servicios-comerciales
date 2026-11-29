@@ -23,9 +23,10 @@ final class CommercialPropertyMediaView
     <?php return (string) ob_get_clean();
   }
 
-  public static function embedded(int $taskId): string
+  /** @param array{operacion?:string,codigo_operacion?:int} $scope Editar, actualizar o publicar desde el listado (sin tarea). */
+  public static function embedded(int $taskId, array $scope = []): string
   {
-    $state = ['ticket_pk'=>$taskId,'id_inmueble'=>0,'portada'=>null,'galeria'=>[],'video_del_inmueble'=>'','max_gallery'=>12];
+    $state = ['ticket_pk'=>$taskId,'id_inmueble'=>0,'portada'=>null,'galeria'=>[],'video_del_inmueble'=>'','max_gallery'=>12] + $scope;
     return '<section class="cpm" data-commercial-property-media data-media-embedded data-media-state="' . htmlspecialchars(json_encode($state, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8') . '">' . self::fields('cpe-media') . '</section>';
   }
 

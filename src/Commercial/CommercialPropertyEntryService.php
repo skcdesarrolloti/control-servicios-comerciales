@@ -198,9 +198,120 @@ final class CommercialPropertyEntryService
     return $definition;
   }
 
+  /**
+   * Editar, actualizar y publicar usan el mismo formulario de ingreso sobre un inmueble que ya existe (formularios
+   * "Editar inmueble", "Actualizar inmueble" y "Publicar inmueble" de JetFormBuilder). Editar y publicar son de
+   * inmuebles en borrador; actualizar, de los públicos. Desde el listado de Inmuebles cada una pide su permiso.
+   */
+  public const OPERATIONS = [
+    'editar' => ['action'=>'inmueble_editar', 'verb'=>'editar', 'draft'=>true],
+    'actualizar' => ['action'=>'inmueble_actualizar', 'verb'=>'actualizar', 'draft'=>false],
+    'publicar' => ['action'=>'inmueble_publicar', 'verb'=>'publicar', 'draft'=>true],
+  ];
+  public const PUBLISHED_STATES = ['Publico', 'Público', 'Publicado'];
+
+  /**
+   * Formulario abierto desde el listado de Inmuebles (sin tarea): el código y la operación llegan en cada petición del
+   * formulario (y de sus buscadores y fotos) y el controlador los pasa como property_scope. Nunca reemplaza una tarea.
+   * @param array<string,mixed> $input
+   * @return array{property_scope?:array{code:int,operation:string}}
+   */
+  public static function scopeFromInput(array $input): array
+  {
+    if ((int) ($input['ticket_pk'] ?? 0) > 0) return [];
+    $operation = is_string($input['operacion'] ?? null) ? $input['operacion'] : '';
+    $code = (int) filter_var($input['codigo_operacion'] ?? 0, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'default'=>0]]);
+    return isset(self::OPERATIONS[$operation]) && $code > 0 ? ['property_scope'=>['code'=>$code,'operation'=>$operation]] : [];
+  }
+
+  /** @return array{code:int,operation:string}|array{} */
+  public function scope(): array
+  {
+    $scope = $this->config['property_scope'] ?? null;
+    return is_array($scope) && isset(self::OPERATIONS[$scope['operation'] ?? '']) && (int) ($scope['code'] ?? 0) > 0 ? ['code'=>(int) $scope['code'], 'operation'=>(string) $scope['operation']] : [];
+  }
+
+  /**
+   * El inmueble sobre el que se edita, actualiza o publica, con los permisos validados: desde una tarea (solo editar),
+   * el de la tarea; desde el listado, el permiso de la operación y, sin alcance de todo el equipo, solo los propios.
+   * @return array{post:array<string,mixed>,cct:array<string,mixed>,state:string,assigned:string,task:?array<string,mixed>,task_id:int}
+   */
+  public function operationProperty(string $operation, int $code, int $taskId = 0): array
+  {
+    $config = self::OPERATIONS[$operation] ?? null;
+    if ($config === null) throw new \InvalidArgumentException('Operación del inmueble inválida.');
+    $task = null;
+    if ($taskId > 0) {
+      if ($operation !== 'editar') throw new CommercialSignAccessDenied('Desde la tarea solo se edita el inmueble.');
+      $task = $this->task($taskId);
+      if ($this->linkedCode($task) !== $code) throw new CommercialSignAccessDenied('El inmueble no pertenece a esta tarea.');
+    } elseif (!$this->policy->canView('inmuebles') || !$this->policy->canAct($config['action'])) {
+      throw new CommercialSignAccessDenied('No tienes permiso para ' . $config['verb'] . ' inmuebles.');
+    }
+    $post = $code > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('posts') . '` WHERE ID=? AND post_type=? AND post_status<>?' . $this->lock(), [$code,'inmuebles','trash']) : null;
+    if (!$post) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
+    $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1' . $this->lock(), [$code]) ?? [];
+    $state = trim($this->meta($code, 'estado')) ?: trim((string) ($cct['estado'] ?? ''));
+    $valid = $config['draft'] ? ($state === '' || self::isDraftState($state)) : in_array($state, self::PUBLISHED_STATES, true);
+    if (!$valid) throw new \InvalidArgumentException($config['draft'] ? 'Solo se ' . ($operation === 'editar' ? 'editan' : 'publican') . ' inmuebles en borrador: el #' . $code . ' está en "' . $state . '".' : 'Solo se actualizan inmuebles públicos: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '".');
+    $assigned = trim($this->meta($code, 'id_empleado')) ?: trim((string) ($cct['id_funcionario'] ?? $post['post_author'] ?? ''));
+    if ($taskId <= 0 && !$this->policy->canSeeAll('inmuebles') && $assigned !== trim(Auth::employeeId())) throw new CommercialSignAccessDenied('Solo puedes ' . $config['verb'] . ' tus inmuebles.');
+    $linkedTask = $taskId > 0 ? $taskId : $this->linkedTask($code);
+    return ['post'=>$post, 'cct'=>$cct, 'state'=>$state, 'assigned'=>$assigned, 'task'=>$task, 'task_id'=>$linkedTask];
+  }
+
+  /** Tarea con la que se ingresó el inmueble (0 si no tiene). */
+  public function linkedTask(int $code): int
+  {
+    $raw = trim($this->meta($code, 'id-ticket')) ?: trim((string) $this->db->getVar('SELECT id_ticket FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]));
+    return ctype_digit($raw) ? (int) $raw : 0;
+  }
+
+  /** ¿Ya se ingresó la información del inmueble? Un código adelantado recién reservado aún no tiene tipo de inmueble. */
+  public function isEntered(int $code): bool
+  {
+    return $code > 0 && trim((string) $this->db->getVar('SELECT tipo_inmueble FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code])) !== '';
+  }
+
+  /**
+   * Todo lo guardado del inmueble con los nombres de los campos del formulario (lo inverso de post_map y cct_map):
+   * el metadato del post; si no está, la columna del CCT; los tipos (oferta, inmueble, destinación) de sus términos.
+   * @return array<string,string|list<string>>
+   */
+  public function savedValues(int $code): array
+  {
+    if ($code <= 0) return [];
+    $definition = self::definition();
+    $meta = [];
+    foreach ($this->db->getResults('SELECT meta_key, meta_value FROM `' . $this->db->table('postmeta') . '` WHERE post_id=? ORDER BY meta_id', [$code]) as $row) $meta[(string) $row['meta_key']] = (string) $row['meta_value'];
+    $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
+    $title = (string) $this->db->getVar('SELECT post_title FROM `' . $this->db->table('posts') . '` WHERE ID=?', [$code]);
+    $values = [];
+    foreach ($definition['fields'] as $field) {
+      $name = $field['name']; $key = (string) ($definition['post_map'][$name] ?? '');
+      if (in_array($field['type'], ['media'], true) || in_array($name, ['id_ticket','presenta-aviso'], true)) continue;
+      if ($key === 'post_title') $raw = str_starts_with($title, 'Código adelantado') ? '' : $title;
+      elseif (str_starts_with($key, 'jet_tax__')) $raw = (string) $this->db->getVar('SELECT tt.term_id FROM `' . $this->db->table('term_relationships') . '` r JOIN `' . $this->db->table('term_taxonomy') . '` tt ON tt.term_taxonomy_id=r.term_taxonomy_id WHERE r.object_id=? AND tt.taxonomy=? LIMIT 1', [$code, $field['taxonomy']]);
+      elseif ($key !== '' && $key !== 'ID' && isset($meta[$key]) && $meta[$key] !== '') $raw = $meta[$key];
+      elseif ($name === 'id_propietario') $raw = $meta['id_propietario'] ?? (string) ($cct['id_propietario'] ?? '');
+      else { $column = (string) ($definition['cct_map'][$name] ?? ''); $raw = $column !== '' && $column !== '_ID' ? (string) ($cct[$column] ?? '') : ''; }
+      $decoded = @unserialize($raw, ['allowed_classes'=>false]);
+      $list = is_array($decoded) ? array_values(array_filter(array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', $decoded), static fn(string $item): bool => $item !== '')) : null;
+      if (self::multiple($field)) $values[$name] = array_values(array_unique($list ?? self::featureValues($raw)));
+      else $values[$name] = $list !== null ? (string) ($list[0] ?? '') : trim($raw);
+      if (in_array($field['type'], ['time'], true)) $values[$name] = substr((string) $values[$name], 0, 5);
+    }
+    return $values;
+  }
+
   /** Tarea de la herramienta: ingresar el inmueble (ingresar_inmueble) o su multimedia (inmueble_multimedia). */
   public function task(int $id, string $action = 'ingresar_inmueble'): array
   {
+    // Desde el listado de Inmuebles no hay tarea: el inmueble del formulario hace sus veces (permiso de la operación).
+    if ($id <= 0 && ($scope = $this->scope()) !== []) {
+      $property = $this->operationProperty($scope['operation'], $scope['code']);
+      return ['_ID'=>0, 'id_inmueble'=>(string) $scope['code'], 'id_inmueble_data'=>(int) ($property['cct']['_ID'] ?? 0), 'id_propietario'=>(string) ($property['cct']['id_propietario'] ?? ''), 'medio'=>'', 'asunto'=>''];
+    }
     if (!$this->policy->canAct('ver_ticket') || !$this->policy->canAct($action)) throw new CommercialSignAccessDenied($action === 'inmueble_multimedia' ? 'No tienes permiso para la multimedia del inmueble.' : 'No tienes permiso para ingresar inmuebles desde las tareas.');
     $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE _ID = ?' . $this->lock(), [$id]);
     if (!$task) throw new \InvalidArgumentException('No se encontró la tarea.');
@@ -393,16 +504,27 @@ final class CommercialPropertyEntryService
     return mb_substr($medio, 0, 120);
   }
 
-  public function validate(int $taskId, array $input): array
+  /**
+   * @param string $operation ingresar (desde la tarea) o editar, actualizar y publicar sobre el inmueble $code: estas
+   *   completan el mismo inmueble (como un código adelantado) y conservan su procedencia.
+   */
+  public function validate(int $taskId, array $input, string $operation = 'ingresar', int $code = 0): array
   {
-    $origin = $this->taskOrigin($this->task($taskId));
+    if ($operation !== 'ingresar') {
+      if (!isset(self::OPERATIONS[$operation]) || $code <= 0) throw new \InvalidArgumentException('Operación del inmueble inválida.');
+      $input = ['modo_ingreso'=>'adelantado', 'codigo_adelantado'=>$code] + $input;
+      $saved = trim((string) ($this->savedValues($code)['procedencia'] ?? ''));
+      $origin = $saved !== '' ? $saved : ($taskId > 0 ? $this->taskOrigin($this->task($taskId)) : '');
+    } else {
+      $origin = $this->taskOrigin($this->task($taskId));
+    }
     $mode = $input['modo_ingreso'] ?? '';
     if (!in_array($mode, ['nuevo','adelantado'], true)) throw new \InvalidArgumentException('Elige cómo ingresar el inmueble.');
     $data = ['modo_ingreso'=>$mode];
     $options = $this->options();
     foreach (self::definition()['fields'] as $field) {
       $name = $field['name'];
-      if ($name === 'id_ticket') { $data[$name] = $taskId; continue; }
+      if ($name === 'id_ticket') { $data[$name] = $operation === 'ingresar' || $taskId > 0 ? $taskId : trim($this->meta($code, 'id-ticket')); continue; }
       if ($field['type'] === 'media') continue;
       // ¿Presenta aviso? no lo elige el funcionario: lo calcula el servidor (más abajo) según el aviso nuevo registrado.
       if ($name === 'presenta-aviso') { $data[$name] = ''; continue; }
@@ -422,6 +544,7 @@ final class CommercialPropertyEntryService
     }
     $data = self::derived($data);
     $draftCode = $mode === 'adelantado' ? (int) filter_var($input['codigo_adelantado'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'default'=>0]]) : 0;
+    $data['operacion'] = $operation;
     $data['presenta-aviso'] = $draftCode > 0 && $this->signInstalled($draftCode) ? 'Si' : 'No';
     // Propiedad horizontal: la copropiedad se elige o se registra (CommercialPropertyBuildingService) y da el nombre del conjunto.
     $data['id_copropiedad'] = '';
@@ -439,7 +562,8 @@ final class CommercialPropertyEntryService
       $name = $field['name'];
       if (!self::visible($field, $data)) { $data[$name] = self::multiple($field) ? [] : ''; continue; }
       $value = $data[$name] ?? '';
-      if ($field['required'] && $field['type'] !== 'media' && ($value === '' || $value === [])) throw new \InvalidArgumentException('Completa ' . $field['label'] . '.');
+      // Editar, actualizar y publicar desde el listado no exigen tarea (hay inmuebles antiguos sin ella).
+      if ($field['required'] && $field['type'] !== 'media' && ($value === '' || $value === []) && !($name === 'id_ticket' && $operation !== 'ingresar')) throw new \InvalidArgumentException('Completa ' . $field['label'] . '.');
       if ($value === '' || $value === [] || $name === 'id_ticket') continue;
       if ($name === 'id_propietario') {
         if (!ctype_digit((string) $value) || !$this->db->getVar('SELECT `_ID` FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $value])) throw new \InvalidArgumentException('Busca el propietario o regístralo.');
@@ -546,42 +670,7 @@ final class CommercialPropertyEntryService
       }
       $data += ['fecha'=>$now,'id_empleado'=>$employee['id_empleado'],'empleado'=>$employee['nombre'],'correo_empleado'=>$employee['correo'] ?? '', 'sucursal'=>$employee['id_sucursal'] ?? '', 'comercial_correo'=>$branch['correo_comercial'] ?? '', 'comercial_celular'=>$branch['celular_comercial'] ?? '', 'inserted_inmuebles'=>$code];
       if ($storeDocument) { $document = $storeDocument(); $data['uso-suelo'] = $document['url'] ?? ''; }
-      $definition = self::definition();
-      $checkboxFields = [];
-      foreach ($definition['fields'] as $field) if ($field['type'] === 'checkbox') $checkboxFields[] = $field['name'];
-      foreach ($definition['post_map'] as $field => $key) {
-        if (in_array($key, ['post_title','ID'], true) || $key === '' || str_starts_with($key, 'jet_tax__')) continue;
-        if ($field === 'uso-suelo' && !$document) continue;
-        $value = $data[$field] ?? '';
-        if (in_array($field, $checkboxFields, true) && !is_array($value)) $value = $value === '' ? [] : [$value];
-        $this->setMeta($code, $key, $value);
-      }
-      foreach ($definition['post_defaults'] as $default) $this->setMeta($code, $default['key'], $default['value']);
-      $this->setMeta($code, 'presenta-aviso', $data['presenta-aviso']);
-      $this->setMeta($code, 'id_copropiedad', $data['id_copropiedad']);
-      $this->saveBuildingSchedules($data, $date);
-      $this->setMeta($code, 'id_empleado', $employee['id_empleado']);
-      $this->setMeta($code, 'empleado', $employee['nombre']);
-      $this->setMeta($code, 'email-empleado', $employee['correo'] ?? '');
-      $this->setMeta($code, 'celular-empleado', $employee['celular'] ?? '');
-      foreach (['id_propietario'=>'_ID','propietario'=>'nombre','documento-propietario'=>'documento','email-propietario'=>'correo','celular-propietario'=>'celular'] as $meta => $column) $this->setMeta($code, $meta, $owner[$column] ?? '');
-      if ($data['procedencia'] === 'Club PPH') {
-        $pph = $this->db->getRow('SELECT nombre,tarjeta_bienvenida FROM `' . $this->db->table('jet_cct_club_pph') . '` WHERE _ID=?', [$data['id_pph']]);
-        if (!$pph) throw new \InvalidArgumentException('No se encontró el aliado PPH.');
-        foreach (['id_pph'=>$data['id_pph'],'tarjeta-pph'=>$pph['tarjeta_bienvenida'],'nombre-pph'=>$pph['nombre']] as $meta => $value) $this->setMeta($code, $meta, $value);
-      }
-      $cct = [];
-      foreach ($definition['cct_map'] as $field => $column) if ($column !== '' && $column !== '_ID') $cct[$column] = is_array($data[$field] ?? '') ? serialize($data[$field]) : ($data[$field] ?? '');
-      $cct = array_merge($common, $cct, $definition['cct_defaults'], ['codigo'=>$code,'propietario'=>$owner['nombre'],'id_ticket'=>$taskId,'presenta_aviso'=>$data['presenta-aviso'],'referencia_catastral'=>$data['referencia_catastral'],'estrato'=>$data['estrato'],'procedencia'=>$data['procedencia']]);
-      if (in_array('id_copropiedad', $this->columns('jet_cct_inmuebles'), true)) $cct['id_copropiedad'] = $data['id_copropiedad'];
-      if ($property) { $propertyId = (int) $property['_ID']; unset($cct['cct_created']); $this->update('jet_cct_inmuebles', $cct, ['_ID'=>$propertyId]); }
-      else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
-      $this->setMeta($code, 'id_inmueble_data', $propertyId);
-      $this->taxonomies($code, $data);
-      foreach ([941=>$employee['id_empleado'],658=>$owner['_ID']] as $relation => $parent) {
-        $table = $this->db->table('jet_rel_' . $relation);
-        if (!$this->db->getVar('SELECT _ID FROM `' . $table . '` WHERE parent_object_id=? AND child_object_id=?', [$parent,$code])) $this->insert('jet_rel_' . $relation, ['created'=>$date,'rel_id'=>$relation,'parent_rel'=>0,'parent_object_id'=>$parent,'child_object_id'=>$code]);
-      }
+      $propertyId = $this->writeProperty($code, $data, $owner, $employee, $property, $document, (string) $employee['id_empleado'], $taskId);
       if ($data['tipo_captacion'] === 'Recaptacion') $this->insert('jet_cct_recaptaciones', $common + ['fecha'=>$now,'id_inmueble'=>$code,'id_empleado'=>$employee['id_empleado'],'id_ticket'=>$taskId,'empleado'=>$employee['nombre']]);
       $this->update('jet_cct_tickets', ['fecha_actualizacion'=>$now,'estado'=>'En proceso','estado_comercial'=>'Por publicar','id_inmueble'=>$code,'id_inmueble_data'=>$propertyId,'nombre_empleado'=>$employee['nombre'],'correo_empleado'=>$employee['correo'] ?? ''], ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_empleado'=>$employee['id_empleado'],'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'id_inmueble'=>$code,'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e((string) $owner['nombre']) . '. Se ha remitido la información del inmueble ' . $code . '. Una vez que la publicidad esté lista, se enviará el código de verificación correspondiente.','fue_editada'=>'Si']);
@@ -597,6 +686,60 @@ final class CommercialPropertyEntryService
       if ($existing && (int) $existing['user_id'] === Auth::userId() && (int) $existing['ticket_id'] === $taskId && (int) $existing['property_id'] > 0) return $this->result((int) $existing['property_id']);
       throw $exception;
     }
+  }
+
+  /**
+   * Escribe el inmueble como el hook funcion-agregar-inmueble: título, metadatos del post, CCT, taxonomías y relaciones
+   * 941 (consultor/a) y 658 (propietario). $taskId null = editar, actualizar o publicar: conserva el estado, la fecha de
+   * captación y la tarea, y deja como consultor/a a $employee (el asignado, no quien edita).
+   * @param array<string,mixed> $data @param array<string,mixed> $owner @param array<string,mixed> $employee
+   * @param array<string,mixed>|null $property Fila del CCT si ya existe. @param array{url?:string} $document Uso del suelo nuevo.
+   */
+  public function writeProperty(int $code, array $data, array $owner, array $employee, ?array $property, array $document, string $authorId, ?int $taskId = null): int
+  {
+    $date = date('Y-m-d H:i:s');
+    $entry = $taskId !== null;
+    $common = ['cct_status'=>'publish','cct_author_id'=>$authorId,'cct_created'=>$date,'cct_modified'=>$date];
+    // Editar, actualizar y publicar no cambian lo del ingreso: fecha de captación, sucursal, tarea y datos comerciales de la sucursal.
+    $keep = $entry ? [] : ['fecha','sucursal','id_ticket','comercial_correo','comercial_celular','inserted_inmuebles'];
+    $definition = self::definition();
+    $checkboxFields = [];
+    foreach ($definition['fields'] as $field) if ($field['type'] === 'checkbox') $checkboxFields[] = $field['name'];
+    foreach ($definition['post_map'] as $field => $key) {
+      if (in_array($key, ['post_title','ID'], true) || $key === '' || str_starts_with($key, 'jet_tax__') || in_array($field, $keep, true)) continue;
+      if ($field === 'uso-suelo' && !$document) continue;
+      $value = $data[$field] ?? '';
+      if (in_array($field, $checkboxFields, true) && !is_array($value)) $value = $value === '' ? [] : [$value];
+      $this->setMeta($code, $key, $value);
+    }
+    if ($entry) foreach ($definition['post_defaults'] as $default) $this->setMeta($code, $default['key'], $default['value']);
+    $this->setMeta($code, 'presenta-aviso', $data['presenta-aviso']);
+    $this->setMeta($code, 'id_copropiedad', $data['id_copropiedad']);
+    $this->saveBuildingSchedules($data, $date);
+    $this->update('posts', ['post_title'=>$data['titulo'],'post_modified'=>$date,'post_modified_gmt'=>gmdate('Y-m-d H:i:s')], ['ID'=>$code]);
+    $this->setMeta($code, 'id_empleado', $employee['id_empleado']);
+    $this->setMeta($code, 'empleado', $employee['nombre']);
+    $this->setMeta($code, 'email-empleado', $employee['correo'] ?? '');
+    $this->setMeta($code, 'celular-empleado', $employee['celular'] ?? '');
+    foreach (['id_propietario'=>'_ID','propietario'=>'nombre','documento-propietario'=>'documento','email-propietario'=>'correo','celular-propietario'=>'celular'] as $meta => $column) $this->setMeta($code, $meta, $owner[$column] ?? '');
+    if ($data['procedencia'] === 'Club PPH') {
+      $pph = $this->db->getRow('SELECT nombre,tarjeta_bienvenida FROM `' . $this->db->table('jet_cct_club_pph') . '` WHERE _ID=?', [$data['id_pph']]);
+      if (!$pph) throw new \InvalidArgumentException('No se encontró el aliado PPH.');
+      foreach (['id_pph'=>$data['id_pph'],'tarjeta-pph'=>$pph['tarjeta_bienvenida'],'nombre-pph'=>$pph['nombre']] as $meta => $value) $this->setMeta($code, $meta, $value);
+    }
+    $cct = [];
+    foreach ($definition['cct_map'] as $field => $column) if ($column !== '' && $column !== '_ID' && !in_array($field, $keep, true)) $cct[$column] = is_array($data[$field] ?? '') ? serialize($data[$field]) : ($data[$field] ?? '');
+    $cct = array_merge($common, $cct, $entry ? $definition['cct_defaults'] : [], ['codigo'=>$code,'propietario'=>$owner['nombre'],'presenta_aviso'=>$data['presenta-aviso'],'referencia_catastral'=>$data['referencia_catastral'],'estrato'=>$data['estrato'],'procedencia'=>$data['procedencia']], $entry ? ['id_ticket'=>$taskId] : [], $entry ? [] : ['id_funcionario'=>$employee['id_empleado'],'funcionario'=>$employee['nombre']]);
+    if (in_array('id_copropiedad', $this->columns('jet_cct_inmuebles'), true)) $cct['id_copropiedad'] = $data['id_copropiedad'];
+    if ($property) { $propertyId = (int) $property['_ID']; unset($cct['cct_created']); $this->update('jet_cct_inmuebles', $cct, ['_ID'=>$propertyId]); }
+    else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
+    $this->setMeta($code, 'id_inmueble_data', $propertyId);
+    $this->taxonomies($code, $data);
+    foreach ([941=>$employee['id_empleado'],658=>$owner['_ID']] as $relation => $parent) {
+      $table = $this->db->table('jet_rel_' . $relation);
+      if (!$this->db->getVar('SELECT _ID FROM `' . $table . '` WHERE parent_object_id=? AND child_object_id=?', [$parent,$code])) $this->insert('jet_rel_' . $relation, ['created'=>$date,'rel_id'=>$relation,'parent_rel'=>0,'parent_object_id'=>$parent,'child_object_id'=>$code]);
+    }
+    return $propertyId;
   }
 
   private function taxonomies(int $code, array $data): void
@@ -697,8 +840,7 @@ final class CommercialPropertyEntryService
   /** Lo que el aviso nuevo ya dejó en el código adelantado y el formulario propone al completarlo. */
   public function draftDefaults(int $code): array
   {
-    $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
-    return array_filter(['presenta-aviso'=>$this->signInstalled($code) ? 'Si' : 'No', 'punto_referencia'=>trim((string) ($row['punto_referencia'] ?? ''))], static fn(string $value): bool => $value !== '');
+    return array_filter($this->savedValues($code) + ['presenta-aviso'=>$this->signInstalled($code) ? 'Si' : 'No'], static fn($value): bool => $value !== '' && $value !== []);
   }
 
   /**

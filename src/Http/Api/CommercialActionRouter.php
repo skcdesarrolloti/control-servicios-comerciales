@@ -301,6 +301,7 @@ final class CommercialActionRouter
       'commercial_highlight_toggle_premium' => 'togglePremium',
       'commercial_property_change_status' => 'propertyChangeStatus',
       'commercial_property_unpublish_form' => 'propertyUnpublishForm',
+      'commercial_property_publish' => 'propertyPublish',
       'commercial_property_unpublish' => 'propertyUnpublish',
       'commercial_property_history' => 'propertyHistory',
       'commercial_property_history_pdf' => 'propertyHistoryPdf',

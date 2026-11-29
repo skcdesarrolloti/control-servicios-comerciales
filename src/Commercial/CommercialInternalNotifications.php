@@ -66,6 +66,8 @@ final class CommercialInternalNotifications
     'inmuebles' => [
       'label' => 'Inmuebles',
       'items' => [
+        'inmueble_actualizado' => ['label' => 'Inmueble actualizado', 'description' => 'Qué se actualizó y quién lo hizo. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
+        'inmueble_publicado' => ['label' => 'Inmueble publicado', 'description' => 'Inmueble publicado y quién lo publicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
         'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
       ],
     ],

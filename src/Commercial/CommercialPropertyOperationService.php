@@ -1,0 +1,347 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Commercial;
+
+use PDO;
+use SCM\Core\Auth;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Support\EmailQueue;
+use SCM\Support\EmailTemplate;
+
+/**
+ * Editar, actualizar y publicar un inmueble con el formulario de ingreso (CommercialPropertyEntryService), como los
+ * formularios de JetFormBuilder "Editar inmueble", "Actualizar inmueble" y "Publicar inmueble" de WordPress:
+ *  - editar (en borrador, desde el listado o la tarea): guarda los datos sin cambiar el estado; sin avisos.
+ *  - actualizar (públicos): además, contador de actualizaciones, motivo (glosario 514), información y evidencia,
+ *    historial "Actualizado", registro en jet_cct_actualizaciones, la solicitud de actualización si viene de una, y
+ *    avisos al propietario, al consultor/a y a Notificaciones internas.
+ *  - publicar (en borrador): primero se guardan los datos y las fotos; publish() exige la portada y publica: post y CCT
+ *    en Publico, portales, la tarea Cerrada como Captado o Recaptado, historial "Publicado", el mensaje de la tarea
+ *    (hook crear-reporte-publicacion), los puntos del aliado PPH (hook asignar-puntos-efectivo-inmueble) y los avisos.
+ * El consultor/a del inmueble solo se cambia con el permiso de transferir (CommercialPropertyTransfer).
+ * Los portales leen el estado del inmueble en sus sincronizaciones (portales-sucasa): no se llama al hook portales.
+ */
+final class CommercialPropertyOperationService
+{
+  public const GLOSSARY_UPDATE = 514;
+  public const EVENTS = ['actualizar'=>'inmueble_actualizado', 'publicar'=>'inmueble_publicado'];
+  /** Aliado del Club PPH que recibe los puntos del fondo solidario (hook asignar-puntos-efectivo-inmueble). */
+  public const PPH_FUND_FOUNDER = 703;
+  public const PROPERTY_URL = 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-';
+
+  /** @var array<string,list<string>> */
+  private array $columns = [];
+  /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
+  private $enqueue;
+
+  /**
+   * @param list<string> $cargoIds Cargos comerciales (a quién se puede asignar el inmueble).
+   * @param (callable(string|list<string>,string,string,array<string,mixed>):void)|null $enqueue
+   */
+  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private Settings $settings, private CommercialPropertyEntryService $entry, private array $cargoIds = [], ?callable $enqueue = null)
+  {
+    $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
+  }
+
+  /** @return list<array{value:string,label:string}> Motivos de actualización (glosario 514). */
+  public function updateReasons(): array
+  {
+    $raw = $this->db->getVar('SELECT meta_fields FROM `' . $this->db->table('jet_post_types') . '` WHERE id = ? AND status = ?', [self::GLOSSARY_UPDATE, 'glossary']);
+    $items = @unserialize((string) $raw, ['allowed_classes'=>false]);
+    $reasons = [];
+    foreach (is_array($items) ? $items : [] as $item) {
+      if (is_array($item) && is_scalar($item['value'] ?? null) && trim((string) $item['value']) !== '') $reasons[] = ['value'=>(string) $item['value'], 'label'=>(string) (is_scalar($item['label'] ?? null) ? $item['label'] : $item['value'])];
+    }
+    return $reasons;
+  }
+
+  /** @return list<array{id:string,name:string}> A quién se puede asignar el inmueble (solo con permiso de transferir). */
+  public function consultants(): array
+  {
+    return $this->policy->canAct('inmueble_transferir') ? (new CommercialPropertyTransfer($this->db, $this->cargoIds))->employees() : [];
+  }
+
+  /** @return array{id:string,name:string} Consultor/a asignado al inmueble. */
+  public function assignedConsultant(int $code): array
+  {
+    $id = trim($this->meta($code, 'id_empleado')) ?: trim((string) $this->db->getVar('SELECT id_funcionario FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]));
+    $person = $this->employee($id);
+    return ['id'=>$id, 'name'=>trim((string) ($person['nombre'] ?? $this->meta($code, 'empleado')))];
+  }
+
+  /**
+   * Guarda los datos del formulario sobre el inmueble (y, al actualizar, el registro de la actualización).
+   * @param array<string,mixed> $input
+   * @param (callable():array{url:string})|null $storeDocument Uso del suelo nuevo.
+   * @param (callable():array{url:string})|null $storeEvidence Evidencia de la actualización.
+   * @return array{id_inmueble:int,operacion:string,message:string}
+   */
+  public function save(int $taskId, string $operation, int $code, array $input, ?callable $storeDocument = null, ?callable $storeEvidence = null): array
+  {
+    $request = $input['request_id'] ?? '';
+    if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) throw new \InvalidArgumentException('Recarga el formulario antes de guardar.');
+    $receipt = $this->receipts();
+    $pdo = $this->db->pdo();
+    $files = [];
+    $pdo->beginTransaction();
+    try {
+      $existing = $this->db->getRow('SELECT * FROM `' . $receipt . '` WHERE request_id=?', [$request]);
+      if ($existing) {
+        if ((int) $existing['user_id'] !== Auth::userId() || (int) $existing['property_id'] !== $code) throw new CommercialSignAccessDenied('La solicitud pertenece a otro inmueble o usuario.');
+        $pdo->rollBack();
+        return $this->result($operation, $code);
+      }
+      $this->db->insert($receipt, ['request_id'=>$request, 'user_id'=>Auth::userId(), 'ticket_id'=>$taskId, 'property_id'=>$code, 'created_at'=>gmdate('Y-m-d H:i:s')]);
+      $context = $this->entry->operationProperty($operation, $code, $taskId);
+      $data = $this->entry->validate($taskId, $input, $operation, $code);
+      $v = static fn(string $key): string => trim(strip_tags((string) (is_scalar($input[$key] ?? null) ? $input[$key] : '')));
+      $reason = ''; $notes = '';
+      if ($operation === 'actualizar') {
+        $reason = $v('observacion_actualizacion');
+        if (!in_array($reason, array_column($this->updateReasons(), 'value'), true)) throw new \InvalidArgumentException('Elige qué se actualizó del inmueble.');
+        $notes = mb_substr($v('evidencia_texto'), 0, 2000);
+      }
+      $actor = $this->actor();
+      $actorId = (string) $actor['id_empleado'];
+      $assignedId = $context['assigned'];
+      $requested = $v('id_empleado_asignado');
+      if ($requested !== '' && $requested !== $assignedId) {
+        if (!$this->policy->canAct('inmueble_transferir')) throw new CommercialSignAccessDenied('No tienes permiso para cambiar el consultor/a del inmueble.');
+        $moved = (new CommercialPropertyTransfer($this->db, $this->cargoIds))->transfer((string) $code, $requested, $actorId, $this->policy->canSeeAll('inmuebles') ? null : $actorId);
+        if (!$moved['ok']) throw new \InvalidArgumentException($moved['message']);
+        $assignedId = $requested;
+      }
+      $assigned = $this->employee($assignedId) ?? ['id_empleado'=>$assignedId, 'nombre'=>(string) ($context['cct']['funcionario'] ?? ''), 'correo'=>'', 'celular'=>''];
+      $owner = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID`=?', [(int) $data['id_propietario']]);
+      if (!$owner) throw new \InvalidArgumentException('No se encontró el propietario.');
+      $document = [];
+      if ($storeDocument) { $document = $storeDocument(); $files[] = $document['url']; $data['uso-suelo'] = $document['url']; }
+      $propertyId = $this->entry->writeProperty($code, $data, $owner, $assigned, $context['cct'] ?: null, $document, $actorId, null);
+      if ($operation === 'actualizar') {
+        $evidence = '';
+        if ($storeEvidence) { $evidence = $storeEvidence()['url']; $files[] = $evidence; }
+        $this->recordUpdate($code, $propertyId, $data, $actor, $reason, $notes, $evidence, (int) $v('id_actualizacion'));
+      }
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      $files = array_values(array_filter($files));
+      if ($files) \SCM\Support\StoredFileService::fromRuntime()->removeImages($files);
+      throw $exception;
+    }
+    if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''));
+    return $this->result($operation, $code);
+  }
+
+  /** @return array{id_inmueble:int,operacion:string,message:string} */
+  private function result(string $operation, int $code): array
+  {
+    $message = ['editar'=>'Cambios del inmueble #' . $code . ' guardados. Sigue en borrador.', 'actualizar'=>'Inmueble #' . $code . ' actualizado. Avisamos al propietario y al consultor/a.', 'publicar'=>'Datos del inmueble #' . $code . ' guardados.'][$operation] ?? 'Inmueble #' . $code . ' guardado.';
+    return ['id_inmueble'=>$code, 'operacion'=>$operation, 'message'=>$message];
+  }
+
+  /** Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. */
+  private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId): void
+  {
+    $now = time(); $date = date('Y-m-d H:i:s', $now);
+    $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
+    $updates = (int) $this->meta($code, 'actualizaciones') + 1;
+    foreach (['fecha-actualizado'=>(string) $now, 'actualizaciones'=>(string) $updates, 'observacion_actualizacion'=>$reason, 'actualizado-por-nombre'=>$actorName, 'actualizado_por'=>$actorId] as $key => $value) $this->setMeta($code, $key, $value);
+    $this->update('jet_cct_inmuebles', ['fecha_actualizacion'=>$now, 'cct_modified'=>$date], ['_ID'=>$propertyId]);
+    $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>$date, 'cct_modified'=>$date];
+    $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
+      'tipo_reporte'=>'Actualizado', 'tipo_de_reporte_his'=>'Actualizado', 'observacion'=>'El inmueble ha sido actualizado. ' . $reason . '.' . ($notes !== '' ? ' ' . $notes : '')]);
+    $this->insert('jet_cct_actualizaciones', $common + ['id_inmueble'=>(string) $code, 'fecha'=>$now, 'actualizaciones'=>$updates, 'observacion_actualizacion'=>$reason,
+      'empleado'=>$actorName, 'id_empleado'=>$actorId, 'evidencia_texto'=>$notes, 'evidencia_imagen'=>$evidence,
+      'categoria_publicacion'=>(string) ($data['tipo_oferta_1'] ?? ''), 'tipo_publicacion'=>(string) ($data['tipo_inmueble_1'] ?? ''), 'destinacion_publicacion'=>(string) ($data['destinacion_1'] ?? '')]);
+    if ($requestId > 0) $this->update('jet_cct_solicitudes_actualizacion', ['estado'=>'Actualizado', 'fecha_actualizacion'=>$now], ['_ID'=>$requestId]);
+  }
+
+  /**
+   * Publicar (después de guardar los datos y las fotos): exige la portada, publica el inmueble y cierra la tarea.
+   * @return array{id_inmueble:int,message:string}
+   */
+  public function publish(int $code): array
+  {
+    $pdo = $this->db->pdo();
+    $task = null; $taskId = 0; $result = ''; $actor = [];
+    $pdo->beginTransaction();
+    try {
+      $context = $this->entry->operationProperty('publicar', $code);
+      $cover = (int) ($this->meta($code, '_thumbnail_id') ?: ($context['cct']['foto_portada'] ?? 0));
+      if ($cover <= 0) throw new \InvalidArgumentException('Sube la foto de portada del inmueble antes de publicarlo.');
+      if (trim((string) ($context['cct']['tipo_inmueble'] ?? '')) === '') throw new \InvalidArgumentException('Completa la información del inmueble antes de publicarlo.');
+      $actor = $this->actor();
+      $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
+      $now = time(); $date = date('Y-m-d H:i:s', $now);
+      $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>$date, 'cct_modified'=>$date];
+      $this->db->update($this->db->table('posts'), ['post_status'=>'publish', 'post_modified'=>$date, 'post_modified_gmt'=>gmdate('Y-m-d H:i:s', $now)], ['ID'=>$code]);
+      foreach (['estado'=>'Publico', 'fecha-publicado'=>(string) $now, 'publicado-portales'=>'Si', 'destinador-portales'=>'1'] as $key => $value) $this->setMeta($code, $key, $value);
+      if ($context['cct']) $this->update('jet_cct_inmuebles', ['estado'=>'Publico', 'fecha_publicacion'=>$now, 'cct_modified'=>$date], ['_ID'=>(int) $context['cct']['_ID']]);
+      $taskId = $context['task_id'];
+      $task = $taskId > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID`=?', [$taskId]) : null;
+      // La tarea de la captación se cierra como en WordPress (Nueva → Captado, Recaptación → Recaptado).
+      $captation = mb_strtolower(trim($this->meta($code, 'tipo-captacion') ?: (string) ($context['cct']['tipo_captacion'] ?? '')));
+      $result = str_starts_with($captation, 'recapt') ? 'Recaptado' : ($captation === 'nueva' ? 'Captado' : '');
+      if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result, 'fecha_actualizacion'=>$now], ['_ID'=>$taskId]);
+      $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_ticket'=>$task ? $taskId : '', 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
+        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>'El inmueble ha sido publicado.']);
+      $owner = $this->owner($code, $context['cct']);
+      // Hook crear-reporte-publicacion: la respuesta de la tarea que ve el cliente.
+      if ($task) $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now, 'id_ticket'=>$taskId, 'id_empleado'=>$actorId, 'nombre'=>$actorName, 'correo'=>(string) ($actor['correo'] ?? ''),
+        'celular'=>(string) ($actor['celular'] ?? ''), 'id_inmueble'=>(string) $code, 'fue_editada'=>'Si',
+        'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e(trim((string) ($owner['nombre'] ?? ''))) . '. </br> </br> Me dirijo a usted con el fin de darle la bienvenida a nuestra inmobiliaria. </br> </br> Su inmueble código <b>' . $code . '</b> ha sido publicado en nuestra página web. </br> </br> Para nosotros es un placer administrar y promocionar su inmueble.']);
+      $this->awardPphPoints($code, $task ? $taskId : 0, $actorId, $now);
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      throw $exception;
+    }
+    $this->notify('publicar', $code, $actor, '');
+    return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ' publicado' . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
+  }
+
+  /**
+   * Hook asignar-puntos-efectivo-inmueble: si el inmueble llegó por el Club PPH y aún no dio puntos (punto_pph = No),
+   * el aliado suma los puntos de un inmueble efectivo según su membresía (Bronce, Plata, Oro o Platino según sus
+   * puntos), con su historial, y el porcentaje del fondo solidario va al fondo PPH y al aliado fundador del fondo.
+   */
+  private function awardPphPoints(int $code, int $taskId, string $actorId, int $now): void
+  {
+    if ($this->meta($code, 'procedencia') !== 'Club PPH' || $this->meta($code, 'punto_pph') === 'Si') return;
+    $pphId = (int) $this->meta($code, 'id_pph');
+    $club = $this->db->table('jet_cct_club_pph');
+    $pph = $pphId > 0 ? $this->db->getRow('SELECT * FROM `' . $club . '` WHERE `_ID`=?', [$pphId]) : null;
+    $rules = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_puntos_pph') . '` LIMIT 1');
+    if (!$pph || !$rules) { error_log('[inmueble:publicar] Sin aliado PPH o sin parámetros de puntos para el inmueble ' . $code . '.'); return; }
+    $total = is_numeric($pph['total_puntos'] ?? null) ? (float) $pph['total_puntos'] : 0.0;
+    $number = static fn(string $key): float => is_numeric($rules[$key] ?? null) ? (float) $rules[$key] : 0.0;
+    $membership = $total < $number('limite_bronce') ? 'Bronce' : ($total < $number('limite_plata') ? 'Plata' : ($total < $number('limite_oro') ? 'Oro' : 'Platino'));
+    $base = $number('cantidad_inmueble_efectivo');
+    $points = match ($membership) { 'Plata'=>ceil($base * $number('porcentaje_plata')), 'Oro'=>ceil($base * $number('porcentaje_oro')), 'Platino'=>ceil($base * $number('porcentaje_platino')), default=>$base };
+    $fund = $points * ($number('tasa_fondo_solidario') / 100);
+    $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>date('Y-m-d H:i:s', $now), 'cct_modified'=>date('Y-m-d H:i:s', $now)];
+    $this->update('jet_cct_club_pph', ['total_puntos'=>$total + $points, 'membresia'=>$membership, 'fecha_actividad'=>$now], ['_ID'=>$pphId]);
+    $this->insert('jet_cct_historial_puntos_pph', $common + ['fecha'=>$now, 'tipo_punto'=>'Inmueble', 'cantidad'=>$points, 'efectivo'=>'Si', 'id_pph'=>$pphId, 'tarjeta_pph'=>(string) ($pph['tarjeta_bienvenida'] ?? ''), 'nombre'=>(string) ($pph['nombre'] ?? ''), 'id_inmueble'=>(string) $code, 'id_ticket'=>$taskId ?: '']);
+    $this->insert('jet_cct_historial_fondos_pph', $common + ['fecha'=>$now, 'tipo_punto'=>'Inmueble', 'cantidad'=>$points, 'fondo'=>$fund, 'nombre'=>(string) ($pph['nombre'] ?? ''), 'id_pph'=>$pphId, 'tarjeta_pph'=>(string) ($pph['tarjeta_bienvenida'] ?? '')]);
+    $this->update('jet_cct_puntos_pph', ['fondo_pph'=>$number('fondo_pph') + $fund], ['_ID'=>(int) $rules['_ID']]);
+    $founder = (float) $this->db->getVar('SELECT puntos_fondo FROM `' . $club . '` WHERE `_ID`=?', [self::PPH_FUND_FOUNDER]);
+    $this->update('jet_cct_club_pph', ['puntos_fondo'=>$founder + $fund], ['_ID'=>self::PPH_FUND_FOUNDER]);
+    $this->setMeta($code, 'punto_pph', 'Si');
+  }
+
+  /** Avisos de actualizar y publicar (cola de shared-notifications): propietario, consultor/a y Notificaciones internas. */
+  private function notify(string $operation, int $code, array $actor, string $detail): void
+  {
+    $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
+    $consultant = $this->employee(trim($this->meta($code, 'id_empleado')) ?: (string) ($cct['id_funcionario'] ?? '')) ?? [];
+    $owner = $this->owner($code, $cct);
+    $e = static fn(string $value): string => EmailTemplate::e($value);
+    $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
+    $closing = $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+    $published = $operation === 'publicar';
+    $subject = 'Inmueble #' . $code . ($published ? ' publicado' : ' actualizado');
+    $view = ['url'=>self::PROPERTY_URL . $code, 'label'=>$published ? 'Ver mi inmueble publicado' : 'Ver el inmueble'];
+    $by = trim((string) ($actor['nombre'] ?? ''));
+    $send = function ($to, string $title, string $body, string $dedupe, array $buttons) use ($subject): void {
+      if ($to === [] || $to === '') return;
+      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
+      try { ($this->enqueue)($to, $subject, $html, ['source_module'=>'inmuebles', 'provider'=>'email_smtp', 'dedupe_key'=>$dedupe]); }
+      catch (\Throwable $exception) { error_log('[inmueble:' . $this->eventFor($subject) . '] ' . $exception->getMessage()); }
+    };
+    $key = self::EVENTS[$operation] . ':' . $code . ':' . date('YmdHi');
+    $change = $detail !== '' ? $p('Se actualizó: <b>' . $e($detail) . '</b>') : '';
+    if (filter_var((string) ($owner['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) {
+      $line = \SCM\Commercial\Calls\CommercialCallsNotifier::contactLine(['nombre_empleado'=>(string) ($consultant['nombre'] ?? ''), 'correo_empleado'=>(string) ($consultant['correo'] ?? ''), 'celular_empleado'=>(string) ($consultant['celular'] ?? '')]);
+      $intro = $published
+        ? $p('Nuestro equipo publicó su inmueble <b>#' . $e((string) $code) . '</b> y desde hoy inicia su promoción comercial, sin costo para usted.') . $p('Lo mostramos en nuestra página web y en portales especializados (Fincaraíz, Ciencuadras, Proppit), con seguimiento de interesados, coordinación de visitas y acompañamiento en la negociación.')
+        : $p('Su inmueble <b>#' . $e((string) $code) . '</b> fue actualizado por ' . $e($by) . '.') . $change;
+      $send((string) $owner['correo'], 'Apreciado/a ' . trim((string) ($owner['nombre'] ?? '')),
+        $intro . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('En su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
+        $key . ':propietario', [$view, ['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]);
+    }
+    $staff = $p('El inmueble <b>#' . $e((string) $code) . '</b> fue ' . ($published ? 'publicado' : 'actualizado') . ' por <b>' . $e($by) . '</b>.') . $change . $closing;
+    $buttons = [$view, ['url'=>(defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/?tab=inmuebles', 'label'=>'Ver el portafolio']];
+    if (filter_var((string) ($consultant['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) $send((string) $consultant['correo'], 'Apreciado/a ' . trim((string) ($consultant['nombre'] ?? '')), $staff, $key . ':consultor', $buttons);
+    $internal = array_values(array_diff((new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENTS[$operation]), [strtolower((string) ($consultant['correo'] ?? ''))]));
+    if ($internal !== []) $send($internal, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':internos', $buttons);
+  }
+
+  private function eventFor(string $subject): string
+  {
+    return str_ends_with($subject, 'publicado') ? 'publicar' : 'actualizar';
+  }
+
+  /** @return array<string,mixed> */
+  private function owner(int $code, array $cct): array
+  {
+    $ownerId = trim($this->meta($code, 'id_propietario')) ?: trim((string) ($cct['id_propietario'] ?? ''));
+    return ctype_digit($ownerId) ? ($this->db->getRow('SELECT nombre, correo FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $ownerId]) ?? []) : [];
+  }
+
+  /** @return array<string,mixed> */
+  private function actor(): array
+  {
+    $actor = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `_ID`=?', [Auth::userId()]);
+    if (!$actor || trim((string) $actor['id_empleado']) === '') throw new \RuntimeException('No se pudo identificar al funcionario.');
+    return $actor;
+  }
+
+  /** @return array<string,mixed>|null */
+  private function employee(string $id): ?array
+  {
+    return $id === '' ? null : $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado)=? LIMIT 1', [$id]);
+  }
+
+  private function receipts(): string
+  {
+    $receipt = $this->db->table('scm_property_entry_requests');
+    $mysql = $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+    if (!$mysql || !$this->db->getVar('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$receipt])) $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS `' . $receipt . '` (request_id VARCHAR(32) PRIMARY KEY,user_id BIGINT NOT NULL,ticket_id BIGINT NOT NULL,property_id BIGINT NOT NULL DEFAULT 0,created_at VARCHAR(19) NOT NULL)' . ($mysql ? ' ENGINE=InnoDB' : ''));
+    return $receipt;
+  }
+
+  private function meta(int $post, string $key): string
+  {
+    return (string) $this->db->getVar('SELECT meta_value FROM `' . $this->db->table('postmeta') . '` WHERE post_id = ? AND meta_key = ? ORDER BY meta_id DESC LIMIT 1', [$post, $key]);
+  }
+
+  private function setMeta(int $post, string $key, string $value): void
+  {
+    $table = $this->db->table('postmeta');
+    $id = (int) $this->db->getVar('SELECT meta_id FROM `' . $table . '` WHERE post_id = ? AND meta_key = ? ORDER BY meta_id DESC LIMIT 1', [$post, $key]);
+    if ($id > 0) $this->db->update($table, ['meta_value'=>$value], ['meta_id'=>$id]);
+    else $this->db->insert($table, ['post_id'=>$post, 'meta_key'=>$key, 'meta_value'=>$value]);
+  }
+
+  /** Solo las columnas que existan (las tablas de WordPress cambian entre instalaciones). */
+  private function insert(string $name, array $row): void
+  {
+    $columns = $this->columns($name);
+    if ($columns !== []) $this->db->insert($this->db->table($name), array_intersect_key($row, array_flip($columns)));
+  }
+
+  private function update(string $name, array $row, array $where): void
+  {
+    $columns = $this->columns($name);
+    $row = array_intersect_key($row, array_flip($columns));
+    if ($row !== []) $this->db->update($this->db->table($name), $row, $where);
+  }
+
+  /** @return list<string> */
+  private function columns(string $name): array
+  {
+    if (!isset($this->columns[$name])) {
+      $table = $this->db->table($name);
+      try {
+        $this->columns[$name] = array_map('strval', $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+          ? array_column($this->db->getResults('PRAGMA table_info(`' . $table . '`)'), 'name')
+          : $this->db->getCol('SHOW COLUMNS FROM `' . $table . '`'));
+      } catch (\Throwable) { $this->columns[$name] = []; }
+    }
+    return $this->columns[$name];
+  }
+}

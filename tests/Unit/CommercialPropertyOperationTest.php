@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialPropertyEntryService;
+use SCM\Commercial\CommercialPropertyOperationService;
+use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Views\CommercialDashboardView;
+use SCM\Views\CommercialPropertyEntryView;
+use Tests\Fixtures\CommercialPropertyEntryDatabase;
+
+require_once dirname(__DIR__) . '/Fixtures/CommercialPropertyEntryDatabase.php';
+require_once dirname(__DIR__, 2) . '/src/Core/Helpers.php';
+
+/** Editar, actualizar y publicar inmueble con el formulario de ingreso (formularios de JetFormBuilder de WordPress). */
+final class CommercialPropertyOperationTest extends TestCase
+{
+  private Database $db;
+  private array $previous;
+  /** @var list<array{to:string|list<string>,subject:string,html:string}> */
+  private array $mails = [];
+  private int $code = 0;
+
+  protected function setUp(): void
+  {
+    $this->previous = $_SESSION ?? [];
+    $_SESSION = ['scm_user_id'=>1,'scm_employee_id'=>'101','scm_user_cargo'=>'9','scm_user'=>'Funcionario de prueba'];
+    $this->db = CommercialPropertyEntryDatabase::create();
+    $this->db->update('wp_jet_cct_funcionarios', ['correo'=>'consultor@example.test','nombre'=>'Funcionario de prueba'], ['_ID'=>1]);
+    foreach (['jet_cct_actualizaciones'=>['id_inmueble','fecha','actualizaciones','observacion_actualizacion','empleado','id_empleado','evidencia_texto','evidencia_imagen','categoria_publicacion','tipo_publicacion','destinacion_publicacion'],
+      'jet_cct_solicitudes_actualizacion'=>['estado','fecha_actualizacion'], 'jet_cct_puntos_pph'=>['cantidad_inmueble_efectivo','porcentaje_plata','porcentaje_oro','porcentaje_platino','limite_bronce','limite_plata','limite_oro','tasa_fondo_solidario','fondo_pph'],
+      'jet_cct_historial_puntos_pph'=>['fecha','tipo_punto','cantidad','efectivo','id_pph','tarjeta_pph','nombre','id_inmueble','id_ticket'], 'jet_cct_historial_fondos_pph'=>['fecha','tipo_punto','cantidad','fondo','nombre','id_pph','tarjeta_pph']] as $table => $columns) {
+      $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_' . $table . ' (_ID INTEGER PRIMARY KEY AUTOINCREMENT,cct_status TEXT,cct_author_id TEXT,cct_created TEXT,cct_modified TEXT,' . implode(',', array_map(static fn(string $c): string => '`' . $c . '` TEXT', $columns)) . ')');
+    }
+    $existing = array_column($this->db->getResults('PRAGMA table_info(wp_jet_cct_club_pph)'), 'name');
+    foreach (['total_puntos','membresia','fecha_actividad','puntos_fondo'] as $column) if (!in_array($column, $existing, true)) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_club_pph ADD COLUMN ' . $column . ' TEXT');
+    $this->db->insert('wp_jet_post_types', ['id'=>CommercialPropertyOperationService::GLOSSARY_UPDATE,'status'=>'glossary','labels'=>serialize(['name'=>'Actualización']),'args'=>serialize([]),'meta_fields'=>serialize([['value'=>'Precio','label'=>'Precio'],['value'=>'Fotos','label'=>'Fotos']])]);
+    $this->code = (int) $this->entry()->save(100, $this->input())['id_inmueble'];
+  }
+
+  protected function tearDown(): void { $_SESSION = $this->previous; }
+
+  private function input(array $changes = []): array
+  {
+    return $changes + ['request_id'=>str_repeat('b',32),'modo_ingreso'=>'nuevo','tipo_captacion'=>'Nueva','id_propietario'=>'10','titulo'=>'Casa de prueba','descripcion'=>'Descripción del inmueble','tipo_oferta'=>'117','tipo_inmueble'=>'106','destinacion'=>'121','pertenece_regimen'=>'No','area_construida'=>'100','area_terreno'=>'120','tiene_parqueadero'=>'No','tiene_deposito'=>'No','tiene_vigilancia'=>'No','habitaciones'=>'2','banos'=>'1','precio_arriendo'=>'1500000','antiguedad_inmueble'=>'1 a 8 años','ano_construccion'=>'2020','avaluo_catastral'=>'100000000','referencia_catastral'=>'CAT123','estrato'=>'3','procedencia'=>'Internet','amoblado'=>'No','desea_aviso'=>'Si','pais'=>'Colombia','departamento'=>'Antioquia','ciudad'=>'Medellín','barrio'=>'El Poblado','ruta'=>'1','direccion_completa'=>'Calle 10 #20-30','punto_referencia'=>'Frente al parque','direccion_fisica'=>'Calle 10 #20-30','tiene_rnt'=>'No','interiores'=>['Sala','Cocina Integral']];
+  }
+
+  private function policy(): CommercialAccessPolicy
+  {
+    return new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['11']);
+  }
+
+  private function entry(string $operation = ''): CommercialPropertyEntryService
+  {
+    return new CommercialPropertyEntryService($this->db, $this->policy(), $operation !== '' ? ['property_scope'=>['code'=>$this->code,'operation'=>$operation]] : []);
+  }
+
+  private function operations(CommercialPropertyEntryService $entry): CommercialPropertyOperationService
+  {
+    return new CommercialPropertyOperationService($this->db, $this->policy(), new Settings($this->db, false, 'control_servicios_comerciales_config'), $entry, ['11'], function ($to, string $subject, string $html): void { $this->mails[] = compact('to', 'subject', 'html'); });
+  }
+
+  private function meta(string $key): string
+  {
+    return (string) $this->db->getVar('SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key=? ORDER BY meta_id DESC', [$this->code, $key]);
+  }
+
+  private function makePublic(): void
+  {
+    $this->db->update('wp_postmeta', ['meta_value'=>'Publico'], ['post_id'=>$this->code,'meta_key'=>'estado']);
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'Publico'], ['codigo'=>(string) $this->code]);
+  }
+
+  public function testTheFormOpensWithEverythingSavedAndEditingKeepsTheDraft(): void
+  {
+    $saved = $this->entry()->savedValues($this->code);
+    self::assertSame(['Casa de prueba','106','117','1500000','El Poblado','10'], [$saved['titulo'],$saved['tipo_inmueble'],$saved['tipo_oferta'],$saved['precio_arriendo'],$saved['barrio'],$saved['id_propietario']]);
+    self::assertSame(['Sala','Cocina Integral'], $saved['interiores']);
+
+    // Desde la tarea: el borrador ya ingresado se edita (no se vuelve a ingresar).
+    $entry = $this->entry();
+    self::assertTrue($entry->isEntered($this->code));
+    $html = CommercialPropertyEntryView::render($entry, 100, 'editar', $this->code, $this->operations($entry));
+    self::assertStringContainsString('Editar inmueble #' . $this->code, $html);
+    self::assertStringContainsString('name="operacion" value="editar"', $html);
+    self::assertMatchesRegularExpression('#<textarea id="cpe-descripcion" name="descripcion"[^>]*>Descripción del inmueble</textarea>#', $html);
+    self::assertMatchesRegularExpression('#<option value="Sala" selected>#', $html);
+    self::assertStringContainsString('Guardar cambios', $html);
+
+    $mails = (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue');
+    $captured = $this->meta('fecha-captado');
+    $result = $this->operations($entry)->save(100, 'editar', $this->code, $this->input(['request_id'=>str_repeat('c',32),'titulo'=>'Casa editada','precio_arriendo'=>'1.800.000']));
+    self::assertSame($this->code, $result['id_inmueble']);
+    self::assertSame('Casa editada', $this->db->getVar('SELECT post_title FROM wp_posts WHERE ID=?', [$this->code]));
+    self::assertSame(['En borrador','En borrador','1800000',$captured], [$this->meta('estado'), $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [$this->code]), $this->meta('valor-arriendo'), $this->meta('fecha-captado')]);
+    self::assertSame($mails, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'), 'Editar no avisa a nadie.');
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_inmueble=?', [$this->code]), 'Editar no repite el mensaje del ingreso en la tarea.');
+    self::assertSame('Por publicar', $this->db->getVar('SELECT estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100'));
+
+    $this->expectException(\InvalidArgumentException::class);
+    $this->makePublic();
+    $this->operations($this->entry('editar'))->save(0, 'editar', $this->code, $this->input(['request_id'=>str_repeat('d',32)]));
+  }
+
+  public function testUpdatingAPublicPropertyRecordsTheUpdateAndNotifies(): void
+  {
+    $this->makePublic();
+    $_SESSION['scm_user_cargo'] = '11';
+    $entry = $this->entry('actualizar');
+    $html = CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry));
+    self::assertStringContainsString('Actualizar inmueble #' . $this->code, $html);
+    self::assertStringContainsString('name="observacion_actualizacion"', $html);
+    self::assertStringContainsString('data-commercial-close-property-form', $html);
+    self::assertStringContainsString('&quot;operacion&quot;:&quot;actualizar&quot;', $html, 'Las fotos se guardan con el inmueble del listado.');
+
+    try { $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('e',32)])); self::fail('Se actualizó sin decir qué.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('qué se actualizó', $exception->getMessage()); }
+
+    $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'precio_arriendo'=>'1700000','observacion_actualizacion'=>'Precio','evidencia_texto'=>'El propietario bajó el canon.']));
+    self::assertSame(['Publico','1','Precio','101','1700000'], [$this->meta('estado'), $this->meta('actualizaciones'), $this->meta('observacion_actualizacion'), $this->meta('actualizado_por'), $this->meta('valor-arriendo')]);
+    $record = $this->db->getRow('SELECT * FROM wp_jet_cct_actualizaciones WHERE id_inmueble=?', [(string) $this->code]);
+    self::assertSame(['1','Precio','El propietario bajó el canon.','101','Casa'], [$record['actualizaciones'],$record['observacion_actualizacion'],$record['evidencia_texto'],$record['cct_author_id'],$record['tipo_publicacion']]);
+    self::assertSame('Actualizado', $this->db->getVar("SELECT tipo_reporte FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? ORDER BY _ID DESC", [(string) $this->code]));
+    $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
+    self::assertContains('owner@example.test', $to);
+    self::assertContains('consultor@example.test', $to);
+    $owner = $this->mails[array_search('owner@example.test', $to, true)]['html'];
+    self::assertStringContainsString('Su consultor/a asignado es', $owner);
+    self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $owner);
+    self::assertStringContainsString('inmuebles/inmueble-' . $this->code, $owner);
+  }
+
+  public function testPublishingNeedsTheCoverClosesTheTaskAndAwardsPphPoints(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $operations = $this->operations($this->entry('publicar'));
+    try { $operations->publish($this->code); self::fail('Se publicó sin portada.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('portada', $exception->getMessage()); }
+
+    $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'_thumbnail_id','meta_value'=>'55']);
+    foreach (['procedencia'=>'Club PPH','id_pph'=>'1','punto_pph'=>'No'] as $key => $value) {
+      $this->db->delete('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key]);
+      $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    }
+    $this->db->update('wp_jet_cct_club_pph', ['total_puntos'=>'150','tarjeta_bienvenida'=>'T-1','nombre'=>'Aliado PPH'], ['_ID'=>1]);
+    $this->db->insert('wp_jet_cct_club_pph', ['_ID'=>CommercialPropertyOperationService::PPH_FUND_FOUNDER,'nombre'=>'Fundador','puntos_fondo'=>'10']);
+    $this->db->insert('wp_jet_cct_puntos_pph', ['_ID'=>1,'cantidad_inmueble_efectivo'=>'100','porcentaje_plata'=>'1.2','porcentaje_oro'=>'1.5','porcentaje_platino'=>'2','limite_bronce'=>'100','limite_plata'=>'500','limite_oro'=>'1000','tasa_fondo_solidario'=>'10','fondo_pph'=>'40']);
+
+    $result = $operations->publish($this->code);
+    self::assertStringContainsString('cerrada como Captado', $result['message']);
+    self::assertSame(['publish','Publico','Si','1'], [$this->db->getVar('SELECT post_status FROM wp_posts WHERE ID=?', [$this->code]), $this->meta('estado'), $this->meta('publicado-portales'), $this->meta('destinador-portales')]);
+    self::assertSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [$this->code]));
+    self::assertSame(['Cerrado','Captado'], array_values($this->db->getRow('SELECT estado, estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100')));
+    self::assertSame('Publicado', $this->db->getVar("SELECT tipo_reporte FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? ORDER BY _ID DESC", [(string) $this->code]));
+    self::assertStringContainsString('ha sido publicado en nuestra página web', (string) $this->db->getVar('SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket=100 ORDER BY _ID DESC'));
+    // Plata (150 puntos): 100 × 1,2 = 120 puntos; fondo del 10 % = 12.
+    self::assertSame(['270','Plata'], array_values($this->db->getRow('SELECT total_puntos, membresia FROM wp_jet_cct_club_pph WHERE _ID=1')));
+    self::assertSame('120', (string) $this->db->getVar('SELECT cantidad FROM wp_jet_cct_historial_puntos_pph WHERE id_inmueble=?', [(string) $this->code]));
+    self::assertEquals(52, (float) $this->db->getVar('SELECT fondo_pph FROM wp_jet_cct_puntos_pph WHERE _ID=1'));
+    self::assertEquals(22, (float) $this->db->getVar('SELECT puntos_fondo FROM wp_jet_cct_club_pph WHERE _ID=?', [CommercialPropertyOperationService::PPH_FUND_FOUNDER]));
+    self::assertSame('Si', $this->meta('punto_pph'));
+    $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
+    self::assertContains('owner@example.test', $to);
+    self::assertStringContainsString('publicado', $this->mails[array_search('owner@example.test', $to, true)]['subject']);
+
+    $this->expectException(\InvalidArgumentException::class);
+    $operations->publish($this->code); // Ya es público.
+  }
+
+  public function testEachListingOperationNeedsItsPermissionAndOnlyOwnProperties(): void
+  {
+    // Cargo sin permisos guardados: editar sí (sale del permiso de ingresar), publicar y actualizar no (opcionales).
+    self::assertSame((string) $this->code, $this->entry('editar')->task(0)['id_inmueble']);
+    try { $this->entry('publicar')->task(0); self::fail('Publicó sin permiso.'); } catch (CommercialSignAccessDenied $exception) {}
+    $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'202'], ['codigo'=>(string) $this->code]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'202'], ['post_id'=>$this->code,'meta_key'=>'id_empleado']);
+    try { $this->entry('editar')->task(0); self::fail('Editó un inmueble de otro consultor/a.'); } catch (CommercialSignAccessDenied $exception) { self::assertStringContainsString('tus inmuebles', $exception->getMessage()); }
+    // Sin el permiso de transferir no se cambia el consultor/a.
+    $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'101'], ['codigo'=>(string) $this->code]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'101'], ['post_id'=>$this->code,'meta_key'=>'id_empleado']);
+    $this->expectException(CommercialSignAccessDenied::class);
+    $this->operations($this->entry('editar'))->save(0, 'editar', $this->code, $this->input(['request_id'=>str_repeat('a',32),'id_empleado_asignado'=>'202']));
+  }
+
+  public function testCardsShowEditAndPublishForDraftsAndUpdateForPublicOnes(): void
+  {
+    $policy = new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['9']);
+    $draft = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'En borrador','id_funcionario'=>'101']], $policy);
+    self::assertStringContainsString('data-commercial-property-operation="editar"', $draft);
+    self::assertStringContainsString('data-commercial-property-operation="publicar"', $draft);
+    self::assertStringNotContainsString('data-commercial-property-operation="actualizar"', $draft);
+    $public = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'Publico','id_funcionario'=>'101']], $policy);
+    self::assertStringContainsString('data-commercial-property-operation="actualizar"', $public);
+    self::assertStringNotContainsString('data-commercial-property-operation="editar"', $public);
+  }
+}

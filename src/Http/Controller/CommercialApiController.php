@@ -1282,13 +1282,42 @@ final class CommercialApiController
     exit;
   }
 
+  /** Configuración de los servicios del formulario de inmueble con su ámbito (editar, actualizar o publicar desde el listado). */
+  private function entryConfig(array $input): array
+  {
+    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input);
+  }
+
+  private function propertyOperations(\SCM\Commercial\CommercialPropertyEntryService $service): \SCM\Commercial\CommercialPropertyOperationService
+  {
+    return new \SCM\Commercial\CommercialPropertyOperationService($this->db, $this->policy, $this->settings, $service, $this->commercialCargos);
+  }
+
+  /** Publicar inmueble (listado de Inmuebles): después de guardar los datos y las fotos, exige la portada y publica. */
+  public function propertyPublish(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar']));
+      JsonResponse::success($this->propertyOperations($service)->publish((int) ($input['codigo_operacion'] ?? 0)));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:publicar] ' . $exception->getMessage()); JsonResponse::error('No se pudo publicar el inmueble. Intenta de nuevo.', 500); }
+  }
+
   public function propertyEntryForm(array $input): never
   {
     $this->verify($input);
     try {
       $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::PROPERTY, (int) ($input['ticket_pk'] ?? 0));
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
-      JsonResponse::success(['html'=>\SCM\Views\CommercialPropertyEntryView::render($service, (int) ($input['ticket_pk'] ?? 0))]);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
+      $taskId = (int) ($input['ticket_pk'] ?? 0); $scope = $service->scope();
+      $operation = $scope['operation'] ?? 'ingresar'; $code = $scope['code'] ?? 0;
+      // Desde la tarea, un inmueble en borrador que ya tiene su información se edita (no se vuelve a ingresar).
+      if ($scope === [] && $taskId > 0 && ($draft = $service->linkedDraftCode($service->task($taskId))) > 0 && $service->isEntered($draft)) { $operation = 'editar'; $code = $draft; }
+      $operations = $operation === 'ingresar' ? null : $this->propertyOperations($service);
+      if ($operations) $service->operationProperty($operation, $code, $scope === [] ? $taskId : 0);
+      JsonResponse::success(['html'=>\SCM\Views\CommercialPropertyEntryView::render($service, $scope === [] ? $taskId : 0, $operation, $code, $operations)]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
     } catch (\InvalidArgumentException $exception) {
@@ -1302,7 +1331,7 @@ final class CommercialApiController
     $this->verify($input);
     try {
       $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::PROPERTY, (int) ($input['ticket_pk'] ?? 0));
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
       JsonResponse::success($service->reserve((int) ($input['ticket_pk'] ?? 0)));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
@@ -1320,7 +1349,7 @@ final class CommercialApiController
     $this->verify($input);
     try {
       $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::PROPERTY, (int) ($input['ticket_pk'] ?? 0));
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
       $document = $_FILES['uso_suelo'] ?? null;
       $store = is_array($document) && (int) ($document['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
         ? static function () use ($document): array {
@@ -1328,6 +1357,14 @@ final class CommercialApiController
           if ($mime !== 'application/pdf' || (int) ($document['size'] ?? 0) > 6 * 1024 * 1024) throw new \InvalidArgumentException('El uso del suelo debe ser un PDF de hasta 6 MB.');
           return StoredFileService::fromRuntime()->storeNotificationMedia($document, 'document');
         } : null;
+      $operation = is_string($input['operacion'] ?? null) ? $input['operacion'] : 'ingresar';
+      if (isset(\SCM\Commercial\CommercialPropertyEntryService::OPERATIONS[$operation])) {
+        $evidence = $_FILES['evidencia_imagen'] ?? null;
+        $storeEvidence = is_array($evidence) && (int) ($evidence['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+          ? static fn(): array => StoredFileService::fromRuntime()->storeNotificationMedia($evidence, 'image') : null;
+        $taskId = (int) ($input['ticket_pk'] ?? 0);
+        JsonResponse::success($this->propertyOperations($service)->save($taskId, $operation, $taskId > 0 ? (int) ($input['codigo_adelantado'] ?? 0) : (int) ($service->scope()['code'] ?? 0), $input, $store, $storeEvidence));
+      }
       JsonResponse::success($service->save((int) ($input['ticket_pk'] ?? 0), $input, $store));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
@@ -1344,7 +1381,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
       JsonResponse::success($service->neighborhoodSuggestions((int) ($input['ticket_pk'] ?? 0), $input));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
@@ -1362,7 +1399,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $buildings = (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config))->buildings();
+      $buildings = (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input)))->buildings();
       $taskId = (int) ($input['ticket_pk'] ?? 0);
       JsonResponse::success($save ? $buildings->register($taskId, $input) : ['items'=>$buildings->search($taskId, (string) ($input['q'] ?? ''))]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
@@ -1375,7 +1412,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
       JsonResponse::success($service->buildingProfile((int) ($input['ticket_pk'] ?? 0), (int) ($input['id_copropiedad'] ?? 0), (int) ($input['codigo'] ?? 0)));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
@@ -1389,7 +1426,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $assistant = new \SCM\Commercial\CommercialPropertyAssistant($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config), \SCM\Commercial\MiniMaxChat::fromConfig($this->config));
+      $assistant = new \SCM\Commercial\CommercialPropertyAssistant($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input)), \SCM\Commercial\MiniMaxChat::fromConfig($this->config));
       $taskId = (int) ($input['ticket_pk'] ?? 0);
       JsonResponse::success($mode === 'write' ? $assistant->write($taskId, $input) : $assistant->fill($taskId, (string) ($input['texto'] ?? ''), $input));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
@@ -1402,7 +1439,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
       JsonResponse::success(['items'=>$service->cadastralMatches((int) ($input['ticket_pk'] ?? 0), (string) ($input['referencia'] ?? ''), (int) ($input['codigo'] ?? 0))]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
   }
@@ -1412,7 +1449,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $service = new \SCM\Commercial\CommercialPropertyNeighborhoodService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config));
+      $service = new \SCM\Commercial\CommercialPropertyNeighborhoodService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input)));
       JsonResponse::success($service->register((int) ($input['ticket_pk'] ?? 0), $input));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
@@ -1423,7 +1460,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $owners = new \SCM\Commercial\CommercialPropertyOwnerService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config));
+      $owners = new \SCM\Commercial\CommercialPropertyOwnerService($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input)));
       $taskId = (int) ($input['ticket_pk'] ?? 0);
       JsonResponse::success($save ? $owners->register($taskId, $input) : ['items'=>$owners->search($taskId, (string) ($input['q'] ?? ''))]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
@@ -1449,7 +1486,7 @@ final class CommercialApiController
     $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
     try {
       $task = (int) ($input['ticket_pk'] ?? 0);
-      (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->config))->task($task, 'inmueble_multimedia');
+      (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input)))->task($task, 'inmueble_multimedia');
       $service = new \SCM\Commercial\CommercialPropertyVideoService($this->config);
       if ($operation === 'config') JsonResponse::success(['available'=>$service->available()]);
       if ($operation === 'create') {
@@ -1460,7 +1497,7 @@ final class CommercialApiController
           if (!is_array($source) || !is_int($source['attachment'] ?? $source['upload'] ?? null)) throw new \InvalidArgumentException('Fotografía seleccionada inválida.');
           if (isset($source['attachment'])) $ids[] = $source['attachment'];
         }
-        $saved = $ids ? (new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->config))->videoPhotoPaths($task,(int) ($input['id_inmueble'] ?? 0),$ids) : [];
+        $saved = $ids ? (new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->entryConfig($input)))->videoPhotoPaths($task,(int) ($input['id_inmueble'] ?? 0),$ids) : [];
         foreach ($manifest['sources'] as $source) {
           if (isset($source['attachment'])) { $photos[] = $saved[$source['attachment']]; continue; }
           $index = $source['upload']; $file = $_FILES['photos'] ?? [];
@@ -1493,7 +1530,7 @@ final class CommercialApiController
     $this->verify($input);
     $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
     try {
-      (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->config))->task((int) ($input['ticket_pk'] ?? 0), 'inmueble_multimedia');
+      (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input)))->task((int) ($input['ticket_pk'] ?? 0), 'inmueble_multimedia');
       $service = new \SCM\Commercial\CommercialImageCleanupService($this->config);
       if (!$process) JsonResponse::success(['available'=>$service->available()]);
       foreach (['image_file','mask_file'] as $field) if ((int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($_FILES[$field]['tmp_name'] ?? ''))) throw new \InvalidArgumentException('Selecciona la fotografía y pinta la zona que deseas eliminar.');
@@ -1508,7 +1545,7 @@ final class CommercialApiController
     $this->verify($input);
     $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
     try {
-      $service = new \SCM\Commercial\CommercialPropertyMediaService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialPropertyMediaService($this->db, $this->policy, $this->entryConfig($input));
       $task = (int) ($input['ticket_pk'] ?? 0); $code = (int) ($input['id_inmueble'] ?? 0);
       $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::MEDIA, $task);
       $result = match ($operation) {

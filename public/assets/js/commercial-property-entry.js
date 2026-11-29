@@ -99,7 +99,7 @@
     status.textContent = "Consultando lo que se sabe de " + values.barrio + "…";
     var abort = new AbortController(); root._neighborhoodRequest = abort;
     try {
-      var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name,values[name]); }); data.set("ticket_pk", control(form,"ticket_pk").value); data.set("action","commercial_property_neighborhood"); data.set("nonce",runtime.nonce || "");
+      var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name,values[name]); }); data.set("ticket_pk", control(form,"ticket_pk").value); data.set("action","commercial_property_neighborhood"); data.set("nonce",runtime.nonce || ""); withScope(data);
       var response = await fetch(runtime.ajaxUrl || "api.php", {method:"POST",body:data,credentials:"same-origin",signal:abort.signal}); var payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudieron consultar las sugerencias.");
       if (key !== root._neighborhoodKey) return;
@@ -183,7 +183,8 @@
   var SKIP = ["request_id", "ticket_pk", "id_ticket", "ruta", "edad_inmueble", "presenta-aviso", "codigo_adelantado"];
   function draftKey(root) {
     var form = root.querySelector("form"), linked = root.querySelector("[data-property-linked-code]");
-    return "scm-property-entry:" + control(form, "ticket_pk").value + ":" + (linked ? linked.value : "nuevo");
+    var operation = form.querySelector("[data-property-operation]");
+    return "scm-property-entry:" + control(form, "ticket_pk").value + ":" + (operation ? operation.value + "-" : "") + (linked ? linked.value : "nuevo");
   }
   function snapshot(root) {
     var form = root.querySelector("form"), data = {};
@@ -261,8 +262,9 @@
         try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
         root._dirty = false;
         // Vuelve a cargar el formulario vacío desde la tarea.
-        var pk = control(entryForm, "ticket_pk").value, reopen = document.createElement("button");
-        reopen.type = "button"; reopen.hidden = true; reopen.setAttribute("data-commercial-task-form", "property"); reopen.setAttribute("data-ticket-pk", pk);
+        var pk = control(entryForm, "ticket_pk").value, reopen = document.createElement("button"), operation = entryForm.querySelector("[data-property-operation]");
+        reopen.type = "button"; reopen.hidden = true; reopen.setAttribute("data-commercial-task-form", "property"); reopen.setAttribute("data-ticket-pk", Number(pk) > 0 ? pk : "");
+        if (operation) { reopen.setAttribute("data-property-operation", operation.value); reopen.setAttribute("data-property-code", control(entryForm, "codigo_operacion").value); }
         root.append(reopen); reopen.click();
       }
     });
@@ -663,9 +665,15 @@
   });
 
   // Propietario: buscar por nombre o documento o registrarlo (CommercialPropertyOwnerService), como en el mandato.
+  // Editar, actualizar o publicar desde el listado: cada petición del formulario lleva su inmueble y operación.
+  function withScope(data) {
+    var operation = document.querySelector("[data-property-entry-form] [data-property-operation]");
+    if (operation) { data.set("operacion", operation.value); data.set("codigo_operacion", operation.form.elements.namedItem("codigo_operacion").value); }
+    return data;
+  }
   function post(action, values) {
     var data = new FormData(); Object.keys(values).forEach(function (name) { data.set(name, values[name]); });
-    data.set("action", action); data.set("nonce", runtime.nonce || "");
+    data.set("action", action); data.set("nonce", runtime.nonce || ""); withScope(data);
     return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" }).then(function (response) {
       return response.json().then(function (payload) {
         if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo completar la acción.");
@@ -801,11 +809,15 @@
     var root = form.closest("[data-commercial-property-entry]");
     refresh(root); error(root, "");
     if (!form._propertySaved && invalidField(root,form)) return;
+    var pending = form.querySelector("[data-operation-required]");
+    if (!form._propertySaved && pending && !pending.value) { step(root,0); error(root,"Elige qué se actualizó del inmueble."); pending.focus(); return; }
+    var operationNode = form.querySelector("[data-property-operation]"), operation = operationNode ? operationNode.value : "";
     var media = root.querySelector("[data-media-embedded]");
     try { window.commercialPropertyMedia.validate(media); } catch (exception) { step(root,media.closest("[data-entry-panel]").dataset.entryPanel); error(root,exception.message); return; }
     var data = new FormData(form); data.set("action", "commercial_property_entry_save"); data.set("nonce", runtime.nonce || "");
     var controls = Array.from(form.querySelectorAll("input,select,textarea,button")).concat(Array.from(root.querySelectorAll("[data-commercial-return-case]"))), disabled = controls.map(function (node) { return node.disabled; });
     var button = form.querySelector("[data-property-submit]");
+    if (!button.dataset.label) button.dataset.label = button.textContent.trim();
     form._saving = true; controls.forEach(function (node) { node.disabled = true; }); button.textContent = "Guardando…";
     try {
       var payload;
@@ -818,15 +830,25 @@
         try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
       }
       root.querySelector("[data-property-save-status]").textContent = "Datos guardados. Guardando fotos y video…";
-      await window.commercialPropertyMedia.save(media,form._propertySaved.id_inmueble);
+      if (!form._mediaSaved) { await window.commercialPropertyMedia.save(media,form._propertySaved.id_inmueble); form._mediaSaved = true; }
       payload = {data:form._propertySaved};
+      root._operationSaved = true;
+      var done = "Inmueble #" + payload.data.id_inmueble + " guardado con su portada, galería y video. La tarea quedó por publicar.";
+      if (operation === "publicar") {
+        root.querySelector("[data-property-save-status]").textContent = "Fotos guardadas. Publicando el inmueble…";
+        done = (await post("commercial_property_publish", { ticket_pk: 0 })).message;
+      } else if (operation) done = form._propertySaved.message + " Fotos y video guardados.";
       form.hidden = true;
       var result = root.querySelector("[data-property-result]"); result.replaceChildren();
-      var text = document.createElement("p"); text.textContent = "Inmueble #" + payload.data.id_inmueble + " guardado con su portada, galería y video. La tarea quedó por publicar."; result.append(text);
-      var back = document.createElement("button"); back.type = "button"; back.textContent = "Volver a la tarea"; back.className = "csg-primary"; back.setAttribute("data-commercial-return-case",media._media.ticket_pk); result.append(back);
+      var text = document.createElement("p"); text.textContent = done; result.append(text);
+      var pk = control(form, "ticket_pk").value;
+      var back = document.createElement("button"); back.type = "button"; back.className = "csg-primary";
+      if (Number(pk) > 0) { back.textContent = "Volver a la tarea"; back.setAttribute("data-commercial-return-case", pk); }
+      else { back.textContent = "Cerrar"; back.setAttribute("data-commercial-close-property-form", ""); }
+      result.append(back);
       result.hidden = false; result.scrollIntoView({ block: "nearest" }); root._dirty = false;
       root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
-    } catch (exception) { error(root, (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. Reintenta la multimedia sin crear otro registro. " : "") + (exception.message || "No se pudo guardar el inmueble.")); }
-    finally { controls.forEach(function (node, index) { node.disabled = form._propertySaved && !media.contains(node) && node.matches("input,select,textarea") ? true : disabled[index]; }); button.textContent = form._propertySaved ? "Reintentar multimedia" : "Guardar inmueble"; form._saving = false; }
+    } catch (exception) { if (form._propertySaved) root._operationSaved = true; error(root, (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. " + (form._mediaSaved ? "Revisa lo que falta y vuelve a intentar." : "Reintenta la multimedia sin crear otro registro.") + " " : "") + (exception.message || "No se pudo guardar el inmueble.")); }
+    finally { controls.forEach(function (node, index) { node.disabled = form._propertySaved && !media.contains(node) && node.matches("input,select,textarea") ? true : disabled[index]; }); button.textContent = form._propertySaved ? (form._mediaSaved && operation === "publicar" ? "Reintentar publicación" : "Reintentar multimedia") : (button.dataset.label || "Guardar inmueble"); form._saving = false; }
   });
 })();

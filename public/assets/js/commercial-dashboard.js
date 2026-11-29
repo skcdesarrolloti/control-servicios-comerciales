@@ -932,7 +932,7 @@
       tone: "primary",
       icon: "edit_note",
       title: "¿Salir sin guardar el inmueble?",
-      text: "Lo que llevas queda guardado en este equipo y se recupera cuando vuelvas a abrir Ingresar inmueble en esta tarea.",
+      text: "Lo que llevas queda guardado en este equipo y se recupera cuando vuelvas a abrir el formulario de este inmueble.",
       confirm: "Salir",
     }).then(function (ok) { if (ok) action(); });
   }
@@ -979,16 +979,20 @@
   }
 
   function loadTaskForm(button) {
-    var ticketPk = button.getAttribute("data-ticket-pk") || currentCasePk;
+    // Editar, actualizar o publicar desde el listado de Inmuebles: el formulario del inmueble sin tarea.
+    var operation = button.getAttribute("data-property-operation") || "";
+    var ticketPk = button.getAttribute("data-ticket-pk") || (operation ? "" : currentCasePk);
     var kind = button.getAttribute("data-commercial-task-form");
     var propertyCode = button.getAttribute("data-property-code") || "";
-    if (!ticketPk || !caseContent) return;
+    if ((!ticketPk && !operation) || !caseContent) return;
     if (detailRequest) detailRequest.abort();
     detailRequest = new AbortController();
     caseContent.innerHTML = loadingMarkup();
     caseContent.setAttribute("aria-busy", "true");
     var action = kind === "sign" ? "commercial_task_sign_form" : (kind === "media" ? "commercial_property_media_form" : (kind === "quote" ? "commercial_quote_form" : (kind === "study" ? "commercial_study_form" : (kind === "mandate" ? "commercial_mandate_task" : "commercial_property_entry_form"))));
-    request(action, { ticket_pk: ticketPk, id_inmueble: propertyCode }, detailRequest.signal).then(function (response) {
+    var params = { ticket_pk: ticketPk || 0, id_inmueble: propertyCode };
+    if (operation) { params.operacion = operation; params.codigo_operacion = propertyCode; }
+    request(action, params, detailRequest.signal).then(function (response) {
       caseContent.innerHTML = response.html || "";
       caseContent.removeAttribute("aria-busy");
       var sign = caseContent.querySelector("[data-commercial-signs]");
@@ -1011,7 +1015,10 @@
       var message = document.createElement("p"); message.className = "csg-error"; message.setAttribute("role", "alert"); message.textContent = error.message;
       var retry = document.createElement("button"); retry.type = "button"; retry.className = "csg-primary"; retry.textContent = "Reintentar";
       retry.setAttribute("data-commercial-task-form", kind); retry.setAttribute("data-ticket-pk", ticketPk); retry.setAttribute("data-property-code", propertyCode);
-      var back = document.createElement("button"); back.type = "button"; back.className = "csg-secondary"; back.textContent = "Volver a la tarea"; back.setAttribute("data-commercial-return-case", ticketPk);
+      if (operation) retry.setAttribute("data-property-operation", operation);
+      var back = document.createElement("button"); back.type = "button"; back.className = "csg-secondary";
+      if (ticketPk) { back.textContent = "Volver a la tarea"; back.setAttribute("data-commercial-return-case", ticketPk); }
+      else { back.textContent = "Cerrar"; back.setAttribute("data-commercial-close-property-form", ""); }
       panel.append(heading, message, retry, back); caseContent.replaceChildren(panel);
     });
   }
@@ -1959,6 +1966,18 @@
       openPropertyTransferPopup(transferBtn);
       return;
     }
+    var operationBtn = event.target.closest("[data-commercial-property-operation]");
+    if (operationBtn && caseModal) {
+      event.preventDefault();
+      var opener = document.createElement("button");
+      opener.setAttribute("data-commercial-task-form", "property");
+      opener.setAttribute("data-property-operation", operationBtn.getAttribute("data-commercial-property-operation"));
+      opener.setAttribute("data-property-code", operationBtn.getAttribute("data-property-code"));
+      lastFocused = operationBtn; currentCasePk = "";
+      showCaseModal(true);
+      loadTaskForm(opener);
+      return;
+    }
     var unpublishBtn = event.target.closest("[data-commercial-property-unpublish]");
     if (unpublishBtn) {
       event.preventDefault();
@@ -2337,6 +2356,16 @@
       if (taskFormButton) { loadTaskForm(taskFormButton); return; }
       var reserveButton = event.target.closest("[data-commercial-reserve-code]");
       if (reserveButton) { reserveAdvanceCode(reserveButton); return; }
+      // Formulario abierto desde el listado de Inmuebles: al cerrarlo, si se guardó algo, se recarga el listado.
+      if (event.target.closest("[data-commercial-close-property-form]")) {
+        leaveEntryForm(function () {
+          var entry = caseContent && caseContent.querySelector("[data-commercial-property-entry]");
+          var changed = !!(entry && entry._operationSaved);
+          showCaseModal(false);
+          if (changed) window.location.reload();
+        });
+        return;
+      }
       var returnToCase = event.target.closest("[data-commercial-return-case]");
       if (returnToCase) { leaveEntryForm(function () { loadCase(returnToCase.getAttribute("data-commercial-return-case"), false); }); return; }
       if (workflowButton) {

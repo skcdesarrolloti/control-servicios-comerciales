@@ -205,7 +205,8 @@ final class CommercialTicketModalView
           <?php /* Las herramientas de inmueble y cotización solo salen en los temas donde se usan (CommercialTaskTools). */ ?>
           <?php
             // Un solo botón: sin inmueble vinculado, Ingresar inmueble pregunta si generar el código adelantado (para pegar el
-            // aviso nuevo antes) o ingresarlo desde cero; con el código en borrador vinculado, completa ese código.
+            // aviso nuevo antes) o ingresarlo desde cero; con el código en borrador vinculado, completa ese código, y si ya
+            // tiene su información (tipo de inmueble), lo edita.
             $canEnterProperty = $policy->canAct('ingresar_inmueble') && CommercialTaskTools::allowsTask(CommercialTaskTools::PROPERTY, $ticket);
             // draft_code lo calcula el servidor desde el post (los códigos de WordPress no tienen fila CCT); si no viene, el estado del CCT.
             $draftCode = isset($detail['draft_code'])
@@ -216,7 +217,7 @@ final class CommercialTicketModalView
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="sign" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_photo_alternate</span><span>Aviso nuevo</span></button>
           <?php endif; ?>
           <?php if ($canEnterProperty && $draftCode !== ''): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="property" data-property-code="<?php echo esc_attr($draftCode); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">edit_document</span><span>Completar inmueble #<?php echo esc_html($draftCode); ?></span></button>
+            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="property" data-property-code="<?php echo esc_attr($draftCode); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">edit_document</span><span><?php echo trim((string) ($property['tipo_inmueble'] ?? '')) !== '' ? 'Editar inmueble #' : 'Completar inmueble #'; ?><?php echo esc_html($draftCode); ?></span></button>
           <?php elseif ($canEnterProperty): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="property" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_home_work</span><span>Ingresar inmueble</span></button>
           <?php endif; ?>

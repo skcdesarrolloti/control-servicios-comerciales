@@ -6,6 +6,8 @@
   async function request(root, action, data) {
     data.set("action", action); data.set("nonce", runtime.nonce || "");
     data.set("ticket_pk", root._media.ticket_pk); data.set("id_inmueble", root._media.id_inmueble);
+    // Desde el listado de Inmuebles (sin tarea): el inmueble y la operación del formulario.
+    if (root._scope) { data.set("operacion", root._scope.operacion); data.set("codigo_operacion", root._scope.codigo_operacion); }
     var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", credentials: "same-origin", body: data });
     var payload;
     try { payload = await response.json(); } catch (_error) { throw new Error("El servidor no pudo recibir la imagen. Intenta de nuevo."); }
@@ -79,6 +81,7 @@
   window.initCommercialPropertyMedia = function (root) {
     if (root._media) return;
     root._media = JSON.parse(root.dataset.mediaState);
+    root._scope = root._media.operacion ? { operacion: root._media.operacion, codigo_operacion: root._media.codigo_operacion } : null;
     root.querySelector('[name="video_del_inmueble"]').value = root._media.video_del_inmueble;
     root.querySelector('[data-property-video-open]').addEventListener('click', function () { if (!root._busy) window.openCommercialPropertyVideo(root); });
     render(root);
