@@ -1,0 +1,83 @@
+# Inmuebles: editar, actualizar y publicar (pendiente)
+
+Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueble**, **Actualizar inmueble** y **Publicar inmueble** de WordPress (los JSON se pasaron en el chat). **Despublicar inmueble** ya está hecho (commit `7111bec`, `CommercialPropertyUnpublishService`) y sirve de modelo para lo que sigue: servicio propio, acciones `*_form` / acción en `CommercialActionRouter`, permiso opcional en `CommercialAccessPolicy`, evento en `CommercialInternalNotifications` y popup con el estilo del panel.
+
+## Lo que ya existe y se reutiliza
+
+- Formulario de ingreso: `CommercialPropertyEntryService` + `CommercialPropertyEntryView` + `public/assets/js/commercial-property-entry.js` (6 pasos, pickers de propietario/barrio/copropiedad, IA, autoguardado, fotos y video en el paso 6).
+- `CommercialPropertyEntryService::save()` ya hace lo de `funcion-agregar-inmueble` (post, metas, taxonomías, CCT, relaciones 941/658), así que ese hook **no** hace falta en ninguno de los tres.
+- `draftDefaults($code)` hoy solo devuelve `presenta-aviso` y `punto_referencia` → hay que ampliarlo (ver Editar).
+- Portales: no se llama al hook `portales`; `portales-sucasa` sincroniza solo leyendo el estado del inmueble.
+
+## 1. Editar inmueble (en borrador)
+
+**Dónde:** tarjeta del listado de Inmuebles (solo `En borrador`) y desde la tarea (botón Ingresar inmueble cuando ya hay borrador).
+
+**Qué hace en WordPress:** `insert_post` con `post_status: keep-current` (no cambia el estado), mismos campos que el ingreso; actualiza el CCT `inmuebles` (incluye `id_propietario` e `id_funcionario`); relaciones 941 (empleado → post) y 658 (propietario → inmueble); hook `funcion-agregar-inmueble`; luego va a fotos. **No envía correos ni historial.**
+
+**Por hacer:**
+- [ ] `draftDefaults()` → cargar **todos** los valores guardados (post meta + CCT + taxonomías `gestion`, `tipo-de-inmueble`, `destinacion`), con el mapa inverso de `fields_map` (`valor-arriendo` → `precio_arriendo`, `caracteristicas-internas` → `interiores`, `cedula-catastral` → `referencia_catastral`, `nombre-conjuto` → `nombre_del_conjunto`, horarios, llaves, permuta, etc.). Las listas (interiores, exteriores, alrededores, zonas sociales) vienen serializadas.
+- [ ] Modo `editar` en el formulario: título "Editar inmueble #X", no reservar código, guardar sobre el mismo post sin tocar `post_status` ni `estado`.
+- [ ] Permitir cambiar **Propietario** (picker actual) y **Consultor/a** (`id_empleado` → CCT `id_funcionario` y relación 941). Cambiar consultor/a solo con permiso (¿`inmueble_transferir`?).
+- [ ] Botón en la tarjeta (`renderPropertyCards`, `data-commercial-property-edit`) que abra el mismo popup; acción nueva o reutilizar `commercial_property_entry_form` con `codigo`.
+- [ ] Permiso: subir con el de ingresar inmueble; sin alcance de equipo, solo los propios.
+- [ ] Autoguardado: la clave `scm-property-entry:{ticket}:{codigo}` ya distingue por código.
+- [ ] Pruebas: precarga de todos los campos, que no cambie el estado, cambio de propietario/consultor/a, permisos.
+
+## 2. Actualizar inmueble (públicos)
+
+**Dónde:** tarjeta del listado (solo públicos).
+
+**Campos extra del formulario de WordPress:** `observacion_actualizacion` (motivo, glosario 514), `evidencia_texto` (información adicional), `evidencia_imagen`, `id_actualizacion` (si viene de una solicitud de actualización), `actualizaciones` (contador), `consultor-asignado` / `correo-consultor-asignado`.
+
+**Qué hace en WordPress:**
+1. Post (`publish`): todos los campos + `fecha-actualizado`, `actualizaciones` (+1), `observacion_actualizacion`, `actualizado-por-nombre`, `actualizado_por` (`id_empleado`).
+2. Historial: `tipo_reporte` = **Actualizado**, observación "El inmueble ha sido actualizado.".
+3. `jet_cct_actualizaciones`: id_inmueble, fecha, actualizaciones, observacion_actualizacion, empleado, id_empleado, evidencia_texto, evidencia_imagen, categoria_publicacion (tipo_oferta), tipo_publicacion (tipo_inmueble), destinacion_publicacion.
+4. CCT `inmuebles`: todos los campos + `fecha_actualizacion`, `id_propietario`, `id_funcionario`.
+5. Si `id_actualizacion` > 0: `jet_cct_solicitudes_actualizacion` → `estado` = Actualizado, `fecha_actualizacion`.
+6. Relaciones 941/658 y `funcion-agregar-inmueble` (ya cubierto por `save()`).
+7. Correos "Inmueble #X actualizado": propietario, `comercial_correo` (fijo en WP → aquí evento interno `inmueble_actualizado`) y consultor/a asignado.
+
+**Por hacer:**
+- [ ] `CommercialPropertyUpdateService` (o modo `actualizar` del ingreso) con los pasos de arriba en una transacción.
+- [ ] Formulario precargado (mismo `draftDefaults` ampliado) + paso/bloque final con motivo (glosario 514), información adicional y evidencia (como Despublicar).
+- [ ] Permiso opcional `inmueble_actualizar` (ACTIONS + OPT_IN_ACTIONS + grupo 'Inmuebles y avisos'), validado en servidor; sin alcance de equipo solo los propios.
+- [ ] Evento `inmueble_actualizado` en el grupo `inmuebles` de `CommercialInternalNotifications`.
+- [ ] Correos con `EmailQueue`: al propietario con `contactLine` ("Su consultor/a asignado es …") y botón al menú de propietario; cierre "Construimos confianza, protegemos su patrimonio.".
+- [ ] Pruebas: contador, registros de actualización e historial, solicitud de actualización, correos, permisos.
+
+## 3. Publicar inmueble (borradores)
+
+**Dónde:** tarjeta del listado (solo `En borrador`), con el formulario precargado para revisar y botón **Publicar inmueble**.
+
+**Qué hace en WordPress:**
+1. Post → `publish`, todos los campos + `fecha-publicado`; metas `estado` = Publico, `publicado-portales` = Si, `destinador-portales` = 1.
+2. Tarea (solo si estaba En borrador): `tipo_captacion` Nueva → `estado` Cerrado + `estado_comercial` **Captado**; Recaptacion → Cerrado + **Recaptado**; `fecha_actualizacion`. ⚠️ AGENTS.md dice no cambiar `estado_administrativo` sin pedirlo: confirmar con el usuario si aquí sí se cierra (el formulario de WP lo hace).
+3. Historial: `tipo_reporte` = **Publicado**, "El inmueble ha sido publicado." (con `id_ticket`).
+4. CCT `inmuebles`: todos los campos + `estado` = Publico, `fecha_publicacion`, portada, galería, video, uso_suelo, inventario_inmueble.
+5. Relaciones 941/658 y `funcion-agregar-inmueble` (cubierto).
+6. Hook `crear-reporte-publicacion` (solo si estaba En borrador) — **falta su código**.
+7. Hook `asignar-puntos-efectivo-inmueble` — **falta su código**.
+8. Correos "Inmueble #X publicado": propietario (plantilla "Inmueble publicado" del JSON, con su consultor/a y cómo lo promocionamos), `comercial_correo` (→ evento interno `inmueble_publicado`) y consultor/a (`correo_empleado`).
+
+**Por hacer:**
+- [ ] **Pedir al usuario el código de los hooks `crear-reporte-publicacion` y `asignar-puntos-efectivo-inmueble`.**
+- [ ] Confirmar el cierre de la tarea (punto 2).
+- [ ] `CommercialPropertyPublishService` con lo de arriba; validar que tenga portada/fotos antes de publicar.
+- [ ] Permiso opcional `inmueble_publicar`, evento `inmueble_publicado`, botón en tarjeta (`data-commercial-property-publish`).
+- [ ] Pasar la plantilla del correo al propietario a `EmailTemplate` con "consultor/a" (no "consultor"/"asesor") y "SKC SuCasa Inmobiliaria".
+- [ ] Pruebas: estado y metas, cierre de tarea Captado/Recaptado, historial, correos, permisos.
+
+## Al terminar cada uno
+
+- `npm run build:css` si hay clases nuevas; `php tools/lint.php`, PHPUnit (`.vendor-test-junction/bin/phpunit`; el único fallo conocido es `CommercialStatusCatalogTest`), PHPStan (base de 74 errores), `tools/check-commercial-property-entry.cjs` (puerto 8771).
+- Documentar en README.md (junto a "Despublicar inmueble") y hacer commit + push a `main`.
+
+## Otros pendientes del ingreso
+
+- Probar la IA con la `MINIMAX_API_KEY` real; el límite de 5 versiones es por sesión.
+- La columna `id_copropiedad` del CCT de inmuebles puede no existir en producción (ver `docs/cct-agregar-columnas.md`).
+- Los barrios nuevos no tienen mapeo a portales.
+- Tildes del catálogo (Balcon, Jardin) se corrigen en WordPress.
+- Revisión de los 98 campos por parte del usuario.
