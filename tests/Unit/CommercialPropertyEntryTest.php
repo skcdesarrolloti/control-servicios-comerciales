@@ -68,6 +68,14 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame(serialize(['Si']), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='desea-aviso'", [$code]));
   }
 
+  public function testKeysLocationIsASingleChoiceSavedLikeTheOriginalCheckbox(): void
+  {
+    $html = \SCM\Views\CommercialPropertyEntryView::render($this->service, 100);
+    self::assertMatchesRegularExpression('/<select id="cpe-donde_llaves" name="donde_llaves">/', $html);
+    $code = $this->service->save(100, $this->input(['donde_llaves'=>'Con encargado']))['id_inmueble'];
+    self::assertSame(serialize(['Con encargado']), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='en-donde'", [$code]));
+  }
+
   public function testPricesWithThousandsSeparatorAreSavedAsDigits(): void
   {
     $code = $this->service->save(100, $this->input(['precio_arriendo'=>'$ 18.000.000','avaluo_catastral'=>'250.000.000']))['id_inmueble'];

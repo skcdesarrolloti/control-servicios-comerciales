@@ -321,7 +321,9 @@ final class CommercialPropertyEntryService
 
   public static function multiple(array $field): bool
   {
-    return $field['multiple'] && !($field['source'] === 'glossary' && $field['glossary'] === 175);
+    // Sí/No (glosario 175) y dónde están las llaves se eligen una sola vez, aunque en JetForm eran casillas: el
+    // metadato se sigue guardando como lista de un elemento (ver $checkboxFields en save()).
+    return $field['multiple'] && !($field['source'] === 'glossary' && $field['glossary'] === 175) && $field['name'] !== 'donde_llaves';
   }
 
   public static function matches(array $groups, array $data): bool
