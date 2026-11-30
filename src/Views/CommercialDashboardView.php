@@ -516,9 +516,9 @@ final class CommercialDashboardView
                       ['permissions', 'lock', 'Permisos del panel', 'Vistas, acciones y cargos visibles'],
                       ['notificaciones_internas', 'notifications_active', 'Notificaciones internas', 'Quién recibe copia de cada aviso'],
                       ['actividades', 'event_note', 'Actividades comerciales', 'Calendario y tiempos de atención'],
-                      ['inmuebles', 'home_work', 'Inmuebles', 'Avisos en fachada, actualizaciones, destacados y videos'],
+                      ['inmuebles', 'home_work', 'Inmuebles', 'Avisos en fachada, actualizaciones y destacados'],
                       ['herramientas', 'construction', 'Herramientas', 'Calculadora de aseo, Generador UTM y Plan estratégico'],
-                      ['promocion', 'campaign', 'Promoción', 'Medios, analítica web, Material POP, banner y revista'],
+                      ['promocion', 'campaign', 'Promoción', 'Medios, analítica web, Material POP, banner, revista y videos'],
                     ];
                   ?>
                   <?php foreach ($configItems as [$configKey, $configIcon, $configLabel, $configHint]): ?>

@@ -72,12 +72,47 @@ final class CommercialPropertyVideoTest extends TestCase
     self::assertSame(['codigo'=>500,'tipo_id'=>'106','tipo'=>'Casa','negocio'=>'Venta','barrio'=>'Manga','ciudad'=>'Cartagena'], $property);
   }
 
-  public function testContactComesFromTheEmployee(): void
+  public function testContactUsesTheBranchCommercialLine(): void
   {
     $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
-    foreach (['id_empleado','nombre','celular','correo'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7771','nombre'=>'María Pérez','celular'=>'3001234567','correo'=>'maria@example.test']);
-    self::assertSame(['name'=>'María Pérez','phone'=>'3001234567','email'=>'maria@example.test'], $this->video->contact('7771'));
+    foreach (['id_empleado','nombre','celular','correo','id_sucursal'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
+    $this->db->insert('wp_jet_cct_sucursales', ['_ID'=>77,'correo_comercial'=>'comercial@example.test','celular_comercial'=>'3006838984']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7771','nombre'=>'María Pérez','celular'=>'3001234567','correo'=>'maria@example.test','id_sucursal'=>'77']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7772','nombre'=>'Sin sucursal','celular'=>'3009999999','correo'=>'otro@example.test']);
+    // A la tarjeta va la línea comercial de la sucursal, donde llegan todos los clientes; sin ella, el celular propio.
+    self::assertSame(['name'=>'María Pérez','phone'=>'3006838984','email'=>'comercial@example.test'], $this->video->contact('7771'));
+    self::assertSame(['name'=>'Sin sucursal','phone'=>'3009999999','email'=>'otro@example.test'], $this->video->contact('7772'));
     self::assertSame(['name'=>'','phone'=>'','email'=>''], $this->video->contact(''));
+  }
+
+  public function testCoverDesignHasDefaultsAndValidatesChanges(): void
+  {
+    self::assertSame(CommercialPropertyVideoService::COVER_DEFAULTS, $this->video->cover());
+    $design = ['marco'=>'https://panel.test/file.php?n=marco.png&s=1','color_tipo'=>'#112233','color_franja'=>'#AA5500','color_texto_franja'=>'#ffffff','aclarado'=>60,'altura'=>45];
+    $this->video->saveClosings(['portada'=>$design], 1);
+    self::assertSame(array_replace($design, ['color_franja'=>'#aa5500']), $this->video->cover());
+    self::assertSame('#aa5500', $this->video->cover()['color_franja']);
+    foreach ([['color_tipo'=>'red'], ['aclarado'=>99], ['altura'=>10], ['marco'=>'https://otro.test/m.png']] as $bad) {
+      try { $this->video->saveClosings(['portada'=>$bad + $design], 1); self::fail('Se aceptó un diseño inválido.'); }
+      catch (\InvalidArgumentException $exception) {}
+    }
+    self::assertSame(60, $this->video->cover()['aclarado']);
+  }
+
+  public function testMusicListsSongsByStyleWithReadableNames(): void
+  {
+    $public = sys_get_temp_dir() . '/scm-music-' . bin2hex(random_bytes(4));
+    foreach (['Romantico/atlasaudio-romantic-piano-625734.mp3', 'SuCasa/real-estate.mp3', 'Alegre/bad name!.mp3'] as $file) {
+      @mkdir(dirname($public . '/assets/audio/musica/' . $file), 0777, true);
+      file_put_contents($public . '/assets/audio/musica/' . $file, 'x');
+    }
+    try {
+      self::assertSame([
+        ['style'=>'SuCasa','name'=>'Real estate','url'=>'https://panel.test/assets/audio/musica/SuCasa/real-estate.mp3'],
+        ['style'=>'Romántico','name'=>'Romantic piano','url'=>'https://panel.test/assets/audio/musica/Romantico/atlasaudio-romantic-piano-625734.mp3'],
+      ], CommercialPropertyVideoService::music($public, 'https://panel.test/'));
+    } finally {
+      foreach (glob($public . '/assets/audio/musica/*/*') ?: [] as $file) @unlink($file);
+    }
   }
 }

@@ -196,6 +196,9 @@ final class CommercialPropertyOperationTest extends TestCase
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('portada', $exception->getMessage()); }
 
     $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'_thumbnail_id','meta_value'=>'55']);
+    try { $operations->publish($this->code); self::fail('Se publicó sin video de YouTube.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('YouTube', $exception->getMessage()); }
+    $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'video_del_inmueble','meta_value'=>'https://youtu.be/abcdefghijk']);
     foreach (['procedencia'=>'Club PPH','id_pph'=>'1','punto_pph'=>'No'] as $key => $value) {
       $this->db->delete('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key]);
       $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);

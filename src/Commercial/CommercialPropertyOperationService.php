@@ -200,6 +200,8 @@ final class CommercialPropertyOperationService
       $cover = (int) ($this->meta($code, '_thumbnail_id') ?: ($context['cct']['foto_portada'] ?? 0));
       if ($cover <= 0) throw new \InvalidArgumentException('Sube la foto de portada del inmueble antes de publicarlo.');
       if (trim((string) ($context['cct']['tipo_inmueble'] ?? '')) === '') throw new \InvalidArgumentException('Completa la información del inmueble antes de publicarlo.');
+      // Un inmueble se publica con su video: el enlace de YouTube es obligatorio (en el post o en el CCT).
+      if (trim($this->meta($code, 'video_del_inmueble') ?: (string) ($context['cct']['video'] ?? '')) === '') throw new \InvalidArgumentException('Agrega el enlace del video de YouTube del inmueble antes de publicarlo.');
       $actor = $this->actor();
       $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
       $now = time(); $date = date('Y-m-d H:i:s', $now);

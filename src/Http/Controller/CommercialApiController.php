@@ -1520,7 +1520,7 @@ final class CommercialApiController
       $property = null;
       try { $property = $media->videoProperty($task,$code); }
       catch (\SCM\Commercial\CommercialSignAccessDenied | \InvalidArgumentException $exception) { $property = null; }
-      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'contact'=>$video->contact(\SCM\Core\Auth::employeeId())]);
+      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'cover'=>$video->cover(),'music'=>\SCM\Commercial\CommercialPropertyVideoService::music(SCM_PUBLIC_PATH, SCM_BASE_URL),'contact'=>$video->contact(\SCM\Core\Auth::employeeId())]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
     catch (\InvalidArgumentException | \RuntimeException $exception) { JsonResponse::error($exception->getMessage(),422); }

@@ -572,29 +572,46 @@
         return { portals: portals };
       },
     },
-    // Imagen con que termina el video del inmueble (commercial-property-video.js): la general y, opcional, una por tipo.
-    // La imagen se sube al elegirla y queda en uso al pulsar Guardar.
+    // Videos de inmuebles (commercial-property-video.js): Promoción cambia cada mes el diseño de la portada (marco PNG,
+    // colores, aclarado y altura del texto) y las imágenes de cierre. Las imágenes se suben al elegirlas y quedan al Guardar.
     video: {
       title: "Videos de inmuebles",
       html: function (settings) {
-        function slot(key, label, hint, url) {
+        function slot(key, label, hint, url, accept) {
           return '<div class="flex gap-3 items-center p-3 rounded-2xl border border-surface-container bg-surface-container-lowest" data-closing-slot="' + esc(key) + '">' +
             '<div class="w-[54px] h-[96px] shrink-0 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/40 grid place-items-center">' +
             '<img class="w-full h-full object-cover' + (url ? "" : " hidden") + '" src="' + esc(url) + '" alt="" data-closing-preview><span class="material-symbols-outlined text-secondary' + (url ? " hidden" : "") + '" data-closing-empty>image</span></div>' +
             '<div class="flex-1 min-w-0"><p class="text-sm font-semibold text-on-surface">' + esc(label) + '</p><p class="text-[11px] text-secondary mb-2" data-closing-hint>' + esc(url ? "Imagen configurada." : hint) + "</p>" +
-            '<div class="flex flex-wrap gap-2"><label class="px-3 py-1.5 rounded-lg bg-surface-container text-xs font-semibold text-on-surface cursor-pointer hover:bg-surface-container-high">Subir imagen<input class="sr-only" type="file" accept="image/jpeg,image/png" data-closing-file></label>' +
+            '<div class="flex flex-wrap gap-2"><label class="px-3 py-1.5 rounded-lg bg-surface-container text-xs font-semibold text-on-surface cursor-pointer hover:bg-surface-container-high">Subir imagen<input class="sr-only" type="file" accept="' + (accept || "image/jpeg,image/png") + '" data-closing-file></label>' +
             '<button type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-secondary hover:text-on-surface' + (url ? "" : " hidden") + '" data-closing-remove>Quitar</button></div>' +
             '<input type="hidden" data-closing-url value="' + esc(url) + '"></div></div>';
         }
-        var types = settings.types || [], byType = settings.tipos || {};
+        function color(name, label, value) {
+          return '<label class="flex items-center gap-2 text-xs font-semibold text-on-surface"><input type="color" class="w-10 h-9 rounded-lg border border-outline-variant/40 bg-surface-container-low cursor-pointer" name="' + name + '" value="' + esc(value) + '">' + esc(label) + "</label>";
+        }
+        function range(name, label, value, min, max, hint) {
+          return '<label class="block text-xs font-semibold text-on-surface">' + esc(label) + ' · <span data-range-value="' + name + '">' + esc(value) + ' %</span><input type="range" class="w-full accent-primary" name="' + name + '" min="' + min + '" max="' + max + '" value="' + esc(value) + '"><span class="block text-[11px] font-normal text-secondary">' + esc(hint) + "</span></label>";
+        }
+        var types = settings.types || [], byType = settings.tipos || {}, cover = settings.portada || {};
         return '<form data-config-form class="text-left space-y-4">' +
-          intro("Es la última escena del video que crean los consultores desde las fotos del inmueble. Usa una imagen vertical de 1080 × 1920 px (JPG o PNG). Sin imagen, el video cierra con una tarjeta con el contacto del consultor/a.") +
+          intro("Diseño del video que crean los consultores desde las fotos o el video del inmueble. Cámbialo cuando renueven la imagen del mes: aplica a los videos nuevos.") +
+          '<section class="space-y-3 p-4 rounded-2xl bg-surface-container-low"><h4 class="text-sm font-bold text-on-surface">Portada</h4>' +
+          '<p class="text-[11px] text-secondary">La foto de portada del inmueble va de fondo, aclarada; encima, el marco y el tipo de inmueble con la franja del negocio, el barrio y el código.</p>' +
+          slot("marco", "Marco de la portada", "Sin marco se usan el logo y las esquinas de la marca. Sube un PNG transparente de 1080 × 1920 px con el logo y los adornos.", cover.marco || "", "image/png") +
+          '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' + color("color_tipo", "Tipo de inmueble", cover.color_tipo || "#0b2a5b") + color("color_franja", "Franja del negocio", cover.color_franja || "#f47c20") + color("color_texto_franja", "Texto de la franja", cover.color_texto_franja || "#ffffff") + "</div>" +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + range("aclarado", "Aclarado de la foto", cover.aclarado == null ? 72 : cover.aclarado, 0, 95, "Más alto, más blanca se ve la foto detrás del texto.") +
+          range("altura", "Altura del texto", cover.altura == null ? 50 : cover.altura, 35, 65, "50 % lo deja en el centro; menos lo sube y más lo baja.") + "</div></section>" +
+          '<section class="space-y-3"><h4 class="text-sm font-bold text-on-surface">Cierre</h4>' +
+          '<p class="text-[11px] text-secondary">Última escena del video: imagen vertical de 1080 × 1920 px (JPG o PNG). Sin imagen, cierra con una tarjeta con el consultor/a y la línea comercial de su sucursal.</p>' +
           slot("general", "Cierre general", "Se usa en todos los tipos que no tengan una imagen propia.", settings.general || "") +
           (types.length ? '<details class="rounded-2xl border border-surface-container"><summary class="px-3 py-2 text-sm font-semibold text-on-surface cursor-pointer">Cierre por tipo de inmueble <span class="text-secondary font-normal">(opcional · ' + Object.keys(byType).length + " configurado" + (Object.keys(byType).length === 1 ? "" : "s") + ")</span></summary>" +
             '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">' + types.map(function (type) { return slot(type.id, type.name, "Usa el cierre general.", byType[type.id] || ""); }).join("") + "</div></details>" : "") +
-          "</form>";
+          "</section></form>";
       },
       bind: function (pane) {
+        pane.querySelectorAll('input[type="range"]').forEach(function (input) {
+          input.addEventListener("input", function () { pane.querySelector('[data-range-value="' + input.name + '"]').textContent = input.value + " %"; });
+        });
         pane.querySelectorAll("[data-closing-slot]").forEach(function (slot) {
           var input = slot.querySelector("[data-closing-file]"), hint = slot.querySelector("[data-closing-hint]");
           function show(url, text) {
@@ -618,11 +635,13 @@
         });
       },
       collect: function (form) {
-        var data = { general: "", tipos: {} };
+        var data = { general: "", tipos: {}, portada: {} };
         form.querySelectorAll("[data-closing-slot]").forEach(function (slot) {
           var key = slot.getAttribute("data-closing-slot"), url = slot.querySelector("[data-closing-url]").value;
-          if (key === "general") data.general = url; else if (url) data.tipos[key] = url;
+          if (key === "general") data.general = url; else if (key === "marco") data.portada.marco = url; else if (url) data.tipos[key] = url;
         });
+        ["color_tipo", "color_franja", "color_texto_franja"].forEach(function (name) { data.portada[name] = form.querySelector('[name="' + name + '"]').value; });
+        ["aclarado", "altura"].forEach(function (name) { data.portada[name] = Number(form.querySelector('[name="' + name + '"]').value); });
         return data;
       },
     },
@@ -1383,9 +1402,9 @@
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
-    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"], ["video", "Videos de inmuebles"]] },
+    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
-    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"], ["banner_revista", "Banner y revista"]] },
+    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"], ["banner_revista", "Banner y revista"], ["video", "Videos de inmuebles"]] },
   };
 
   function loadSection(key) {

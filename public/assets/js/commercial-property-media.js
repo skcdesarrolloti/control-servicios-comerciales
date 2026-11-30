@@ -103,6 +103,11 @@
     if (root._media) return;
     root._media = JSON.parse(root.dataset.mediaState);
     root._scope = root._media.operacion ? { operacion: root._media.operacion, codigo_operacion: root._media.codigo_operacion } : null;
+    // Publicar exige el video de YouTube (el servidor también lo valida).
+    if (root._scope && root._scope.operacion === "publicar") {
+      var videoField = root.querySelector('[name="video_del_inmueble"]'); videoField.required = true;
+      var videoLabel = root.querySelector('label[for="' + videoField.id + '"] span'); if (videoLabel) videoLabel.textContent = "* obligatorio para publicar";
+    }
     root.querySelector('[name="video_del_inmueble"]').value = root._media.video_del_inmueble;
     root.querySelector('[data-property-video-open]').addEventListener('click', function () { if (!root._busy) window.openCommercialPropertyVideo(root); });
     render(root);
@@ -165,6 +170,7 @@
     validate: function (root) {
       if (root._busy) throw new Error("Espera a que termine de preparar las imágenes.");
       if (!root._media.portada || !root._media.galeria.length) throw new Error("Selecciona una portada y al menos una imagen de galería.");
+      if (root._scope && root._scope.operacion === "publicar" && !root.querySelector('[name="video_del_inmueble"]').value.trim()) throw new Error("Agrega el enlace del video de YouTube del inmueble para publicarlo.");
       if (root._media.galeria.length > root._media.max_gallery) throw new Error("La galería admite hasta " + root._media.max_gallery + " fotografías para este tipo de inmueble.");
     },
     save: async function (root, code) {

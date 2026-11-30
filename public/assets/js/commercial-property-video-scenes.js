@@ -93,26 +93,27 @@
     var s = size(logo), height = width * s.h / s.w;
     ctx.drawImage(logo, (W - width) / 2, y, width, height);
   }
-  function band(ctx, text, top, px, progress, minWidth) {
+  function band(ctx, text, top, px, progress, minWidth, design) {
     font(ctx, DISPLAY, "400", px);
     var width = Math.min(1000, Math.max(minWidth, ctx.measureText(text).width + 150)), shown = width * ease(progress);
     if (shown <= 0) return;
-    var gradient = ctx.createLinearGradient(0, top, 0, top + 153);
-    gradient.addColorStop(0, "#f7901e"); gradient.addColorStop(1, "#f06a12");
     ctx.save();
     ctx.beginPath(); ctx.rect((W - shown) / 2, top, shown, 153); ctx.clip();
-    ctx.fillStyle = gradient; ctx.fillRect((W - width) / 2, top, width, 153);
+    ctx.fillStyle = design.band; ctx.fillRect((W - width) / 2, top, width, 153);
+    var shade = ctx.createLinearGradient(0, top, 0, top + 153);
+    shade.addColorStop(0, "rgba(255,255,255,0.12)"); shade.addColorStop(1, "rgba(0,0,0,0.06)");
+    ctx.fillStyle = shade; ctx.fillRect((W - width) / 2, top, width, 153);
     ctx.globalAlpha = ease((progress - 0.4) / 0.6);
-    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = design.bandText; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.fillText(text, W / 2, top + 76 + px * 0.35);
     ctx.restore();
   }
   // Fondo de la portada y de la tarjeta de cierre: la foto aclarada, más blanca arriba para que el logo resalte.
-  function hazeLayer(photo) {
+  function hazeLayer(photo, haze) {
     var node = surface(), ctx = node.getContext("2d");
     ctx.fillStyle = "#f3f5f9"; ctx.fillRect(0, 0, W, H);
     if (photo) { var rect = coverRect(photo, W, H); ctx.drawImage(photo, rect.x, rect.y, rect.w, rect.h); }
-    ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255," + haze + ")"; ctx.fillRect(0, 0, W, H);
     var top = ctx.createLinearGradient(0, 0, 0, H * 0.42);
     top.addColorStop(0, "rgba(255,255,255,0.9)"); top.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = top; ctx.fillRect(0, 0, W, H * 0.42);
@@ -137,28 +138,29 @@
   }
 
   // Medidas de la portada: el grupo (líneas, tipo y franja) queda centrado y se encoge con el tipo.
-  function coverLayout(ctx, type, deal) {
+  function coverLayout(ctx, type, deal, center) {
     var typePx = fitSize(ctx, type, 900, 470, DISPLAY, "400"), dealPx = fitSize(ctx, deal, 860, 150, DISPLAY, "400");
-    var cap = typePx * 0.7, top = 960 - (cap + 303) / 2;
+    var cap = typePx * 0.7, top = center - (cap + 303) / 2;
     return { typePx: typePx, dealPx: dealPx, top: top, baseline: top + 62 + cap, band: top + 98 + cap, bottom: top + 303 + cap };
   }
   function drawCover(ctx, scene, t) {
     zoomed(ctx, scene.haze, 1 + 0.05 * t / scene.seconds);
-    corners(ctx);
-    logoAt(ctx, scene.logo, 212, 410);
-    var layout = scene.layout, enter = ease(t / 0.8);
+    // Con marco de Configuración (PNG con logo y adornos del mes) se reemplazan las esquinas y el logo de la marca.
+    if (scene.frame) ctx.drawImage(scene.frame, 0, 0, W, H);
+    else { corners(ctx); logoAt(ctx, scene.logo, 212, 410); }
+    var layout = scene.layout, enter = ease(t / 0.8), design = scene.design;
     divider(ctx, layout.top, t / 0.7);
     ctx.save();
     ctx.globalAlpha = enter;
     ctx.translate(W / 2, layout.baseline); ctx.scale(1.06 - 0.06 * enter, 1.06 - 0.06 * enter);
-    font(ctx, DISPLAY, "400", layout.typePx); ctx.fillStyle = NAVY; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    font(ctx, DISPLAY, "400", layout.typePx); ctx.fillStyle = design.type; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.fillText(scene.type, 0, 0);
     ctx.restore();
-    band(ctx, scene.deal, layout.band, layout.dealPx, (t - 0.3) / 0.7, 710);
+    band(ctx, scene.deal, layout.band, layout.dealPx, (t - 0.3) / 0.7, 710, design);
     divider(ctx, layout.bottom, (t - 0.5) / 0.7);
     if (scene.details) {
       ctx.save(); ctx.globalAlpha = ease((t - 0.9) / 0.6);
-      fitSize(ctx, scene.details, 620, 40, SANS, "600"); ctx.fillStyle = NAVY; ctx.textAlign = "center";
+      fitSize(ctx, scene.details, 620, 40, SANS, "600"); ctx.fillStyle = design.type; ctx.textAlign = "center";
       ctx.fillText(scene.details, W / 2, layout.bottom + 92);
       ctx.restore();
     }
@@ -166,12 +168,20 @@
   function drawPhoto(ctx, scene, t) {
     var progress = t / scene.seconds;
     zoomed(ctx, scene.layer, scene.index % 2 ? 1.08 - 0.07 * progress : 1.01 + 0.07 * progress);
-    // Sello de la marca arriba, sobre una placa blanca para que se lea en cualquier foto.
-    ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.shadowColor = "rgba(0,0,0,0.18)"; ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.roundRect(390, 70, 300, 108, 26); ctx.fill();
-    ctx.restore();
-    logoAt(ctx, scene.logo, 85, 250);
+  }
+  // Video del recorrido: el cuadro actual, llenando la pantalla o completo sobre un fondo desenfocado de él mismo.
+  function drawClip(ctx, scene) {
+    var video = scene.video;
+    if (video.readyState < 2) { ctx.fillStyle = NAVY; ctx.fillRect(0, 0, W, H); return; }
+    var rect = coverRect(video, W, H);
+    if (scene.fill) { ctx.drawImage(video, rect.x, rect.y, rect.w, rect.h); return; }
+    // Desenfoque barato: el cuadro en miniatura estirado (un filtro blur por cuadro es muy lento a 1080 × 1920).
+    var small = scene.small.getContext("2d"), mini = coverRect(video, scene.small.width, scene.small.height);
+    small.drawImage(video, mini.x, mini.y, mini.w, mini.h);
+    ctx.imageSmoothingQuality = "high"; ctx.drawImage(scene.small, 0, 0, W, H);
+    ctx.fillStyle = "rgba(11,42,91,0.3)"; ctx.fillRect(0, 0, W, H);
+    var inner = containRect(video, W, H);
+    ctx.drawImage(video, inner.x, inner.y, inner.w, inner.h);
   }
   function drawClosing(ctx, scene, t) {
     if (scene.image) { zoomed(ctx, scene.image, 1 + 0.03 * t / scene.seconds); return; }
@@ -183,7 +193,7 @@
     fitSize(ctx, "¿TE INTERESA", 900, 200, DISPLAY, "400"); ctx.fillText("¿TE INTERESA", W / 2, 760);
     fitSize(ctx, "ESTE INMUEBLE?", 900, 200, DISPLAY, "400"); ctx.fillText("ESTE INMUEBLE?", W / 2, 935);
     ctx.restore();
-    band(ctx, "AGENDA TU VISITA", 985, 130, (t - 0.3) / 0.7, 760);
+    band(ctx, "AGENDA TU VISITA", 985, 130, (t - 0.3) / 0.7, 760, scene.design);
     ctx.save(); ctx.globalAlpha = ease((t - 0.7) / 0.6); ctx.textAlign = "center";
     var contact = scene.contact || {}, y = 1250;
     if (contact.name) {
@@ -199,6 +209,7 @@
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
     if (scene.kind === "cover") drawCover(ctx, scene, t);
     else if (scene.kind === "photo") drawPhoto(ctx, scene, t);
+    else if (scene.kind === "clip") drawClip(ctx, scene);
     else drawClosing(ctx, scene, t);
     ctx.restore();
   }
@@ -239,21 +250,33 @@
     for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), swap = pool[i]; pool[i] = pool[j]; pool[j] = swap; }
     return pool;
   }
-  function duration(photos, seconds) { return COVER_SECONDS + photos * seconds + CLOSING_SECONDS - (photos + 1) * TRANSITION; }
+
+  function color(value, fallback) { return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? value : fallback; }
 
   /**
-   * Arma el video: options = {cover, photos[], type, deal, details, fill, seconds, style, closingImage, contact}.
-   * Devuelve {total, draw(ctx, t)}; draw pinta el instante t (segundos) en un lienzo de 1080 × 1920.
+   * Arma el video: options = {cover, photos[], clip (HTMLVideoElement), clipFirst, type, deal, details, fill, seconds,
+   * style, closingImage, contact, design: {frame (imagen), type, band, bandText, haze (0–95), height (35–65)}}.
+   * Devuelve {total, draw(ctx, t), sync(t, playing), stop()}: draw pinta el instante t (segundos) en un lienzo de
+   * 1080 × 1920 y sync pone el video del recorrido en ese instante (reproduciéndolo o detenido).
    */
   function build(options) {
     return Promise.all([loadFonts(), loadLogo()]).then(function (loaded) {
-      var logo = loaded[1], measure = surface().getContext("2d"), haze = hazeLayer(options.cover || options.photos[0] || null);
+      var logo = loaded[1], measure = surface().getContext("2d"), given = options.design || {};
+      var design = { type: color(given.type, NAVY), band: color(given.band, ORANGE), bandText: color(given.bandText, "#ffffff") };
+      var haze = hazeLayer(options.cover || options.photos[0] || null, Math.max(0, Math.min(95, given.haze == null ? 72 : Number(given.haze))) / 100);
+      var center = H * Math.max(35, Math.min(65, given.height == null ? 50 : Number(given.height))) / 100;
       var type = String(options.type || "INMUEBLE").toUpperCase(), deal = String(options.deal || "EN VENTA").toUpperCase();
-      var scenes = [{ kind: "cover", seconds: COVER_SECONDS, haze: haze, logo: logo, type: type, deal: deal, details: options.details || "", layout: coverLayout(measure, type, deal) }];
-      options.photos.forEach(function (photo, index) { scenes.push({ kind: "photo", index: index, seconds: options.seconds, layer: photoLayer(photo, options.fill), logo: logo }); });
+      var scenes = [{ kind: "cover", seconds: COVER_SECONDS, haze: haze, logo: logo, frame: given.frame || null, design: design, type: type, deal: deal, details: options.details || "", layout: coverLayout(measure, type, deal, center) }];
+      var photos = options.photos.map(function (photo, index) { return { kind: "photo", index: index, seconds: options.seconds, layer: photoLayer(photo, options.fill) }; });
+      var clip = [];
+      if (options.clip) {
+        var small = document.createElement("canvas"); small.width = 54; small.height = 96;
+        clip.push({ kind: "clip", seconds: Math.max(1.5, options.clip.duration), video: options.clip, fill: options.fill, small: small });
+      }
+      scenes = scenes.concat(options.clipFirst === false ? photos.concat(clip) : clip.concat(photos));
       var closing = null;
       if (options.closingImage) { closing = surface(); var rect = coverRect(options.closingImage, W, H); closing.getContext("2d").drawImage(options.closingImage, rect.x, rect.y, rect.w, rect.h); }
-      scenes.push({ kind: "closing", seconds: CLOSING_SECONDS, image: closing, haze: haze, logo: logo, contact: options.contact });
+      scenes.push({ kind: "closing", seconds: CLOSING_SECONDS, image: closing, haze: haze, logo: logo, design: design, contact: options.contact });
       var start = 0, transitions = transitionsFor(options.style);
       scenes.forEach(function (scene, index) {
         scene.start = start; start += scene.seconds - TRANSITION;
@@ -263,6 +286,22 @@
       var total = scenes[scenes.length - 1].start + CLOSING_SECONDS, bufferA = surface(), bufferB = surface();
       return {
         total: total,
+        sync: function (t, playing) {
+          scenes.forEach(function (scene) {
+            if (scene.kind !== "clip") return;
+            var video = scene.video, local = t - scene.start;
+            if (local < 0 || local >= scene.seconds) { if (!video.paused) video.pause(); return; }
+            local = Math.min(local, Math.max(0, video.duration - 0.05));
+            if (playing) {
+              if (video.paused) { video.currentTime = local; video.play().catch(function () {}); }
+              else if (Math.abs(video.currentTime - local) > 0.3) video.currentTime = local;
+            } else {
+              if (!video.paused) video.pause();
+              if (Math.abs(video.currentTime - local) > 0.04) video.currentTime = local;
+            }
+          });
+        },
+        stop: function () { scenes.forEach(function (scene) { if (scene.kind === "clip" && !scene.video.paused) scene.video.pause(); }); },
         draw: function (ctx, t) {
           t = Math.max(0, Math.min(total - 0.001, t));
           var index = 0;
@@ -278,6 +317,7 @@
       };
     });
   }
+  function duration(photos, seconds, clip) { var parts = photos + (clip ? 1 : 0); return COVER_SECONDS + photos * seconds + (clip || 0) + CLOSING_SECONDS - (parts + 1) * TRANSITION; }
 
   window.SCMPropertyVideoScenes = { WIDTH: W, HEIGHT: H, build: build, duration: duration, loadImage: loadImage, styles: Object.keys(STYLES) };
 })();

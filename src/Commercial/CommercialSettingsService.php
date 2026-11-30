@@ -133,8 +133,8 @@ final class CommercialSettingsService
       'avisos' => ['values' => $signs],
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
-      // Imágenes de cierre del video del inmueble: una general y, si se quiere, una por tipo de inmueble.
-      'video' => $section === 'video' ? $this->videoService()->closings() + ['types' => $this->videoService()->types()] : [],
+      // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
+      'video' => $section === 'video' ? $this->videoService()->closings() + ['portada' => $this->videoService()->cover(), 'types' => $this->videoService()->types()] : [],
       'aseo' => $this->cleaningSettings(),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),
@@ -703,7 +703,7 @@ final class CommercialSettingsService
     return 'Cupos de destacados guardados.';
   }
 
-  /** Imagen de cierre del video (Configuración › Inmuebles › Videos de inmuebles): se guarda al subirla y queda al pulsar Guardar. */
+  /** Imagen del video (marco de la portada o cierre, Configuración › Promoción › Videos de inmuebles): se guarda al subirla y queda al pulsar Guardar. */
   public function storeVideoClosing(): string
   {
     $this->authorize();

@@ -353,22 +353,32 @@ y los archivos de esa prueba se guardan en el directorio temporal, separados del
 
 **Crear video con fotos** abre el estudio de video (`commercial-property-video.js` y
 `commercial-property-video-scenes.js`, adaptados de `creator-pieces-marketing`). Arma un video vertical
-1080 × 1920 con tres partes:
+1080 × 1920:
 
-- **Portada**: el diseño de la marca (logo, esquinas azules y naranjas, el tipo de inmueble en grande y la
-  franja naranja con el negocio) sobre la foto de portada aclarada. Tipo, negocio, ubicación y código se llenan
-  solos con el formulario o con lo guardado del inmueble; el consultor/a puede ajustarlos.
-- **Fotos**: la portada y la galería en su orden (hasta 20), con acercamiento suave y transiciones (variadas,
-  alegres, suaves, clásica o sorpresa), completas sobre un fondo desenfocado o llenando la pantalla.
-- **Cierre**: la imagen de **Configuración › Inmuebles › Videos de inmuebles** (una general y, opcional, una por
-  tipo de inmueble) o, si no hay imagen, una tarjeta con el contacto de quien crea el video.
+- **Portada**: la foto de portada aclarada con el marco de la marca (o el PNG del mes), el tipo de inmueble en
+  grande, la franja con el negocio y, obligatorios, la ubicación y el código. Se llenan solos con el formulario o
+  con lo guardado del inmueble.
+- **Contenido**: solo fotos, solo el video del recorrido, o los dos en el orden que se elija. Las fotos (hasta
+  20) van sin logo, con acercamiento suave y transiciones (variadas, alegres, suaves, clásica o sorpresa). El
+  video del recorrido se lee en el navegador (MP4, MOV o WebM, hasta 3 minutos), completo y sin su sonido.
+- **Cierre**: la imagen de Configuración (general o por tipo de inmueble) o una tarjeta con el consultor/a y la
+  línea comercial de su sucursal (`celular_comercial` de `jet_cct_sucursales`).
 
-Trae la música SuCasa (`public/assets/audio/video-inmueble.mp3`), se puede subir otra canción o quitarla. El
-MP4 se graba en el navegador con `MediaRecorder` (H.264/AAC en Chrome y Edge; WebM en navegadores sin MP4),
+**Configuración › Promoción › Videos de inmuebles** cambia el diseño cada mes: marco PNG transparente de la
+portada, colores del tipo y de la franja, aclarado de la foto, altura del texto e imágenes de cierre.
+
+La música está en `public/assets/audio/musica/<estilo>/` (Alegre, Playas, Romántico, Tropical y SuCasa, de
+Pixabay): para agregar una canción se sube el MP3 a la carpeta de su estilo. En el estudio se escucha antes de
+elegirla, se puede pedir otra al azar del mismo estilo, subir una propia o crear el video sin música.
+
+El MP4 se graba en el navegador con `MediaRecorder` (H.264/AAC en Chrome y Edge; WebM en navegadores sin MP4),
 sin servicios externos: tarda lo que dura el video y se pausa si la pestaña se oculta. Las fotos guardadas
-llegan por `commercial_property_video_photo` (mismo origen y solo las del inmueble); la configuración, el
-contacto y los datos guardados, por `commercial_property_video_config`. Fuentes Bebas Neue y Poppins (OFL) en
+llegan por `commercial_property_video_photo` (mismo origen y solo las del inmueble); la configuración, la música,
+el contacto y los datos guardados, por `commercial_property_video_config`. Fuentes Bebas Neue y Poppins (OFL) en
 `public/assets/fonts/`.
+
+Publicar un inmueble exige el enlace de su video de YouTube (también lo valida el servidor).
+
 Chequeo de navegador: con `php -S 127.0.0.1:8771 -t .`, `node tools/check-commercial-property-video.cjs`
 (`SCM_PLAYWRIGHT_MODULE` apuntando a Playwright; usa `output/video-photos/foto-{0,1,2}.jpg`) graba un MP4 real.
 
