@@ -96,7 +96,7 @@ final class CommercialPropertyEntryView
                     <div class="cpe-choice-group" data-choice-group="<?php echo $e($name); ?>">
                       <?php if ($feature): ?><div class="cpe-feature-tools"><label class="cpe-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" placeholder="Buscar una característica…" aria-label="<?php echo $e('Buscar en ' . $label); ?>" data-feature-search></label><button type="button" class="csg-secondary" data-apply-suggestions hidden>Marcar comunes del barrio</button></div><?php endif; ?>
                       <div class="cpe-choices<?php echo $feature ? ' cpe-feature-choices' : ''; ?>" role="group" aria-label="<?php echo $e($label); ?>">
-                        <?php foreach ($choices as $choice): ?><button type="button" class="cpe-choice" data-choice-value="<?php echo $e($choice['value']); ?>" aria-pressed="false"><i class="fa-solid <?php echo $e(CommercialPropertyIcons::name($choice['label'])); ?>" aria-hidden="true"></i><span><?php echo $e($choice['label']); ?></span><span class="cpe-choice-mark" aria-hidden="true"><i class="fa-solid fa-check"></i></span><small data-choice-suggestion hidden></small></button><?php endforeach; ?>
+                        <?php foreach ($choices as $choice): ?><button type="button" class="cpe-choice" data-choice-value="<?php echo $e($choice['value']); ?>" aria-pressed="false"><i class="fa-solid <?php echo $e(CommercialPropertyIcons::name($choice['label'])); ?>" aria-hidden="true"></i><span><?php echo $e($choice['label']); ?></span><?php if (($hint = self::choiceHint($name, $choice['label'])) !== ''): ?><span class="cpe-choice-hint"><?php echo $e($hint); ?></span><?php endif; ?><span class="cpe-choice-mark" aria-hidden="true"><i class="fa-solid fa-check"></i></span><small data-choice-suggestion hidden></small></button><?php endforeach; ?>
                       </div><p class="csg-help" data-feature-empty hidden>No hay características que coincidan con la búsqueda.</p>
                     </div>
                   <?php endif; ?>
@@ -217,6 +217,18 @@ final class CommercialPropertyEntryView
       </div>
     </div>
     <?php return (string) ob_get_clean();
+  }
+
+  /** Guía corta bajo la opción de las tarjetas que no se entienden solas (Tipo de apartamento). */
+  private static function choiceHint(string $field, string $label): string
+  {
+    if ($field !== 'tipo_apartamento') return '';
+    $key = str_replace(' ', '', strtr(mb_strtolower(trim($label)), ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']));
+    return [
+      'duplex' => 'Dos pisos dentro del mismo apartamento, unidos por una escalera interna.',
+      'loft' => 'Espacio abierto, casi sin muros, con techo alto; a veces con un mezzanine.',
+      'penthouse' => 'En el último piso del edificio, por lo general con terraza privada y vista.',
+    ][$key] ?? '';
   }
 
   /**
