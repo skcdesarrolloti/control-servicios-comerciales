@@ -230,13 +230,10 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
   }
 
-  public function testImpreciseNetworkLocationIsRejected(): void
+  public function testApproximateComputerLocationIsAccepted(): void
   {
-    try { $this->save(['mapa_precision'=>'2000']); self::fail('Se aceptó una ubicación de 2000 metros.'); }
-    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('2000 metros', $exception->getMessage()); }
-    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
-    $this->save(['mapa_precision'=>(string) CommercialSignService::MAX_GPS_METERS]);
-    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
+    $this->save(['mapa_precision'=>'2000']);
+    self::assertEquals(2000, $this->db->getVar('SELECT precision_metros FROM wp_skc_ubicacion_inmuebles_mapa'));
     self::assertStringContainsString('data-max-meters="100"', CommercialSignView::render($this->service, $this->policy));
   }
 

@@ -148,8 +148,8 @@
     clearLocation(root);
     button.disabled = true;
     status(node, "Buscando tu ubicación actual…");
-    // El primer dato suele ser la estimación por red (a kilómetros); se escucha el GPS hasta 20 s y se toma la lectura
-    // más precisa. Si no baja del máximo, no se guarda: sin GPS (computador) la ubicación cae lejos del inmueble.
+    // El primer dato suele ser la estimación por red (a kilómetros); se escucha el GPS hasta 10 s y se toma la lectura
+    // más precisa. Sin GPS (computador) se acepta la estimación, avisando que puede quedar lejos del inmueble.
     var maxMeters = Number(button.dataset.maxMeters) || 100, best = null, done = false, watch = null, timer = null;
     function finish() {
       if (done) return;
@@ -159,10 +159,6 @@
       button.disabled = false;
       if (key(form) !== currentKey || form._lookupKey !== currentKey) return;
       if (!best) { status(node, "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true); return; }
-      if (best.coords.accuracy > maxMeters) {
-        status(node, "La ubicación salió con " + Math.round(best.coords.accuracy) + " metros de margen y debe ser de " + maxMeters + " o menos. Este equipo no está usando GPS: captúrala desde el celular, con el GPS activo, frente al inmueble.", true);
-        return;
-      }
       save(best);
     }
     watch = navigator.geolocation.watchPosition(function (position) {
@@ -178,14 +174,14 @@
       if (key(form) !== currentKey) return;
       status(node, error.code === 1 ? "Permite el acceso a la ubicación en tu navegador y vuelve a capturarla." : "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true);
     }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
-    timer = setTimeout(finish, 20000);
+    timer = setTimeout(finish, 10000);
     function save(position) {
       field(form, "mapa_latitud").value = position.coords.latitude;
       field(form, "mapa_longitud").value = position.coords.longitude;
       field(form, "mapa_precision").value = position.coords.accuracy;
       form._locationKey = currentKey;
       showError(root, "");
-      status(node, "Ubicación capturada. Precisión aproximada: " + Math.round(position.coords.accuracy) + " metros.");
+      status(node, "Ubicación capturada. Precisión aproximada: " + Math.round(position.coords.accuracy) + " metros." + (position.coords.accuracy > maxMeters ? " Es aproximada porque este equipo no usa GPS: revisa en el mapa que corresponda al inmueble." : ""));
       var map = root.querySelector("[data-sign-map]");
       map.href = "https://www.google.com/maps?q=" + position.coords.latitude + "," + position.coords.longitude;
       map.hidden = false;

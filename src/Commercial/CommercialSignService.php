@@ -22,8 +22,8 @@ final class CommercialSignService
   public const PER_SIGN_DEFAULT = ['2038'];
 
   /**
-   * Precisión máxima (metros) de la ubicación del aviso. Más que eso no es GPS sino la estimación por red del navegador
-   * (computador o GPS apagado), que puede caer a kilómetros del inmueble.
+   * Margen (metros) desde el cual la ubicación no viene del GPS sino de la estimación por red del navegador (computador
+   * o GPS apagado). Se acepta igual, pero se avisa para revisarla en el mapa.
    */
   public const MAX_GPS_METERS = 100;
 
@@ -209,7 +209,6 @@ final class CommercialSignService
       }
       $data[$field] = (float) $value;
     }
-    if ($data['mapa_precision'] > self::MAX_GPS_METERS) throw new \InvalidArgumentException('La ubicación tiene una precisión de ' . round($data['mapa_precision']) . ' metros y debe ser de ' . self::MAX_GPS_METERS . ' o menos. Captúrala de nuevo desde el celular, con el GPS activo, frente al inmueble.');
     $data['unpublish'] = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'No' && in_array($data['razon'], ['Arrendado','Vendido','No quiere promocion'], true);
     return $data;
   }
