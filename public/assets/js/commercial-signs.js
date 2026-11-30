@@ -148,9 +148,38 @@
     clearLocation(root);
     button.disabled = true;
     status(node, "Buscando tu ubicación actual…");
-    navigator.geolocation.getCurrentPosition(function (position) {
+    // El primer dato suele ser la estimación por red (a kilómetros); se escucha el GPS hasta 20 s y se toma la lectura
+    // más precisa. Si no baja del máximo, no se guarda: sin GPS (computador) la ubicación cae lejos del inmueble.
+    var maxMeters = Number(button.dataset.maxMeters) || 100, best = null, done = false, watch = null, timer = null;
+    function finish() {
+      if (done) return;
+      done = true;
+      if (watch !== null) navigator.geolocation.clearWatch(watch);
+      clearTimeout(timer);
       button.disabled = false;
       if (key(form) !== currentKey || form._lookupKey !== currentKey) return;
+      if (!best) { status(node, "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true); return; }
+      if (best.coords.accuracy > maxMeters) {
+        status(node, "La ubicación salió con " + Math.round(best.coords.accuracy) + " metros de margen y debe ser de " + maxMeters + " o menos. Este equipo no está usando GPS: captúrala desde el celular, con el GPS activo, frente al inmueble.", true);
+        return;
+      }
+      save(best);
+    }
+    watch = navigator.geolocation.watchPosition(function (position) {
+      if (!best || position.coords.accuracy < best.coords.accuracy) best = position;
+      if (best.coords.accuracy <= 25) { finish(); return; }
+      status(node, "Afinando la ubicación… margen actual: " + Math.round(best.coords.accuracy) + " metros.");
+    }, function (error) {
+      if (best && error.code !== 1) return;
+      done = true;
+      if (watch !== null) navigator.geolocation.clearWatch(watch);
+      clearTimeout(timer);
+      button.disabled = false;
+      if (key(form) !== currentKey) return;
+      status(node, error.code === 1 ? "Permite el acceso a la ubicación en tu navegador y vuelve a capturarla." : "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true);
+    }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    timer = setTimeout(finish, 20000);
+    function save(position) {
       field(form, "mapa_latitud").value = position.coords.latitude;
       field(form, "mapa_longitud").value = position.coords.longitude;
       field(form, "mapa_precision").value = position.coords.accuracy;
@@ -160,11 +189,7 @@
       var map = root.querySelector("[data-sign-map]");
       map.href = "https://www.google.com/maps?q=" + position.coords.latitude + "," + position.coords.longitude;
       map.hidden = false;
-    }, function (error) {
-      button.disabled = false;
-      if (key(form) !== currentKey) return;
-      status(node, error.code === 1 ? "Permite el acceso a la ubicación en tu navegador y vuelve a capturarla." : "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true);
-    }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    }
   }
   // Las fotos del celular pesan varios MB: se reducen a 1920 px en JPG antes de revisarlas y subirlas. Las que el
   // navegador no puede abrir (HEIC en algunos equipos) o ya son livianas se dejan como vienen.
