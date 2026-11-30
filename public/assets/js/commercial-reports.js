@@ -133,10 +133,24 @@
   // Evidencia del aviso en una ventana del panel (antes abría la página vieja mi-cuenta/aviso en otra pestaña).
   function openSignEvidence(id) {
     post("commercial_sign_reports_evidence", { id: id }).then(function (data) {
-      var sign = data.aviso;
+      showSign("Aviso del reporte #" + data.reporte.id, data.aviso, "Este reporte no tiene el aviso guardado (reportes anteriores al panel).");
+    }).catch(function (error) { notify("error", error.message); });
+  }
+
+  // La misma ventana desde la tarea: el botón «Ver aviso nuevo» y cada entrada del historial que dejó un aviso.
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-commercial-sign-view]");
+    if (!target) return;
+    event.preventDefault();
+    post("commercial_task_sign_view", { ticket_pk: target.getAttribute("data-ticket-pk") || 0, id: target.getAttribute("data-commercial-sign-view") || 0 }).then(function (data) {
+      showSign("Aviso " + (data.aviso.tipo || "").toLowerCase() + " #" + data.aviso.id, data.aviso, "");
+    }).catch(function (error) { notify("error", error.message); });
+  });
+
+  function showSign(title, sign, emptyText) {
       var rows = sign ? [["Aviso", "#" + sign.id + " · " + sign.tipo], ["Fecha", date(sign.fecha)], ["Funcionario", sign.creador], ["Inmueble", sign.id_inmueble], ["Barrio", sign.barrio], ["Ruta", sign.ruta], ["Punto de referencia", sign.punto_referencia], ["Tipo y categoría", [sign.tipo_inmueble, sign.categoria].filter(Boolean).join(" · ")], ["¿Pegó aviso?", sign.pego_aviso + (sign.razon ? " · " + sign.razon : "")]] : [];
       window.Swal.fire({
-        title: "Aviso del reporte #" + data.reporte.id,
+        title: title,
         width: 860,
         showConfirmButton: false,
         showCloseButton: true,
@@ -146,8 +160,9 @@
         }).join("") + "</dl>" +
           (sign.fotos.length ? '<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">' + sign.fotos.map(function (url, index) {
             return '<button type="button" class="block rounded-xl overflow-hidden border border-surface-container bg-surface-container-low cursor-zoom-in" data-sign-photo="' + esc(url) + '"><img class="w-full h-40 object-cover" src="' + esc(url) + '" alt="Evidencia ' + (index + 1) + '" loading="lazy"></button>';
-          }).join("") + "</div>" : '<p class="text-sm text-secondary">El aviso no tiene fotos guardadas.</p>') + "</div>"
-          : '<p class="text-sm text-secondary text-left">Este reporte no tiene el aviso guardado (reportes anteriores al panel).</p>',
+          }).join("") + "</div>" : '<p class="text-sm text-secondary">El aviso no tiene fotos guardadas.</p>') +
+          (sign.mapa ? '<a class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline" href="' + esc(sign.mapa) + '" target="_blank" rel="noopener noreferrer">' + icon("location_on", 16) + "Ver ubicación en Google Maps</a>" : "") + "</div>"
+          : '<p class="text-sm text-secondary text-left">' + esc(emptyText) + "</p>",
         didOpen: function (popup) {
           popup.addEventListener("click", function (event) {
             var photo = event.target.closest("[data-sign-photo]");
@@ -158,7 +173,6 @@
           });
         },
       });
-    }).catch(function (error) { notify("error", error.message); });
   }
 
   function confirmAction(title, text, confirmLabel) {

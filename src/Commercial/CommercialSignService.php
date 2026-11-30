@@ -123,6 +123,33 @@ final class CommercialSignService
     return ['id_ticket'=>$ticketId,'id_inmueble'=>ctype_digit($code) ? $code : ''];
   }
 
+  /**
+   * Aviso registrado en la tarea, para «Ver aviso» en la tarea y su historial. Sin $signId, el último aviso nuevo (una
+   * tarea lleva un solo aviso nuevo). Solo devuelve avisos de esa tarea (por su _ID o su número). Incluye la ubicación
+   * capturada al guardarlo (misma fecha de creación e inmueble).
+   * @param array<string,mixed> $ticket
+   * @return array<string,mixed>|null
+   */
+  public function taskSign(array $ticket, int $signId = 0): ?array
+  {
+    $keys = array_values(array_unique(array_filter([trim((string) ($ticket['_ID'] ?? '')), trim((string) ($ticket['id_ticket'] ?? ''))], static fn(string $key): bool => $key !== '')));
+    if ($keys === []) return null;
+    $in = implode(',', array_fill(0, count($keys), '?'));
+    $sql = 'SELECT * FROM `' . $this->db->table('jet_cct_retoques') . '` WHERE CAST(id_ticket AS CHAR) IN (' . $in . ')';
+    $sign = $signId > 0
+      ? $this->db->getRow($sql . ' AND _ID = ? LIMIT 1', [...$keys, $signId])
+      : $this->db->getRow($sql . " AND tipo_aviso = 'Nuevo' ORDER BY _ID DESC LIMIT 1", $keys);
+    if (!$sign) return null;
+    $item = \SCM\Commercial\Reports\CommercialSignReportsService::signItem($sign);
+    $item['mapa'] = '';
+    try {
+      $map = $this->db->getVar('SELECT google_maps_url FROM `' . $this->db->table('skc_ubicacion_inmuebles_mapa') . '` WHERE codigo_inmueble = ? AND cct_created = ? ORDER BY id DESC LIMIT 1', [(string) ($sign['id_inmueble'] ?? ''), (string) ($sign['cct_created'] ?? '')]);
+      if (is_string($map) && str_starts_with($map, 'https://')) $item['mapa'] = $map;
+    } catch (\Throwable) {
+    }
+    return $item;
+  }
+
   private function ticket(int $id): array
   {
     if ($id < 1) throw new \InvalidArgumentException('Escribe el número de la tarea asignada.');
@@ -253,6 +280,11 @@ final class CommercialSignService
       $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo = ?' . ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : ''), [$data['id_inmueble']]);
       if (!$property) throw new \InvalidArgumentException('El inmueble ya no está disponible.');
       $data = $this->validate($input);
+      // Una tarea lleva un solo aviso nuevo (los retoques sí se repiten).
+      if ($data['tipo_aviso'] === 'Nuevo') {
+        $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE _ID = ? LIMIT 1', [$data['id_ticket']]);
+        if (is_array($task) && $this->taskSign($task) !== null) throw new \InvalidArgumentException('Esta tarea ya tiene su aviso nuevo registrado. Ábrelo con «Ver aviso nuevo» en la tarea.');
+      }
       $employee = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE _ID = ?', [Auth::userId()]);
       if (!$employee || trim((string) $employee['id_empleado']) === '') throw new \RuntimeException('No se pudo identificar al funcionario.');
       $author = (string) $employee['id_empleado'];

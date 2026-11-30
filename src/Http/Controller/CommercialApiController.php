@@ -359,6 +359,12 @@ final class CommercialApiController
     $detail['studies_approved'] = count(array_filter($progress['studies'], static fn(array $study): bool => self::approvedStudy($study)));
     $detail['mandates_count'] = count($progress['mandates']);
     $detail['closing_mandate'] = $progress['closing'];
+    // Una tarea lleva un solo aviso nuevo: si ya lo tiene, el botón «Aviso nuevo» pasa a «Ver aviso».
+    try {
+      $detail['new_sign'] = (int) ((new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($detail['ticket'])['id'] ?? 0);
+    } catch (\Throwable $exception) {
+      error_log('[tareas:aviso-nuevo] ' . $exception->getMessage());
+    }
     // Código adelantado en borrador vinculado (también los de WordPress, que no tienen fila CCT): "Completar inmueble #código".
     try {
       $detail['draft_code'] = (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config))->linkedDraftCode($detail['ticket']);
@@ -1129,6 +1135,19 @@ final class CommercialApiController
     } catch (\RuntimeException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
+  }
+
+  /** «Ver aviso» desde la tarea: quien ve la tarea ve los avisos registrados en ella (solo los de esa tarea). */
+  public function taskSignView(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $taskId = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($taskId);
+    $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$taskId]);
+    $sign = is_array($task) ? (new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($task, (int) ($input['id'] ?? 0)) : null;
+    if ($sign === null) JsonResponse::error('No se encontró el aviso de esta tarea.', 404);
+    JsonResponse::success(['aviso' => $sign]);
   }
 
   public function taskSignForm(array $input): never

@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,edit_options?:array<string,array<int,string>>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,string>>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -213,7 +213,11 @@ final class CommercialTicketModalView
               ? ((int) $detail['draft_code'] > 0 ? (string) (int) $detail['draft_code'] : '')
               : ($propertyCode !== '' && \SCM\Commercial\CommercialPropertyEntryService::isDraftState((string) ($property['estado'] ?? '')) ? $propertyCode : '');
           ?>
-          <?php if ($policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso') && CommercialTaskTools::allowsTask(CommercialTaskTools::SIGN, $ticket)): ?>
+          <?php /* Una tarea lleva un solo aviso nuevo: ya registrado, el botón lo muestra en vez de abrir otro formulario. */ ?>
+          <?php $newSign = (int) ($detail['new_sign'] ?? 0); ?>
+          <?php if ($newSign > 0): ?>
+            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-sign-view="<?php echo esc_attr((string) $newSign); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">photo_library</span><span>Ver aviso nuevo</span></button>
+          <?php elseif ($policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso') && CommercialTaskTools::allowsTask(CommercialTaskTools::SIGN, $ticket)): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="sign" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_photo_alternate</span><span>Aviso nuevo</span></button>
           <?php endif; ?>
           <?php if ($canEnterProperty && $draftCode !== ''): ?>
@@ -594,6 +598,10 @@ final class CommercialTicketModalView
                   </form>
                 <?php endif; ?>
                 <?php echo self::timelineAttachments($item); ?>
+                <?php $signId = (int) ($item['aviso_id'] ?? 0); ?>
+                <?php if ($signId > 0): ?>
+                  <div class="pt-2 pl-8"><button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-colors cursor-pointer" data-commercial-sign-view="<?php echo esc_attr((string) $signId); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[15px]">photo_library</span>Ver aviso</button></div>
+                <?php endif; ?>
                 <div class="mt-2.5 pt-2 border-t border-surface-container flex items-center justify-between text-[11px] text-secondary/70 pl-8">
                   <span><?php echo esc_html(self::actorMeta($actorId, $actorEmail)); ?></span>
                   <span class="text-amber-700 font-medium">Estado: <?php echo esc_html($status); ?></span>

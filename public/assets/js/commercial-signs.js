@@ -289,23 +289,34 @@
     form._saving = true;
     controls.forEach(function (control) { control.disabled = true; });
     submit.textContent = "Guardando…";
+    var backToTask = false;
     try {
       var result = await request("commercial_sign_save", data);
       root._saved = true;
       if (root.dataset.signTask) root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: root.dataset.signTask } }));
-      form.hidden = true;
-      var node = root.querySelector("[data-sign-result]");
-      node.replaceChildren();
-      var text = document.createElement("p"); text.textContent = result.message;
-      node.append(text);
-      var again = document.createElement("button"); again.type = "button"; again.className = "csg-secondary"; again.dataset.signAgain = ""; again.textContent = "Registrar otro aviso";
-      node.append(again); node.hidden = false; again.focus();
-      releasePreviews(root);
+      // Desde la tarea, el aviso es uno solo: se avisa y se vuelve a la tarea, donde el botón pasa a «Ver aviso nuevo».
+      if (root.dataset.signTask && field(form, "tipo_aviso").value === "Nuevo") {
+        backToTask = true;
+        var core = window.SCMAdminCore || {};
+        if (typeof core.scmNotify === "function") core.scmNotify("success", result.message);
+        releasePreviews(root);
+      } else {
+        form.hidden = true;
+        var node = root.querySelector("[data-sign-result]");
+        node.replaceChildren();
+        var text = document.createElement("p"); text.textContent = result.message;
+        node.append(text);
+        var again = document.createElement("button"); again.type = "button"; again.className = "csg-secondary"; again.dataset.signAgain = ""; again.textContent = "Registrar otro aviso";
+        node.append(again); node.hidden = false; again.focus();
+        releasePreviews(root);
+      }
     } catch (error) { showError(root, error.message); }
     finally {
       controls.forEach(function (control, index) { control.disabled = disabled[index]; });
       submit.textContent = label; form._saving = false;
     }
+    var back = backToTask && root.querySelector("[data-commercial-return-case]");
+    if (back) back.click();
   });
   window.initCommercialTaskSign = function (root) {
     if (!root) return;

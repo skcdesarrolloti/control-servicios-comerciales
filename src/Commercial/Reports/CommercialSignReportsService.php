@@ -145,14 +145,23 @@ final class CommercialSignReportsService
     if (!$row) return null;
     $report = self::item($row);
     $sign = $report['id_aviso'] !== '' && ctype_digit($report['id_aviso']) ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_retoques') . '` WHERE _ID = ? LIMIT 1', [(int) $report['id_aviso']]) : null;
-    if (!$sign) return ['reporte' => $report, 'aviso' => null];
+    return ['reporte' => $report, 'aviso' => $sign ? self::signItem($sign) : null];
+  }
+
+  /**
+   * Datos del aviso (jet_cct_retoques) para su ventana «Ver aviso»: Reportes de avisos y la tarea usan la misma.
+   * @param array<string,mixed> $sign
+   * @return array<string,mixed>
+   */
+  public static function signItem(array $sign): array
+  {
     $photos = array_values(array_filter(array_map('trim', explode(',', (string) ($sign['fotos'] ?? ''))), static fn(string $url): bool => filter_var($url, FILTER_VALIDATE_URL) !== false && in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)));
     $text = static fn(string $key): string => trim((string) ($sign[$key] ?? ''));
-    return ['reporte' => $report, 'aviso' => [
+    return [
       'id' => (int) $sign['_ID'], 'tipo' => $text('tipo_aviso'), 'fecha' => (int) ($sign['fecha'] ?? 0), 'creador' => $text('creador'),
       'id_inmueble' => $text('id_inmueble'), 'barrio' => $text('barrio'), 'ruta' => $text('ruta'), 'punto_referencia' => $text('punto_referencia'),
       'tipo_inmueble' => $text('tipo_inmueble'), 'categoria' => $text('categoria'), 'pego_aviso' => $text('pego_aviso'), 'razon' => $text('razon'), 'fotos' => $photos,
-    ]];
+    ];
   }
 
   /**

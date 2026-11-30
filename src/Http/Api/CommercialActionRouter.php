@@ -313,6 +313,7 @@ final class CommercialActionRouter
       'commercial_sign_lookup' => 'signLookup',
       'commercial_sign_save' => 'signSave',
       'commercial_task_sign_form' => 'taskSignForm',
+      'commercial_task_sign_view' => 'taskSignView',
       'commercial_tools_preapproval_lookup' => 'preapprovalLookup',
       'commercial_tools_preapproval_pdf' => 'preapprovalPdf',
       'commercial_tools_market_options' => 'marketOptions',

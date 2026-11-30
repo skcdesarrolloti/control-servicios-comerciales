@@ -133,7 +133,7 @@ final class CommercialSignServiceTest extends TestCase
     // Con alguien marcado en Notificaciones internas: solo los marcados (y quien lo registró).
     (new \SCM\Commercial\CommercialInternalNotifications($this->db, $settings))->save([CommercialSignService::INTERNAL_EVENT => ['555']]);
     $this->db->pdo()->exec('DELETE FROM skc_notification_queue');
-    $service->save($this->input(['request_id'=>str_repeat('b', 32)]), static fn(): array => ['https://example.test/evidence.jpg']);
+    $service->save($this->input(['request_id'=>str_repeat('b', 32),'tipo_aviso'=>'Retoque']), static fn(): array => ['https://example.test/evidence.jpg']);
     self::assertEqualsCanonicalizing(array_merge(['coordinacion@example.test'], $own), $destinations());
     self::assertNotContains('admin@example.test', $destinations());
     self::assertContains('coordinacion@example.test', $destinations());
@@ -216,9 +216,28 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame(['Inmobiliaria de prueba','Nueva Raíz'], unserialize((string) $this->db->getVar('SELECT competencia FROM wp_jet_cct_retoques')));
     self::assertSame(['Inmobiliaria de prueba','Nueva Raíz'], array_column($this->db->getResults('SELECT inmobiliaria FROM wp_jet_cct_inmobiliarias ORDER BY _ID'), 'inmobiliaria'));
     self::assertSame('101', $this->db->getVar("SELECT cct_author_id FROM wp_jet_cct_inmobiliarias WHERE inmobiliaria = 'Nueva Raíz'"));
-    $this->save(['request_id'=>str_repeat('b', 32),'promocionado_por'=>['Inmmobiliaria'],'competencia'=>['NUEVA RAIZ']]);
+    $this->save(['request_id'=>str_repeat('b', 32),'tipo_aviso'=>'Retoque','promocionado_por'=>['Inmmobiliaria'],'competencia'=>['NUEVA RAIZ']]);
     self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'));
     self::assertStringContainsString('data-allow-create', CommercialSignView::render($this->service, $this->policy));
+  }
+
+  public function testTaskHasASingleNewSignThatCanBeViewedFromTheTask(): void
+  {
+    $task = (array) $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = 100');
+    self::assertNull($this->service->taskSign($task));
+    $result = $this->save();
+    $sign = $this->service->taskSign($task);
+    self::assertSame($result['id_aviso'], $sign['id']);
+    self::assertSame('Nuevo', $sign['tipo']);
+    self::assertSame(['https://example.test/evidence.jpg'], $sign['fotos']);
+    self::assertStringStartsWith('https://www.google.com/maps?q=6.2', $sign['mapa']);
+    // Un aviso de otra tarea no se abre desde esta.
+    self::assertNull($this->service->taskSign((array) $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = 200'), (int) $result['id_aviso']));
+    try { $this->save(['request_id'=>str_repeat('c', 32)]); self::fail('Se aceptó un segundo aviso nuevo en la tarea.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('ya tiene su aviso nuevo', $exception->getMessage()); }
+    $this->save(['request_id'=>str_repeat('d', 32),'tipo_aviso'=>'Retoque']);
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
+    self::assertStringContainsString("'commercial_task_sign_view' => 'taskSignView'", (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Api/CommercialActionRouter.php'));
   }
 
   public function testMissingGpsAndInvalidCoordinatesCannotCreateRecords(): void
