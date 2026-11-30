@@ -233,9 +233,15 @@
       '<button type="button" data-report-clear class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" title="Limpiar filtros" aria-label="Limpiar filtros">' + icon("restart_alt") + "</button></div></div></form>";
   }
 
-  function actionBar(action, label, iconName) {
+  function actionBar(action, label, iconName, extra) {
     return '<div class="' + CARD + ' p-4 flex flex-wrap items-center justify-between gap-3"><span class="inline-flex items-center gap-2 text-xs text-secondary font-medium">' + icon("checklist", 18) + '<span data-report-selection>Sin selección</span></span>' +
-      '<button type="button" class="' + PRIMARY + '" data-report-action="' + action + '" disabled>' + icon(iconName) + "<span>" + label + "</span></button></div>";
+      '<div class="flex flex-wrap items-center gap-2">' + (extra || "") + (action ? '<button type="button" class="' + PRIMARY + '" data-report-action="' + action + '" disabled>' + icon(iconName) + "<span>" + label + "</span></button>" : "") + "</div></div>";
+  }
+
+  // Eliminar va aparte del botón principal y en rojo: es una acción destructiva.
+  var DANGER = "inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-error-container text-on-error-container hover:bg-error hover:text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
+  function deleteButton() {
+    return '<button type="button" class="' + DANGER + '" data-report-action="sign-delete" disabled>' + icon("delete") + "<span>Eliminar</span></button>";
   }
 
   function statusBadge(paid) {
@@ -279,12 +285,12 @@
     }
 
     function refreshSelection() {
-      var button = root.querySelector("[data-report-action]");
+      var buttons = root.querySelectorAll("[data-report-action]");
       var label = root.querySelector("[data-report-selection]");
-      if (!button || !label) return;
+      if (!buttons.length || !label) return;
       var boxes = checked("[data-report-check], [data-account-check]");
       var total = boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0);
-      button.disabled = !boxes.length;
+      buttons.forEach(function (button) { button.disabled = !boxes.length; });
       label.textContent = boxes.length ? boxes.length + " seleccionado(s)" + (total ? " · " + money(total) : "") : "Sin selección";
     }
 
@@ -339,10 +345,12 @@
     // Reportes de avisos del equipo: los exportados se marcan pagados con el nombre de quien autoriza.
     function renderTeamSigns(data) {
       var canPay = state === "no_pagados" && data.can_pay;
+      var canDelete = state !== "pagados" && data.can_delete;
+      var select = canPay || canDelete;
       content.innerHTML = statesHtml(["sin_exportar", "no_pagados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "funcionario", label: "Funcionario", options: data.employees }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
-        (canPay && data.items.length ? actionBar("sign-pay", "Exportar y marcar pagados", "paid") : "") +
-        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: canPay, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
+        (select && data.items.length ? actionBar(canPay ? "sign-pay" : "", "Exportar y marcar pagados", "paid", canDelete ? deleteButton() : "") : "") +
+        tableHtml((select ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: select, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
         pagerHtml(data);
       setCount(data.summary.count, "reportes");
       restoreFilters();
@@ -388,6 +396,21 @@
     function runSignAction(type, boxes, total) {
       var ids = JSON.stringify(boxes.map(function (box) { return box.value; }));
       var summary = boxes.length + " reporte(s) por " + money(total);
+      if (type === "sign-delete") {
+        window.Swal.fire({
+          title: "Eliminar reportes de avisos", text: "Se eliminarán " + summary + ". No se puede deshacer; quedará constancia en el historial de cada inmueble.", icon: "warning",
+          input: "text", inputLabel: "Motivo", inputAttributes: { maxlength: "300", autocomplete: "off" },
+          showCancelButton: true, confirmButtonText: "Eliminar", cancelButtonText: "Cancelar", confirmButtonColor: "#ba1a1a",
+          inputValidator: function (value) { return value && value.trim() ? undefined : "Escribe el motivo para eliminar los reportes."; },
+        }).then(function (result) {
+          if (!result.isConfirmed) return null;
+          return post("commercial_sign_reports_delete", { ids: ids, motivo: result.value.trim(), confirm: "1" }).then(function (data) {
+            notify("success", data.message);
+            return load();
+          });
+        }).catch(function (error) { notify("error", error.message); });
+        return;
+      }
       if (type === "sign-export") {
         confirmAction("Exportar reportes de avisos", "Se descargará el Excel de " + summary + " y quedarán exportados (pendientes de pago). Ya no podrás volver a exportarlos.", "Exportar").then(function (ok) {
           if (!ok) return null;
@@ -415,7 +438,7 @@
     function runAction(type) {
       var boxes = checked("[data-report-check], [data-account-check]");
       if (!boxes.length) return;
-      if (type === "sign-export" || type === "sign-pay") {
+      if (type === "sign-export" || type === "sign-pay" || type === "sign-delete") {
         runSignAction(type, boxes, boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0));
         return;
       }

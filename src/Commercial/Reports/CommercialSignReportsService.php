@@ -204,6 +204,45 @@ final class CommercialSignReportsService
   }
 
   /**
+   * Elimina reportes de avisos que no se han pagado (los pagados ya se cobraron). Deja constancia en el historial del
+   * inmueble con el motivo y quién lo eliminó.
+   * @param list<int> $ids
+   * @param array{id_empleado:string,nombre:string} $actor
+   * @return int Reportes eliminados.
+   */
+  public function delete(array $ids, string $reason, array $actor): int
+  {
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+    $reason = trim((string) preg_replace('/\s+/u', ' ', $reason));
+    if ($ids === []) throw new \DomainException('Selecciona al menos un reporte.');
+    if ($reason === '' || mb_strlen($reason) > 300) throw new \DomainException('Escribe el motivo para eliminar los reportes.');
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $lock = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+      $rows = $this->db->getResults('SELECT * FROM ' . $this->table() . ' WHERE _ID IN (' . implode(',', array_fill(0, count($ids), '?')) . ") AND NOT (LOWER(TRIM(COALESCE(fue_pagado, ''))) = 'si')" . $lock, $ids);
+      if (count($rows) !== count($ids)) throw new \DomainException('Algunos reportes ya se pagaron o ya no existen. Recarga la lista.');
+      $now = date('Y-m-d H:i:s');
+      foreach ($rows as $row) {
+        $item = self::item($row);
+        $this->db->delete($this->db->table('jet_cct_reportes_avisos'), ['_ID' => $item['id']]);
+        if ($item['id_inmueble'] === '') continue;
+        $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), [
+          'cct_status' => 'publish', 'cct_author_id' => $actor['id_empleado'], 'cct_created' => $now, 'cct_modified' => $now,
+          'fecha' => time(), 'id_inmueble' => $item['id_inmueble'], 'id_ticket' => $item['id_ticket'], 'id_empleado' => $actor['id_empleado'], 'funcionario' => $actor['nombre'],
+          'tipo_reporte' => 'Reporte de aviso eliminado',
+          'observacion' => 'Se eliminó el reporte de aviso #' . $item['id'] . ' de ' . ($item['funcionario'] !== '' ? $item['funcionario'] : 'funcionario ' . $item['id_empleado']) . ' por $' . number_format($item['valor'], 0, ',', '.') . '. Motivo: ' . $reason,
+        ]);
+      }
+      $pdo->commit();
+      return count($rows);
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      throw $exception;
+    }
+  }
+
+  /**
    * Excel (HTML que abre Excel, como CommercialBillingDocument::excel) de los reportes exportados o pagados.
    * @param list<array<string,mixed>> $items
    */

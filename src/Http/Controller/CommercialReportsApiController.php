@@ -178,7 +178,7 @@ final class CommercialReportsApiController
   {
     $this->require($input, 'reportes_avisos');
     $data = (new CommercialSignReportsService($this->db))->team((string) ($input['state'] ?? ''), self::filters($input, ['funcionario', 'inmueble', 'desde', 'hasta']), (int) ($input['page'] ?? 1));
-    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('avisos_pagar')]);
+    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('avisos_pagar'), 'can_delete' => $this->policy->canAct('avisos_eliminar')]);
   }
 
   /** Marca pagados los reportes exportados elegidos y entrega su Excel con quien autorizó el pago. @param array<string,mixed> $input */
@@ -196,6 +196,21 @@ final class CommercialReportsApiController
     }
     $range = self::range($items);
     $this->download(CommercialSignReportsService::excel($items, 'PAGO DE REPORTES DE AVISOS · ' . $range[0] . ' a ' . $range[1] . ' · Autorizado por ' . $authorized, $authorized), 'application/vnd.ms-excel; charset=UTF-8', 'pago_reportes_avisos_' . $range[0] . '_a_' . $range[1] . '.xls');
+  }
+
+  /** Elimina reportes de avisos no pagados, con motivo y constancia en el historial del inmueble. @param array<string,mixed> $input */
+  public function signsDelete(array $input): never
+  {
+    $this->require($input, 'reportes_avisos', 'avisos_eliminar');
+    if (($input['confirm'] ?? '') !== '1') {
+      JsonResponse::error('Confirma que quieres eliminar los reportes.', 422);
+    }
+    $me = $this->me();
+    $name = $me !== '' ? trim((string) $this->db->getVar('SELECT nombre FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado) = ? LIMIT 1', [$me])) : '';
+    $this->guard(function () use ($input, $me, $name): void {
+      $deleted = (new CommercialSignReportsService($this->db))->delete(CommercialReportsService::parseIds($input['ids'] ?? ''), is_string($input['motivo'] ?? null) ? $input['motivo'] : '', ['id_empleado' => $me, 'nombre' => $name !== '' ? $name : Auth::user()]);
+      JsonResponse::success(['deleted' => $deleted, 'message' => $deleted === 1 ? 'Reporte de aviso eliminado.' : $deleted . ' reportes de avisos eliminados.']);
+    });
   }
 
   /** Evidencia del aviso de un reporte: su dueño desde Mis reportes de avisos o quien ve Reportes de avisos. @param array<string,mixed> $input */

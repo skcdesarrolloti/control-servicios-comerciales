@@ -99,6 +99,24 @@ final class CommercialSignReportsTest extends TestCase
     self::assertNull($this->service->evidence(999));
   }
 
+  public function testDeleteOnlyUnpaidReportsWithReasonAndHistory(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_historial_del_inmueble (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha TEXT, id_inmueble TEXT, id_ticket TEXT, id_empleado TEXT, funcionario TEXT, tipo_reporte TEXT, observacion TEXT)');
+    $actor = ['id_empleado' => '303', 'nombre' => 'Coordinación'];
+    try { $this->service->delete([1], ' ', $actor); self::fail('Se eliminó sin motivo.'); } catch (\DomainException $exception) {}
+    try { $this->service->delete([1, 4], 'Duplicado', $actor); self::fail('Se eliminó un reporte pagado.'); } catch (\DomainException $exception) {}
+    self::assertSame(6, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_reportes_avisos'), 'Sin cambios parciales.');
+    self::assertSame(2, $this->service->delete([1, 5], 'Retoque duplicado', $actor));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_reportes_avisos WHERE _ID IN (1, 5)'));
+    $history = $this->db->getRow("SELECT * FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = '500'");
+    self::assertSame('Reporte de aviso eliminado', $history['tipo_reporte']);
+    self::assertStringContainsString('#1 de Consultora Uno por $15.000. Motivo: Retoque duplicado', $history['observacion']);
+    self::assertSame('303', $history['id_empleado']);
+    self::assertArrayHasKey('avisos_eliminar', CommercialAccessPolicy::ACTIONS);
+    self::assertContains('avisos_eliminar', CommercialAccessPolicy::OPT_IN_ACTIONS);
+    self::assertSame('signsDelete', CommercialActionRouter::REPORT_ACTIONS['commercial_sign_reports_delete']);
+  }
+
   public function testSubviewsActionAndEndpointsAreRegistered(): void
   {
     self::assertSame('Mis reportes de avisos', CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']['mis_reportes_avisos']);
