@@ -12,8 +12,8 @@ use SCM\Support\StoredFileService;
  * Video del inmueble: el navegador lo arma (commercial-property-video.js). Aquí vive lo que Promoción cambia cada mes
  * en Configuración › Promoción › Videos de inmuebles: el diseño de la portada (marco PNG, colores, aclarado y altura
  * del texto) y las imágenes de cierre (una general y, si se quiere, una por tipo de inmueble). También entrega la
- * música de public/assets/audio/musica/<estilo>/ y el contacto de la tarjeta de cierre (la línea comercial de la
- * sucursal). Las imágenes se guardan sin reducir en el almacenamiento del panel (file.php con enlace firmado) y la
+ * música de public/assets/audio/musica/<estilo>/ y el contacto de la tarjeta de cierre (el celular del funcionario
+ * con el cargo comercial, id_cargo = 1). Las imágenes se guardan sin reducir en el almacenamiento del panel (file.php con enlace firmado) y la
  * configuración en Settings, porque es propia del panel.
  */
 final class CommercialPropertyVideoService
@@ -94,17 +94,21 @@ final class CommercialPropertyVideoService
     return $stored[0]['url'];
   }
 
+  /** Cargo cuyo celular es la línea comercial: ahí llegan todos los clientes. */
+  public const COMMERCIAL_CARGO = '1';
+
   /**
-   * Tarjeta de cierre: el nombre de quien crea el video y la línea comercial de su sucursal, que es donde llegan todos
-   * los clientes. Sin línea comercial, su celular.
+   * Tarjeta de cierre: el nombre de quien crea el video y el celular del funcionario activo con el cargo comercial
+   * (id_cargo = 1; si hay varios, el de su misma sucursal). Sin ese funcionario, el celular de quien crea el video.
    * @return array{name:string,phone:string,email:string}
    */
   public function contact(string $employeeId): array
   {
-    $row = trim($employeeId) === '' ? null : $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado) = ? LIMIT 1', [trim($employeeId)]);
-    $branch = trim((string) ($row['id_sucursal'] ?? '')) === '' ? null : $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_sucursales') . '` WHERE _ID = ? LIMIT 1', [trim((string) $row['id_sucursal'])]);
-    $phone = trim((string) ($branch['celular_comercial'] ?? '')) ?: trim((string) ($row['celular'] ?? ''));
-    $email = trim((string) ($branch['correo_comercial'] ?? '')) ?: trim((string) ($row['correo'] ?? ''));
+    $table = '`' . $this->db->table('jet_cct_funcionarios') . '`';
+    $row = trim($employeeId) === '' ? null : $this->db->getRow('SELECT * FROM ' . $table . ' WHERE TRIM(id_empleado) = ? LIMIT 1', [trim($employeeId)]);
+    $commercial = $this->db->getRow('SELECT celular, correo FROM ' . $table . " WHERE TRIM(id_cargo) = ? AND activo = 'Si' AND TRIM(COALESCE(celular, '')) <> '' ORDER BY CASE WHEN TRIM(COALESCE(id_sucursal, '')) = ? THEN 0 ELSE 1 END, _ID LIMIT 1", [self::COMMERCIAL_CARGO, trim((string) ($row['id_sucursal'] ?? ''))]);
+    $phone = trim((string) ($commercial['celular'] ?? '')) ?: trim((string) ($row['celular'] ?? ''));
+    $email = trim((string) ($commercial['correo'] ?? '')) ?: trim((string) ($row['correo'] ?? ''));
     return ['name' => trim((string) ($row['nombre'] ?? '')), 'phone' => $phone, 'email' => $email];
   }
 

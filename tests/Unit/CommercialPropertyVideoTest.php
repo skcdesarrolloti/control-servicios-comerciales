@@ -72,17 +72,19 @@ final class CommercialPropertyVideoTest extends TestCase
     self::assertSame(['codigo'=>500,'tipo_id'=>'106','tipo'=>'Casa','negocio'=>'Venta','barrio'=>'Manga','ciudad'=>'Cartagena'], $property);
   }
 
-  public function testContactUsesTheBranchCommercialLine(): void
+  public function testContactUsesTheCommercialCargoPhone(): void
   {
     $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
-    foreach (['id_empleado','nombre','celular','correo','id_sucursal'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
-    $this->db->insert('wp_jet_cct_sucursales', ['_ID'=>77,'correo_comercial'=>'comercial@example.test','celular_comercial'=>'3006838984']);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7771','nombre'=>'María Pérez','celular'=>'3001234567','correo'=>'maria@example.test','id_sucursal'=>'77']);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7772','nombre'=>'Sin sucursal','celular'=>'3009999999','correo'=>'otro@example.test']);
-    // A la tarjeta va la línea comercial de la sucursal, donde llegan todos los clientes; sin ella, el celular propio.
+    foreach (['id_empleado','nombre','celular','correo','id_sucursal','id_cargo','activo'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7771','nombre'=>'María Pérez','celular'=>'3001234567','correo'=>'maria@example.test','id_sucursal'=>'2','id_cargo'=>'9','activo'=>'Si']);
+    // Sin funcionario comercial activo: el celular de quien crea el video.
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7700','nombre'=>'Comercial retirado','celular'=>'3000000000','id_cargo'=>'1','activo'=>'No']);
+    self::assertSame(['name'=>'María Pérez','phone'=>'3001234567','email'=>'maria@example.test'], $this->video->contact('7771'));
+    // Con cargo comercial (id_cargo = 1): su celular; si hay varios, el de la misma sucursal.
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7701','nombre'=>'Comercial otra sede','celular'=>'3011111111','correo'=>'otra@example.test','id_sucursal'=>'1','id_cargo'=>'1','activo'=>'Si']);
+    self::assertSame('3011111111', $this->video->contact('7771')['phone']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'7702','nombre'=>'Comercial','celular'=>'3006838984','correo'=>'comercial@example.test','id_sucursal'=>'2','id_cargo'=>'1','activo'=>'Si']);
     self::assertSame(['name'=>'María Pérez','phone'=>'3006838984','email'=>'comercial@example.test'], $this->video->contact('7771'));
-    self::assertSame(['name'=>'Sin sucursal','phone'=>'3009999999','email'=>'otro@example.test'], $this->video->contact('7772'));
-    self::assertSame(['name'=>'','phone'=>'','email'=>''], $this->video->contact(''));
   }
 
   public function testCoverDesignHasDefaultsAndValidatesChanges(): void
