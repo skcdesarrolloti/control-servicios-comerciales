@@ -117,10 +117,6 @@ final class CommercialReportsServiceTest extends TestCase
     self::assertSame('2026-11-14', $this->service->deadlineFor('2026-11-14'), 'El mismo sábado todavía está a tiempo.');
     self::assertSame('2026-11-21', $this->service->deadlineFor('2026-11-15'), 'Domingo: cuenta para la semana siguiente.');
     self::assertSame('2026-11-13', (new CommercialReportsService($this->db, 5))->deadlineFor('2026-11-09'), 'El día se puede configurar.');
-    // Plazo de un reporte: lo hecho el sábado cuenta para la semana siguiente.
-    self::assertSame('2026-11-14', $this->service->reportDeadline('2026-11-09'), 'Lunes: el sábado de esa semana.');
-    self::assertSame('2026-12-05', $this->service->reportDeadline('2026-11-28'), 'Sábado: el sábado siguiente.');
-    self::assertSame('2026-12-05', $this->service->reportDeadline('2026-11-29'), 'Domingo: el sábado siguiente.');
   }
 
   public function testLateReportsCanStillBeBilledButTheAccountIsMarked(): void

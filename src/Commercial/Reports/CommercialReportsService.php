@@ -43,21 +43,9 @@ final class CommercialReportsService
     return $date->modify('+' . $gap . ' days')->format('Y-m-d');
   }
 
-  /**
-   * Último día para cobrar un reporte hecho ese día: el primer día límite después de él. Lo hecho el mismo día límite
-   * (sábado) ya no alcanza a cobrarse esa semana y cuenta para la siguiente: solo queda fuera de plazo si pasa ese otro
-   * sábado. (deadlineFor es el aviso "envía tu cuenta a más tardar…": ese día todavía se puede enviar.)
-   */
-  public function reportDeadline(string $day): string
-  {
-    $date = new \DateTimeImmutable($day);
-    $gap = ($this->deadlineWeekday - (int) $date->format('w') + 7) % 7;
-    return $date->modify('+' . ($gap === 0 ? 7 : $gap) . ' days')->format('Y-m-d');
-  }
-
   private function isLate(string $day, string $on): bool
   {
-    return $day !== '' && $on > $this->reportDeadline($day);
+    return $day !== '' && $on > $this->deadlineFor($day);
   }
 
   /** @param array<string,mixed> $item @return array<string,mixed> */
