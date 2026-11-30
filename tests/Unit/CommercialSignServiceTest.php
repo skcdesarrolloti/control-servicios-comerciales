@@ -117,6 +117,28 @@ final class CommercialSignServiceTest extends TestCase
     self::assertStringNotContainsString('mi-cuenta/aviso', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_reportes_avisos'), 'Sin enlace a la página vieja.');
   }
 
+  public function testCopiesGoToTheMarkedInternalRecipients(): void
+  {
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    $service = new CommercialSignService($this->db, $this->policy, ['base_url'=>'https://example.test', 'sign_notification_emails'=>'admin@example.test'], $settings);
+    $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
+    foreach (['nombre', 'correo', 'activo'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'555', 'nombre'=>'Coordinación', 'correo'=>'coordinacion@example.test', 'activo'=>'Si']);
+    $destinations = function () { return $this->db->getCol('SELECT destination FROM skc_notification_queue ORDER BY destination'); };
+    // Sin nadie marcado: los correos de siempre y quien registró el aviso.
+    $service->save($this->input(), static fn(): array => ['https://example.test/evidence.jpg']);
+    $own = array_values(array_diff($destinations(), ['admin@example.test']));
+    self::assertContains('admin@example.test', $destinations());
+    self::assertCount(1, $own, 'Quien registró el aviso lo recibe siempre.');
+    // Con alguien marcado en Notificaciones internas: solo los marcados (y quien lo registró).
+    (new \SCM\Commercial\CommercialInternalNotifications($this->db, $settings))->save([CommercialSignService::INTERNAL_EVENT => ['555']]);
+    $this->db->pdo()->exec('DELETE FROM skc_notification_queue');
+    $service->save($this->input(['request_id'=>str_repeat('b', 32)]), static fn(): array => ['https://example.test/evidence.jpg']);
+    self::assertEqualsCanonicalizing(array_merge(['coordinacion@example.test'], $own), $destinations());
+    self::assertNotContains('admin@example.test', $destinations());
+    self::assertContains('coordinacion@example.test', $destinations());
+  }
+
   public function testWhoChargesPerSignComesFromConfiguration(): void
   {
     self::assertSame(['2038'], CommercialSignService::perSignEmployees($this->db), 'Sin configuración, el funcionario de siempre.');

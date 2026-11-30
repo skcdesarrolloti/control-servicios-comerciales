@@ -7,6 +7,7 @@ namespace SCM\Commercial;
 use PDO;
 use SCM\Core\Auth;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 use SCM\Support\EmailTemplate;
 
 /** Native counterpart of the two JetFormBuilder forms and their business hooks. */
@@ -20,7 +21,11 @@ final class CommercialSignService
   /** Mientras no se guarde la configuración, el único funcionario que cobraba por aviso. */
   public const PER_SIGN_DEFAULT = ['2038'];
 
-  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = []) {}
+  /** Evento de Configuración › Notificaciones internas para la copia de cada aviso registrado. */
+  public const INTERNAL_EVENT = 'aviso_registrado';
+
+  /** @param Settings|null $settings Configuración del panel (Notificaciones internas); sin ella van los correos de siempre. */
+  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = [], private ?Settings $settings = null) {}
 
   /** @return list<string> id_empleado que cobran por aviso. */
   public static function perSignEmployees(Database $db): array
@@ -324,7 +329,9 @@ final class CommercialSignService
 
   private function enqueueEmails(int $id, array $data, array $employee): void
   {
-    $recipients = explode(',', (string) ($this->config['sign_notification_emails'] ?? 'gcorrearivera@gmail.com,sc.dircomercial@gmail.com,sucasacomercial@gmail.com,sucasacorreos@gmail.com,nabuita1@gmail.com'));
+    // Los marcados en Notificaciones internas (aviso_registrado); mientras no haya nadie marcado, los correos de siempre
+    // (SIGN_NOTIFICATION_EMAILS). Si las copias del evento no van por correo, solo quien registró el aviso.
+    $recipients = $this->internalEmails();
     $recipients[] = (string) ($employee['correo'] ?? '');
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
     // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
@@ -341,6 +348,16 @@ final class CommercialSignService
         'created_by'=>'control-servicios-comerciales','dedupe_key'=>'commercial_sign:' . $id . ':' . $email,
       ]);
     }
+  }
+
+  /** @return list<string> */
+  private function internalEmails(): array
+  {
+    $fallback = array_values(array_filter(array_map('trim', explode(',', (string) ($this->config['sign_notification_emails'] ?? '')))));
+    if (!$this->settings instanceof Settings) return $fallback;
+    $internal = new CommercialInternalNotifications($this->db, $this->settings);
+    if (!$internal->sends(self::INTERNAL_EVENT, 'correo')) return [];
+    return $internal->emails(self::INTERNAL_EVENT) ?: $fallback;
   }
 
   private function result(int $id): array

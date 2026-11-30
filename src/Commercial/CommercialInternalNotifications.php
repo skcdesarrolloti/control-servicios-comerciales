@@ -72,6 +72,7 @@ final class CommercialInternalNotifications
     'inmuebles' => [
       'label' => 'Inmuebles',
       'items' => [
+        'aviso_registrado' => ['label' => 'Aviso en fachada registrado', 'description' => 'Aviso nuevo o retoque con el inmueble, si se pegó el aviso y el motivo. Quien lo registró lo recibe siempre. Mientras no marques a nadie sigue llegando a los correos de siempre.', 'channel' => 'Correo'],
         'inmueble_actualizado' => ['label' => 'Inmueble actualizado', 'description' => 'Qué se actualizó y quién lo hizo. El propietario, el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
         'inmueble_publicado' => ['label' => 'Inmueble publicado', 'description' => 'Inmueble publicado y quién lo publicó. El propietario (con los términos y condiciones en PDF), el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
         'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],

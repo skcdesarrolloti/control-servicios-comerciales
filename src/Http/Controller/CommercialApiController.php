@@ -1086,7 +1086,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      $service = new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config);
+      $service = new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config, $this->settings);
       $service->authorize();
       JsonResponse::success($service->save($input, static fn(): array => StoredFileService::fromRuntime()->storeRequiredImages('fotos', 3)));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
