@@ -487,7 +487,13 @@ final class CommercialMandateFormService
         $post['id_propietario_' . $i] = (string) $found['id'];
       } else {
         $this->db->insert($table, MandateFields::existing($this->db, $table, ['cct_status' => 'publish', 'cct_author_id' => $author, 'cct_created' => $now, 'cct_modified' => $now, 'documento' => $document] + $data));
-        $post['id_propietario_' . $i] = (string) $this->db->lastInsertId();
+        $newId = (string) $this->db->lastInsertId();
+        // id_propietario es el mismo _ID del registro.
+        $idColumn = MandateFields::existing($this->db, $table, ['id_propietario' => $newId]);
+        if ($idColumn !== [] && (int) $newId > 0) {
+          $this->db->update($table, $idColumn, ['_ID' => $newId]);
+        }
+        $post['id_propietario_' . $i] = $newId;
       }
     }
   }

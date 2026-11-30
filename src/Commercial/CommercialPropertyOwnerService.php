@@ -140,7 +140,10 @@ final class CommercialPropertyOwnerService
     $row = ['cct_status'=>'publish', 'cct_author_id'=>(string) $employee['id_empleado'], 'cct_created'=>$now, 'cct_modified'=>$now, 'sucursal'=>(string) ($employee['id_sucursal'] ?? '')] + $data;
     $table = $this->db->table('jet_cct_propietarios');
     $this->db->insert($table, array_intersect_key($row, array_flip($this->columns('jet_cct_propietarios'))));
-    $owner = $this->find((int) $this->db->lastInsertId());
+    $newId = (int) $this->db->lastInsertId();
+    // id_propietario es el mismo _ID del registro, como lo deja el formulario original.
+    if ($newId > 0 && in_array('id_propietario', $this->columns('jet_cct_propietarios'), true)) $this->db->update($table, ['id_propietario'=>(string) $newId], ['_ID'=>$newId]);
+    $owner = $this->find($newId);
     if ($owner === null) throw new \RuntimeException('No se pudo registrar el propietario.');
     $this->welcome($owner, $employee);
     return ['owner'=>$owner, 'created'=>true, 'message'=>'Propietario ' . $owner['nombre'] . ' registrado y seleccionado.'];
