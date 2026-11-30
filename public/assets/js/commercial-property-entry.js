@@ -289,6 +289,8 @@
       if (["modo_ingreso","pais","departamento","ciudad","barrio"].indexOf(name) !== -1) refresh(root);
     });
     refresh(root);
+    // El barrio y el tipo llegan sin evento: se consultan los comunes del barrio (pistas y alrededores).
+    neighborhood(root);
     var chooser = root.querySelector("[data-entry-start-choices]");
     if (chooser) { chooser.hidden = true; root.querySelector("[data-entry-body]").hidden = false; }
     root._dirty = true;
@@ -303,6 +305,8 @@
     root._definition = JSON.parse(root.dataset.propertyDefinition);
     window.initCommercialPropertyMedia(root.querySelector("[data-media-embedded]"));
     refresh(root);
+    // Código adelantado o inmueble que se actualiza: ya trae barrio y tipo, así que los comunes se consultan de una vez.
+    neighborhood(root);
     restore(root);
     var entryForm = root.querySelector("form");
     entryForm.addEventListener("input", function (event) { if (event.target.matches("[data-money]")) formatMoney(event.target); });
