@@ -8,6 +8,7 @@ use SCM\Http\Controller\CampaignApiController;
 use SCM\Http\Controller\CommercialCallsApiController;
 use SCM\Http\Controller\CommercialMandatesApiController;
 use SCM\Http\Controller\CommercialPphApiController;
+use SCM\Http\Controller\CommercialProfileApiController;
 use SCM\Http\Controller\CommercialQuotesApiController;
 use SCM\Http\Controller\CommercialStudiesApiController;
 use SCM\Http\Controller\CommercialApiController;
@@ -129,6 +130,16 @@ final class CommercialActionRouter
     'commercial_pph_fund' => 'fund',
   ];
 
+  /** Menú del usuario (Mi perfil, Mis políticas, Mis funciones, Mis presupuestos): CommercialProfileApiController. */
+  public const PROFILE_ACTIONS = [
+    'commercial_me_profile' => 'profile',
+    'commercial_me_policies' => 'policies',
+    'commercial_me_policy' => 'policy',
+    'commercial_me_policy_confirm' => 'policyConfirm',
+    'commercial_me_functions' => 'functions',
+    'commercial_me_budget' => 'budget',
+  ];
+
   private CommercialApiController $controller;
   /** @var (\Closure():PromotionApiController)|null */
   private ?\Closure $promotion;
@@ -148,6 +159,8 @@ final class CommercialActionRouter
   private ?\Closure $mandates;
   /** @var (\Closure():CommercialPphApiController)|null */
   private ?\Closure $pph;
+  /** @var (\Closure():CommercialProfileApiController)|null */
+  private ?\Closure $profile;
 
   /**
    * @param (\Closure():PromotionApiController)|null $promotion
@@ -159,10 +172,12 @@ final class CommercialActionRouter
    * @param (\Closure():CommercialStudiesApiController)|null $studies
    * @param (\Closure():CommercialMandatesApiController)|null $mandates
    * @param (\Closure():CommercialPphApiController)|null $pph
+   * @param (\Closure():CommercialProfileApiController)|null $profile
    */
-  public function __construct(CommercialApiController $controller, ?\Closure $promotion = null, ?\Closure $strategy = null, ?\Closure $campaigns = null, ?\Closure $reports = null, ?\Closure $calls = null, ?\Closure $quotes = null, ?\Closure $studies = null, ?\Closure $mandates = null, ?\Closure $pph = null)
+  public function __construct(CommercialApiController $controller, ?\Closure $promotion = null, ?\Closure $strategy = null, ?\Closure $campaigns = null, ?\Closure $reports = null, ?\Closure $calls = null, ?\Closure $quotes = null, ?\Closure $studies = null, ?\Closure $mandates = null, ?\Closure $pph = null, ?\Closure $profile = null)
   {
     $this->pph = $pph;
+    $this->profile = $profile;
     $this->controller = $controller;
     $this->promotion = $promotion;
     $this->strategy = $strategy;
@@ -231,6 +246,12 @@ final class CommercialActionRouter
       }
       $target = ($this->pph)();
       $method = self::PPH_ACTIONS[$action];
+    } elseif (isset(self::PROFILE_ACTIONS[$action])) {
+      if ($this->profile === null) {
+        return false;
+      }
+      $target = ($this->profile)();
+      $method = self::PROFILE_ACTIONS[$action];
     } else {
       $target = $this->controller;
       $method = self::controllerMethod($action);

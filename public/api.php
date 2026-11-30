@@ -42,7 +42,8 @@ $router = new \SCM\Http\Api\CommercialActionRouter(
   static fn(): \SCM\Http\Controller\CommercialQuotesApiController => new \SCM\Http\Controller\CommercialQuotesApiController($scmDb, $scmSettings, $scmCsrf, $scmConfig),
   static fn(): \SCM\Http\Controller\CommercialStudiesApiController => new \SCM\Http\Controller\CommercialStudiesApiController($scmDb, $scmSettings, $scmCsrf, $scmConfig),
   static fn(): \SCM\Http\Controller\CommercialMandatesApiController => new \SCM\Http\Controller\CommercialMandatesApiController($scmDb, $scmSettings, $scmCsrf, $scmConfig),
-  static fn(): \SCM\Http\Controller\CommercialPphApiController => new \SCM\Http\Controller\CommercialPphApiController($scmDb, $scmSettings, $scmCsrf, $scmConfig)
+  static fn(): \SCM\Http\Controller\CommercialPphApiController => new \SCM\Http\Controller\CommercialPphApiController($scmDb, $scmSettings, $scmCsrf, $scmConfig),
+  static fn(): \SCM\Http\Controller\CommercialProfileApiController => new \SCM\Http\Controller\CommercialProfileApiController($scmDb, $scmCsrf)
 );
 
 session_write_close();

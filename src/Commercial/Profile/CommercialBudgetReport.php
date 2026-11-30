@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Commercial\Profile;
+
+/**
+ * Menú del usuario › Mis presupuestos: metas y ejecución del funcionario de la sesión, con las mismas cifras del
+ * Reporte funcionario de Reportes (las metas y la ejecución salen de su API; el panel no replica esa lógica).
+ *
+ * Copia de control-servicios-inmobiliarios/src/Modules/Metrics/EmployeeBudgetReport.php (build, groupBudget,
+ * executionRequests, activity, fetchAll): mantener ambas iguales. Lo comercial, tomado del Reporte funcionario
+ * (reportes/frontend/src/config/actividadesFuncionario.js y dashboardUtils.js):
+ * - no se muestran las actividades retiradas (llamadas recibidas en Arriendo y en Venta);
+ * - «Numero de miembros vinculados» se muestra con su nombre actual (al Fondo PPH);
+ * - las llamadas recibidas y las tareas asignadas traen el desglose del mes por medio (ejecucion/mensual con
+ *   incluir_detalle, como ComparativoLlamadasPorMedio y ComparativoTareasPorMedio).
+ */
+final class CommercialBudgetReport
+{
+  private const API_URL = 'https://sucasainmobiliaria.com.co/reportesgerenciales/index.php';
+  private const TIMEOUT_SECONDS = 25;
+  // La API de Reportes atiende mal las ráfagas: su propio frontend limita a dos lecturas.
+  private const CONCURRENCY = 2;
+  private const RETIRED = ['numero de llamadas recibidas en arriendo', 'numero de llamadas recibidas en venta'];
+  private const LEGACY_MEMBERS = 'numero de miembros vinculados';
+  private const MEMBERS = 'Numero de Miembros Vinculados al Fondo PPH';
+
+  /** @param \Closure(array<int,array<string,scalar>>):array<int,?array> $fetch */
+  public function __construct(private \Closure $fetch)
+  {
+  }
+
+  public static function remote(): self
+  {
+    return new self(static fn(array $requests): array => self::fetchAll($requests));
+  }
+
+  /** @return array{year:int,month:int,activities:array<int,array<string,mixed>>} */
+  public function build(string $employeeId, int $year, int $month): array
+  {
+    // Sin id, Reportes devolvería los presupuestos de todos los funcionarios.
+    if (trim($employeeId) === '') {
+      return ['year' => $year, 'month' => $month, 'activities' => []];
+    }
+    $budget = ($this->fetch)([['route' => 'presupuestos/list', 'year' => $year, 'id_empleado' => $employeeId]])[0] ?? null;
+    if (!is_array($budget) || empty($budget['success'])) {
+      throw new \RuntimeException('Reportes no entregó los presupuestos. Intenta de nuevo en unos minutos.');
+    }
+    $groups = self::groupBudget((array) ($budget['presupuestos'] ?? []));
+
+    $requests = [];
+    $owners = [];
+    foreach ($groups as $key => $group) {
+      foreach (self::executionRequests($group, $employeeId, $year, $month) as $request) {
+        $requests[] = $request;
+        $owners[] = $key;
+      }
+    }
+    $responses = $requests ? ($this->fetch)($requests) : [];
+
+    $execution = [];
+    $detail = [];
+    foreach ($owners as $index => $key) {
+      if (!empty($requests[$index]['incluir_detalle'])) {
+        $detail[$key] = $responses[$index] ?? null;
+        continue;
+      }
+      $execution[$key][] = ['request' => $requests[$index], 'response' => $responses[$index] ?? null];
+    }
+
+    $activities = [];
+    foreach ($groups as $key => $group) {
+      $activity = self::activity($group, $execution[$key] ?? [], $month);
+      if (self::byMedium($group)) {
+        $activity['by_medium'] = self::mediumBreakdown($detail[$key] ?? null, $month);
+      }
+      $activities[] = $activity;
+    }
+    return ['year' => $year, 'month' => $month, 'activities' => $activities];
+  }
+
+  private static function fold(string $value): string
+  {
+    $value = mb_strtolower(trim($value), 'UTF-8');
+    return strtr($value, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+  }
+
+  /** Nombre con que se muestra y se consulta el tipo (el antiguo de miembros vinculados pasa al actual). */
+  public static function typeName(string $type): string
+  {
+    return str_starts_with(self::fold($type), self::LEGACY_MEMBERS) ? self::MEMBERS : trim($type);
+  }
+
+  public static function isRetired(string $type): bool
+  {
+    return in_array(self::fold($type), self::RETIRED, true);
+  }
+
+  /** Llamadas recibidas y tareas asignadas: se desglosan por medio. */
+  private static function byMedium(array $group): bool
+  {
+    $type = self::fold($group['type']);
+    return $group['value_type'] !== 'valor' && (str_starts_with($type, 'numero de llamadas recibidas en') || str_starts_with($type, 'tareas asignadas en'));
+  }
+
+  /** @param array<int,array<string,mixed>> $rows @return array<string,array<string,mixed>> */
+  private static function groupBudget(array $rows): array
+  {
+    $groups = [];
+    foreach ($rows as $row) {
+      $type = self::typeName((string) ($row['tipo_presupuesto'] ?? ''));
+      $month = (int) ($row['month'] ?? 0);
+      $value = (float) ($row['value'] ?? 0);
+      if ($type === '' || self::isRetired($type) || $month < 1 || $month > 12 || $value <= 0) {
+        continue;
+      }
+      $valueType = strtolower(trim((string) ($row['tipo_valor'] ?? ''))) === 'valor' ? 'valor' : 'cantidad';
+      $key = $type . '|' . $valueType;
+      $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0)];
+      $groups[$key]['targets'][$month] += $value;
+    }
+    return $groups;
+  }
+
+  /** La oferta en cantidad es un inventario: se lee al cierre de cada mes, no se suma. */
+  private static function isStock(array $group): bool
+  {
+    return self::fold($group['type']) === 'oferta inmobiliaria' && $group['value_type'] !== 'valor';
+  }
+
+  /** @return array<int,array<string,scalar>> */
+  private static function executionRequests(array $group, string $employeeId, int $year, int $month): array
+  {
+    $type = $group['type'];
+    if ($type === 'Desocupaciones del Mes') {
+      $type = $group['value_type'] === 'valor' ? 'Desocupaciones del Mes en Valores' : 'Desocupaciones del Mes en Numeros';
+    }
+    $base = ['year' => $year, 'tipo' => $type, 'tipo_valor' => $group['value_type'], 'id_empleado' => $employeeId];
+    $requests = [];
+    if (!self::isStock($group)) {
+      $requests[] = $base + ['route' => 'ejecucion/funcionario-mensual'];
+    } else {
+      for ($m = 1; $m <= $month; $m++) {
+        $requests[] = $base + ['route' => 'ejecucion/snapshot-mes', 'mes' => $m];
+      }
+    }
+    if (self::byMedium($group)) {
+      $requests[] = $base + ['route' => 'ejecucion/mensual', 'incluir_detalle' => 1];
+    }
+    return $requests;
+  }
+
+  /** Conteo del mes por medio, de mayor a menor. @return list<array{name:string,total:int}>|null null si Reportes no respondió */
+  private static function mediumBreakdown(?array $response, int $month): ?array
+  {
+    if (!is_array($response) || !isset($response['items']) || !is_array($response['items'])) {
+      return null;
+    }
+    $counts = [];
+    foreach ($response['items'] as $item) {
+      if (!is_array($item)) {
+        continue;
+      }
+      foreach ((array) ($item['detalle'] ?? []) as $row) {
+        if (!is_array($row) || (int) ($row['month'] ?? $item['month'] ?? 0) !== $month) {
+          continue;
+        }
+        $medium = trim((string) ($row['medio'] ?? $row['canal'] ?? ''));
+        $medium = $medium !== '' ? mb_convert_case(mb_strtolower($medium, 'UTF-8'), MB_CASE_TITLE, 'UTF-8') : 'Sin medio';
+        $counts[$medium] = ($counts[$medium] ?? 0) + 1;
+      }
+    }
+    arsort($counts);
+    $out = [];
+    foreach ($counts as $name => $total) {
+      $out[] = ['name' => (string) $name, 'total' => (int) $total];
+    }
+    return $out;
+  }
+
+  /** @param array<int,array{request:array,response:?array}> $results */
+  private static function activity(array $group, array $results, int $month): array
+  {
+    $stock = self::isStock($group);
+    $done = array_fill(1, 12, 0.0);
+    $available = $results !== [];
+    foreach ($results as $result) {
+      $response = $result['response'];
+      if (!is_array($response) || (empty($response['success']) && !isset($response['ejecutado']))) {
+        $available = false;
+        continue;
+      }
+      if ($stock) {
+        $done[(int) $result['request']['mes']] = (float) ($response['ejecutado'] ?? 0);
+        continue;
+      }
+      foreach ((array) ($response['items'] ?? []) as $item) {
+        $itemMonth = (int) ($item['month'] ?? 0);
+        if ($itemMonth >= 1 && $itemMonth <= 12) {
+          $done[$itemMonth] += (float) ($item['ejecutado'] ?? 0);
+        }
+      }
+    }
+
+    $months = [];
+    $accumulatedTarget = 0.0;
+    $accumulatedDone = 0.0;
+    for ($m = 1; $m <= $month; $m++) {
+      $accumulatedTarget = $stock ? $group['targets'][$m] : $accumulatedTarget + $group['targets'][$m];
+      $accumulatedDone = $stock ? $done[$m] : $accumulatedDone + $done[$m];
+      $months[$m] = self::figures($group['targets'][$m], $done[$m]);
+    }
+
+    return [
+      'name' => $group['type'],
+      'is_money' => $group['value_type'] === 'valor',
+      'stock' => $stock,
+      'available' => $available,
+      'month' => $months[$month],
+      'accumulated' => self::figures($accumulatedTarget, $accumulatedDone),
+      'months' => $months,
+    ];
+  }
+
+  /** @return array{target:float,done:float,pct:?float} */
+  private static function figures(float $target, float $done): array
+  {
+    return ['target' => $target, 'done' => $done, 'pct' => $target > 0 ? round($done * 100 / $target, 1) : null];
+  }
+
+  /**
+   * @param array<int,array<string,scalar>> $requests
+   * @return array<int,?array>
+   */
+  private static function fetchAll(array $requests): array
+  {
+    $responses = [];
+    foreach (array_chunk($requests, self::CONCURRENCY, true) as $chunk) {
+      $multi = curl_multi_init();
+      $handles = [];
+      foreach ($chunk as $index => $params) {
+        $handle = curl_init(self::API_URL . '?' . http_build_query($params));
+        curl_setopt_array($handle, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS, CURLOPT_CONNECTTIMEOUT => 5]);
+        curl_multi_add_handle($multi, $handle);
+        $handles[$index] = $handle;
+      }
+      do {
+        $status = curl_multi_exec($multi, $running);
+        if ($running) {
+          curl_multi_select($multi, 1.0);
+        }
+      } while ($running && $status === CURLM_OK);
+      foreach ($handles as $index => $handle) {
+        $ok = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE) === 200;
+        $decoded = $ok ? json_decode((string) curl_multi_getcontent($handle), true) : null;
+        $responses[$index] = is_array($decoded) ? $decoded : null;
+        curl_multi_remove_handle($multi, $handle);
+        curl_close($handle);
+      }
+      curl_multi_close($multi);
+    }
+    return $responses;
+  }
+}

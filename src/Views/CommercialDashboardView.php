@@ -611,20 +611,57 @@ final class CommercialDashboardView
             </div>
           </div>
           <div class="h-6 w-px bg-surface-container-lowest/20 hidden sm:block"></div>
-          <div class="flex items-center gap-space-sm pl-space-xs">
-            <div class="text-right hidden sm:block">
-              <span class="block font-label-md text-label-md text-on-primary font-semibold leading-tight"><?php echo esc_html($userName); ?></span>
-              <span class="block font-label-sm text-label-sm text-secondary-fixed opacity-70"><?php echo esc_html($userCargo); ?></span>
+          <!-- Menú del usuario: consultas personales (commercial-my-space.js) y cerrar sesión -->
+          <div class="relative pl-space-xs" data-commercial-user-menu>
+            <button type="button" id="commercial-user-trigger" class="flex items-center gap-space-sm p-1 pl-1.5 rounded-xl hover:bg-surface-container-lowest/10 transition-colors cursor-pointer" aria-haspopup="true" aria-expanded="false" aria-controls="commercial-user-menu" title="<?php echo esc_attr($userName); ?>">
+              <span class="text-right hidden sm:block">
+                <span class="block font-label-md text-label-md text-on-primary font-semibold leading-tight"><?php echo esc_html($userName); ?></span>
+                <span class="block font-label-sm text-label-sm text-secondary-fixed opacity-70"><?php echo esc_html($userCargo); ?></span>
+              </span>
+              <span class="w-8 h-8 rounded-full bg-primary flex items-center justify-center font-semibold text-on-primary font-label-sm text-label-sm"><?php echo esc_html($userInitials); ?></span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-fixed">expand_more</span>
+            </button>
+            <div id="commercial-user-menu" class="hidden absolute right-0 top-full mt-2 w-72 bg-surface-container-lowest rounded-2xl shadow-[0_16px_36px_rgba(0,0,0,0.18)] border border-outline-variant/30 z-50 overflow-hidden text-on-surface" role="menu">
+              <div class="px-4 py-3 bg-surface-container-low border-b border-surface-container flex items-center gap-3">
+                <span class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-xs shrink-0"><?php echo esc_html($userInitials); ?></span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-semibold text-on-surface truncate"><?php echo esc_html($userName); ?></span>
+                  <span class="block text-[11px] text-secondary truncate"><?php echo esc_html($userCargo); ?></span>
+                </span>
+              </div>
+              <div class="p-1 flex flex-col gap-0.5">
+                <p class="px-3 pt-1.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-secondary">Mi gestión</p>
+                <?php foreach (self::USER_MENU as [$meKey, $meIcon, $meLabel, $meHint]): ?>
+                  <button type="button" class="flex items-start gap-2.5 w-full text-left px-3 py-2 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer" role="menuitem" data-commercial-me="<?php echo esc_attr($meKey); ?>">
+                    <span class="material-symbols-outlined text-[18px] text-secondary mt-0.5"><?php echo esc_html($meIcon); ?></span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center gap-1.5 text-xs font-semibold text-on-surface"><?php echo esc_html($meLabel); ?><?php if ($meKey === 'politicas'): ?><span class="hidden px-1.5 py-0.5 rounded-full bg-error-container text-on-error-container text-[10px] font-bold" data-commercial-me-pending></span><?php endif; ?></span>
+                      <span class="block text-[11px] text-secondary"><?php echo esc_html($meHint); ?></span>
+                    </span>
+                  </button>
+                <?php endforeach; ?>
+                <?php $quickLinks = self::userQuickLinks($views, $policy); ?>
+                <?php if ($quickLinks !== []): ?>
+                  <p class="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-secondary border-t border-surface-container mt-1">Accesos rápidos</p>
+                  <?php foreach ($quickLinks as $quick): ?>
+                    <a class="flex items-start gap-2.5 w-full text-left px-3 py-2 rounded-xl hover:bg-surface-container-low transition-colors" role="menuitem" href="<?php echo esc_url(self::url($baseUrl, $quick['params'])); ?>">
+                      <span class="material-symbols-outlined text-[18px] text-secondary mt-0.5"><?php echo esc_html($quick['icon']); ?></span>
+                      <span class="min-w-0">
+                        <span class="block text-xs font-semibold text-on-surface"><?php echo esc_html($quick['label']); ?></span>
+                        <span class="block text-[11px] text-secondary"><?php echo esc_html($quick['hint']); ?></span>
+                      </span>
+                    </a>
+                  <?php endforeach; ?>
+                <?php endif; ?>
+              </div>
+              <form method="post" action="<?php echo esc_url($baseUrl . '/logout.php'); ?>" class="m-0 p-1 border-t border-surface-container">
+                <?php echo \SCM\Core\App::csrf()->field('logout'); ?>
+                <button type="submit" class="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-error hover:bg-error-container/40 transition-colors cursor-pointer" role="menuitem">
+                  <span class="material-symbols-outlined text-[18px]">logout</span>
+                  Cerrar sesión
+                </button>
+              </form>
             </div>
-            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center font-semibold text-on-primary font-label-sm text-label-sm">
-              <?php echo esc_html($userInitials); ?>
-            </div>
-            <form method="post" action="<?php echo esc_url($baseUrl . '/logout.php'); ?>" class="inline-flex items-center ml-1">
-              <?php echo \SCM\Core\App::csrf()->field('logout'); ?>
-              <button type="submit" class="text-secondary-fixed hover:text-error transition-colors p-1.5 rounded-lg hover:bg-surface-container-lowest/10 cursor-pointer" aria-label="Cerrar sesión" title="Cerrar sesión">
-                <span class="material-symbols-outlined text-[20px]">logout</span>
-              </button>
-            </form>
           </div>
         </div>
       </div>
@@ -743,6 +780,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-dashboard.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-dashboard.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-settings.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-settings.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-reports.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-reports.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-my-space.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-my-space.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/property-history-report.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/property-history-report.js')); ?>"></script>
@@ -1364,6 +1402,39 @@ final class CommercialDashboardView
       return $isUpdates ? 'Actualizaciones del equipo' : 'Avisos en fachada del equipo';
     }
     return $isUpdates ? 'Actualizaciones de inmuebles' : 'Avisos en fachada';
+  }
+
+  /**
+   * Menú del usuario › Mi gestión: popups propios sobre la vista actual (commercial-my-space.js), como el menú del
+   * usuario del panel inmobiliario. Los tiene todo funcionario y solo muestran lo suyo (CommercialProfileApiController).
+   * También se abren con ?mi_vista=perfil|politicas|funciones|presupuestos.
+   */
+  public const USER_MENU = [
+    ['perfil', 'badge', 'Mi perfil', 'Tus datos, tu cargo y su perfil'],
+    ['politicas', 'policy', 'Mis políticas', 'Léelas y confirma «Leí y entiendo»'],
+    ['funciones', 'checklist', 'Mis funciones', 'Lo que le corresponde a tu cargo'],
+    ['presupuestos', 'query_stats', 'Mis presupuestos', 'Metas y ejecución comercial del mes y del año'],
+  ];
+
+  /**
+   * Accesos rápidos del menú del usuario a sus pantallas personales, según los permisos del cargo.
+   * @param array<int,string> $views
+   * @param mixed $policy
+   * @return array<int,array{label:string,hint:string,icon:string,params:array<string,string>}>
+   */
+  public static function userQuickLinks(array $views, $policy): array
+  {
+    $links = [];
+    if (in_array('mis_tickets', $views, true)) {
+      $links[] = ['label' => 'Mis tareas', 'hint' => 'Tus tareas comerciales asignadas', 'icon' => 'assignment_ind', 'params' => ['tab' => 'mis_tickets']];
+    }
+    if (in_array('calendario', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('calendario', 'mine'))) {
+      $links[] = ['label' => 'Mi calendario', 'hint' => 'Tus citas y vencimientos', 'icon' => 'calendar_month', 'params' => ['tab' => 'calendario', 'subtab' => 'mine']];
+    }
+    if (in_array('reportes_comerciales', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('reportes_comerciales', 'mis_reportes'))) {
+      $links[] = ['label' => 'Mis reportes', 'hint' => 'Tus reportes y cuentas de cobro', 'icon' => 'receipt_long', 'params' => ['tab' => 'mis_reportes']];
+    }
+    return $links;
   }
 
   /**
