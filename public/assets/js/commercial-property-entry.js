@@ -231,6 +231,9 @@
     });
     var owner = control(form, "id_propietario"), picked = owner && owner.selectedOptions[0];
     var buildingId = root.querySelector("[data-building-id]");
+    // El mismo barrio puede existir en varias ciudades: se guarda también su ciudad para recuperar el correcto.
+    var barrio = control(form, "barrio"), barrioOption = barrio && barrio.selectedOptions[0];
+    data.__barrio = barrioOption && barrioOption.value ? { value: barrioOption.value, ciudad: barrioOption.dataset.ciudad || "" } : null;
     data.__building = buildingId && buildingId.value ? { id: buildingId.value, nombre: root.querySelector("[data-building-name]").textContent, meta: root.querySelector("[data-building-meta]").textContent } : null;
     return { saved: Date.now(), values: data, owner: picked && picked.value ? { id: picked.value, label: picked.textContent } : null, owner_card: owner && owner.value ? { nombre: root.querySelector("[data-owner-name]").textContent, meta: root.querySelector("[data-owner-meta]").textContent } : null };
   }
@@ -273,9 +276,14 @@
       buildingView(buildingPicker, "selected");
     }
     names.forEach(function (name) {
-      if (name === "id_propietario" || name === "__building") return;
+      if (name === "id_propietario" || name === "__building" || name === "__barrio") return;
       var node = form.elements.namedItem(name);
       if (!node || node instanceof RadioNodeList || node.hasAttribute("data-locked")) return;
+      var savedBarrio = draft.values.__barrio;
+      if (name === "barrio" && savedBarrio) {
+        var exact = Array.from(node.options).find(function (option) { return option.value === savedBarrio.value && (option.dataset.ciudad || "") === savedBarrio.ciudad; });
+        if (exact) { exact.selected = true; refresh(root); return; }
+      }
       if (node.multiple) Array.from(node.options).forEach(function (option) { option.selected = draft.values[name].indexOf(option.value) !== -1; });
       else node.value = draft.values[name];
       if (["modo_ingreso","pais","departamento","ciudad","barrio"].indexOf(name) !== -1) refresh(root);
@@ -655,7 +663,11 @@
       picker.querySelector("[data-barrio-meta]").textContent = [option.dataset.ciudad, option.dataset.ruta_asignada ? "Ruta " + option.dataset.ruta_asignada : "", option.dataset.codigo_postal ? "Código postal " + option.dataset.codigo_postal : ""].filter(Boolean).join(" · ");
       // Si la persona abrió el buscador o el registro, se respeta (recalcular el formulario no lo cierra).
       if (!picker._mode || picker._mode === "selected") barrioView(picker, "selected");
-    } else if (picker._mode !== "form") barrioView(picker, "finder");
+    } else if (picker._mode !== "form") {
+      // Buscador abierto porque aún no hay barrio (no porque la persona lo pidió): al llegar uno (borrador,
+      // cambio de ciudad) se muestra seleccionado.
+      barrioView(picker, "finder"); picker._mode = "";
+    }
   }
   function cityOptions(root) {
     return Array.from(control(root.querySelector("form"), "barrio").options).filter(function (option) { return option.value && !option.hidden; });
