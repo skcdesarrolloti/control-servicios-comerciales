@@ -1135,7 +1135,10 @@
       ["bg-surface-container", "text-on-surface", "hover:bg-surface-container-high"].forEach(function (name) { button.classList.toggle(name, !active); });
     });
     modal.querySelectorAll("[data-commercial-guides-pane]").forEach(function (pane) {
-      pane.hidden = pane.getAttribute("data-commercial-guides-pane") !== tab;
+      // La clase hidden también, porque el panel de respuestas es flex y el atributo solo no lo oculta.
+      var off = pane.getAttribute("data-commercial-guides-pane") !== tab;
+      pane.hidden = off;
+      pane.classList.toggle("hidden", off);
     });
   }
 
