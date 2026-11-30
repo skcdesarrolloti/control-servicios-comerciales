@@ -40,7 +40,7 @@ final class CommercialPropertyOperationService
    * Al propietario: publicar lleva de encabezado el PDF de términos y condiciones; actualizar, sin encabezado. Las dos
    * tienen un segundo botón estático al menú de propietario (CommercialPropertyOwnerService::OWNER_PORTAL), sin parámetros.
    */
-  public const TEMPLATE_OWNER = ['publicar'=>'scm_inmueble_publicado_propietario_v1', 'actualizar'=>'scm_inmueble_actualizado_propietario_v1'];
+  public const TEMPLATE_OWNER = ['publicar'=>'scm_inmueble_publicado_propietario_v2', 'actualizar'=>'scm_inmueble_actualizado_propietario_v1'];
   /** Al consultor/a, a quien ingresó el inmueble y a Notificaciones internas. */
   public const TEMPLATE_STAFF = 'scm_inmueble_movimiento_funcionario_v1';
   /** Más grande no se adjunta el PDF de términos al correo (queda el botón). */

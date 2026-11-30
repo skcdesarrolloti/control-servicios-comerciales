@@ -23,22 +23,22 @@ Quién recibe cada aviso:
 - **Marcados en Notificaciones internas:** **Configuración › Notificaciones internas › Inmuebles** (Inmueble publicado / Inmueble actualizado). De entrada les llega solo el correo. Si quieres que también les llegue el WhatsApp, enciéndelo en "Las copias llegan por" de ese aviso.
 - Quien publica o actualiza no recibe su propio WhatsApp.
 
-## 1. `scm_inmueble_publicado_propietario_v1`
+## 1. `scm_inmueble_publicado_propietario_v2`
 
-Para el propietario, al publicarse su inmueble.
+Para el propietario, al publicarse su inmueble. La `_v1` fue rechazada por Meta (29 nov 2026) con el texto anterior; esta es la `_v2`, más corta y solo de confirmación.
 
 **Encabezado:** en "Muestra de contenido multimedia" elige **Documento** y sube como ejemplo el PDF de términos y condiciones (`https://sucasainmobiliaria.com.co/dashboard-comercial/public/terminos-promocion.php`). El panel envía ese PDF (`terminos-y-condiciones-skc-sucasa-inmobiliaria.pdf`), con el membrete en cada hoja. Se arma con `PromotionTermsPdf` a partir de la página de términos de la web.
 
 ```text
 Hola *{{1}}.*
 
-Le confirmamos que su inmueble *#{{2}}* quedó publicado en nuestra página web y en los portales inmobiliarios.
+Le confirmamos que su inmueble *#{{2}}* fue publicado hoy en nuestra página web.
 
-Adjuntamos los términos y condiciones de publicación, comercialización y administración inmobiliaria que aplican a su inmueble.
+Adjuntamos los términos y condiciones del servicio contratado con SKC SuCasa Inmobiliaria.
 
 *Su consultor/a asignado es* {{3}}.
 
-Puede consultar la información y el estado de su inmueble en su menú de propietario. Su usuario y contraseña son su número de documento.
+Puede consultar el estado de su inmueble en su menú de propietario con su número de documento.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```

@@ -6,7 +6,7 @@
 
 - Los correos de actualizar y publicar salen por `shared-notifications` (en el fixture local no hay cola): revisar que lleguen al propietario, al consultor/a y a los marcados en Notificaciones internas › Inmuebles (Inmueble actualizado / Inmueble publicado). Hay que marcar ahí a quienes recibían `comercial_correo`.
 - Dar en Configurar permisos "Actualizar inmueble" y "Publicar inmueble" a los cargos que corresponda (son opcionales). "Editar inmueble" lo tienen quienes ya podían ingresar inmuebles.
-- Crear en Meta las 3 plantillas de `docs/plantillas-whatsapp-inmuebles.md` (`scm_inmueble_publicado_propietario_v1` con encabezado de documento, `scm_inmueble_actualizado_propietario_v1`, `scm_inmueble_movimiento_funcionario_v1`). Los WhatsApp ya están activos: llegan cuando Meta las apruebe.
+- Crear en Meta las 3 plantillas de `docs/plantillas-whatsapp-inmuebles.md` (`scm_inmueble_publicado_propietario_v2` con encabezado de documento, `scm_inmueble_actualizado_propietario_v1`, `scm_inmueble_movimiento_funcionario_v1`). Los WhatsApp ya están activos: llegan cuando Meta las apruebe.
 - Abrir `https://sucasainmobiliaria.com.co/dashboard-comercial/public/terminos-promocion.php` una vez para que se genere el PDF de términos (necesita el Gotenberg/Chromium del servidor, como las cotizaciones).
 - Puntos PPH: confirmar con un inmueble del Club PPH que el aliado, el fondo y el aliado fundador (703) suman como en WordPress.
 
