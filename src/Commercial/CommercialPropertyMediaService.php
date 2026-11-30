@@ -101,6 +101,26 @@ final class CommercialPropertyMediaService
     return $this->state($taskId, $property);
   }
 
+  /**
+   * Datos guardados del inmueble para la portada del video (tipo, negocio, barrio, ciudad y código), con la misma
+   * autorización que su multimedia. Sin inmueble todavía (ingreso nuevo) devuelve null: el navegador usa el formulario.
+   * @return array{codigo:int,tipo_id:string,tipo:string,negocio:string,barrio:string,ciudad:string}|null
+   */
+  public function videoProperty(int $taskId, int $code): ?array
+  {
+    try { $state = $this->context($taskId, $code); }
+    catch (CommercialSignAccessDenied | \InvalidArgumentException $exception) {
+      if ($code <= 0) return null;
+      $state = $this->draftContext($taskId, $code);
+    }
+    $code = (int) $state['id_inmueble'];
+    $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=?', [$code]) ?? [];
+    $term = fn(string $taxonomy): array => $this->db->getRow('SELECT CAST(t.term_id AS CHAR) AS id, t.name FROM `' . $this->db->table('terms') . '` t JOIN `' . $this->db->table('term_taxonomy') . '` tt ON t.term_id=tt.term_id JOIN `' . $this->db->table('term_relationships') . '` tr ON tr.term_taxonomy_id=tt.term_taxonomy_id WHERE tr.object_id=? AND tt.taxonomy=? ORDER BY t.term_id LIMIT 1', [$code, $taxonomy]) ?? ['id' => '', 'name' => ''];
+    $type = $term(CommercialPropertyVideoService::TYPE_TAXONOMY);
+    return ['codigo' => $code, 'tipo_id' => (string) $type['id'], 'tipo' => (string) $type['name'], 'negocio' => (string) $term('gestion')['name'],
+      'barrio' => trim((string) ($property['barrio'] ?? '')), 'ciudad' => trim((string) ($property['ciudad'] ?? ''))];
+  }
+
   /** Resolve only this property's selected gallery attachments; never fetch arbitrary URLs. */
   public function videoPhotoPaths(int $taskId, int $code, array $ids): array
   {

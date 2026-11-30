@@ -1,149 +1,324 @@
+/*
+ * Estudio de video del inmueble (Fotos y video del ingreso y Multimedia del inmueble). Toma los datos del inmueble del
+ * formulario o del servidor, arma la portada, las fotos y el cierre con SCMPropertyVideoScenes y graba el MP4 en el
+ * navegador con MediaRecorder: no usa servicios externos. Flujo adaptado de creator-pieces-marketing (src/video.js).
+ */
 (function () {
   "use strict";
   var app = document.getElementById("scm-app"), active = null, runtime = {};
   if (!app) return;
   try { runtime = JSON.parse(app.dataset.scmRuntime || "{}"); } catch (_error) {}
+  var script = document.currentScript && document.currentScript.src;
+  var assets = script ? new URL("../", script).href : "assets/";
+  var MAX_PHOTOS = 20;
+  var DEALS = ["EN VENTA", "EN ARRIENDO", "EN ARRIENDO Y VENTA"];
+
+  function plain(text) { return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+  function dealFor(text) {
+    var value = plain(text);
+    if (value.indexOf("arriendo") >= 0 && value.indexOf("venta") >= 0) return DEALS[2];
+    return value.indexOf("arriendo") >= 0 ? DEALS[1] : DEALS[0];
+  }
+  function esc(value) { return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
+  function seconds(value) { return value.toFixed(1).replace(".", ",") + " s"; }
+  // MP4 primero (H.264 + AAC), que aceptan WhatsApp, Instagram y TikTok; WebM solo si el navegador no graba MP4.
+  function recorderType() {
+    if (!window.MediaRecorder) return "";
+    return ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(function (type) { return MediaRecorder.isTypeSupported(type); }) || "";
+  }
 
   window.openCommercialPropertyVideo = function (root) {
     if (active) { active.focus(); return; }
-    var opener = document.activeElement, media = root._media;
-    var candidates = (media.portada ? [media.portada] : []).concat(media.galeria).filter(function (item, index, list) { return list.indexOf(item) === index; });
-    var selected = candidates.slice(0,12).map(function (item) { return {item:item,caption:""}; });
-    var draft = root._videoDraft;
-    if (draft) selected = draft.selected.filter(function (entry) { return candidates.includes(entry.item); });
+    var scenes = window.SCMPropertyVideoScenes;
+    var opener = document.activeElement, media = root._media, draft = root._videoDraft || {};
+    var candidates = (media.portada ? [media.portada] : []).concat(media.galeria).filter(function (item, index, list) { return item && list.indexOf(item) === index; });
+    var selected = (draft.selected || candidates.slice(0, MAX_PHOTOS)).filter(function (item) { return candidates.indexOf(item) >= 0; });
+    var entry = root.closest("[data-commercial-property-entry]");
     var dialog = document.createElement("dialog"); dialog.className = "cpv-dialog";
-    dialog.setAttribute("aria-labelledby","cpv-heading");
-    dialog.innerHTML = '<header><div><span class="cpv-eyebrow">SUCASA · VIDEO STUDIO</span><h2 id="cpv-heading">Una historia para cada inmueble</h2><p>De tu galería a un video listo para compartir.</p></div><button type="button" class="csg-secondary" data-close aria-label="Cerrar creador de videos"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
-      '<div class="cpv-layout"><section class="cpv-settings" aria-label="Configurar video"><div class="cpv-step"><span>1</span><div><h3>Elige las fotos y su orden</h3><p>De 2 a 12 imágenes. Conservaremos la foto completa sobre un fondo suave.</p></div></div><div class="cpv-picker" data-picker></div><ol class="cpv-timeline" data-timeline></ol>' +
-      '<div class="cpv-step"><span>2</span><div><h3>Dale tu toque</h3><p>Estos textos aparecerán en la portada y el cierre.</p></div></div>' +
-      '<div class="cpv-fields"><label>Título del inmueble<input data-option="title" maxlength="70" value="Tu próximo inmueble"></label><label>Tipo de negocio<select data-option="operation"><option>En venta</option><option>En arriendo</option><option>En arriendo o venta</option></select></label><label>Barrio y ciudad<input data-option="location" maxlength="80" placeholder="Ej. El Poblado, Medellín"></label><label>Precio o canon <span>(opcional)</span><input data-option="price" maxlength="50" placeholder="Ej. $2.500.000 / mes"></label><label>Contacto <span>(opcional)</span><input data-option="contact" maxlength="60" placeholder="Nombre o teléfono del consultor/a"></label><label>Tiempo por foto<select data-option="seconds"><option value="2">2 segundos · ágil</option><option value="3">3 segundos</option><option value="4" selected>4 segundos · recomendado</option><option value="5">5 segundos</option><option value="6">6 segundos · pausado</option></select></label><label>Calidad<select data-option="quality"><option value="720">720p · más rápido</option><option value="1080">1080p · más detalle</option></select></label><label>Música <span>(opcional)</span><input type="file" data-audio accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,.mp3,.m4a,.wav"><small>MP3, M4A o WAV · hasta 12 MB. Usa una pista que puedas publicar.</small></label></div>' +
-      '</section><aside class="cpv-preview-panel"><div class="cpv-preview-heading"><strong>Vista previa del diseño</strong><span>9:16 · vertical</span></div><div class="cpv-preview" data-preview><img data-preview-image alt="Vista previa de la foto seleccionada"><div class="cpv-brand"><strong>SuCasa</strong><span>INMOBILIARIA</span></div><div class="cpv-preview-copy" data-preview-copy><strong data-preview-title></strong><span data-preview-operation></span><span data-preview-location></span><strong data-preview-price></strong></div><div class="cpv-preview-contact" data-preview-contact hidden></div></div><button type="button" class="csg-secondary" data-play><i class="fa-solid fa-play" aria-hidden="true"></i> Reproducir vista previa</button><p class="cpv-note">Portada + fotos con acercamientos y fundidos + tarjeta de contacto. La vista previa muestra el diseño; el MP4 final se procesa al generar.</p><div class="cpv-output" data-output hidden><video controls playsinline preload="metadata" aria-label="Video generado del inmueble"></video><a class="csg-primary" data-download download="inmueble.mp4">Descargar MP4</a><p>El video queda disponible durante 24 horas. Descárgalo para conservarlo. Puedes publicarlo en redes o subirlo a YouTube.</p></div></aside></div>' +
-      '<footer><div><p data-status role="status" aria-live="polite">Comprobando el generador…</p><progress data-progress max="100" value="0" hidden aria-label="Progreso de generación"></progress><p class="cpv-error" data-error role="alert" hidden></p><small data-summary></small></div><button type="button" class="csg-secondary" data-cancel hidden>Cancelar generación</button><button type="button" class="csg-primary" data-generate disabled><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generar video MP4</button></footer>';
+    dialog.setAttribute("aria-labelledby", "cpv-heading");
+    dialog.innerHTML = '<header><div class="cpv-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">movie</span></span><div><span class="cpv-eyebrow">SUCASA · VIDEO STUDIO</span><h2 id="cpv-heading">Video del inmueble</h2><p>Portada con los datos del inmueble, tus fotos con transiciones y el cierre de la empresa. Revisa y pulsa <strong>Crear video</strong>.</p></div></div><button type="button" class="csg-secondary" data-close aria-label="Cerrar creador de videos"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
+      '<div class="cpv-layout"><section class="cpv-settings" aria-label="Configurar video">' +
+      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble. Ajusta el texto si lo necesitas.</p></div></div>' +
+      '<div class="cpv-fields"><label>Tipo de inmueble<input data-option="type" maxlength="24" placeholder="Ej. Casa"></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
+      '<label><b>Ubicación <span>(opcional)</span></b><input data-option="location" maxlength="60" placeholder="Ej. Manga, Cartagena"></label><label><b>Código <span>(opcional)</span></b><input data-option="code" maxlength="12" inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
+      '<div class="cpv-step"><span>2</span><div><h3>Fotos <small data-photo-count></small></h3><p>Van todas las de la galería en su orden. Quita las que no quieras o cámbialas de lugar con las flechas.</p></div></div><div class="cpv-picker" data-picker></div>' +
+      '<div class="cpv-step"><span>3</span><div><h3>Estilo</h3><p>Ya viene listo; cámbialo solo si quieres otro ritmo.</p></div></div>' +
+      '<div class="cpv-fields"><label>Transiciones<select data-option="style"><option value="variada">Variadas</option><option value="alegre">Alegres y dinámicas</option><option value="encantadora">Suaves</option><option value="clasica">Clásica (hacia abajo)</option><option value="sorpresa">Sorpresa</option></select></label>' +
+      '<label>Tiempo por foto<select data-option="seconds"><option value="2">2 segundos · ágil</option><option value="3" selected>3 segundos · recomendado</option><option value="4">4 segundos</option><option value="5">5 segundos</option><option value="6">6 segundos · pausado</option></select></label>' +
+      '<label>Encuadre de las fotos<select data-option="fill"><option value="0">Foto completa con fondo</option><option value="1">Llenar la pantalla</option></select></label>' +
+      '<label>Cierre<select data-option="closing"><option value="image" data-closing-image>Imagen de la empresa</option><option value="card">Tarjeta con mi contacto</option></select></label>' +
+      '<label>Música<select data-option="music"><option value="sucasa">Música SuCasa</option><option value="own">Mi canción</option><option value="none">Sin música</option></select></label>' +
+      '<label data-own-music hidden>Tu canción<input type="file" data-audio accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,audio/aac,audio/ogg,.mp3,.m4a,.wav,.aac,.ogg"><small>Usa una canción que puedas publicar.</small></label></div>' +
+      '</section><aside class="cpv-preview-panel"><div class="cpv-preview-heading"><strong>Vista previa</strong><span data-duration></span></div>' +
+      '<div class="cpv-stage"><canvas width="' + scenes.WIDTH + '" height="' + scenes.HEIGHT + '" data-canvas aria-label="Vista previa del video"></canvas><div class="cpv-stage-wait" data-wait role="status"><div class="scm-loader-ring"><span class="scm-loader-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span></div><strong>Preparando el video</strong><span>Cargando las fotos del inmueble…</span></div></div>' +
+      '<div class="cpv-playbar"><button type="button" class="csg-secondary" data-play disabled><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Reproducir</span></button><input type="range" min="0" max="1000" value="80" step="1" data-seek aria-label="Momento del video"></div>' +
+      '<div class="cpv-output" data-output hidden><video controls playsinline preload="metadata" aria-label="Video generado del inmueble"></video><a class="csg-primary" data-download><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar video</a><p data-output-note></p></div></aside></div>' +
+      '<footer><div><p data-status role="status" aria-live="polite">Preparando el estudio…</p><progress data-progress max="100" value="0" hidden aria-label="Progreso del video"></progress><p class="cpv-error" data-error role="alert" hidden></p></div><button type="button" class="csg-secondary" data-cancel hidden>Detener</button><button type="button" class="csg-primary" data-generate disabled><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Crear video</button></footer>';
     document.body.append(dialog); active = dialog; dialog.showModal();
-    var q = function (selector) { return dialog.querySelector(selector); }, available = false, working = false, job = null, pollTimer = null, playTimer = null, frame = 0, blobUrl = null, polling = false;
-    var storageKey = "scm-property-video:" + media.ticket_pk;
-    try { job = JSON.parse(sessionStorage.getItem(storageKey) || "null"); } catch (_error) {}
-    function storeJob() { try { if (job) sessionStorage.setItem(storageKey,JSON.stringify(job)); else sessionStorage.removeItem(storageKey); } catch (_error) {} }
+    var q = function (selector) { return dialog.querySelector(selector); };
+    var canvas = q("[data-canvas]"), ctx = canvas.getContext("2d");
+    var info = { closing: { general: "", tipos: {} }, contact: {}, property: null };
+    var photos = new Map(), urls = [], plan = null, planKey = "", building = null, playing = null, recording = null, outputUrl = null, cursor = 0.08, music = { key: "", buffer: null }, audio = null;
+
     function error(text) { q("[data-error]").hidden = !text; q("[data-error]").textContent = text || ""; }
     function status(text) { q("[data-status]").textContent = text; }
-    function options() {
-      var value = {}; dialog.querySelectorAll("[data-option]").forEach(function (node) { value[node.dataset.option] = node.value.trim(); });
-      value.seconds = Number(value.seconds); value.captions = selected.map(function (entry) { return entry.caption; }); return value;
-    }
+    function option(name) { return q('[data-option="' + name + '"]').value.trim(); }
+    function options() { return { type: option("type"), deal: option("deal"), location: option("location"), code: option("code"), style: option("style"), seconds: Number(option("seconds")), fill: option("fill") === "1", closing: option("closing"), music: option("music") }; }
+    function busy() { return !!recording; }
     function updateControls() {
-      q("[data-generate]").disabled = !available || working || selected.length < 2;
-      q("[data-cancel]").hidden = !working || !job;
-      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings button").forEach(function (node) { node.disabled = working; });
-      q("[data-summary]").textContent = selected.length + " fotos · " + (7 + selected.length * Number(q('[data-option="seconds"]').value)) + " segundos · MP4 vertical";
+      var total = scenes.duration(selected.length, Number(option("seconds")));
+      q("[data-duration]").textContent = selected.length + " fotos · " + seconds(total) + " · 1080 × 1920";
+      q("[data-photo-count]").textContent = "· " + selected.length + " de " + Math.min(candidates.length, MAX_PHOTOS);
+      q("[data-generate]").disabled = busy() || !selected.length || !plan;
+      q("[data-play]").disabled = busy() || !plan;
+      q("[data-cancel]").hidden = !busy();
+      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy(); });
     }
-    function preview() {
-      var config = options(), item = selected.length ? selected[Math.max(0,Math.min(selected.length - 1,frame - 1))] : null;
-      var closing = frame === selected.length + 1, intro = frame === 0;
-      var image = q("[data-preview-image]"); image.hidden = !item; if (item && image.getAttribute("src") !== item.item.url) image.src = item.item.url;
-      q("[data-preview]").classList.toggle("is-photo",!intro && !closing);
-      q("[data-preview]").classList.toggle("is-closing",closing);
-      q("[data-preview-title]").textContent = intro ? config.title : item && (item.caption || config.title);
-      q("[data-preview-operation]").textContent = intro ? config.operation : "";
-      q("[data-preview-location]").textContent = config.location;
-      q("[data-preview-price]").textContent = intro ? config.price : "";
-      q("[data-preview-copy]").hidden = closing;
-      var contact = q("[data-preview-contact]"); contact.hidden = !closing;
-      contact.replaceChildren(); ["¿TE INTERESA ESTE INMUEBLE?","Agenda tu visita",config.contact,"sucasainmobiliaria.com.co"].forEach(function (text) { var line = document.createElement("span"); line.textContent = text; contact.append(line); });
-      updateControls();
+
+    // Datos de la portada: lo que tiene el formulario (aunque no se haya guardado) y, si no, lo guardado del inmueble.
+    function field(name) {
+      var node = entry && entry.querySelector('[name="' + name + '"]');
+      if (!node) return { value: "", label: "" };
+      if (node.tagName === "SELECT") { var chosen = node.selectedOptions[0]; return { value: node.value, label: chosen && node.value ? chosen.textContent.trim() : "" }; }
+      return { value: node.value.trim(), label: node.value.trim() };
     }
-    function renderSelection() {
-      var picker = q("[data-picker]"); picker.replaceChildren();
-      if (!candidates.length) { var empty = document.createElement("p"); empty.className = "cpv-empty"; empty.textContent = "Añade primero las fotos a la galería del inmueble. Después podrás elegirlas aquí."; picker.append(empty); }
-      candidates.forEach(function (item,index) {
-        var label = document.createElement("label"), checkbox = document.createElement("input"), image = document.createElement("img"), text = document.createElement("span");
-        checkbox.type = "checkbox"; checkbox.checked = selected.some(function (entry) { return entry.item === item; }); checkbox.setAttribute("aria-label","Incluir foto " + (index + 1));
-        image.src = item.url; image.alt = ""; text.textContent = index === 0 && media.portada === item ? "Portada" : "Foto " + (index + 1);
-        checkbox.addEventListener("change",function () {
-          if (checkbox.checked && selected.length >= 12) { checkbox.checked = false; error("Puedes elegir hasta 12 fotos."); return; }
-          error(""); if (checkbox.checked) selected.push({item:item,caption:""}); else selected = selected.filter(function (entry) { return entry.item !== item; });
-          frame = 0; renderSelection();
-        }); label.append(checkbox,image,text); picker.append(label);
-      });
-      var timeline = q("[data-timeline]"); timeline.replaceChildren();
-      selected.forEach(function (entry,index) {
-        var row = document.createElement("li"), number = document.createElement("span"), input = document.createElement("input"); number.textContent = index + 1;
-        input.value = entry.caption; input.placeholder = "Ej. Sala, cocina, habitación…"; input.maxLength = 80; input.setAttribute("aria-label","Título de escena " + (index + 1));
-        input.addEventListener("input",function () { entry.caption = input.value; preview(); }); row.append(number,input);
-        [["↑",-1,"antes"],["↓",1,"después"]].forEach(function (action) {
-          var button = document.createElement("button"); button.type = "button"; button.textContent = action[0]; button.className = "csg-secondary"; button.setAttribute("aria-label","Mover escena " + (index + 1) + " " + action[2]);
-          button.addEventListener("click",function () { var next = index + action[1]; if (next >= 0 && next < selected.length) { selected.splice(next,0,selected.splice(index,1)[0]); renderSelection(); } }); row.append(button);
-        }); timeline.append(row);
-      }); preview();
+    function typeId() { return field("tipo_inmueble").value || String((info.property || {}).tipo_id || ""); }
+    function prefill() {
+      var saved = info.property || {}, type = field("tipo_inmueble").label || saved.tipo || "";
+      var deal = field("tipo_oferta").label || saved.negocio || "";
+      var location = [field("barrio").label || saved.barrio || "", field("ciudad").label || saved.ciudad || ""].filter(Boolean).join(", ");
+      var code = media.id_inmueble || field("codigo_adelantado").value || field("codigo_operacion").value || saved.codigo || "";
+      var values = draft.options || { type: type, deal: dealFor(deal), location: location, code: code ? String(code) : "" };
+      Object.keys(values).forEach(function (key) { var node = q('[data-option="' + key + '"]'); if (node && values[key] !== undefined && values[key] !== "") node.value = typeof values[key] === "boolean" ? (values[key] ? "1" : "0") : values[key]; });
+      if (!q('[data-option="type"]').value) q('[data-option="type"]').value = "Inmueble";
+      q("[data-own-music]").hidden = option("music") !== "own";
     }
-    async function request(action, form, binary) {
-      form = form || new FormData(); form.set("action",action); form.set("nonce",runtime.nonce || ""); form.set("ticket_pk",media.ticket_pk); form.set("id_inmueble",media.id_inmueble);
-      if (job) ["job_id","expires","receipt"].forEach(function (key) { form.set(key,job[key]); });
-      var response = await fetch(runtime.ajaxUrl || "api.php",{method:"POST",credentials:"same-origin",body:form});
-      if (binary && response.ok && (response.headers.get("Content-Type") || "").includes("video/mp4")) return response.blob();
-      var payload; try { payload = await response.json(); } catch (_error) { throw new Error("El servidor no devolvió una respuesta válida. Revisa el tamaño de los archivos."); }
-      if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo contactar con el generador de videos.");
+    function closingUrl() { return info.closing.tipos[typeId()] || info.closing.general || ""; }
+
+    async function request(action, fields, binary) {
+      var form = new FormData(); form.set("action", action); form.set("nonce", runtime.nonce || ""); form.set("ticket_pk", media.ticket_pk); form.set("id_inmueble", media.id_inmueble);
+      if (root._scope) { form.set("operacion", root._scope.operacion); form.set("codigo_operacion", root._scope.codigo_operacion); }
+      Object.keys(fields || {}).forEach(function (key) { form.set(key, fields[key]); });
+      var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", credentials: "same-origin", body: form });
+      if (binary && response.ok && (response.headers.get("Content-Type") || "").indexOf("image/") === 0) return response.blob();
+      var payload; try { payload = await response.json(); } catch (_error) { throw new Error("El servidor no devolvió una respuesta válida."); }
+      if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo preparar el video.");
       return payload.data;
     }
-    async function poll() {
-      if (!job || !dialog.open || polling) return;
-      polling = true;
-      try {
-        var state = await request("commercial_property_video_status");
-        if (!dialog.open) return;
-        var ongoing = ["queued","rendering"].includes(state.status); working = ongoing;
-        q("[data-progress]").hidden = !ongoing; q("[data-progress]").value = state.progress;
-        status(state.status === "queued" ? "Tu video está en la cola de procesamiento." : state.status === "rendering" ? "Creando tu video… " + state.progress + "%" : state.status === "ready" ? "Video listo. Preparando la vista previa…" : state.message);
-        updateControls();
-        if (ongoing) { pollTimer = setTimeout(poll,3000); return; }
-        if (state.status === "ready") {
-          var blob = await request("commercial_property_video_download",null,true);
-          if (!dialog.open) return;
-          if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(blob);
-          q("[data-output]").hidden = false; q("video").src = blobUrl; q("[data-download]").href = blobUrl;
-          q("[data-download]").download = "inmueble-" + (media.id_inmueble || media.ticket_pk) + ".mp4";
-          status("Tu video está listo. Reprodúcelo o descarga el MP4.");
+    // Las fotos guardadas llegan por el panel (mismo origen) para poder grabarlas desde el lienzo.
+    async function photo(item) {
+      var key = item.file ? item.url : "id:" + item.id;
+      if (!photos.has(key)) {
+        photos.set(key, (async function () {
+          var url = item.url;
+          if (!item.file) { url = URL.createObjectURL(await request("commercial_property_video_photo", { attachment: item.id }, true)); urls.push(url); }
+          return scenes.loadImage(url);
+        })().catch(function (exception) { photos.delete(key); throw exception; }));
+      }
+      return photos.get(key);
+    }
+    async function closingImage(config) {
+      var url = config.closing === "image" ? closingUrl() : "";
+      if (!url) return null;
+      if (!photos.has(url)) photos.set(url, scenes.loadImage(url).catch(function (exception) { photos.delete(url); throw exception; }));
+      return photos.get(url);
+    }
+
+    function render(t) { if (plan) plan.draw(ctx, t); }
+    function seekTo(fraction) { cursor = Math.max(0, Math.min(1, fraction)); q("[data-seek]").value = Math.round(cursor * 1000); if (plan) render(cursor * plan.total); }
+    // Rehace el video cuando cambia algo; una reconstrucción vieja no pisa a la más reciente.
+    function rebuild() {
+      var config = options(), key = JSON.stringify([config, selected.map(function (item) { return item.id || item.url; }), closingUrl()]);
+      if (key === planKey && plan) return Promise.resolve(plan);
+      planKey = key;
+      q("[data-wait]").hidden = false;
+      var current = building = Promise.all([Promise.all(selected.map(photo)), media.portada ? photo(media.portada) : Promise.resolve(null), closingImage(config)]).then(function (loaded) {
+        return scenes.build({ cover: loaded[1] || loaded[0][0], photos: loaded[0], type: config.type || "Inmueble", deal: config.deal, details: [config.location, config.code ? "Cód. " + config.code.replace(/^#/, "") : ""].filter(Boolean).join(" · "), fill: config.fill, seconds: config.seconds, style: config.style, closingImage: loaded[2], contact: config.closing === "card" || !loaded[2] ? info.contact : null });
+      }).then(function (built) {
+        if (current !== building) return plan;
+        plan = built; error(""); seekTo(cursor); return plan;
+      }).catch(function (exception) {
+        if (current === building) { plan = null; planKey = ""; error(exception.message); }
+        return null;
+      }).finally(function () { if (current === building) { q("[data-wait]").hidden = true; updateControls(); } });
+      updateControls();
+      return current;
+    }
+    var timer = null;
+    function changed() { clearTimeout(timer); timer = setTimeout(rebuild, 180); updateControls(); }
+
+    function renderPicker() {
+      var picker = q("[data-picker]"); picker.replaceChildren();
+      if (!candidates.length) { var empty = document.createElement("p"); empty.className = "cpv-empty"; empty.textContent = "Añade primero la portada y las fotos de la galería. Después podrás crear el video aquí."; picker.append(empty); }
+      selected.concat(candidates.filter(function (item) { return selected.indexOf(item) < 0; })).forEach(function (item) {
+        var position = selected.indexOf(item), card = document.createElement("div"), image = document.createElement("img"), toggle = document.createElement("label"), checkbox = document.createElement("input");
+        card.className = "cpv-photo" + (position >= 0 ? " is-selected" : "");
+        image.src = item.url; image.alt = ""; image.loading = "lazy";
+        checkbox.type = "checkbox"; checkbox.checked = position >= 0;
+        checkbox.setAttribute("aria-label", (position >= 0 ? "Quitar del video la foto " + (position + 1) : "Agregar foto al video"));
+        checkbox.addEventListener("change", function () {
+          if (checkbox.checked && selected.length >= MAX_PHOTOS) { checkbox.checked = false; error("El video admite hasta " + MAX_PHOTOS + " fotos."); return; }
+          error(""); if (checkbox.checked) selected.push(item); else selected.splice(selected.indexOf(item), 1);
+          renderPicker(); changed();
+        });
+        toggle.className = "cpv-photo-check"; toggle.append(checkbox);
+        var badge = document.createElement("span"); badge.className = "cpv-photo-number"; badge.textContent = position >= 0 ? String(position + 1) : "";
+        card.append(image, toggle, badge);
+        if (media.portada === item) { var tag = document.createElement("span"); tag.className = "cpv-photo-tag"; tag.textContent = "Portada"; card.append(tag); }
+        if (position >= 0) {
+          var moves = document.createElement("div"); moves.className = "cpv-photo-moves";
+          [["←", -1, "antes"], ["→", 1, "después"]].forEach(function (move) {
+            var button = document.createElement("button"); button.type = "button"; button.textContent = move[0];
+            button.setAttribute("aria-label", "Mover la foto " + (position + 1) + " " + move[2]);
+            button.disabled = position + move[1] < 0 || position + move[1] >= selected.length;
+            button.addEventListener("click", function () { selected.splice(position + move[1], 0, selected.splice(position, 1)[0]); renderPicker(); changed(); });
+            moves.append(button);
+          });
+          card.append(moves);
         }
-      } catch (exception) { if (dialog.open) { error(exception.message + " Puedes cerrar y volver a abrir el creador para consultar tu video."); working = false; updateControls(); } }
-      finally { polling = false; }
+        picker.append(card);
+      });
+      updateControls();
     }
-    q("[data-generate]").addEventListener("click",async function () {
-      if (working) return;
-      error("");
-      var config = options();
-      if (!config.title) { error("Escribe el título del inmueble."); q('[data-option="title"]').focus(); return; }
-      var audio = q("[data-audio]").files[0];
-      if (audio && audio.size > 12 * 1048576) { error("El archivo de música supera los 12 MB."); return; }
-      working = true; updateControls(); status("Enviando fotos al generador…");
+
+    async function musicBuffer(context) {
+      var choice = option("music"), file = q("[data-audio]").files[0];
+      if (choice === "none" || (choice === "own" && !file)) return null;
+      var key = choice === "own" ? "own:" + file.name + ":" + file.size + ":" + file.lastModified : "sucasa";
+      if (music.key !== key) {
+        var data = choice === "own" ? await file.arrayBuffer() : await (await fetch(assets + "audio/video-inmueble.mp3")).arrayBuffer();
+        music = { key: key, buffer: await context.decodeAudioData(data) };
+      }
+      return music.buffer;
+    }
+    // Música de fondo: entra suave, se repite si es corta y baja en el último segundo.
+    function startMusic(context, buffer, target, from, total) {
+      var source = context.createBufferSource(), gain = context.createGain(), now = context.currentTime;
+      source.buffer = buffer; source.loop = true;
+      gain.gain.setValueAtTime(0.0001, now); gain.gain.linearRampToValueAtTime(0.4, now + 0.6);
+      var fade = Math.max(now + 0.7, now + total - from - 1.2);
+      gain.gain.setValueAtTime(0.4, fade); gain.gain.linearRampToValueAtTime(0.0001, now + Math.max(0.8, total - from));
+      source.connect(gain).connect(target); source.start(now, from % buffer.duration);
+      return source;
+    }
+    function stopPreview() {
+      if (!playing) return;
+      cancelAnimationFrame(playing.frame); if (playing.source) try { playing.source.stop(); } catch (_error) {}
+      playing = null;
+      q("[data-play] span").textContent = "Reproducir"; q("[data-play] i").className = "fa-solid fa-play";
+    }
+    q("[data-play]").addEventListener("click", async function () {
+      if (playing) { stopPreview(); return; }
+      var built = await rebuild(); if (!built) return;
+      var from = cursor >= 0.999 ? 0 : cursor * built.total, session = playing = { frame: 0, source: null };
+      q("[data-play] span").textContent = "Pausar"; q("[data-play] i").className = "fa-solid fa-pause";
       try {
-        var form = new FormData(), uploadIndex = 0;
-        config.sources = selected.map(function (entry) { if (entry.item.file) { form.append("photos[]",entry.item.file); return {upload:uploadIndex++}; } return {attachment:Number(entry.item.id)}; });
-        form.set("manifest",JSON.stringify(config)); if (audio) form.set("audio",audio);
-        var previous = job; job = null;
-        try { job = await request("commercial_property_video_create",form); } catch (exception) { job = previous; throw exception; }
-        storeJob(); q("[data-output]").hidden = true; updateControls(); await poll();
-      } catch (exception) { working = false; error(exception.message); status("No se pudo iniciar la generación."); updateControls(); }
+        audio = audio || new AudioContext(); await audio.resume();
+        var buffer = await musicBuffer(audio);
+        if (playing !== session) return;
+        if (buffer) session.source = startMusic(audio, buffer, audio.destination, from, built.total);
+      } catch (_error) { /* La vista previa sigue sin música. */ }
+      var start = performance.now() - from * 1000;
+      (function tick(now) {
+        if (playing !== session) return;
+        var t = (now - start) / 1000;
+        if (t >= built.total) { seekTo(1); stopPreview(); return; }
+        cursor = t / built.total; q("[data-seek]").value = Math.round(cursor * 1000); render(t);
+        session.frame = requestAnimationFrame(tick);
+      })(performance.now());
     });
-    q("[data-cancel]").addEventListener("click",async function () { try { await request("commercial_property_video_cancel"); clearTimeout(pollTimer); working = false; status("Generación cancelada."); job = null; storeJob(); updateControls(); } catch (exception) { error(exception.message); } });
-    q("[data-play]").addEventListener("click",function () {
-      if (playTimer) { clearTimeout(playTimer); playTimer = null; q("[data-play]").textContent = "Reproducir vista previa"; return; }
-      if (!selected.length) return;
-      q("[data-play]").textContent = "Pausar vista previa";
-      function next() { frame = (frame + 1) % (selected.length + 2); preview(); playTimer = setTimeout(next,(frame === 0 ? 3 : frame === selected.length + 1 ? 4 : options().seconds) * 1000); }
-      next();
-    });
-    dialog.querySelectorAll("[data-option]").forEach(function (node) { node.addEventListener("input",preview); });
-    var entry = root.closest("[data-commercial-property-entry]");
-    if (entry) {
-      var get = function (name) { var node = entry.querySelector('[name="' + name + '"]'); if (!node) return ""; return node.tagName === "SELECT" ? node.selectedOptions[0] && node.selectedOptions[0].textContent.trim() || "" : node.value; };
-      var location = [get("barrio"),get("ciudad")].filter(Boolean).join(", ");
-      q('[data-option="location"]').value = location.slice(0,80);
+    q("[data-seek]").addEventListener("input", function (event) { stopPreview(); seekTo(Number(event.target.value) / 1000); });
+
+    // Grabación: el lienzo se pinta en tiempo real y MediaRecorder lo guarda con la música. Si la pestaña se oculta,
+    // el navegador deja de pintar: se pausa la grabación y la música, y sigue al volver.
+    async function record() {
+      var type = recorderType();
+      if (!type || !canvas.captureStream) throw new Error("Este navegador no puede crear videos. Usa Chrome o Edge actualizados.");
+      var built = await rebuild(); if (!built) throw new Error("Revisa las fotos del video.");
+      stopPreview();
+      audio = audio || new AudioContext(); await audio.resume();
+      var buffer = await musicBuffer(audio).catch(function () { throw new Error("No se pudo leer la canción. Prueba con otro archivo MP3 o M4A."); });
+      var stream = canvas.captureStream(30), destination = null;
+      if (buffer) { destination = audio.createMediaStreamDestination(); destination.stream.getAudioTracks().forEach(function (track) { stream.addTrack(track); }); }
+      var recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10000000, audioBitsPerSecond: 160000 });
+      var chunks = [], session = recording = { recorder: recorder, cancelled: false, frame: 0 };
+      updateControls();
+      return new Promise(function (resolve, reject) {
+        var elapsed = 0, last = 0, source = null;
+        function visibility() {
+          if (recorder.state === "inactive") return;
+          if (document.hidden) { recorder.pause(); audio.suspend(); status("Grabación en pausa: vuelve a esta pestaña para continuar."); }
+          else { last = performance.now(); recorder.resume(); audio.resume(); }
+        }
+        function finish() { document.removeEventListener("visibilitychange", visibility); cancelAnimationFrame(session.frame); if (source) try { source.stop(); } catch (_error) {} stream.getTracks().forEach(function (track) { track.stop(); }); }
+        recorder.ondataavailable = function (event) { if (event.data && event.data.size) chunks.push(event.data); };
+        recorder.onerror = function () { finish(); reject(new Error("El navegador no pudo grabar el video. Intenta de nuevo.")); };
+        recorder.onstop = function () { finish(); if (session.cancelled) reject(new Error("")); else resolve(new Blob(chunks, { type: type.split(";")[0] })); };
+        document.addEventListener("visibilitychange", visibility);
+        built.draw(ctx, 0);
+        recorder.start(1000);
+        if (buffer) source = startMusic(audio, buffer, destination, 0, built.total);
+        last = performance.now();
+        (function tick(now) {
+          if (recording !== session || recorder.state === "inactive") return;
+          if (!document.hidden && recorder.state === "recording") {
+            elapsed += Math.max(0, now - last) / 1000; last = now;
+            var progress = Math.min(100, Math.round(elapsed / built.total * 100));
+            q("[data-progress]").value = progress; status("Creando tu video… " + progress + " %. Mantén esta pestaña abierta.");
+            if (elapsed >= built.total) { built.draw(ctx, built.total); recorder.stop(); return; }
+            built.draw(ctx, elapsed);
+          }
+          session.frame = requestAnimationFrame(tick);
+        })(performance.now());
+      });
     }
-    function close() { if (dialog.open) dialog.close(); }
-    q("[data-close]").addEventListener("click",close);
-    dialog.addEventListener("close",function () { root._videoDraft = {selected:selected,options:options()}; clearTimeout(pollTimer); clearTimeout(playTimer); if (blobUrl) URL.revokeObjectURL(blobUrl); observer.disconnect(); dialog.remove(); active = null; if (opener && opener.isConnected) opener.focus(); });
-    var observer = new MutationObserver(function () { if (!root.isConnected) close(); }); observer.observe(document.body,{childList:true,subtree:true});
-    if (draft) dialog.querySelectorAll('[data-option]').forEach(function (node) { if (draft.options[node.dataset.option] !== undefined) node.value = draft.options[node.dataset.option]; });
-    renderSelection();
-    request("commercial_property_video_config").then(function (config) { available = config.available; status(available ? "Elige tus fotos y genera el video cuando estés listo." : "La selección y vista previa están listas. Para exportar MP4 falta conectar el generador Python en el VPS."); updateControls(); if (job && available) { working = true; updateControls(); poll(); } }).catch(function (exception) { error(exception.message); status("No se pudo comprobar el generador."); });
+    q("[data-generate]").addEventListener("click", async function () {
+      if (busy()) return;
+      error(""); q("[data-output]").hidden = true;
+      if (!option("type")) { error("Escribe el tipo de inmueble."); q('[data-option="type"]').focus(); return; }
+      if (option("music") === "own" && !q("[data-audio]").files[0]) { error("Elige tu canción o cambia la música."); return; }
+      q("[data-progress]").hidden = false; q("[data-progress]").value = 0; status("Preparando el video…");
+      try {
+        var blob = await record();
+        if (outputUrl) URL.revokeObjectURL(outputUrl);
+        outputUrl = URL.createObjectURL(blob);
+        var mp4 = blob.type.indexOf("mp4") >= 0, name = "inmueble-" + (option("code") || media.id_inmueble || media.ticket_pk) + (mp4 ? ".mp4" : ".webm");
+        q("[data-output] video").src = outputUrl; q("[data-download]").href = outputUrl; q("[data-download]").download = name;
+        q("[data-output-note]").textContent = mp4 ? "Descárgalo para publicarlo en WhatsApp, Instagram, TikTok o YouTube." : "Este navegador solo graba WebM. Para un MP4 crea el video en Chrome o Edge actualizados.";
+        q("[data-output]").hidden = false; status("Tu video está listo. Revísalo y descárgalo.");
+        q("[data-output]").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      } catch (exception) {
+        if (exception.message) { error(exception.message); status("No se pudo crear el video."); } else status("Grabación detenida.");
+      } finally { recording = null; q("[data-progress]").hidden = true; seekTo(cursor); updateControls(); }
+    });
+    q("[data-cancel]").addEventListener("click", function () { if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); } });
+
+    q('[data-option="music"]').addEventListener("change", function () { q("[data-own-music]").hidden = option("music") !== "own"; });
+    dialog.querySelectorAll("[data-option]").forEach(function (node) { node.addEventListener(node.tagName === "SELECT" ? "change" : "input", changed); });
+    function close() { if (recording && !window.confirm("El video se está creando. ¿Cerrar y detenerlo?")) return; if (dialog.open) dialog.close(); }
+    q("[data-close]").addEventListener("click", close);
+    dialog.addEventListener("cancel", function (event) { event.preventDefault(); close(); });
+    dialog.addEventListener("close", function () {
+      root._videoDraft = { selected: selected.slice(), options: options() };
+      if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); }
+      stopPreview(); clearTimeout(timer); observer.disconnect();
+      urls.forEach(function (url) { URL.revokeObjectURL(url); }); if (outputUrl) URL.revokeObjectURL(outputUrl);
+      if (audio) audio.close().catch(function () {});
+      dialog.remove(); active = null; if (opener && opener.isConnected) opener.focus();
+    });
+    var observer = new MutationObserver(function () { if (!root.isConnected && dialog.open) dialog.close(); }); observer.observe(document.body, { childList: true, subtree: true });
+
+    renderPicker();
+    if (!scenes) { error("No se cargó el creador de videos. Recarga la página."); return; }
+    request("commercial_property_video_config").then(function (config) {
+      info = { closing: config.closing || { general: "", tipos: {} }, contact: config.contact || {}, property: config.property || null };
+      info.closing.tipos = info.closing.tipos || {};
+      prefill();
+      var hasImage = !!closingUrl(), choice = q("[data-closing-image]");
+      choice.disabled = !hasImage; choice.textContent = hasImage ? "Imagen de la empresa" : "Imagen de la empresa (no configurada)";
+      if (!hasImage) q('[data-option="closing"]').value = "card";
+      status(recorderType() ? "Revisa la vista previa y pulsa Crear video. Tarda lo mismo que dura el video." : "Este navegador no puede crear videos. Usa Chrome o Edge actualizados.");
+      return rebuild();
+    }).catch(function (exception) { error(exception.message); status("No se pudo preparar el estudio."); q("[data-wait]").hidden = true; });
   };
 })();

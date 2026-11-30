@@ -264,6 +264,19 @@ final class CommercialApiController
     }
   }
 
+  /** Configuración › Inmuebles › Videos de inmuebles: la imagen de cierre llega en closing_image. @param array<string,mixed> $input */
+  public function settingsVideoClosing(array $input): never
+  {
+    $this->verify($input);
+    try {
+      JsonResponse::success(['message' => 'Imagen subida. Pulsa Guardar para usarla en los videos.', 'url' => $this->settingsService()->storeVideoClosing()]);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      JsonResponse::error($exception->getMessage(), 403);
+    }
+  }
+
   private function settingsService(): \SCM\Commercial\CommercialSettingsService
   {
     return new \SCM\Commercial\CommercialSettingsService($this->db, $this->settings, $this->policy, $this->config);
@@ -1477,51 +1490,37 @@ final class CommercialApiController
   public function imageCleanupStatus(array $input): never { $this->imageCleanupRequest($input, false); }
   public function imageCleanup(array $input): never { $this->imageCleanupRequest($input, true); }
   public function propertyVideoConfig(array $input): never { $this->propertyVideoRequest($input, 'config'); }
-  public function propertyVideoCreate(array $input): never { $this->propertyVideoRequest($input, 'create'); }
-  public function propertyVideoStatus(array $input): never { $this->propertyVideoRequest($input, 'status'); }
-  public function propertyVideoCancel(array $input): never { $this->propertyVideoRequest($input, 'cancel'); }
-  public function propertyVideoDownload(array $input): never { $this->propertyVideoRequest($input, 'download'); }
+  public function propertyVideoPhoto(array $input): never { $this->propertyVideoRequest($input, 'photo'); }
 
+  /**
+   * Estudio de video del inmueble: el navegador arma el MP4. config entrega los datos guardados del inmueble, las
+   * imágenes de cierre y el contacto de quien lo crea; photo entrega una foto de la galería del inmueble (mismo origen,
+   * para poder grabarla desde el lienzo), solo si pertenece a esa tarea o inmueble.
+   */
   private function propertyVideoRequest(array $input, string $operation): never
   {
     $this->verify($input);
     $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
     try {
-      $task = (int) ($input['ticket_pk'] ?? 0);
+      $task = (int) ($input['ticket_pk'] ?? 0); $code = (int) ($input['id_inmueble'] ?? 0);
       (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input)))->task($task, 'inmueble_multimedia');
-      $service = new \SCM\Commercial\CommercialPropertyVideoService($this->config);
-      if ($operation === 'config') JsonResponse::success(['available'=>$service->available()]);
-      if ($operation === 'create') {
-        $manifest = json_decode(is_string($input['manifest'] ?? null) ? $input['manifest'] : '',true);
-        if (!is_array($manifest) || !is_array($manifest['sources'] ?? null) || count($manifest['sources']) < 2 || count($manifest['sources']) > 12) throw new \InvalidArgumentException('Selecciona entre 2 y 12 fotos para el video.');
-        $ids = []; $photos = [];
-        foreach ($manifest['sources'] as $source) {
-          if (!is_array($source) || !is_int($source['attachment'] ?? $source['upload'] ?? null)) throw new \InvalidArgumentException('Fotografía seleccionada inválida.');
-          if (isset($source['attachment'])) $ids[] = $source['attachment'];
-        }
-        $saved = $ids ? (new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->entryConfig($input)))->videoPhotoPaths($task,(int) ($input['id_inmueble'] ?? 0),$ids) : [];
-        foreach ($manifest['sources'] as $source) {
-          if (isset($source['attachment'])) { $photos[] = $saved[$source['attachment']]; continue; }
-          $index = $source['upload']; $file = $_FILES['photos'] ?? [];
-          $path = $file['tmp_name'][$index] ?? '';
-          if (($file['error'][$index] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($path) || !is_uploaded_file($path)) throw new \InvalidArgumentException('No se recibió una de las fotos. Reduce su tamaño e intenta de nuevo.');
-          $photos[] = $path;
-        }
-        $audio = $_FILES['audio'] ?? null;
-        if ($audio && !is_uploaded_file((string) ($audio['tmp_name'] ?? ''))) throw new \InvalidArgumentException('No se recibió el archivo de música.');
-        JsonResponse::success($service->create($task,$manifest,$photos,$audio));
-      }
-      if ($operation === 'download') {
-        $path = $service->download($task,$input);
-        try {
-          while (ob_get_level() > 0) ob_end_clean();
-          header('Content-Type: video/mp4'); header('Content-Disposition: attachment; filename="inmueble-' . $task . '.mp4"');
-          header('Cache-Control: private, no-store'); header('X-Content-Type-Options: nosniff'); header('Content-Length: ' . filesize($path));
-          readfile($path);
-        } finally { @unlink($path); }
+      $media = new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->entryConfig($input));
+      if ($operation === 'photo') {
+        $id = (int) ($input['attachment'] ?? 0);
+        $path = $media->videoPhotoPaths($task,$code,[$id])[$id];
+        $info = @getimagesize($path);
+        if (!$info || !in_array($info['mime'], ['image/jpeg','image/png','image/webp'], true)) throw new \InvalidArgumentException('La foto seleccionada no es una imagen válida.');
+        while (ob_get_level() > 0) ob_end_clean();
+        header('Content-Type: ' . $info['mime']); header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=600'); header('X-Content-Type-Options: nosniff');
+        readfile($path);
         exit;
       }
-      JsonResponse::success($service->status($task,$input,$operation === 'cancel'));
+      $video = new \SCM\Commercial\CommercialPropertyVideoService($this->db,$this->settings);
+      $property = null;
+      try { $property = $media->videoProperty($task,$code); }
+      catch (\SCM\Commercial\CommercialSignAccessDenied | \InvalidArgumentException $exception) { $property = null; }
+      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'contact'=>$video->contact(\SCM\Core\Auth::employeeId())]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
     catch (\InvalidArgumentException | \RuntimeException $exception) { JsonResponse::error($exception->getMessage(),422); }

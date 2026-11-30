@@ -351,12 +351,26 @@ y los archivos de esa prueba se guardan en el directorio temporal, separados del
 
 ## Multimedia del inmueble desde las tareas
 
-**Crear video con fotos** abre un estudio para seleccionar y ordenar de 2 a 12
-fotografías, escribir textos, añadir música opcional y exportar un MP4 vertical.
-Usa un servicio propio de Python/FFmpeg sin créditos de IA; incluye vista previa,
-cola con progreso, cancelación y descarga protegida. Para instalarlo en un VPS y
-activar `PROPERTY_VIDEO_URL`/`PROPERTY_VIDEO_TOKEN`, consultar
-[services/property-video/README.md](services/property-video/README.md).
+**Crear video con fotos** abre el estudio de video (`commercial-property-video.js` y
+`commercial-property-video-scenes.js`, adaptados de `creator-pieces-marketing`). Arma un video vertical
+1080 × 1920 con tres partes:
+
+- **Portada**: el diseño de la marca (logo, esquinas azules y naranjas, el tipo de inmueble en grande y la
+  franja naranja con el negocio) sobre la foto de portada aclarada. Tipo, negocio, ubicación y código se llenan
+  solos con el formulario o con lo guardado del inmueble; el consultor/a puede ajustarlos.
+- **Fotos**: la portada y la galería en su orden (hasta 20), con acercamiento suave y transiciones (variadas,
+  alegres, suaves, clásica o sorpresa), completas sobre un fondo desenfocado o llenando la pantalla.
+- **Cierre**: la imagen de **Configuración › Inmuebles › Videos de inmuebles** (una general y, opcional, una por
+  tipo de inmueble) o, si no hay imagen, una tarjeta con el contacto de quien crea el video.
+
+Trae la música SuCasa (`public/assets/audio/video-inmueble.mp3`), se puede subir otra canción o quitarla. El
+MP4 se graba en el navegador con `MediaRecorder` (H.264/AAC en Chrome y Edge; WebM en navegadores sin MP4),
+sin servicios externos: tarda lo que dura el video y se pausa si la pestaña se oculta. Las fotos guardadas
+llegan por `commercial_property_video_photo` (mismo origen y solo las del inmueble); la configuración, el
+contacto y los datos guardados, por `commercial_property_video_config`. Fuentes Bebas Neue y Poppins (OFL) en
+`public/assets/fonts/`.
+Chequeo de navegador: con `php -S 127.0.0.1:8771 -t .`, `node tools/check-commercial-property-video.cjs`
+(`SCM_PLAYWRIGHT_MODULE` apuntando a Playwright; usa `output/video-photos/foto-{0,1,2}.jpg`) graba un MP4 real.
 
 **Ingresar inmueble** reúne datos, detalles, ubicación, características, título y descripción, y fotos/video
 en seis secciones de un mismo formulario. **Guardar inmueble** registra los datos

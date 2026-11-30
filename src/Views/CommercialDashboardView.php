@@ -516,7 +516,7 @@ final class CommercialDashboardView
                       ['permissions', 'lock', 'Permisos del panel', 'Vistas, acciones y cargos visibles'],
                       ['notificaciones_internas', 'notifications_active', 'Notificaciones internas', 'Quién recibe copia de cada aviso'],
                       ['actividades', 'event_note', 'Actividades comerciales', 'Calendario y tiempos de atención'],
-                      ['inmuebles', 'home_work', 'Inmuebles', 'Avisos en fachada, actualizaciones y destacados'],
+                      ['inmuebles', 'home_work', 'Inmuebles', 'Avisos en fachada, actualizaciones, destacados y videos'],
                       ['herramientas', 'construction', 'Herramientas', 'Calculadora de aseo, Generador UTM y Plan estratégico'],
                       ['promocion', 'campaign', 'Promoción', 'Medios, analítica web, Material POP, banner y revista'],
                     ];
@@ -798,6 +798,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-utm.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-utm.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-entry.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-entry.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-media.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-media.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-video-scenes.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-video-scenes.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-video.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-video.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-editor-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-editor-tools.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-media-editor.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-media-editor.js')); ?>"></script>

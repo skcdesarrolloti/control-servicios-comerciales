@@ -572,6 +572,60 @@
         return { portals: portals };
       },
     },
+    // Imagen con que termina el video del inmueble (commercial-property-video.js): la general y, opcional, una por tipo.
+    // La imagen se sube al elegirla y queda en uso al pulsar Guardar.
+    video: {
+      title: "Videos de inmuebles",
+      html: function (settings) {
+        function slot(key, label, hint, url) {
+          return '<div class="flex gap-3 items-center p-3 rounded-2xl border border-surface-container bg-surface-container-lowest" data-closing-slot="' + esc(key) + '">' +
+            '<div class="w-[54px] h-[96px] shrink-0 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/40 grid place-items-center">' +
+            '<img class="w-full h-full object-cover' + (url ? "" : " hidden") + '" src="' + esc(url) + '" alt="" data-closing-preview><span class="material-symbols-outlined text-secondary' + (url ? " hidden" : "") + '" data-closing-empty>image</span></div>' +
+            '<div class="flex-1 min-w-0"><p class="text-sm font-semibold text-on-surface">' + esc(label) + '</p><p class="text-[11px] text-secondary mb-2" data-closing-hint>' + esc(url ? "Imagen configurada." : hint) + "</p>" +
+            '<div class="flex flex-wrap gap-2"><label class="px-3 py-1.5 rounded-lg bg-surface-container text-xs font-semibold text-on-surface cursor-pointer hover:bg-surface-container-high">Subir imagen<input class="sr-only" type="file" accept="image/jpeg,image/png" data-closing-file></label>' +
+            '<button type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-secondary hover:text-on-surface' + (url ? "" : " hidden") + '" data-closing-remove>Quitar</button></div>' +
+            '<input type="hidden" data-closing-url value="' + esc(url) + '"></div></div>';
+        }
+        var types = settings.types || [], byType = settings.tipos || {};
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("Es la última escena del video que crean los consultores desde las fotos del inmueble. Usa una imagen vertical de 1080 × 1920 px (JPG o PNG). Sin imagen, el video cierra con una tarjeta con el contacto del consultor/a.") +
+          slot("general", "Cierre general", "Se usa en todos los tipos que no tengan una imagen propia.", settings.general || "") +
+          (types.length ? '<details class="rounded-2xl border border-surface-container"><summary class="px-3 py-2 text-sm font-semibold text-on-surface cursor-pointer">Cierre por tipo de inmueble <span class="text-secondary font-normal">(opcional · ' + Object.keys(byType).length + " configurado" + (Object.keys(byType).length === 1 ? "" : "s") + ")</span></summary>" +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">' + types.map(function (type) { return slot(type.id, type.name, "Usa el cierre general.", byType[type.id] || ""); }).join("") + "</div></details>" : "") +
+          "</form>";
+      },
+      bind: function (pane) {
+        pane.querySelectorAll("[data-closing-slot]").forEach(function (slot) {
+          var input = slot.querySelector("[data-closing-file]"), hint = slot.querySelector("[data-closing-hint]");
+          function show(url, text) {
+            slot.querySelector("[data-closing-url]").value = url;
+            slot.querySelector("[data-closing-preview]").src = url;
+            slot.querySelector("[data-closing-preview]").classList.toggle("hidden", !url);
+            slot.querySelector("[data-closing-empty]").classList.toggle("hidden", !!url);
+            slot.querySelector("[data-closing-remove]").classList.toggle("hidden", !url);
+            hint.textContent = text;
+            slot.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          input.addEventListener("change", function () {
+            if (!input.files.length) return;
+            hint.textContent = "Subiendo imagen…";
+            input.disabled = true;
+            request("commercial_settings_video_closing", { closing_image: input.files[0] }).then(function (data) {
+              show(data.url, data.message);
+            }).catch(function (error) { hint.textContent = error.message; }).finally(function () { input.disabled = false; input.value = ""; });
+          });
+          slot.querySelector("[data-closing-remove]").addEventListener("click", function () { show("", "Se quitará al pulsar Guardar."); });
+        });
+      },
+      collect: function (form) {
+        var data = { general: "", tipos: {} };
+        form.querySelectorAll("[data-closing-slot]").forEach(function (slot) {
+          var key = slot.getAttribute("data-closing-slot"), url = slot.querySelector("[data-closing-url]").value;
+          if (key === "general") data.general = url; else if (url) data.tipos[key] = url;
+        });
+        return data;
+      },
+    },
     aseo: {
       title: "Calculadora de aseo",
       html: function (settings) {
@@ -1329,7 +1383,7 @@
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
-    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"]] },
+    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"], ["video", "Videos de inmuebles"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"], ["banner_revista", "Banner y revista"]] },
   };

@@ -58,7 +58,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /** Operaciones de la sección "medios" (todas guardan, salvo preview, que solo cuenta). */
   public const MEDIOS_OPS = ['add', 'rename', 'toggle', 'merge', 'aliases', 'alias_raw', 'rewrite_raw', 'preview'];
@@ -133,6 +133,8 @@ final class CommercialSettingsService
       'avisos' => ['values' => $signs],
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
+      // Imágenes de cierre del video del inmueble: una general y, si se quiere, una por tipo de inmueble.
+      'video' => $section === 'video' ? $this->videoService()->closings() + ['types' => $this->videoService()->types()] : [],
       'aseo' => $this->cleaningSettings(),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),
@@ -315,6 +317,8 @@ final class CommercialSettingsService
         return $this->savePropertyUpdates($data);
       case 'destacados':
         return $this->saveHighlights($data);
+      case 'video':
+        return $this->videoService()->saveClosings($data, Auth::userId());
       case 'aseo':
         // Mismas filas que la calculadora de aseo del panel inmobiliario y el plugin de WordPress.
         (new CleaningSettings($this->db))->save($data, trim(Auth::employeeId()));
@@ -697,6 +701,18 @@ final class CommercialSettingsService
       $this->saveSystemValue($key, (string) $value);
     }
     return 'Cupos de destacados guardados.';
+  }
+
+  /** Imagen de cierre del video (Configuración › Inmuebles › Videos de inmuebles): se guarda al subirla y queda al pulsar Guardar. */
+  public function storeVideoClosing(): string
+  {
+    $this->authorize();
+    return CommercialPropertyVideoService::storeUpload(\SCM\Support\StoredFileService::fromRuntime());
+  }
+
+  private function videoService(): CommercialPropertyVideoService
+  {
+    return new CommercialPropertyVideoService($this->db, $this->settings);
   }
 
   /** Guarda la imagen subida como banner: la reduce el almacenamiento del panel y queda con enlace firmado. */
