@@ -19,6 +19,7 @@ final class CommercialAccessPolicy
     'estudios' => 'Estudios de aseguradora',
     'mandatos' => 'Contratos de mandato',
     'cierres' => 'Hojas de cierre',
+    'club_pph' => 'Club PPH',
     'anadir_aviso' => 'Añadir aviso',
     'inmuebles' => 'Inmuebles',
     'abiertos' => 'Tareas abiertas',
@@ -68,6 +69,8 @@ final class CommercialAccessPolicy
     'precaptacion_editar' => 'Editar resultados de precaptación',
     'precaptacion_ticket' => 'Crear tarea desde precaptación',
     'precaptacion_catalogos' => 'Crear barrios e inmobiliarias',
+    'pph_registrar' => 'Club PPH: registrar aliados nuevos (avisa al consultor/a y a Notificaciones internas)',
+    'pph_editar' => 'Club PPH: editar aliados, activarlos o desactivarlos y agregarlos al fondo (los suyos, o todos si ve el equipo)',
     'registrar_aviso' => 'Registrar avisos nuevos y retoques',
     'ingresar_inmueble' => 'Ingresar inmuebles desde una tarea',
     'inmueble_multimedia' => 'Inmuebles: subir y ordenar fotos, limpiar imágenes y crear el video del inmueble desde la tarea',
@@ -165,7 +168,7 @@ final class CommercialAccessPolicy
   /** Grupos del menú del encabezado, en el mismo orden, para la configuración de accesos. */
   public const VIEW_GROUPS = [
     'General' => ['inicio', 'calendario'],
-    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'reportes_comerciales'],
+    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'reportes_comerciales'],
     'Inventario' => ['inmuebles'],
     'Promoción' => ['promocion'],
     'Comunicación y herramientas' => ['notificaciones', 'herramientas'],
@@ -184,6 +187,7 @@ final class CommercialAccessPolicy
     'estudios' => ['Solo sus estudios', 'Estudios de todo el equipo'],
     'mandatos' => ['Solo sus mandatos', 'Mandatos de todo el equipo'],
     'cierres' => ['Solo sus hojas de cierre', 'Hojas de cierre de todo el equipo'],
+    'club_pph' => ['Solo sus aliados', 'Aliados de todo el equipo'],
     'actualizaciones' => ['Solo sus inmuebles', 'Inmuebles de todo el equipo'],
     'avisos' => ['Solo sus avisos', 'Avisos de todo el equipo'],
     'abiertos' => ['Solo sus tareas', 'Tareas de todo el equipo'],

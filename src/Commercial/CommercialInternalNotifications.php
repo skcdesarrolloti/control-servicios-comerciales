@@ -77,6 +77,12 @@ final class CommercialInternalNotifications
         'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
       ],
     ],
+    'club_pph' => [
+      'label' => 'Club PPH',
+      'items' => [
+        'pph_registrado' => ['label' => 'Aliado registrado en el Club PPH', 'description' => 'Nombre, tarjeta, propiedad horizontal y quién lo registró. El consultor/a del aliado lo recibe siempre que lo registra otra persona.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
+      ],
+    ],
     'promocion' => [
       'label' => 'Promoción',
       'items' => [

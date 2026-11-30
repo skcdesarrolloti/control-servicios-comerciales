@@ -111,6 +111,8 @@ final class CommercialApiController
       $html = \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $this->policy), $this->policy);
     } elseif ($bucket === 'cierres') {
       $html = \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $this->policy));
+    } elseif ($bucket === 'club_pph') {
+      $html = \SCM\Views\CommercialClubPphView::page($input, new \SCM\Commercial\Pph\ClubPphService($this->db, $this->policy, $this->settings));
     } elseif ($bucket === 'mandatos') {
       $html = \SCM\Views\CommercialMandatesView::page($input, new \SCM\Commercial\Mandates\CommercialMandatesService($this->db, $this->policy));
     } elseif ($bucket === 'precaptacion') {

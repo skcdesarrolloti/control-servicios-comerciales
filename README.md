@@ -300,6 +300,15 @@ La vista pública muestra cada inmueble con su galería, datos, descripción y c
 
 **Actividades comerciales › Cotizaciones** lista las del equipo o las propias según el alcance del cargo (`SCOPED_VIEWS['cotizaciones']`); **Mi portafolio › Mis cotizaciones** (`?portafolio=1`) muestra siempre solo las de la persona. Cada fila abre la cotización en un popup tal como la ve el cliente. Prueba de navegador: `php -S 127.0.0.1:8775 -t .` y `node tools/check-commercial-quotes.cjs RUTA_A_NODE_MODULES`.
 
+## Actividades comerciales: Club PPH
+
+**Registrar › Club PPH** abre el formulario de registro de aliados. Antes estaba en `actores/club-pph/registro.php`. **Registros › Club PPH** y **Mi portafolio › Mis Club PPH** listan los aliados (antes `mi-cuenta/club-pph`). El código está en `ClubPphService`, `CommercialClubPphView`, `CommercialPphApiController` (acciones `commercial_pph_*`) y `commercial-pph.js`.
+
+- Permisos: `pph_registrar` y `pph_editar`.
+- Alcance: solo sus aliados o los de todo el equipo, filtrando por `id_empleado` exacto.
+- Aviso de aliado nuevo: `pph_registrado`, en Notificaciones internas.
+- Plantilla de WhatsApp y fases pendientes: `docs/club-pph.md`.
+
 ## Actividades comerciales: Precaptación
 
 El menú **Actividades comerciales → Precaptación** integra el panel suministrado en

@@ -668,6 +668,8 @@ final class CommercialDashboardView
             echo (string) ($data['mandates_html'] ?? '');
           } elseif ($bucket === 'cierres') {
             echo (string) ($data['closings_html'] ?? '');
+          } elseif ($bucket === 'club_pph') {
+            echo (string) ($data['pph_html'] ?? '');
           } elseif ($bucket === 'precaptacion') {
             echo self::renderPrecaptacion($baseUrl, $_GET);
           } elseif ($bucket === 'anadir_aviso') {
@@ -748,6 +750,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-studies.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-studies.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-mandate-form.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-mandate-form.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-mandates.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-mandates.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-pph.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-pph.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calendar-form.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calendar-form.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calendar-schedule.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calendar-schedule.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-notifications.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-notifications.js')); ?>"></script>
@@ -860,10 +863,10 @@ final class CommercialDashboardView
       <?php endif; ?>
 
       <!-- Actividades comerciales: registrar (precaptación, aviso), gestión de tareas, actualizaciones y avisos en fachada -->
-      <?php $commercialViews = array_merge(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'anadir_aviso', 'actualizaciones', 'avisos'], $taskViews); ?>
+      <?php $commercialViews = array_merge(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos'], $taskViews); ?>
       <?php if (array_intersect($commercialViews, $views) !== []): ?>
         <div class="relative group/nav" data-commercial-dropdown="comerciales">
-          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo ($isTaskActive || in_array($bucket, ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'anadir_aviso', 'actualizaciones', 'avisos'], true)) ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="comerciales" data-commercial-dropdown-trigger="comerciales" aria-expanded="false">
+          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo ($isTaskActive || in_array($bucket, ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos'], true)) ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="comerciales" data-commercial-dropdown-trigger="comerciales" aria-expanded="false">
             <span class="material-symbols-outlined text-[16px]" aria-hidden="true">business_center</span>
             <span>Actividades comerciales</span>
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
@@ -892,9 +895,9 @@ final class CommercialDashboardView
               </div>
             </div>
             <?php endif; ?>
-            <?php if (array_intersect(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'anadir_aviso', 'actualizaciones', 'avisos'], $views)): ?>
+            <?php if (array_intersect(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos'], $views)): ?>
             <div class="min-w-[250px]">
-            <?php if (array_intersect(['llamadas', 'precaptacion', 'anadir_aviso'], $views)): ?>
+            <?php if (array_intersect(['llamadas', 'precaptacion', 'club_pph', 'anadir_aviso'], $views)): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit_note</span><span>Registrar</span></div>
               <?php if (in_array('llamadas', $views, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="llamadas" href="<?php echo esc_url(self::url($baseUrl, ['tab'=>'llamadas'])); ?>">
@@ -906,13 +909,18 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">add_home_work</span><span>Precaptación</span>
               </a>
               <?php endif; ?>
+              <?php if (in_array('club_pph', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canAct('pph_registrar'))): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'abrir' => 'registrar'])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">person_add</span><span>Club PPH</span>
+              </a>
+              <?php endif; ?>
               <?php if (in_array('anadir_aviso', $views, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="anadir_aviso" href="<?php echo esc_url(self::url($baseUrl, ['tab'=>'anadir_aviso'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">add_photo_alternate</span><span>Añadir aviso</span>
               </a>
               <?php endif; ?>
             <?php endif; ?>
-            <?php if (array_intersect(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres'], $views) !== []): ?>
+            <?php if (array_intersect(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], $views) !== []): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">folder_open</span><span>Registros</span></div>
               <?php if (in_array('precaptacion', $views, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion'])); ?>">
@@ -937,6 +945,11 @@ final class CommercialDashboardView
               <?php if (in_array('cierres', $views, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="cierres" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'cierres'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">handshake</span><span>Hojas de cierre</span>
+              </a>
+              <?php endif; ?>
+              <?php if (in_array('club_pph', $views, true)): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph'])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">diversity_3</span><span>Club PPH</span>
               </a>
               <?php endif; ?>
             <?php endif; ?>
@@ -1369,6 +1382,7 @@ final class CommercialDashboardView
       ['tab' => 'estudios', 'label' => 'Mis estudios', 'icon' => 'verified_user', 'params' => ['portafolio' => '1']],
       ['tab' => 'mandatos', 'label' => 'Mis mandatos', 'icon' => 'contract_edit', 'params' => ['portafolio' => '1']],
       ['tab' => 'cierres', 'label' => 'Mis cierres', 'icon' => 'handshake', 'params' => ['portafolio' => '1']],
+      ['tab' => 'club_pph', 'label' => 'Mis Club PPH', 'icon' => 'diversity_3', 'params' => ['portafolio' => '1']],
       // Ayudas de control: abren solo lo que pide acción. El subtítulo sale sobre la primera que el cargo pueda abrir.
       ['tab' => 'actualizaciones', 'label' => 'Inmuebles por vencer', 'icon' => 'published_with_changes', 'params' => ['portafolio' => '1', 'estado_actualizacion' => 'Pendientes'], 'pending' => true],
       ['tab' => 'avisos', 'label' => 'Avisos pendientes', 'icon' => 'signpost', 'params' => ['portafolio' => '1', 'estado_aviso' => 'Pendientes'], 'pending' => true],
@@ -5226,6 +5240,7 @@ final class CommercialDashboardView
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],
     'Contratos de mandato' => ['mandato_crear', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
+    'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar'],

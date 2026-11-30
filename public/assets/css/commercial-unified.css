@@ -367,3 +367,19 @@
 .cpe-smart-known p:empty { display: none; }
 .cpe-smart-known strong { font-weight: 700; }
 .cpe-smart-known [data-entry-smart-missing] strong { color: var(--scm-primary); }
+
+/* Club PPH: ventana del formulario de registro y edición, y etiquetas del listado. */
+.cpph-dialog-box { display: flex; flex-direction: column; width: min(880px, 100%); max-height: calc(100dvh - 24px); background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 24px 60px rgba(6, 29, 73, .35); }
+.cpph-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.cpph-form .cqt-viewer-head { padding: 16px 20px; background: var(--scm-soft); border-bottom: 1px solid var(--scm-line); }
+.cpph-form .cqt-viewer-head .cqt-eyebrow { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--scm-muted); }
+.cpph-form-body { display: flex; flex-direction: column; gap: 16px; padding: 20px; overflow-y: auto; background: #fbfbff; }
+.cpph-form-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--scm-line); background: #fff; }
+.cpph-field-error { color: #93000a; font-size: 12px; font-weight: 600; }
+.cqt-tag.cpph-tag--off { background: #ffdad6; color: #93000a; }
+.cqt-tag.cpph-tag--ok { background: #dcfce7; color: #14532d; }
+.cqt-tag.cpph-tag--warn { background: #fef3d0; color: #7a5200; }
+.cqt-table .cqt-tag + .cqt-tag { margin-left: 4px; }
+.cpph-form [hidden] { display: none !important; }
+.cqt-table td.cpph-nowrap, .cpph-row-actions .cqt-small { white-space: nowrap; }
+@media (max-width: 640px) { .cpph-dialog-box { max-height: 100dvh; border-radius: 0; } }
