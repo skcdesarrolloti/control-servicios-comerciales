@@ -170,9 +170,9 @@ final class CommercialMandateFormTest extends TestCase
   {
     return $changes + [
       'tipo_contrato' => 'Por defecto', 'clasificacion' => '5- Entrega inmediata', 'cantidad_propietarios' => '2', 'id_inmueble' => '28355',
-      'calidad_1' => 'Propietario', 'tipo_persona_1' => 'Natural', 'nombre_1' => 'Lilia Granados', 'tipo_documento_1' => 'Cédula de Ciudadania', 'documento_1' => '21235713',
+      'calidad_1' => 'Propietario pleno', 'tipo_persona_1' => 'Natural', 'nombre_1' => 'Lilia Granados', 'tipo_documento_1' => 'Cédula de Ciudadania', 'documento_1' => '21235713',
       'correo_1' => 'lilia@example.test', 'celular_1' => '3006681522', 'indicativo_1' => '+57', 'pais_1' => 'Colombia', 'porcentaje_1' => '60', 'banco_1' => 'Davivienda',
-      'calidad_2' => 'Propietario', 'tipo_persona_2' => 'Natural', 'nombre_2' => 'Pedro Nuevo', 'tipo_documento_2' => 'Cédula de Ciudadania', 'documento_2' => '998877',
+      'calidad_2' => 'Propietario pleno', 'tipo_persona_2' => 'Natural', 'nombre_2' => 'Pedro Nuevo', 'tipo_documento_2' => 'Cédula de Ciudadania', 'documento_2' => '998877',
       'correo_2' => 'pedro@example.test', 'pais_2' => 'Colombia', 'porcentaje_2' => '40',
       'existe_simi' => 'No', 'mismo_propietario' => 'Si', 'codigo_inmueble' => '28355', 'escritura' => '891', 'fecha_inmueble' => '1998-03-20', 'circulo_notarial' => '2A',
       'matricula_inmobiliaria' => '060-1', 'referencia_catastral' => '0102', 'barrio' => 'Manga', 'direccion' => 'Cra 20 # 25-40', 'direccion_fisica' => 'Cra 20', 'area_construida' => '120',
@@ -491,6 +491,23 @@ final class CommercialMandateFormTest extends TestCase
     self::assertStringContainsString('name="indicativo_1" value="+1"', $html, 'Sin indicativo, el del país.');
     self::assertStringContainsString('<select name="pais_1" data-cmf-country="1" required>', $html);
     self::assertStringContainsString('<option value="Colombia" data-codigo="+57" selected>', $html, 'Los demás propietarios: Colombia.');
+  }
+
+  public function testTheOwnerQualityHasItsGuideAndShowsTheChosenDefinition(): void
+  {
+    self::assertCount(10, MandateFields::QUALITIES);
+    self::assertSame('Propietario pleno', array_key_first(MandateFields::QUALITIES));
+    self::assertSame('Propietario pleno', MandateFields::toForm(['calidad_1' => 'Propietario'])['calidad_1'], 'Un mandato con la calidad anterior abre con la nueva.');
+    $empty = ['paises' => [['pais' => 'Colombia', 'codigo' => '+57']], 'bancos' => [], 'barrios' => []];
+    $context = ['id' => 0, 'ticket' => 0, 'estudio' => 0, 'estudios' => [], 'estado' => '', 'volver' => ''];
+    $html = CommercialMandateFormView::render(['cantidad_propietarios' => '1', 'calidad_1' => 'Nudo propietario'], $empty, [], $context);
+    self::assertSame(6, substr_count($html, 'data-cmf-guide-open'), 'Un botón Guías al lado de cada calidad.');
+    self::assertSame(1, substr_count($html, '<dialog class="cmf-guide" data-cmf-guide'), 'Una sola ventana Guías.');
+    self::assertSame(10, substr_count($html, 'data-cmf-guide-item='));
+    self::assertStringContainsString('<option value="Nudo propietario" data-definicion="Cuando exista usufructo vigente', $html);
+    self::assertMatchesRegularExpression('/id="cmf-quality-def-1" data-cmf-quality-def aria-live="polite">.*Nudo propietario\..*Cuando exista usufructo vigente/s', $html, 'La definición de la elegida se ve debajo.');
+    self::assertStringContainsString('id="cmf-quality-def-2" data-cmf-quality-def aria-live="polite" hidden>', $html, 'Sin elegir, no hay definición.');
+    self::assertStringNotContainsString('<option value="Propietario" ', $html);
   }
 
   public function testOwnersAndCoOwnershipAskIfTheyAreAlreadyRegistered(): void

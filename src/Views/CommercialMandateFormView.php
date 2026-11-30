@@ -258,7 +258,45 @@ final class CommercialMandateFormView
     return $html . '<p class="cqt-error" data-cmf-error role="alert" hidden></p>'
       . '<div class="cmf-nav"><button type="button" class="cqt-secondary" data-cmf-prev>' . self::icon('arrow_back') . 'Atrás</button>'
       . '<button type="button" class="cqt-primary" data-cmf-next>Siguiente' . self::icon('arrow_forward') . '</button>'
-      . '<button type="submit" class="cqt-primary" data-cmf-submit hidden>' . self::icon('save') . ($id > 0 ? 'Guardar cambios' : 'Crear mandato') . '</button></div></form>';
+      . '<button type="submit" class="cqt-primary" data-cmf-submit hidden>' . self::icon('save') . ($id > 0 ? 'Guardar cambios' : 'Crear mandato') . '</button></div>'
+      . self::qualityGuide() . '</form>';
+  }
+
+  /** Ventana Guías: la definición de cada calidad de propietario (MandateFields::QUALITIES), con la elegida resaltada. */
+  private static function qualityGuide(): string
+  {
+    $items = '';
+    $letter = 'A';
+    foreach (MandateFields::QUALITIES as $name => $definition) {
+      $items .= '<li class="cmf-guide-item" data-cmf-guide-item="' . self::e($name) . '"><span class="cmf-guide-letter" aria-hidden="true">' . $letter++ . '</span>'
+        . '<div><strong>' . self::e($name) . '</strong><p>' . self::e($definition) . '</p></div></li>';
+    }
+    return '<dialog class="cmf-guide" data-cmf-guide aria-labelledby="cmf-guide-title"><div class="cmf-guide-box">'
+      . '<header class="cmf-guide-head"><span class="scm-head-icon cmf-guide-icon">' . self::icon('menu_book') . '</span><div><p class="cmf-guide-eyebrow">Guías</p>'
+      . '<h3 id="cmf-guide-title">Definiciones de la calidad del propietario</h3><p class="cmf-guide-lead">Quién puede firmar el mandato y qué debe acreditar en cada caso.</p></div>'
+      . '<button type="button" class="cmf-guide-close" data-cmf-guide-close aria-label="Cerrar">' . self::icon('close') . '</button></header>'
+      . '<ol class="cmf-guide-list">' . $items . '</ol>'
+      . '<footer class="cmf-guide-foot"><button type="button" class="cqt-primary" data-cmf-guide-close>Entendido</button></footer></div></dialog>';
+  }
+
+  /**
+   * Calidad del propietario N: la lista, el botón Guías al lado y la definición de la elegida debajo.
+   * @param array<string,mixed> $values
+   */
+  private static function quality(array $values, int $i): string
+  {
+    $name = 'calidad_' . $i;
+    $current = MandateFields::quality(self::val($values, $name));
+    $options = '<option value="">Elige una opción</option>';
+    foreach (MandateFields::QUALITIES as $value => $definition) {
+      $options .= '<option value="' . self::e($value) . '" data-definicion="' . self::e($definition) . '"' . ($value === $current ? ' selected' : '') . '>' . self::e($value) . '</option>';
+    }
+    $definition = MandateFields::QUALITIES[$current] ?? '';
+    return '<div class="cmf-quality cmf-wide"><div class="cmf-quality-row">'
+      . '<label class="cqt-field"><span>Calidad del propietario <em aria-hidden="true">*</em></span><select name="' . $name . '" required data-cmf-quality aria-describedby="cmf-quality-def-' . $i . '">' . $options . '</select></label>'
+      . '<button type="button" class="cqt-secondary cmf-guide-open" data-cmf-guide-open>' . self::icon('menu_book') . 'Guías</button></div>'
+      . '<p class="cmf-quality-def" id="cmf-quality-def-' . $i . '" data-cmf-quality-def aria-live="polite"' . ($definition === '' ? ' hidden' : '') . '>'
+      . '<strong data-cmf-quality-name>' . self::e($current) . '.</strong> <span data-cmf-quality-text>' . self::e($definition) . '</span></p></div>';
   }
 
   /**
@@ -338,7 +376,7 @@ final class CommercialMandateFormView
       . self::registered(['question' => '¿El propietario ya está registrado?', 'yes' => 'Sí, buscarlo', 'no' => 'No, es nuevo', 'search' => 'Buscar propietario', 'placeholder' => 'Nombre o documento (mínimo 3 letras)', 'type' => 'propietario', 'index' => (string) $i], $id, 'registrado_' . $i, $known ? $picked : '')
       . '<div class="cmf-entity-data" data-cmf-entity-data' . ($known ? '' : ' hidden') . '>'
       . '<h4 class="cmf-subtitle">Identificación</h4><div class="cst-grid">'
-      . self::select($values, $o('calidad'), 'Calidad', self::pairs(['Propietario', 'Poseedor', 'Tenedor', 'Usufructuario']))
+      . self::quality($values, $i)
       . self::select($values, $o('tipo_persona'), 'Tipo de persona', ['Natural' => 'Natural', 'Juridica' => 'Jurídica'])
       . self::input($values, $o('nombre'), 'Nombre / Empresa', ['required' => true])
       . self::select($values, $o('tipo_documento'), 'Tipo de documento', ['Cédula de Ciudadania' => 'Cédula de ciudadanía', 'Nit' => 'NIT', 'Cédula Extranjería' => 'Cédula de extranjería', 'Pasaporte' => 'Pasaporte'])

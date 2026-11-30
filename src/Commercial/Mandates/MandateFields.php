@@ -66,7 +66,33 @@ final class MandateFields
     'recreacion_deporte' => 'recreacion_deporte', 'tipo_contrato' => 'tipo_contrato', 'clasificacion' => 'clasificacion',
   ];
 
-  public const CONTRACT_TYPES = ['Por defecto', 'Berkley', 'Seguros mundial'];
+  /**
+   * Calidad del propietario (calidad_N) => su definición: la lista del select, la ventana Guías y la definición que se
+   * muestra al elegirla. Copia en formularios/{crear,edit,enviar}-mandato (js/generador_propietarios.js y la ventana
+   * Guías de formulario.php): mantener iguales. Los mandatos guardados con "Propietario" pasaron a "Propietario pleno".
+   */
+  public const QUALITIES = [
+    'Propietario pleno' => 'Podrá autorizar el arrendamiento y ordenar el destino de sus rentas, sujeto a las restricciones legales o contractuales acreditadas.',
+    'Copropietario o comunero' => 'La facultad para comprometer el uso del bien común requerirá consentimiento o representación suficiente conforme al régimen aplicable; un copropietario aislado no puede presumirse autorizado para comprometer los derechos de los demás.',
+    'Nudo propietario' => 'Cuando exista usufructo vigente, no podrá desconocer el goce atribuido al usufructuario. Para arrendar durante el usufructo deberá acreditarse la intervención o autorización suficiente de quien tenga ese goce, sin perjuicio del efecto del plazo y de las condiciones del título constitutivo.',
+    'Usufructuario' => 'Podrá actuar en el ámbito de un usufructo válidamente constituido y vigente y de sus facultades de aprovechamiento, respetando sus prohibiciones y duración. Un arrendamiento vinculado al usufructo puede resultar afectado por su extinción; dicha contingencia deberá declararse y evaluarse antes de firmar.',
+    'Poseedor' => 'Podrá eventualmente celebrar arrendamiento de cosa ajena en nombre propio, pero la posesión no prueba dominio ni obliga al verdadero titular. La inmobiliaria exigirá sustento de la posesión, declaración expresa de su situación y aprobación jurídica previa; no se le identificará falsamente como propietario.',
+    'Tenedor' => 'Quien ocupa o explota el inmueble en virtud de contrato u otro título ajeno deberá acreditar la facultad para subarrendar o conceder su uso, incluyendo los límites de su título y el régimen especial aplicable a vivienda urbana o local comercial. No se presume facultad por la sola tenencia.',
+    'Locatario de leasing inmobiliario o financiero' => 'Si la propiedad está en cabeza de una entidad financiera o compañía de leasing, el locatario deberá acreditar el contrato vigente y aportar autorización expresa y escrita de la entidad propietaria para entregar el inmueble en arrendamiento o subarrendamiento, de acuerdo con la modalidad y el uso autorizado. Conserva sus obligaciones frente a la entidad. No se presume dueño por tener opción de compra.',
+    'Leasing habitacional destinado a vivienda familiar' => 'Al estar destinado al uso habitacional del locatario y su núcleo familiar, no se tramitará como subarriendo ordinario. Jurídica deberá verificar la modalidad, la restricción de destino y cualquier autorización antes de considerar una excepción jurídicamente viable.',
+    'Apoderado, mandatario o representante' => 'No adquiere por ello derechos de propiedad ni sobre la renta. Deberá acreditar representación suficiente del legitimado. Si el titular es persona jurídica, se aportarán documentos de existencia, representación y autorizaciones societarias exigibles.',
+    'Herencia, sucesión, patrimonio autónomo u otra titularidad especial' => 'La actuación requerirá comprobar la representación o administración jurídica aplicable y la facultad específica de conceder el uso y disponer de los pagos. El caso se remitirá a Jurídica cuando la documentación no permita identificar sin duda a quien puede obligarse.',
+  ];
+
+  /** Calidades anteriores => la actual (por si llega un mandato sin migrar). */
+  public const LEGACY_QUALITIES = ['Propietario' => 'Propietario pleno'];
+
+  public static function quality(string $value): string
+  {
+    return self::LEGACY_QUALITIES[$value] ?? $value;
+  }
+
+  public const CONTRACT_TYPES =['Por defecto', 'Berkley', 'Seguros mundial'];
   public const CLASSIFICATIONS = ['1- Sin fecha de entrega definida' => '1- Sin fecha de entrega definida', '2- Cinco (5) dias habiles' => '2- Cinco días hábiles', '3- Dos (2) dias habiles' => '3- Dos días hábiles', '4- Un (1) dia habil' => '4- Un (1) día hábil', '5- Entrega inmediata' => '5- Entrega inmediata'];
   public const DURATIONS = ['3 Meses', '6 Meses', '12 Meses', '14 Meses', '16 Meses', '18 Meses', '24 Meses', '32 Meses', '36 Meses', '48 Meses', '60 Meses'];
   public const SERVICES = ['Energia' => 'Energía', 'Agua' => 'Agua', 'Gas' => 'Gas'];
@@ -147,6 +173,7 @@ final class MandateFields
         $post[$field . '_' . $i] = $v($column . '_' . $i);
       }
       $post['porcentaje_' . $i] = $v('porcentaje_' . $i);
+      $post['calidad_' . $i] = self::quality($post['calidad_' . $i]);
     }
     foreach (self::FIELDS as $field => $column) {
       $post[$field] = $v($column);

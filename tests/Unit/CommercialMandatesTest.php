@@ -82,9 +82,9 @@ final class CommercialMandatesTest extends TestCase
     return $changes + [
       '_ID' => 50, 'estado' => 'No enviado', 'propietarios' => '2', 'id_inmueble' => '28355', 'id_propietario' => '10', 'id_empleado' => '900', 'creador' => 'Ana Pérez', 'email_creador' => 'ana@example.test', 'celular_creador' => '3001234567',
       'tipo_contrato' => 'Por defecto', 'cct_created' => '2026-11-20 09:00:00',
-      'calidad_1' => 'Propietario', 'tipo_1' => 'Natural', 'nombre_1' => 'Lilia Granados', 'tipo_documento_1' => 'Cédula de Ciudadania', 'documento_1' => '21235713', 'lugar_1' => 'Villavicencio',
+      'calidad_1' => 'Propietario pleno', 'tipo_1' => 'Natural', 'nombre_1' => 'Lilia Granados', 'tipo_documento_1' => 'Cédula de Ciudadania', 'documento_1' => '21235713', 'lugar_1' => 'Villavicencio',
       'correo_1' => 'lilia@example.test', 'celular_1' => '3006681522', 'indicativo_1' => '+57', 'porcentaje_1' => '50', 'tipo_cuenta_1' => 'Ahorros', 'numero_cuenta_1' => '058500053242', 'banco_cuenta_1' => 'Banco Davivienda', 'id_propietario_nuevo_1' => '10',
-      'calidad_2' => 'Propietario', 'tipo_2' => 'Juridica', 'nombre_2' => 'Inversiones SAS', 'tipo_documento_2' => 'NIT', 'documento_2' => '900123456-7', 'empresa_2' => 'Pedro Ruiz', 'nit_2' => '7788', 'correo_2' => 'inv@example.test', 'celular_2' => '3009998888', 'porcentaje_2' => '50', 'id_propietario_nuevo_2' => '14',
+      'calidad_2' => 'Propietario pleno', 'tipo_2' => 'Juridica', 'nombre_2' => 'Inversiones SAS', 'tipo_documento_2' => 'NIT', 'documento_2' => '900123456-7', 'empresa_2' => 'Pedro Ruiz', 'nit_2' => '7788', 'correo_2' => 'inv@example.test', 'celular_2' => '3009998888', 'porcentaje_2' => '50', 'id_propietario_nuevo_2' => '14',
       'direccion' => 'Cll 30 No 19-30', 'barrio' => 'Pie de La Popa', 'estrato' => 'Comercial', 'area_construida' => '127', 'fecha_inmueble' => '1998-03-20', 'propiedad_horizontal' => 'No', 'copropiedad' => 'No debe salir',
       'tiene_parqueadero' => 'Si', 'tipo_parqueadero' => 'Compartido', 'parqueadero' => '3',
       'servicios_publicos' => 'a:2:{i:0;s:7:"Energia";i:1;s:4:"Agua";}', 'energia' => '7682378',

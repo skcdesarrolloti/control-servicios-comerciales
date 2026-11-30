@@ -265,6 +265,47 @@
       return true;
     };
 
+    // ── Calidad del propietario: definición de la elegida debajo de la lista y ventana Guías con todas (la elegida resaltada).
+    function showQuality(select) {
+      var box = select.closest(".cmf-quality");
+      var def = box && box.querySelector("[data-cmf-quality-def]");
+      if (!def) return;
+      var option = select.selectedOptions[0];
+      var text = option ? option.getAttribute("data-definicion") || "" : "";
+      def.querySelector("[data-cmf-quality-name]").textContent = select.value + ".";
+      def.querySelector("[data-cmf-quality-text]").textContent = text;
+      def.hidden = text === "";
+    }
+    form.querySelectorAll("[data-cmf-quality]").forEach(function (select) {
+      select.addEventListener("change", function () { showQuality(select); });
+      showQuality(select);
+    });
+    var guide = form.querySelector("[data-cmf-guide]");
+    var guideReturn = null;
+    form.querySelectorAll("[data-cmf-guide-open]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        if (!guide) return;
+        var select = button.closest(".cmf-quality") && button.closest(".cmf-quality").querySelector("[data-cmf-quality]");
+        var chosen = select ? select.value : "";
+        var target = null;
+        guide.querySelectorAll("[data-cmf-guide-item]").forEach(function (item) {
+          var on = chosen !== "" && item.getAttribute("data-cmf-guide-item") === chosen;
+          item.classList.toggle("is-current", on);
+          if (on) target = item;
+        });
+        guideReturn = button;
+        if (typeof guide.showModal === "function") { if (!guide.open) guide.showModal(); } else guide.setAttribute("open", "");
+        if (target) target.scrollIntoView({ block: "nearest" });
+      });
+    });
+    if (guide) {
+      guide.querySelectorAll("[data-cmf-guide-close]").forEach(function (button) {
+        button.addEventListener("click", function () { if (typeof guide.close === "function") guide.close(); else guide.removeAttribute("open"); });
+      });
+      guide.addEventListener("click", function (event) { if (event.target === guide && typeof guide.close === "function") guide.close(); });
+      guide.addEventListener("close", function () { if (guideReturn) guideReturn.focus(); });
+    }
+
     // ── "¿Ya está registrado?" (propietarios y copropiedad), como formularios/comun/js/propietario_registrado.js ──
     // "Sí": buscador; al elegir se cargan los datos de su ficha (si se cambia alguno, también se actualiza en la ficha).
     // "No": datos en blanco y se registra al guardar; si el documento ya existe, avisa y ofrece usar ese propietario.
