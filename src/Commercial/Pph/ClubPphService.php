@@ -62,6 +62,23 @@ final class ClubPphService
     return $this->db->table($name);
   }
 
+  /** Secciones del Club PPH que el cargo puede abrir (SUBVIEWS['club_pph'], en su orden). @return list<string> */
+  public function sections(): array
+  {
+    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $this->policy->canSubview(self::VIEW, $key)));
+  }
+
+  public function seesTeam(): bool
+  {
+    return $this->policy->canSeeAll(self::VIEW);
+  }
+
+  /** Historial de puntos, Premios otorgados y Fondo PPH. */
+  public function records(): ClubPphRecordsService
+  {
+    return new ClubPphRecordsService($this->db, $this->policy);
+  }
+
   // ── Listado ─────────────────────────────────────────
 
   /**
@@ -70,7 +87,7 @@ final class ClubPphService
    */
   public function listing(array $input): array
   {
-    if (!$this->policy->canView(self::VIEW)) throw new \RuntimeException('No tienes permiso para ver el Club PPH.');
+    if (!$this->policy->canSubview(self::VIEW, 'aliados')) throw new \RuntimeException('No tienes permiso para ver los aliados del Club PPH.');
     $team = $this->policy->canSeeAll(self::VIEW);
     $mine = (string) ($input['portafolio'] ?? '') === '1' || !$team;
     $clean = static fn(string $key): string => mb_substr(trim((string) ($input[$key] ?? '')), 0, 120);

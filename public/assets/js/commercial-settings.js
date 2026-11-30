@@ -362,6 +362,28 @@
         return { topics: topics };
       },
     },
+    // Sistema de puntos del Club PPH (antes mi-cuenta/configuracion-pph): primera fila de wp_jet_cct_puntos_pph.
+    club_pph: {
+      title: "Club PPH",
+      html: function (settings) {
+        if (!settings.ready) return '<p class="text-sm text-secondary text-left">No se encontró la configuración de puntos del Club PPH (wp_jet_cct_puntos_pph).</p>';
+        return '<form data-config-form class="text-left space-y-3">' +
+          intro("Puntos, membresías y condiciones del fondo del Club PPH. Se comparten con las demás aplicaciones de SKC SuCasa Inmobiliaria; las cuentas contables del fondo solidario siguen en WordPress.") +
+          (settings.groups || []).map(function (group) {
+            return '<section class="rounded-xl border border-surface-container bg-surface-container-lowest p-3">' +
+              '<h3 class="text-sm font-bold text-on-surface">' + esc(group.title) + '</h3><p class="text-xs text-secondary mb-1">' + esc(group.help) + "</p>" +
+              tableHtml(["Concepto", "Valor"], group.fields.map(function (field) {
+                return '<tr><td class="py-2 px-2"><span class="block font-medium text-on-surface">' + esc(field.label) + '</span><span class="block text-[11px] text-secondary">' + esc(field.help) + '</span></td><td class="py-2 px-2 text-right">' + numberField(field.key, field.value, field.min, field.max, field.step) + "</td></tr>";
+              })) + "</section>";
+          }).join("") + "</form>";
+      },
+      collect: function (form) {
+        var values = {};
+        form.querySelectorAll("input[name]").forEach(function (input) { values[input.name] = input.value; });
+        if (Number(values.limite_bronce) >= Number(values.limite_plata) || Number(values.limite_plata) >= Number(values.limite_oro)) throw new Error("Los rangos de membresía deben subir: Bronce menor que Plata y Plata menor que Oro.");
+        return { values: values };
+      },
+    },
     avisos: {
       title: "Avisos en fachada",
       html: function (settings) {
@@ -1306,7 +1328,7 @@
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
-    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"]] },
+    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"], ["banner_revista", "Banner y revista"]] },

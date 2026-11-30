@@ -307,6 +307,8 @@ La vista pública muestra cada inmueble con su galería, datos, descripción y c
 - Permisos: `pph_registrar` y `pph_editar`.
 - Alcance: solo sus aliados o los de todo el equipo, filtrando por `id_empleado` exacto.
 - Aviso de aliado nuevo: `pph_registrado`, en Notificaciones internas.
+- Secciones (subpestañas `SUBVIEWS['club_pph']`, cada una con permiso propio): Aliados, Historial de puntos, Premios otorgados y Fondo PPH (`ClubPphRecordsService`; antes las páginas del menú `mi-cuenta/menu-pph`). Respetan el mismo alcance: sin ver el equipo, solo los movimientos de sus aliados.
+- Configuración de puntos: **Configuración › Actividades comerciales › Club PPH** (`ClubPphPointsConfig`), en la fila de `wp_jet_cct_puntos_pph` que comparten las demás aplicaciones.
 - Plantilla de WhatsApp y fases pendientes: `docs/club-pph.md`.
 
 ## Actividades comerciales: Precaptación

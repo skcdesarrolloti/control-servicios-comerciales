@@ -132,6 +132,13 @@ final class CommercialAccessPolicy
       'generador_utm' => 'Generador UTM',
       'plan_estrategico' => 'Plan estratégico',
     ],
+    // Club PPH: aliados y las páginas que antes estaban en el menú menu-pph de WordPress.
+    'club_pph' => [
+      'aliados' => 'Aliados',
+      'historial' => 'Historial de puntos',
+      'premios' => 'Premios otorgados',
+      'fondo' => 'Fondo PPH',
+    ],
     'reportes_comerciales' => [
       'mis_reportes' => 'Mis reportes',
       'reportes_consolidado' => 'Consolidado de reportes',

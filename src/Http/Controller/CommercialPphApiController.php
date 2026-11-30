@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Pph\ClubPphRecordsService;
 use SCM\Commercial\Pph\ClubPphService;
 use SCM\Core\Csrf;
 use SCM\Core\Database;
@@ -13,7 +14,7 @@ use SCM\Http\Response\JsonResponse;
 use SCM\Views\CommercialClubPphView;
 
 /**
- * Club PPH (Registrar › Club PPH, Registros › Club PPH y Mis Club PPH): listado, formulario, registro, edición, teléfono
+ * Club PPH (Registrar › Club PPH, Registros › Club PPH y Mis Club PPH): listados (aliados, historial de puntos, premios y fondo), formulario, registro, edición, teléfono
  * repetido y agregar al fondo. El servicio valida la vista, su alcance y las acciones pph_registrar y pph_editar.
  */
 final class CommercialPphApiController
@@ -49,7 +50,10 @@ final class CommercialPphApiController
   /** @param array<string,mixed> $input */
   public function list(array $input): never
   {
-    $this->guarded($input, fn(): array => ['html' => CommercialClubPphView::results($this->service->listing($input))]);
+    $section = (string) ($input['subtab'] ?? '');
+    $this->guarded($input, fn(): array => ['html' => ClubPphRecordsService::handles($section)
+      ? CommercialClubPphView::records($this->service->records()->listing($section, $input))
+      : CommercialClubPphView::results($this->service->listing($input))]);
   }
 
   /** Formulario vacío (registrar) o del aliado (editar). @param array<string,mixed> $input */

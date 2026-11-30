@@ -986,9 +986,12 @@ final class CommercialDashboardView
               </a>
               <?php endif; ?>
               <?php if (in_array('club_pph', $views, true)): ?>
-              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph'])); ?>">
-                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">diversity_3</span><span>Club PPH</span>
+              <?php foreach (\SCM\Views\CommercialClubPphView::SECTIONS as $pphKey => [$pphIcon, $pphLabel]): ?>
+              <?php if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('club_pph', $pphKey)) continue; ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphKey])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html($pphIcon); ?></span><span><?php echo esc_html($pphKey === 'aliados' ? 'Club PPH' : $pphLabel . ($pphKey === 'fondo' ? '' : ' PPH')); ?></span>
               </a>
+              <?php endforeach; ?>
               <?php endif; ?>
             <?php endif; ?>
             <?php if (in_array('actualizaciones', $views, true)): ?>

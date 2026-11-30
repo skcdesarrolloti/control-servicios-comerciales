@@ -58,7 +58,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'avisos', 'actualizaciones', 'destacados', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /** Operaciones de la sección "medios" (todas guardan, salvo preview, que solo cuenta). */
   public const MEDIOS_OPS = ['add', 'rename', 'toggle', 'merge', 'aliases', 'alias_raw', 'rewrite_raw', 'preview'];
@@ -129,6 +129,7 @@ final class CommercialSettingsService
       // pide 'plantillas_mandato', que lee el texto vigente de eSignatures.
       'mandatos' => $section === 'mandatos' ? $this->mandateTemplates()->summary() : [],
       'plantillas_mandato' => $section === 'plantillas_mandato' ? $this->mandateTemplates()->load() : [],
+      'club_pph' => $section === 'club_pph' ? (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->load() : [],
       'avisos' => ['values' => $signs],
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
@@ -305,6 +306,9 @@ final class CommercialSettingsService
       case 'mandatos':
       case 'plantillas_mandato':
         return $this->saveMandateTemplate($data);
+      case 'club_pph':
+        // Misma fila de wp_jet_cct_puntos_pph que usaba la página mi-cuenta/configuracion-pph de WordPress.
+        return (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->save(is_array($data['values'] ?? null) ? $data['values'] : []);
       case 'avisos':
         return $this->saveSigns($data);
       case 'actualizaciones':

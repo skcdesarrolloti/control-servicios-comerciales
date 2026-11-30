@@ -158,6 +158,98 @@ final class ClubPphTest extends TestCase
     $service->addToFund(101);
   }
 
+  /** Historial de puntos, premios y fondo: movimientos de los aliados 100 y 102 (consultora 900) y 101 (901). */
+  private function seedRecords(Database $db): void
+  {
+    $pdo = $db->pdo();
+    $pdo->exec('DROP TABLE wp_jet_cct_historial_puntos_pph');
+    $pdo->exec('CREATE TABLE wp_jet_cct_historial_puntos_pph (_ID INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT, tipo_punto TEXT, cantidad TEXT, efectivo TEXT, id_pph TEXT, tarjeta_pph TEXT, nombre TEXT, id_inmueble TEXT, id_ticket TEXT, fondo TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_recompensas_pph (_ID INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT, cantidad TEXT, id_pph TEXT, nombre TEXT, tarjeta_bienvenida TEXT, id_producto TEXT, producto TEXT, puntos TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_fondo_pph (_ID INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT, actor TEXT, cantidad TEXT, valor TEXT, nombre_aliado TEXT, tarjeta_pph TEXT)');
+    $day = static fn(string $date): string => (string) strtotime($date . ' 10:00:00');
+    foreach ([
+      ['2026-09-28', 'Inmueble', '10', 'Si', '100', '12863', 'Gerlin Corpas', '150995', '10740'],
+      ['2026-08-29', 'Cliente', '5', 'No', '102', '12632', 'Franklin Pérez', '', ''],
+      ['2026-08-01', 'Aviso', '3', 'Si', '101', '12862', 'Julio Cova', '84016', ''],
+    ] as [$date, $type, $amount, $cash, $ally, $card, $name, $property, $task]) {
+      $db->insert('wp_jet_cct_historial_puntos_pph', ['fecha' => $day($date), 'tipo_punto' => $type, 'cantidad' => $amount, 'efectivo' => $cash, 'id_pph' => $ally, 'tarjeta_pph' => $card, 'nombre' => $name, 'id_inmueble' => $property, 'id_ticket' => $task]);
+    }
+    $db->insert('wp_jet_cct_recompensas_pph', ['fecha' => $day('2026-03-21'), 'cantidad' => '1', 'id_pph' => '100', 'nombre' => 'Gerlin Corpas', 'tarjeta_bienvenida' => '12863', 'producto' => 'JUEGO RELOJ DE CUARZO', 'puntos' => '30']);
+    $db->insert('wp_jet_cct_recompensas_pph', ['fecha' => $day('2026-03-21'), 'cantidad' => '1', 'id_pph' => '101', 'nombre' => 'Julio Cova', 'tarjeta_bienvenida' => '12862', 'producto' => 'MINI ALTAVOZ', 'puntos' => '45']);
+    $db->insert('wp_jet_cct_fondo_pph', ['_ID' => 93, 'fecha' => $day('2025-10-10'), 'actor' => 'Aliado', 'cantidad' => '27', 'nombre_aliado' => 'Gerlin Corpas', 'tarjeta_pph' => '12863']);
+    $db->insert('wp_jet_cct_fondo_pph', ['_ID' => 94, 'fecha' => $day('2025-10-10'), 'actor' => 'Fundador', 'cantidad' => '2.70', 'nombre_aliado' => 'Gerlin Corpas', 'tarjeta_pph' => '12863']);
+    $db->insert('wp_jet_cct_fondo_pph', ['_ID' => 95, 'fecha' => $day('2025-11-02'), 'actor' => 'Aliado', 'cantidad' => '33', 'nombre_aliado' => 'Julio Cova', 'tarjeta_pph' => '12862']);
+    $pdo->exec('DROP TABLE wp_jet_cct_puntos_pph');
+    $columns = array_keys(\SCM\Commercial\Pph\ClubPphPointsConfig::fields());
+    $pdo->exec('CREATE TABLE wp_jet_cct_puntos_pph (_ID INTEGER PRIMARY KEY, fondo_pph TEXT, ' . implode(' TEXT, ', $columns) . ' TEXT)');
+    $db->insert('wp_jet_cct_puntos_pph', ['_ID' => 1, 'fondo_pph' => '62.7'] + array_merge(array_fill_keys($columns, '1'), ['limite_bronce' => '700', 'limite_plata' => '1400', 'limite_oro' => '2100', 'cantidad_por_referido' => '10', 'porcentaje_plata' => '1.2', 'porcentaje_oro' => '1.5', 'porcentaje_platino' => '2']));
+  }
+
+  public function testPointsHistoryPrizesAndFundShowOnlyMyAlliesAndFilter(): void
+  {
+    [$db, $policy, $settings] = $this->boot(false);
+    $this->seedRecords($db);
+    $records = $this->service($db, $policy, $settings)->records();
+    $history = $records->listing('historial', []);
+    self::assertTrue($history['mine']);
+    self::assertSame(['Gerlin Corpas', 'Franklin Pérez'], array_column($history['rows'], 'nombre'), 'Solo los aliados de la consultora, por su tarjeta.');
+    self::assertSame(15.0, $history['sum']);
+    self::assertSame(['' => 2, 'Cliente' => 1, 'Inmueble' => 1, 'Referido' => 0, 'Aviso' => 0], $history['estados']);
+    self::assertSame(['Franklin Pérez'], array_column($records->listing('historial', ['pp_tipo' => 'Cliente'])['rows'], 'nombre'));
+    self::assertSame([10740], array_column($records->listing('historial', ['pp_tarea' => '10740', 'pp_efectivo' => 'Si'])['rows'], 'tarea'));
+    self::assertSame([], $records->listing('historial', ['pp_inmueble' => '84016'])['rows'], 'El aviso es de un aliado de otro consultor/a.');
+    self::assertSame([], $records->listing('historial', ['pp_desde' => '2026-10-01'])['rows']);
+    $prizes = $records->listing('premios', []);
+    self::assertSame(['JUEGO RELOJ DE CUARZO'], array_column($prizes['rows'], 'premio'));
+    self::assertSame(30.0, $prizes['sum']);
+    $fund = $records->listing('fondo', []);
+    self::assertSame([94, 93], array_column($fund['rows'], 'id'));
+    self::assertNull($fund['acumulado'], 'Lo acumulado del fondo es de todo el equipo.');
+    self::assertSame(29.7, round($fund['sum'], 2));
+    self::assertSame('', $fund['rows'][0]['documento'], 'El aporte del fundador no tiene cuenta de cobro.');
+    self::assertSame('https://sucasainmobiliaria.com.co/wp-content/uploads/pph_docs_firmados/cuenta_cobro_firmada_Gerlin%20Corpas_93.pdf', $fund['rows'][1]['documento']);
+    self::assertSame([93], array_column($records->listing('fondo', ['pp_actor' => 'Aliado'])['rows'], 'id'));
+
+    [$db, $policy, $settings] = $this->boot(true);
+    $this->seedRecords($db);
+    $records = $this->service($db, $policy, $settings)->records();
+    self::assertSame(3, $records->listing('historial', [])['total'], 'El administrador ve todo el equipo.');
+    self::assertSame(['Julio Cova'], array_column($records->listing('historial', ['pp_empleado' => '901'])['rows'], 'nombre'));
+    self::assertSame([], $records->listing('premios', ['portafolio' => '1'])['rows'], 'Mis Club PPH del administrador: solo sus aliados.');
+    $fund = $records->listing('fondo', []);
+    self::assertSame(62.7, $fund['acumulado']);
+    self::assertSame('62,70', \SCM\Commercial\Pph\ClubPphRecordsService::number($fund['acumulado']));
+    $html = CommercialClubPphView::records($fund);
+    self::assertStringContainsString('acumulado en el fondo', $html);
+    self::assertStringContainsString('data-scm-loader-download="cuenta-cobro-pph-95.pdf"', $html);
+    self::assertStringContainsString('data-cpph-pill="pp_actor"', $html);
+    $page = CommercialClubPphView::page(['subtab' => 'historial'], $this->service($db, $policy, $settings));
+    self::assertStringContainsString('<h1>Historial de puntos</h1>', $page);
+    self::assertStringContainsString('data-commercial-open-case="10740"', $page);
+    self::assertStringContainsString('data-commercial-property-detail="150995"', $page);
+    self::assertStringContainsString('subtab=fondo', $page, 'Pestañas de sección del Club PPH.');
+    self::assertStringContainsString('name="pp_empleado"', $page);
+  }
+
+  public function testThePointsConfigurationSavesTheSharedRow(): void
+  {
+    [$db, , $settings] = $this->boot(true);
+    $this->seedRecords($db);
+    $config = new \SCM\Commercial\Pph\ClubPphPointsConfig($db);
+    $loaded = $config->load();
+    self::assertTrue($loaded['ready']);
+    self::assertSame(['Factores constantes', 'Puntos a otorgar', 'Aumento según categoría', 'Rangos entre membresías', 'Préstamos del fondo Club PPH'], array_column($loaded['groups'], 'title'));
+    self::assertStringContainsString('guardada', $config->save(['cantidad_por_referido' => '3', 'porcentaje_oro' => '1,13', 'ipc' => '5.20', 'limite_oro' => '2500', 'fondo_pph' => '999']));
+    self::assertSame(['3', '1.13', '5.2', '2500', '62.7'], array_values($db->getRow('SELECT cantidad_por_referido, porcentaje_oro, ipc, limite_oro, fondo_pph FROM wp_jet_cct_puntos_pph WHERE _ID = 1')), 'Lo acumulado del fondo no se edita aquí.');
+    foreach ([['limite_plata' => '3000'], ['ipc' => 'abc'], ['tasa_administracion' => '150']] as $wrong) {
+      try { $config->save($wrong); self::fail('Debió rechazar ' . json_encode($wrong)); } catch (\InvalidArgumentException) {}
+    }
+    self::assertContains('club_pph', \SCM\Commercial\CommercialSettingsService::SECTIONS);
+    $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-settings.js');
+    self::assertStringContainsString('["club_pph", "Club PPH"]', $js, 'Pestaña del grupo Actividades comerciales del menú Configuración.');
+    unset($settings);
+  }
+
   public function testTheViewsMenusAndPermissionsAreWired(): void
   {
     [$db, $policy, $settings] = $this->boot(false);
@@ -183,5 +275,8 @@ final class ClubPphTest extends TestCase
     self::assertContains('Mis Club PPH', array_column($links, 'label'));
     $groups = (new \ReflectionClassConstant(CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
     self::assertSame(['pph_registrar', 'pph_editar'], $groups['Club PPH']);
+    self::assertSame(['aliados', 'historial', 'premios', 'fondo'], array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']));
+    self::assertSame(['aliados', 'historial', 'premios', 'fondo'], $service->sections());
+    self::assertSame(array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']), array_keys(CommercialClubPphView::SECTIONS));
   }
 }

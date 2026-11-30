@@ -5,6 +5,8 @@ El Club PPH sale de WordPress y del formulario `actores/club-pph/registro.php` y
 - **Actividades comerciales › Registrar › Club PPH**: abre la pestaña con el formulario de registro (`?tab=club_pph&abrir=registrar`).
 - **Actividades comerciales › Registros › Club PPH**: todos los aliados del equipo (antes `mi-cuenta/club-pph`).
 - **Mi portafolio › Mis Club PPH**: solo los aliados a cargo de la persona (`id_empleado` exacto), también para administradores.
+- **Registros › Historial de puntos PPH, Premios otorgados PPH y Fondo PPH**: las páginas del menú `mi-cuenta/menu-pph`. También se abren desde las pestañas de la parte de arriba del Club PPH.
+- **Configuración › Actividades comerciales › Club PPH**: el sistema de puntos (antes `mi-cuenta/configuracion-pph`).
 
 ## Qué hace
 
@@ -25,6 +27,34 @@ El Club PPH sale de WordPress y del formulario `actores/club-pph/registro.php` y
 - **Aviso de aliado nuevo** (`pph_registrado`, en **Configuración › Notificaciones internas › Club PPH**):
   - Al consultor/a del aliado, por correo y WhatsApp, cuando lo registra otra persona.
   - A los marcados, por el canal elegido: de entrada solo correo.
+
+## Historial, premios y fondo
+
+Cada sección es una subpestaña de `club_pph` (`CommercialAccessPolicy::SUBVIEWS`), así que en **Permisos** se puede quitar una sección a un cargo. Todas usan el mismo alcance que los aliados: sin ver el equipo (y en Mis Club PPH), solo los movimientos de sus aliados, por la tarjeta de los aliados con su `id_empleado`.
+
+- **Historial de puntos** (`wp_jet_cct_historial_puntos_pph`):
+  - Pastillas por tipo: Cliente, Inmueble, Referido y Aviso.
+  - Filtros: aliado o tarjeta, efectivo, inmueble, tarea, consultor/a y fechas.
+  - El inmueble abre su ficha y la tarea abre su ventana dentro del panel (no la página de tickets anterior).
+- **Premios otorgados** (`wp_jet_cct_recompensas_pph`): premio, cantidad y puntos reclamados. Filtros: aliado, tarjeta o premio, consultor/a y fechas.
+- **Fondo PPH** (`wp_jet_cct_fondo_pph`):
+  - Pastillas por protagonista: Aliado o Fundador.
+  - Total de los aportes filtrados y, para quien ve el equipo, lo acumulado en el fondo (`fondo_pph` de `wp_jet_cct_puntos_pph`).
+  - Los aportes de aliados descargan su cuenta de cobro firmada (`wp-content/uploads/pph_docs_firmados/`), con el loader de la marca.
+
+## Configuración de puntos
+
+**Configuración › Actividades comerciales › Club PPH** edita la primera fila de `wp_jet_cct_puntos_pph`. Es la misma fila que usaba WordPress, y de ella salen los puntos por referido del registro. Grupos:
+
+- Factores constantes.
+- Puntos a otorgar.
+- Aumento según categoría.
+- Rangos entre membresías (deben subir: Bronce < Plata < Oro).
+- Préstamos del fondo.
+
+Lo acumulado en el fondo no se edita aquí.
+
+Las cuentas contables del fondo solidario (`gasto_por_bonificacion` y `obligacion_fondo_ahorro`) siguen en la página de WordPress: su lista sale de una consulta de JetEngine que no está en el código.
 
 ## Plantilla de WhatsApp
 
@@ -66,15 +96,13 @@ Botón **Ir al sitio web**, URL **Dinámica**, texto `Ver aliado`:
 
 ## Pendiente (siguientes fases)
 
-Opciones de `mi-cuenta/menu-pph` y acciones del listado de WordPress que faltan. Sus formularios son popups que se cargan aparte; para traerlos hace falta guardar esas páginas o abrirlas en el navegador.
+Acciones de WordPress que faltan. Sus formularios son popups que se cargan aparte; para traerlos hace falta guardar esas páginas o abrirlas en el navegador.
 
-- Historial de puntos (`mi-cuenta/historial-de-puntos-pph`).
-- Premios otorgados (`mi-cuenta/recompensas-pph`).
-- Fondo PPH (`mi-cuenta/fondo-pph`):
+- Fondo PPH:
   - transferir puntos al fondo;
   - reclamar fondo;
   - validación para préstamo.
 - Rifa PPH (`mi-cuenta/rifa-pph`).
-- Configuración del sistema de puntos (`mi-cuenta/configuracion-pph`, fila de `wp_jet_cct_puntos_pph`). Iría como pestaña del menú **Configuración**.
+- Cuentas contables del fondo solidario en la configuración.
 - Realizar tarjeta, cumpleaños, autorización de imagen y subir firma.
 - Añadir aviso con aliado. Ya existe **Añadir aviso** en el panel.

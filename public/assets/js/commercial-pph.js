@@ -1,13 +1,13 @@
 (function () {
   "use strict";
-  // Club PPH: Registros › Club PPH y Mis Club PPH (filtros, estados y páginas) y la ventana del formulario para registrar
+  // Club PPH: Registros › Club PPH y Mis Club PPH (aliados, historial de puntos, premios y fondo: filtros, estados y páginas) y la ventana del formulario para registrar
   // o editar un aliado. Registrar › Club PPH abre la pestaña con ?abrir=registrar y el formulario sale solo.
   // El panel reemplaza su contenido al navegar: todo va por delegación.
   var app = document.getElementById("scm-app");
   if (!app) return;
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
-  var FILTERS = ["pp_q", "pp_estado", "pp_empleado", "pp_cargo", "pp_mes", "pp_desde", "pp_hasta"];
+  var FILTERS = ["pp_q", "pp_estado", "pp_empleado", "pp_cargo", "pp_mes", "pp_desde", "pp_hasta", "pp_tipo", "pp_efectivo", "pp_inmueble", "pp_tarea", "pp_actor"];
   var listPage = 1;
   var returnFocus = null;
 
@@ -36,6 +36,8 @@
     if (form) {
       FILTERS.forEach(function (name) { if (form.elements[name]) values[name] = form.elements[name].value; });
       if (form.elements.portafolio) values.portafolio = form.elements.portafolio.value;
+      // Sección del Club PPH (aliados, historial, premios o fondo): el servidor arma su tabla.
+      if (form.elements.subtab) values.subtab = form.elements.subtab.value;
     }
     holder.setAttribute("aria-busy", "true");
     request("commercial_pph_list", values).then(function (result) {
@@ -46,6 +48,7 @@
         else url.searchParams.delete(name);
       });
       url.searchParams.delete("abrir");
+      if (values.subtab) url.searchParams.set("subtab", values.subtab);
       window.history.replaceState(window.history.state, "", url);
     }).catch(function (error) { notify("error", error.message); }).finally(function () { holder.removeAttribute("aria-busy"); });
   }
@@ -140,6 +143,15 @@
     if (state) {
       var filters = document.querySelector("[data-cpph-list-filters]");
       if (filters && filters.elements.pp_estado) filters.elements.pp_estado.value = state.getAttribute("data-cpph-state");
+      refreshList(1);
+      return;
+    }
+    // Píldoras de Historial de puntos (tipo) y Fondo PPH (protagonista).
+    var pill = target.closest("[data-cpph-pill]");
+    if (pill) {
+      var pillForm = document.querySelector("[data-cpph-list-filters]");
+      var field = pillForm && pillForm.elements[pill.getAttribute("data-cpph-pill")];
+      if (field) field.value = pill.getAttribute("data-cpph-value") || "";
       refreshList(1);
       return;
     }

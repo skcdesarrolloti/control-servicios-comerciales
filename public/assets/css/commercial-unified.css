@@ -390,3 +390,7 @@
 .scm-me-policy-text h2, .scm-me-policy-text h3, .scm-me-policy-text h4 { font-weight: 700; margin-top: .75rem; }
 .scm-me-policy-text blockquote { border-left: 3px solid #c5c6d2; padding-left: .75rem; color: #44474f; }
 .scm-me-policy-text a { color: #1e3c76; text-decoration: underline; }
+/* Club PPH: pestañas de sección (Aliados, Historial de puntos, Premios otorgados, Fondo PPH) como píldoras enlazadas. */
+.cpph-sections { display: flex; flex-wrap: wrap; margin-bottom: 16px; }
+.cpph-sections .cst-pill { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.cpph-sections .cst-pill .material-symbols-outlined { font-size: 18px; }
