@@ -26,6 +26,16 @@ foreach (['cct_status', 'cct_author_id', 'cct_created', 'cct_modified', 'departa
 }
 // Configuración › Calculadora de aseo lee sus tablas de wp_options (commercial_settings_load trae todas las secciones).
 $pdo->exec('CREATE TABLE IF NOT EXISTS wp_options (option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT)');
+// Configuración › Inmuebles › Ubicaciones.
+$meta = '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT';
+$pdo->exec("CREATE TABLE wp_jet_cct_departamentos ($meta, departamento TEXT, pais TEXT)");
+$pdo->exec("CREATE TABLE wp_jet_cct_ciudades ($meta, ciudad TEXT, departamento TEXT, pais TEXT)");
+$pdo->exec("CREATE TABLE wp_jet_cct_rutas ($meta, barrio TEXT, ruta TEXT)");
+$pdo->exec("CREATE TABLE wp_jet_cct_barrios ($meta, barrio TEXT, ciudad TEXT, departamento TEXT, pais TEXT, ruta_asignada TEXT, latitud TEXT, longitud TEXT, codigo_postal TEXT)");
+$pdo->exec("INSERT INTO wp_jet_cct_departamentos (departamento, pais) VALUES ('Bolívar','Colombia')");
+$pdo->exec("INSERT INTO wp_jet_cct_ciudades (ciudad, departamento, pais) VALUES ('Cartagena','Bolívar','Colombia')");
+$pdo->exec("INSERT INTO wp_jet_cct_rutas (ruta) VALUES ('1'),('2')");
+$pdo->exec("INSERT INTO wp_jet_cct_barrios (barrio, ciudad, departamento, pais, ruta_asignada) VALUES ('Manga','Cartagena','Bolívar','Colombia','1'),('Crespo','Cartagena','Bolívar','Colombia','')");
 $propertyColumns = ['estado', 'codigo', 'tipo_negocio', 'tipo_inmueble', 'barrio', 'direccion', 'ciudad', 'ruta', 'destinacion', 'fecha_actualizacion', 'fecha_publicacion', 'cct_created', 'cct_modified', 'desea_aviso', 'presenta_aviso', 'fecha_retoque', 'fecha_aviso', 'fecha_captacion'];
 foreach ($propertyColumns as $column) {
   $pdo->exec("ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN `{$column}` TEXT");

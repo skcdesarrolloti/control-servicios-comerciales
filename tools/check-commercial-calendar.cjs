@@ -116,6 +116,30 @@ async function closeSwal(page) {
     await closeSwal(page);
   }
 
+  // Configuración → Inmuebles → Ubicaciones: lista con píldoras, editor dentro del popup y guardado sin botón Guardar.
+  await page.locator('#commercial-config-trigger').click();
+  await page.locator('[data-commercial-config-action="inmuebles"]').click();
+  await page.locator('[data-config-tab="ubicaciones"]').click();
+  await page.locator('[data-ubi-root] [data-ubi-tab="barrios"]').waitFor();
+  assert(await page.locator('[data-ubi-root] [data-ubi-edit]').count() === 2, 'Ubicaciones debe listar los barrios');
+  assert(!(await page.locator('.swal2-confirm').isVisible()), 'Ubicaciones no lleva botón Guardar');
+  await page.locator('[data-ubi-root] [data-ubi-search]').fill('cres');
+  assert(await page.locator('[data-ubi-root] [data-ubi-edit]').count() === 1, 'El buscador de barrios no filtra');
+  await page.locator('[data-ubi-root] [data-ubi-new]').click();
+  await page.locator('[data-ubi-form] [name="barrio"]').fill('El Cabrero');
+  await page.locator('[data-ubi-form] [name="ciudad_id"]').selectOption({ label: 'Cartagena · Bolívar, Colombia' });
+  await page.locator('[data-ubi-form] [name="ruta_asignada"]').selectOption('2');
+  const ubiSaved = page.waitForResponse(response => (response.request().postData() || '').includes('ubicaciones') && (response.request().postData() || '').includes('commercial_settings_save'));
+  await page.locator('[data-ubi-form] button[type=submit]').click();
+  const ubiData = ((await (await ubiSaved).json()).data.settings || {}).ubicaciones || {};
+  assert((ubiData.barrios || []).some(row => row.barrio === 'El Cabrero' && row.ruta_asignada === '2' && row.ciudad === 'Cartagena'), 'No se creó el barrio: ' + JSON.stringify(ubiData.barrios));
+  await page.locator('[data-ubi-root] [data-ubi-flash]:has-text("Barrio El Cabrero creado")').waitFor();
+  await page.locator('[data-ubi-root] [data-ubi-tab="rutas"]').click();
+  await page.locator('[data-ubi-root] [data-ubi-unassign]').first().click();
+  await page.locator('[data-ubi-root] [data-ubi-confirm-go]').waitFor();
+  await page.locator('.swal2-cancel').click();
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+
   // Configuración → Generador UTM: solo las campañas (el medio sale de Configuración → Medios); el servidor normaliza y
   // quita repetidos.
   await page.locator('#commercial-config-trigger').click();

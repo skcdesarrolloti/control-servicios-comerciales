@@ -780,6 +780,15 @@
         return data;
       },
     },
+    // Inmuebles › Ubicaciones: barrios, rutas, ciudades, departamentos y países (antes el Gestor de ubicaciones de
+    // WordPress, mismas tablas jet_cct_*). Cada cambio se guarda al confirmarlo (sin botón Guardar).
+    ubicaciones: {
+      title: "Ubicaciones",
+      manage: true,
+      wide: true,
+      html: function () { return '<div class="text-left space-y-3" data-ubi-root></div>'; },
+      bind: function (pane, settings) { bindUbicaciones(pane, settings); },
+    },
     // Lista única de Medios (tabla scm_medios): registros, glosario de los formularios, Generador UTM y analítica web.
     medios: {
       title: "Medios",
@@ -1300,11 +1309,289 @@
     });
   }
 
+  // ---- Ubicaciones (copia adaptada del Gestor de ubicaciones de WordPress: snippet WPCode 88227) ----
+  var UBI_TYPES = [
+    ["barrios", "Barrios", "location_city", "Nuevo barrio"],
+    ["rutas", "Rutas", "route", "Nueva ruta"],
+    ["ciudades", "Ciudades", "apartment", "Nueva ciudad"],
+    ["departamentos", "Departamentos", "map", "Nuevo departamento"],
+    ["paises", "Países", "public", "Nuevo país"],
+  ];
+  var UBI_FIELD = 'class="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"';
+
+  function ubiLabel(type, row) {
+    return { barrios: row.barrio, rutas: "Ruta " + row.ruta, ciudades: row.ciudad, departamentos: row.departamento, paises: row.pais }[type] || "";
+  }
+
+  function ubiInput(label, name, value, extra) {
+    return '<label class="block"><span class="block text-[11px] font-semibold text-secondary mb-1">' + esc(label) + "</span>" +
+      '<input ' + UBI_FIELD + ' name="' + esc(name) + '" value="' + esc(value == null ? "" : String(value)) + '"' + (extra || "") + "></label>";
+  }
+
+  function ubiSelect(label, name, options, selected, empty) {
+    return '<label class="block"><span class="block text-[11px] font-semibold text-secondary mb-1">' + esc(label) + "</span>" +
+      "<select " + UBI_FIELD + ' name="' + esc(name) + '">' + (empty ? '<option value="">' + esc(empty) + "</option>" : "") +
+      options.map(function (option) {
+        return '<option value="' + esc(option[0]) + '"' + (String(option[0]) === String(selected) ? " selected" : "") + ">" + esc(option[1]) + "</option>";
+      }).join("") + "</select></label>";
+  }
+
+  function ubiEditorFields(type, row, data) {
+    if (type === "barrios") {
+      var city = (data.ciudades || []).filter(function (c) { return c.ciudad === row.ciudad && (!row.pais || c.pais === row.pais); })[0];
+      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        ubiInput("Nombre del barrio *", "barrio", row.barrio, ' maxlength="80" required') +
+        ubiSelect("Ciudad *", "ciudad_id", (data.ciudades || []).map(function (c) { return [c.id, c.ciudad + " · " + [c.departamento, c.pais].filter(Boolean).join(", ")]; }), city ? city.id : "", "Elige la ciudad") +
+        ubiSelect("Ruta asignada", "ruta_asignada", (data.rutas || []).map(function (r) { return [r.ruta, "Ruta " + r.ruta]; }), row.ruta_asignada || "", "Sin ruta") +
+        ubiInput("Código postal", "codigo_postal", row.codigo_postal, ' inputmode="numeric" maxlength="10"') +
+        ubiInput("Latitud", "latitud", row.latitud, ' inputmode="decimal" placeholder="10.4236"') +
+        ubiInput("Longitud", "longitud", row.longitud, ' inputmode="decimal" placeholder="-75.5478"') + "</div>" +
+        (row.inmuebles ? '<p class="text-[11px] text-secondary mt-2">Lo usan ' + esc(String(row.inmuebles)) + " inmueble(s). Si cambias el nombre, esos inmuebles conservan el nombre anterior.</p>" : "");
+    }
+    if (type === "rutas") {
+      var current = String(row.ruta || "");
+      var barrios = (data.barrios || []).slice().sort(function (a, b) {
+        var ra = a.ruta_asignada === current && current ? 0 : (a.ruta_asignada ? 2 : 1);
+        var rb = b.ruta_asignada === current && current ? 0 : (b.ruta_asignada ? 2 : 1);
+        return ra - rb || a.barrio.localeCompare(b.barrio, "es");
+      });
+      return ubiInput("Nombre de la ruta *", "ruta", row.ruta, ' maxlength="40" required') +
+        '<div class="mt-3"><div class="flex flex-wrap items-center justify-between gap-2 mb-1"><span class="text-[11px] font-semibold text-secondary">Barrios de esta ruta (primero los que no tienen ruta)</span>' +
+        '<input type="search" class="px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs" placeholder="Buscar barrio" data-ubi-route-filter aria-label="Buscar barrio"></div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1 max-h-[32vh] overflow-y-auto p-1 rounded-xl border border-surface-container bg-surface-container-lowest">' +
+        barrios.map(function (b) {
+          var mine = current !== "" && b.ruta_asignada === current;
+          return '<label class="flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer hover:bg-surface-container-low" data-ubi-route-item="' + esc((b.barrio + " " + b.ciudad).toLowerCase()) + '">' +
+            '<input type="checkbox" name="barrios" value="' + esc(String(b.id)) + '"' + (mine ? " checked" : "") + ' class="rounded text-primary">' +
+            '<span class="text-on-surface">' + esc(b.barrio) + ' <small class="text-secondary">' + esc(b.ciudad || "") + (b.ruta_asignada && !mine ? " · ruta " + esc(b.ruta_asignada) : "") + "</small></span></label>";
+        }).join("") + "</div>" +
+        '<p class="text-[11px] text-secondary mt-1">Marcar un barrio que está en otra ruta lo pasa a esta.</p></div>';
+    }
+    if (type === "ciudades") {
+      var dept = (data.departamentos || []).filter(function (d) { return d.departamento === row.departamento && d.pais === row.pais; })[0];
+      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + ubiInput("Nombre de la ciudad *", "ciudad", row.ciudad, ' maxlength="80" required') +
+        ubiSelect("Departamento *", "departamento_id", (data.departamentos || []).map(function (d) { return [d.id, d.departamento + " · " + d.pais]; }), dept ? dept.id : "", "Elige el departamento") + "</div>";
+    }
+    if (type === "departamentos") {
+      var country = (data.paises || []).filter(function (p) { return p.pais === row.pais; })[0];
+      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + ubiInput("Nombre del departamento *", "departamento", row.departamento, ' maxlength="80" required') +
+        ubiSelect("País *", "pais_id", (data.paises || []).map(function (p) { return [p.id, p.pais]; }), country ? country.id : "", "Elige el país") + "</div>";
+    }
+    return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + ubiInput("Nombre del país *", "pais", row.pais, ' maxlength="80" required') +
+      ubiInput("Código telefónico", "codigo", row.codigo, ' maxlength="5" placeholder="+57"') + "</div>";
+  }
+
+  function ubiRowCells(type, row) {
+    var td = '<td class="py-2 px-3 align-top">';
+    var muted = function (value) { return value ? esc(value) : '<span class="text-secondary">—</span>'; };
+    if (type === "barrios") {
+      return td + '<span class="font-semibold text-on-surface">' + esc(row.barrio) + "</span>" + (row.inmuebles ? '<span class="block text-[11px] text-secondary">' + esc(String(row.inmuebles)) + " inmueble(s)</span>" : "") + "</td>" +
+        td + '<span class="block text-on-surface">' + muted(row.ciudad) + '</span><span class="block text-[11px] text-secondary">' + esc([row.departamento, row.pais].filter(Boolean).join(", ")) + "</span></td>" +
+        td + (row.ruta_asignada ? '<span class="inline-flex px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-bold">' + esc(row.ruta_asignada) + "</span>" : '<span class="text-xs text-secondary">Sin ruta</span>') + "</td>";
+    }
+    if (type === "rutas") {
+      return td + '<span class="font-bold text-primary text-base">' + esc(row.ruta) + "</span></td>" +
+        td + (row.barrios.length ? '<div class="flex flex-wrap gap-1">' + row.barrios.map(function (b) {
+          return '<span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-surface-container text-xs text-on-surface">' + esc(b.nombre) +
+            '<button type="button" class="w-5 h-5 inline-flex items-center justify-center rounded-full hover:bg-surface-container-high text-secondary" data-ubi-unassign="' + esc(String(b.id)) + '" data-name="' + esc(b.nombre) + '" data-route="' + esc(row.ruta) + '" title="Quitar de la ruta" aria-label="Quitar ' + esc(b.nombre) + ' de la ruta"><span class="material-symbols-outlined text-[14px]">close</span></button></span>';
+        }).join("") + "</div>" : '<span class="text-xs text-secondary">Sin barrios asignados</span>') + "</td>";
+    }
+    if (type === "ciudades") return td + '<span class="font-semibold text-on-surface">' + esc(row.ciudad) + "</span></td>" + td + muted(row.departamento) + "</td>" + td + muted(row.pais) + "</td>" + td + '<span class="text-xs text-secondary">' + esc(String(row.usos)) + "</span></td>";
+    if (type === "departamentos") return td + '<span class="font-semibold text-on-surface">' + esc(row.departamento) + "</span></td>" + td + muted(row.pais) + "</td>" + td + '<span class="text-xs text-secondary">' + esc(String(row.usos)) + "</span></td>";
+    return td + '<span class="font-semibold text-on-surface">' + esc(row.pais) + "</span></td>" + td + muted(row.codigo) + "</td>" + td + '<span class="text-xs text-secondary">' + esc(String(row.usos)) + "</span></td>";
+  }
+
+  var UBI_HEADERS = {
+    barrios: ["Barrio", "Ubicación", "Ruta"],
+    rutas: ["Ruta", "Barrios asignados"],
+    ciudades: ["Ciudad", "Departamento", "País", "Barrios"],
+    departamentos: ["Departamento", "País", "En uso"],
+    paises: ["País", "Código", "En uso"],
+  };
+
+  function ubiSearchText(type, row) {
+    if (type === "rutas") return (row.ruta + " " + row.barrios.map(function (b) { return b.nombre; }).join(" ")).toLowerCase();
+    return Object.keys(row).map(function (key) { return typeof row[key] === "string" ? row[key] : ""; }).join(" ").toLowerCase();
+  }
+
+  function bindUbicaciones(pane, initial) {
+    var root = pane.querySelector("[data-ubi-root]");
+    var state = { data: initial || {}, tab: "barrios", query: "", editing: null, confirming: null, busy: false, flash: "" };
+
+    function render() {
+      var data = state.data;
+      if (!data.ready) {
+        root.innerHTML = '<p class="text-sm text-secondary">Las tablas de ubicaciones no existen en esta base.</p>';
+        return;
+      }
+      var type = state.tab;
+      var meta = UBI_TYPES.filter(function (t) { return t[0] === type; })[0];
+      var html = intro("Catálogo de ubicaciones que usan los formularios de inmuebles, mandatos, avisos y precaptación. Cambiar el nombre de una ciudad, departamento o país lo cambia también en los barrios y ciudades que lo usan.") +
+        '<div class="flex flex-wrap gap-1.5">' + UBI_TYPES.map(function (t) {
+          var active = t[0] === type;
+          return '<button type="button" data-ubi-tab="' + t[0] + '" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ' + (active ? "bg-inverse-surface text-on-secondary" : "bg-surface-container text-on-surface hover:bg-surface-container-high") + '">' +
+            '<span class="material-symbols-outlined text-[16px]" aria-hidden="true">' + t[2] + "</span>" + esc(t[1]) + ' <span class="opacity-70">' + (data[t[0]] || []).length + "</span></button>";
+        }).join("") + "</div>" +
+        '<div class="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-surface-container-lowest border border-surface-container">' +
+        '<input type="search" data-ubi-search value="' + esc(state.query) + '" placeholder="Buscar en ' + esc(meta[1].toLowerCase()) + '" aria-label="Buscar" class="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm">' +
+        '<button type="button" data-ubi-new class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-sm font-semibold cursor-pointer"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>' + esc(meta[3]) + "</button></div>" +
+        (state.flash ? '<p class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary/10 text-primary text-sm font-semibold" role="status" data-ubi-flash><span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>' + esc(state.flash) + "</p>" : "") +
+        '<div data-ubi-panel>' + panelHtml() + "</div>";
+      html += '<div data-ubi-table>' + tableBody() + "</div>";
+      root.innerHTML = html;
+      var focus = root.querySelector("[data-ubi-panel] input[name], [data-ubi-panel] [data-ubi-confirm-go]");
+      if (focus && (state.editing || state.confirming)) focus.focus();
+    }
+
+    function tableBody() {
+      var type = state.tab;
+      var meta = UBI_TYPES.filter(function (t) { return t[0] === type; })[0];
+      var rows = state.data[type] || [];
+      var query = state.query.trim().toLowerCase();
+      var visible = query ? rows.filter(function (row) { return ubiSearchText(type, row).indexOf(query) !== -1; }) : rows;
+      if (!visible.length) {
+        return '<div class="flex flex-col items-center gap-2 py-10 rounded-2xl bg-surface-container-lowest border border-surface-container text-secondary"><span class="material-symbols-outlined text-[32px]" aria-hidden="true">' + meta[2] + '</span><p class="text-sm">' + (query ? "No hay resultados para esa búsqueda." : "No hay registros todavía.") + "</p></div>";
+      }
+      return '<div class="rounded-2xl border border-surface-container bg-surface-container-lowest overflow-hidden"><div class="max-h-[50vh] overflow-y-auto"><table class="w-full text-sm text-left"><thead class="sticky top-0 bg-surface-container-low"><tr class="text-[11px] uppercase tracking-wider text-secondary">' +
+          UBI_HEADERS[type].map(function (h) { return '<th class="py-2 px-3">' + esc(h) + "</th>"; }).join("") + '<th class="py-2 px-3 text-right">Acciones</th></tr></thead><tbody class="divide-y divide-surface-container">' +
+          visible.map(function (row) {
+            return '<tr class="hover:bg-surface-container-low">' + ubiRowCells(type, row) +
+              '<td class="py-2 px-3 align-top text-right whitespace-nowrap">' +
+              '<button type="button" data-ubi-edit="' + esc(String(row.id)) + '" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-primary hover:bg-primary/10" title="Editar" aria-label="Editar ' + esc(ubiLabel(type, row)) + '"><span class="material-symbols-outlined text-[18px]">edit</span></button>' +
+              '<button type="button" data-ubi-delete="' + esc(String(row.id)) + '" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-error hover:bg-error-container" title="Eliminar" aria-label="Eliminar ' + esc(ubiLabel(type, row)) + '"><span class="material-symbols-outlined text-[18px]">delete</span></button>' +
+              "</td></tr>";
+          }).join("") + "</tbody></table></div></div>";
+    }
+
+    function panelHtml() {
+      var type = state.tab;
+      if (state.editing) {
+        var row = state.editing.row || {};
+        var meta = UBI_TYPES.filter(function (t) { return t[0] === type; })[0];
+        return '<form data-ubi-form class="p-4 rounded-2xl bg-surface-container-lowest border border-primary/30 space-y-3" novalidate>' +
+          '<div class="flex items-center gap-2"><span class="w-8 h-8 rounded-lg bg-primary/10 text-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + meta[2] + '</span></span>' +
+          '<h4 class="text-sm font-bold text-on-surface">' + esc(row.id ? "Editar " + ubiLabel(type, row) : meta[3]) + "</h4></div>" +
+          ubiEditorFields(type, row, state.data) +
+          '<p class="hidden text-sm text-error" data-ubi-error></p>' +
+          '<div class="flex justify-end gap-2"><button type="button" data-ubi-cancel class="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-sm font-semibold">Cancelar</button>' +
+          '<button type="submit" class="px-4 py-2 rounded-xl bg-primary text-white text-sm font-semibold"' + (state.busy ? " disabled" : "") + ">" + (state.busy ? "Guardando…" : "Guardar") + "</button></div></form>";
+      }
+      if (state.confirming) {
+        var c = state.confirming;
+        return '<div class="p-4 rounded-2xl bg-error-container/40 border border-error/30 space-y-3" role="alertdialog">' +
+          '<p class="text-sm text-on-surface">' + c.text + "</p>" +
+          '<p class="hidden text-sm text-error" data-ubi-error></p>' +
+          '<div class="flex justify-end gap-2"><button type="button" data-ubi-cancel class="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-sm font-semibold">Cancelar</button>' +
+          '<button type="button" data-ubi-confirm-go class="px-4 py-2 rounded-xl bg-error text-white text-sm font-semibold"' + (state.busy ? " disabled" : "") + ">" + esc(state.busy ? "Procesando…" : c.button) + "</button></div></div>";
+      }
+      return "";
+    }
+
+    function showError(message) {
+      var box = root.querySelector("[data-ubi-error]");
+      if (!box) return;
+      box.textContent = message;
+      box.classList.remove("hidden");
+    }
+
+    function send(payload, after) {
+      state.busy = true;
+      var panel = root.querySelector("[data-ubi-panel] button[type=submit], [data-ubi-confirm-go]");
+      if (panel) { panel.disabled = true; panel.textContent = "Guardando…"; }
+      request("commercial_settings_save", { section: "ubicaciones", payload: JSON.stringify(payload) }).then(function (data) {
+        state.busy = false;
+        state.data = (data.settings || {}).ubicaciones || state.data;
+        state.editing = null;
+        state.confirming = null;
+        state.flash = data.message || "Cambios guardados.";
+        render();
+        if (after) after();
+      }).catch(function (error) {
+        state.busy = false;
+        if (panel) { panel.disabled = false; panel.textContent = state.confirming ? state.confirming.button : "Guardar"; }
+        showError(error.message || "No se pudo guardar.");
+      });
+    }
+
+    function find(id) {
+      return (state.data[state.tab] || []).filter(function (row) { return String(row.id) === String(id); })[0];
+    }
+
+    root.addEventListener("click", function (event) {
+      var target = event.target.closest("button");
+      if (!target || state.busy) return;
+      state.flash = "";
+      if (target.hasAttribute("data-ubi-tab")) {
+        state.tab = target.getAttribute("data-ubi-tab");
+        state.query = "";
+        state.editing = state.confirming = null;
+        return render();
+      }
+      if (target.hasAttribute("data-ubi-new")) {
+        state.confirming = null;
+        state.editing = { row: {} };
+        return render();
+      }
+      if (target.hasAttribute("data-ubi-edit")) {
+        state.confirming = null;
+        state.editing = { row: find(target.getAttribute("data-ubi-edit")) || {} };
+        render();
+        return root.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      if (target.hasAttribute("data-ubi-cancel")) {
+        state.editing = state.confirming = null;
+        return render();
+      }
+      if (target.hasAttribute("data-ubi-delete")) {
+        var row = find(target.getAttribute("data-ubi-delete"));
+        if (!row) return;
+        var extra = "";
+        if (state.tab === "rutas" && row.barrios.length) extra = " Sus " + row.barrios.length + " barrio(s) quedarán sin ruta.";
+        if (state.tab === "barrios" && row.inmuebles) extra = " Lo usan " + row.inmuebles + " inmueble(s), que conservarán el nombre del barrio.";
+        if (row.usos) extra = " Todavía se usa en " + row.usos + " registro(s): no se podrá eliminar hasta cambiarlos.";
+        state.editing = null;
+        state.confirming = { payload: { op: "delete", tipo: state.tab, id: row.id, confirm: true }, button: "Eliminar", text: "¿Eliminar <strong>" + esc(ubiLabel(state.tab, row)) + "</strong> permanentemente?" + esc(extra) };
+        render();
+        return root.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      if (target.hasAttribute("data-ubi-unassign")) {
+        state.editing = null;
+        state.confirming = { payload: { op: "unassign", id: Number(target.getAttribute("data-ubi-unassign")) }, button: "Quitar de la ruta", text: "¿Quitar <strong>" + esc(target.getAttribute("data-name")) + "</strong> de la ruta " + esc(target.getAttribute("data-route")) + "? El barrio queda sin ruta." };
+        render();
+        return root.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      if (target.hasAttribute("data-ubi-confirm-go") && state.confirming) send(state.confirming.payload);
+    });
+
+    root.addEventListener("submit", function (event) {
+      if (!event.target.matches("[data-ubi-form]")) return;
+      event.preventDefault();
+      if (state.busy || !state.editing) return;
+      var form = event.target;
+      var fields = {};
+      Array.prototype.forEach.call(form.querySelectorAll("input[name]:not([type=checkbox]), select[name]"), function (input) { fields[input.name] = input.value; });
+      if (state.tab === "rutas") fields.barrios = Array.prototype.map.call(form.querySelectorAll('input[name="barrios"]:checked'), function (box) { return Number(box.value); });
+      send({ op: "save", tipo: state.tab, id: (state.editing.row || {}).id || 0, fields: fields });
+    });
+
+    root.addEventListener("input", function (event) {
+      if (event.target.matches("[data-ubi-search]")) {
+        state.query = event.target.value;
+        root.querySelector("[data-ubi-table]").innerHTML = tableBody();
+      } else if (event.target.matches("[data-ubi-route-filter]")) {
+        var term = event.target.value.trim().toLowerCase();
+        root.querySelectorAll("[data-ubi-route-item]").forEach(function (item) { item.hidden = term !== "" && item.getAttribute("data-ubi-route-item").indexOf(term) === -1; });
+      }
+    });
+
+    render();
+  }
+
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
-    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"]] },
+    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },
   };

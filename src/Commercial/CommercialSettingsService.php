@@ -58,7 +58,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -142,6 +142,8 @@ final class CommercialSettingsService
       'avisos' => ['values' => $signs] + ($section === 'avisos' ? ['per_sign' => CommercialSignService::perSignEmployees($this->db), 'employees' => (new CommercialInternalNotifications($this->db, $this->settings))->employees()] : []),
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
+      // Inmuebles › Ubicaciones: barrios, rutas, ciudades, departamentos y países (antes Gestor de ubicaciones de WordPress).
+      'ubicaciones' => $section === 'ubicaciones' ? (new \SCM\Commercial\Locations\LocationCatalogService($this->db))->load() : [],
       // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
       'video' => $section === 'video' ? $this->promotionSection('video') : [],
       'aseo' => $this->cleaningSettings(),
@@ -330,6 +332,8 @@ final class CommercialSettingsService
         return $this->savePropertyUpdates($data);
       case 'destacados':
         return $this->saveHighlights($data);
+      case 'ubicaciones':
+        return (new \SCM\Commercial\Locations\LocationCatalogService($this->db))->apply($data, trim(Auth::employeeId()));
       case 'aseo':
         // Mismas filas que la calculadora de aseo del panel inmobiliario y el plugin de WordPress.
         (new CleaningSettings($this->db))->save($data, trim(Auth::employeeId()));
