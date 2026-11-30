@@ -602,7 +602,7 @@
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + range("aclarado", "Aclarado de la foto", cover.aclarado == null ? 72 : cover.aclarado, 0, 95, "Más alto, más blanca se ve la foto detrás del texto.") +
           range("altura", "Altura del texto", cover.altura == null ? 50 : cover.altura, 35, 65, "50 % lo deja en el centro; menos lo sube y más lo baja.") + "</div></section>" +
           '<section class="space-y-3"><h4 class="text-sm font-bold text-on-surface">Cierre</h4>' +
-          '<p class="text-[11px] text-secondary">Última escena del video: imagen vertical de 1080 × 1920 px (JPG o PNG). Sin imagen, cierra con una tarjeta con el consultor/a y la celular comercial de la empresa.</p>' +
+          '<p class="text-[11px] text-secondary">Última escena del video: imagen vertical de 1080 × 1920 px (JPG o PNG). Sin imagen, cierra con una tarjeta con el celular comercial de la empresa.</p>' +
           slot("general", "Cierre general", "Se usa en todos los tipos que no tengan una imagen propia.", settings.general || "") +
           (types.length ? '<details class="rounded-2xl border border-surface-container"><summary class="px-3 py-2 text-sm font-semibold text-on-surface cursor-pointer">Cierre por tipo de inmueble <span class="text-secondary font-normal">(opcional · ' + Object.keys(byType).length + " configurado" + (Object.keys(byType).length === 1 ? "" : "s") + ")</span></summary>" +
             '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">' + types.map(function (type) { return slot(type.id, type.name, "Usa el cierre general.", byType[type.id] || ""); }).join("") + "</div></details>" : "") +

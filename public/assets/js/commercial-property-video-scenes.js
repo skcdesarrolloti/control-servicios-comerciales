@@ -195,12 +195,9 @@
     ctx.restore();
     band(ctx, "AGENDA TU VISITA", 985, 130, (t - 0.3) / 0.7, 760, scene.design);
     ctx.save(); ctx.globalAlpha = ease((t - 0.7) / 0.6); ctx.textAlign = "center";
-    var contact = scene.contact || {}, y = 1250;
-    if (contact.name) {
-      fitSize(ctx, "Su consultor/a asignado", 640, 38, SANS, "600"); ctx.fillStyle = NAVY; ctx.fillText("Su consultor/a asignado", W / 2, y);
-      fitSize(ctx, contact.name, 640, 56, SANS, "700"); ctx.fillText(contact.name, W / 2, y + 74); y += 74;
-    }
-    if (contact.phone) { fitSize(ctx, contact.phone, 600, 66, SANS, "700"); ctx.fillStyle = ORANGE; ctx.fillText(contact.phone, W / 2, y + 90); y += 90; }
+    // Solo la línea comercial (funcionario con id_cargo = 1): ahí llegan todos los clientes.
+    var contact = scene.contact || {}, y = 1200;
+    if (contact.phone) { fitSize(ctx, contact.phone, 640, 84, SANS, "700"); ctx.fillStyle = ORANGE; ctx.fillText(contact.phone, W / 2, y + 90); y += 90; }
     fitSize(ctx, "sucasainmobiliaria.com.co", 560, 34, SANS, "600"); ctx.fillStyle = NAVY; ctx.fillText("sucasainmobiliaria.com.co", W / 2, Math.max(y + 80, 1440));
     ctx.restore();
   }
