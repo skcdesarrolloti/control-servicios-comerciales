@@ -191,6 +191,9 @@ final class CommercialPropertyEntryTest extends TestCase
     $this->db->insert('wp_jet_cct_retoques', ['tipo_aviso'=>'Nuevo','id_inmueble'=>'800','pego_aviso'=>'Si']);
     self::assertSame('Si', $this->service->validate(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','presenta-aviso'=>'No']))['presenta-aviso']);
     self::assertSame('Si', $this->service->draftDefaults(800)['presenta-aviso']);
+    // Con el aviso ya montado, ¿Desea aviso? es «Sí» aunque llegue «No» o vacío (el campo va bloqueado).
+    self::assertSame('Si', $this->service->validate(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','desea_aviso'=>'']))['desea_aviso']);
+    self::assertSame('Si', $this->service->validate(100, $this->input(['modo_ingreso'=>'adelantado','codigo_adelantado'=>'800','desea_aviso'=>'No']))['desea_aviso']);
     self::assertSame('No', $this->service->validate(100, $this->input(['request_id'=>str_repeat('e',32)]))['presenta-aviso'], 'Un inmueble nuevo aún no tiene aviso.');
   }
 

@@ -75,15 +75,19 @@ final class CommercialPropertyEntryView
                 $savedValue = $draftDefaults[$name] ?? '';
                 $selected = is_array($savedValue) ? array_map('strval', $savedValue) : [];
                 $savedValue = is_array($savedValue) ? (string) ($savedValue[0] ?? '') : (string) $savedValue;
-                $default = $name === 'id_ticket' ? ($taskId > 0 ? (string) $taskId : (string) ($isOperation && ($linked = $service->linkedTask($code)) > 0 ? $linked : '')) : ($savedValue !== '' ? $savedValue : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'pais' ? 'Colombia' : '')));
+                // Aviso nuevo ya montado en el código: ¿Desea aviso? queda en «Sí» y bloqueado (el servidor lo fija igual).
+                $signLocked = $name === 'desea_aviso' && ($draftDefaults['presenta-aviso'] ?? '') === 'Si';
+                if ($signLocked) { $savedValue = 'Si'; $selected = ['Si']; }
+                $default = $name === 'id_ticket' ?($taskId > 0 ? (string) $taskId : (string) ($isOperation && ($linked = $service->linkedTask($code)) > 0 ? $linked : '')) : ($savedValue !== '' ? $savedValue : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'pais' ? 'Colombia' : '')));
                 if ($selected === [] && $default !== '') $selected = [$default];
               ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || in_array($name, ['id_propietario','barrio'], true) || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
                 <?php if ($name === 'presenta-aviso'): ?><p class="csg-help">Se marca solo: «Sí» cuando ya se registró el aviso nuevo de este código. Si el inmueble se registra antes de montar el aviso, queda en «No».</p><?php endif; ?>
+                <?php if ($signLocked): ?><p class="csg-help">El aviso nuevo de este código ya se montó: queda en «Sí» y no se cambia.</p><?php endif; ?>
                 <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
                 <?php elseif ($name === 'procedencia' && $origin !== ''): ?><select id="<?php echo $e($id); ?>" name="procedencia" data-locked aria-describedby="cpe-procedencia-help"><option value="<?php echo $e($origin); ?>" selected><?php echo $e(self::choiceLabel($options['procedencia'] ?? [], $origin)); ?></option></select><p class="csg-help" id="cpe-procedencia-help">Es el medio con el que se creó la tarea; no se cambia aquí.</p>
                 <?php elseif ($field['source'] !== ''): ?>
-                  <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
+                  <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $signLocked ? ' data-locked' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
                     <?php foreach ($choices as $choice): ?><option value="<?php echo $e($choice['value']); ?>"<?php echo in_array($choice['value'], $selected, true) ? ' selected' : ''; ?><?php foreach (['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal'] as $extra) if (isset($choice[$extra])) echo ' data-' . $extra . '="' . $e($choice[$extra]) . '"'; ?>><?php echo $e($choice['label'] . ($name === 'id_propietario' ? ' · #' . $choice['value'] : '')); ?></option><?php endforeach; ?>
                   </select>

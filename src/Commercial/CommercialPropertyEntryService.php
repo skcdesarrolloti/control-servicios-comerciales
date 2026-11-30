@@ -546,6 +546,8 @@ final class CommercialPropertyEntryService
     $draftCode = $mode === 'adelantado' ? (int) filter_var($input['codigo_adelantado'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'default'=>0]]) : 0;
     $data['operacion'] = $operation;
     $data['presenta-aviso'] = $draftCode > 0 && $this->signInstalled($draftCode) ? 'Si' : 'No';
+    // Si el aviso nuevo ya se montó, ¿Desea aviso? es «Sí» y no se cambia (el formulario lo muestra bloqueado).
+    if ($data['presenta-aviso'] === 'Si' && array_key_exists('desea_aviso', $data)) $data['desea_aviso'] = 'Si';
     // Propiedad horizontal: la copropiedad se elige o se registra (CommercialPropertyBuildingService) y da el nombre del conjunto.
     $data['id_copropiedad'] = '';
     if (($data['pertenece_regimen'] ?? '') === 'Si') {
