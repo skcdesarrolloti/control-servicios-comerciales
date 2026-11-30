@@ -227,6 +227,8 @@
     var ticket = data.get("ticket_pk") || "";
     submit.disabled = true;
     request("commercial_mandate_save", data).then(function (result) {
+      // Guardado de verdad: el borrador ya no hace falta.
+      if (window.SCMDrafts && form._draftKey) window.SCMDrafts.remove("mandato", form._draftKey);
       notify("success", result.message || "Mandato guardado.");
       if (ticket && result.html) { showInCase(result.html); return; }
       var dialog = document.getElementById("cma-viewer");

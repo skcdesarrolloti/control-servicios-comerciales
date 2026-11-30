@@ -474,6 +474,66 @@
     syncEntities();
     calculate();
     go(0);
+    drafts();
+
+    // ── Borrador en el panel (scm-form-drafts.js): por mandato o por tarea, se recupera en cualquier equipo ──
+    function drafts() {
+      if (!window.SCMDrafts) return;
+      var key = value("id") ? "m" + value("id") : (value("ticket_pk") ? "t" + value("ticket_pk") : "nuevo");
+      form._draftKey = key;
+      var status = document.createElement("small");
+      status.className = "cmf-autosave"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+      form.querySelector(".cmf-nav").prepend(status);
+      var dirty = false;
+      function snapshot() {
+        var values = {};
+        Array.prototype.forEach.call(form.elements, function (el) {
+          if (!el.name || el.type === "file" || el.type === "button" || el.type === "submit" || ["id", "ticket_pk", "nonce"].indexOf(el.name) >= 0) return;
+          if (el.type === "radio") { if (el.checked) values[el.name] = el.value; return; }
+          if (el.type === "checkbox") { values[el.name] = el.checked; return; }
+          values[el.name] = el.multiple ? Array.prototype.map.call(el.selectedOptions, function (option) { return option.value; }) : el.value;
+        });
+        var labels = {};
+        form.querySelectorAll("[data-cmf-entity]").forEach(function (entity) { labels[entity.getAttribute("data-cmf-entity")] = entity.querySelector("[data-cmf-picked-label]").textContent; });
+        return { saved: Date.now(), step: current, values: values, labels: labels };
+      }
+      function apply(draft) {
+        Object.keys(draft.values || {}).forEach(function (name) {
+          var wanted = draft.values[name], el = form.elements[name];
+          if (!el) return;
+          if (el instanceof RadioNodeList) { Array.prototype.forEach.call(el, function (radio) { radio.checked = radio.value === wanted; }); return; }
+          if (el.type === "checkbox") { el.checked = !!wanted; return; }
+          if (el.multiple) { Array.prototype.forEach.call(el.options, function (option) { option.selected = [].concat(wanted).indexOf(option.value) >= 0; }); if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(el); return; }
+          el.value = wanted == null ? "" : wanted;
+        });
+        refresh();
+        form.querySelectorAll("[data-cmf-entity]").forEach(function (entity) {
+          var label = (draft.labels || {})[entity.getAttribute("data-cmf-entity")];
+          if (label) entity.querySelector("[data-cmf-picked-label]").textContent = label;
+          applyMode(entity);
+        });
+        refresh();
+        calculate();
+        go(Math.min(Math.max(0, Number(draft.step) || 0), steps.length - 1));
+      }
+      function save() { dirty = true; window.SCMDrafts.save("mandato", key, snapshot(), function (text) { status.textContent = text; }); }
+      ["input", "change"].forEach(function (type) {
+        form.addEventListener(type, function (event) { if (event.isTrusted && !event.target.matches("[data-cmf-search-input]")) save(); });
+      });
+      window.SCMDrafts.load("mandato", key).then(function (found) {
+        if (!found || !found.data || !found.data.values || dirty || !form.isConnected) return;
+        var notice = document.createElement("div");
+        notice.className = "cmf-restored"; notice.setAttribute("role", "status");
+        var text = document.createElement("span");
+        text.textContent = "Tienes un borrador sin guardar del " + new Date(found.saved).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" }) + (found.source === "equipo" ? " (en este equipo)." : ".");
+        var keep = document.createElement("button"); keep.type = "button"; keep.className = "cqt-primary"; keep.textContent = "Continuar con el borrador";
+        var drop = document.createElement("button"); drop.type = "button"; drop.className = "cqt-secondary"; drop.textContent = "Descartar";
+        keep.addEventListener("click", function () { apply(found.data); notice.remove(); dirty = true; status.textContent = "Borrador recuperado."; });
+        drop.addEventListener("click", function () { window.SCMDrafts.remove("mandato", key); notice.remove(); });
+        notice.append(text, keep, drop);
+        form.prepend(notice);
+      });
+    }
   }
 
   window.initCommercialMandateForm = init;

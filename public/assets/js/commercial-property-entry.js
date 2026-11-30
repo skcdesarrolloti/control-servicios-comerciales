@@ -180,8 +180,8 @@
     }
     smartKnown(root);
   }
-  // Autoguardado en este equipo (por tarea y código): lo escrito se recupera si se cierra la ventana o se recarga la
-  // página. Las fotos no se guardan aquí (siguen en el formulario hasta guardar el inmueble).
+  // Autoguardado en el panel (scm-form-drafts.js, por tarea y código; con copia en este equipo si se cae la conexión):
+  // lo escrito se recupera en cualquier equipo. Las fotos no se guardan aquí (siguen en el formulario hasta guardar).
   var SKIP = ["request_id", "ticket_pk", "id_ticket", "ruta", "edad_inmueble", "presenta-aviso", "codigo_adelantado"];
   function draftKey(root) {
     var form = root.querySelector("form"), linked = root.querySelector("[data-property-linked-code]");
@@ -199,20 +199,28 @@
     data.__building = buildingId && buildingId.value ? { id: buildingId.value, nombre: root.querySelector("[data-building-name]").textContent, meta: root.querySelector("[data-building-meta]").textContent } : null;
     return { saved: Date.now(), values: data, owner: picked && picked.value ? { id: picked.value, label: picked.textContent } : null, owner_card: owner && owner.value ? { nombre: root.querySelector("[data-owner-name]").textContent, meta: root.querySelector("[data-owner-meta]").textContent } : null };
   }
+  function serverKey(root) { return draftKey(root).replace(/^scm-property-entry:/, ""); }
+  function forgetDraft(root) {
+    try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
+    if (window.SCMDrafts) window.SCMDrafts.remove("inmueble", serverKey(root));
+  }
   function autosave(root) {
     window.clearTimeout(root._autosaveTimer);
     root._autosaveTimer = window.setTimeout(function () {
       if (root.querySelector("form")._propertySaved) return;
-      try { window.localStorage.setItem(draftKey(root), JSON.stringify(snapshot(root))); } catch (_error) { return; }
       var status = root.querySelector("[data-autosave-status]");
+      if (window.SCMDrafts) { window.SCMDrafts.save("inmueble", serverKey(root), snapshot(root), function (text) { if (status) status.textContent = text; }); return; }
+      try { window.localStorage.setItem(draftKey(root), JSON.stringify(snapshot(root))); } catch (_error) { return; }
       if (status) status.textContent = "Guardado automáticamente en este equipo · " + new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
     }, 600);
   }
-  function restore(root) {
-    var raw = null; try { raw = window.localStorage.getItem(draftKey(root)); } catch (_error) {}
-    if (!raw) return;
-    var draft; try { draft = JSON.parse(raw); } catch (_error) { return; }
-    if (!draft || !draft.values || Date.now() - draft.saved > 30 * 864e5) return;
+  async function restore(root) {
+    var draft = null;
+    if (window.SCMDrafts) { var found = await window.SCMDrafts.load("inmueble", serverKey(root)); if (found) draft = found.data; }
+    // Borradores anteriores, que solo estaban en este equipo.
+    if (!draft) { try { draft = JSON.parse(window.localStorage.getItem(draftKey(root)) || "null"); } catch (_error) {} }
+    // Si la persona ya empezó a escribir mientras llegaba el borrador, no se le cambia lo que escribió.
+    if (!draft || !draft.values || Date.now() - draft.saved > 30 * 864e5 || root._dirty || !root.isConnected) return;
     var form = root.querySelector("form");
     if (draft.owner) {
       var owner = control(form, "id_propietario");
@@ -261,7 +269,7 @@
     root.addEventListener("click", function (event) {
       if (event.target.closest("[data-choice-value]")) { root._dirty = true; autosave(root); }
       if (event.target.closest("[data-entry-discard]")) {
-        try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
+        forgetDraft(root);
         root._dirty = false;
         // Vuelve a cargar el formulario vacío desde la tarea.
         var pk = control(entryForm, "ticket_pk").value, reopen = document.createElement("button"), operation = entryForm.querySelector("[data-property-operation]");
@@ -829,7 +837,7 @@
         if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo guardar el inmueble.");
         form._propertySaved = payload.data;
         // Los datos ya quedaron en el servidor: el autoguardado de este equipo ya no hace falta.
-        try { window.localStorage.removeItem(draftKey(root)); } catch (_error) {}
+        forgetDraft(root);
       }
       root.querySelector("[data-property-save-status]").textContent = "Datos guardados. Guardando fotos y video…";
       if (!form._mediaSaved) { await window.commercialPropertyMedia.save(media,form._propertySaved.id_inmueble); form._mediaSaved = true; }

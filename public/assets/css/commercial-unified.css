@@ -437,3 +437,8 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 .scm-ms-option:hover, .scm-ms-option.is-active { background: var(--scm-soft, #f4f6fd); color: var(--scm-active, #0b2a5b); font-weight: 600; }
 .scm-ms-empty { padding: 9px 12px; font-size: 13px; color: var(--scm-muted, #64748b); }
 @keyframes scm-ms-in { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* Borrador del mandato (commercial-mandate-form.js + scm-form-drafts.js). */
+.cmf-restored { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--scm-line, #e2e8f0); border-radius: 14px; background: var(--scm-soft, #f4f6fd); color: var(--scm-ink, #0f172a); font-size: 14px; }
+.cmf-restored span { flex: 1 1 260px; }
+.cmf-autosave { margin-right: auto; font-size: 12px; color: var(--scm-muted, #64748b); }

@@ -230,6 +230,37 @@ final class CommercialApiController
     }
   }
 
+  /** Borrador del ingreso del inmueble o del mandato (CommercialFormDrafts): cada funcionario solo los suyos. @param array<string,mixed> $input */
+  public function formDraftLoad(array $input): never { $this->formDraft($input, 'load'); }
+  /** @param array<string,mixed> $input */
+  public function formDraftSave(array $input): never { $this->formDraft($input, 'save'); }
+  /** @param array<string,mixed> $input */
+  public function formDraftDelete(array $input): never { $this->formDraft($input, 'delete'); }
+
+  /** @param array<string,mixed> $input */
+  private function formDraft(array $input, string $operation): never
+  {
+    $this->verify($input);
+    $employee = trim(Auth::employeeId());
+    if ($employee === '' && Auth::userId() > 0) {
+      $employee = trim((string) $this->db->getVar('SELECT id_empleado FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE _ID = ? LIMIT 1', [Auth::userId()]));
+    }
+    $form = is_string($input['formulario'] ?? null) ? $input['formulario'] : '';
+    $key = is_string($input['clave'] ?? null) ? $input['clave'] : '';
+    $drafts = new \SCM\Commercial\CommercialFormDrafts($this->db);
+    try {
+      if ($operation === 'load') JsonResponse::success(['borrador' => $drafts->load($form, $key, $employee)]);
+      if ($operation === 'delete') { $drafts->delete($form, $key, $employee); JsonResponse::success(['message' => 'Borrador descartado.']); }
+      $data = json_decode(is_string($input['datos'] ?? null) ? $input['datos'] : '', true);
+      if (!is_array($data)) JsonResponse::error('Borrador inválido.', 422);
+      JsonResponse::success(['updated_at' => $drafts->save($form, $key, $employee, $data)]);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      JsonResponse::error($exception->getMessage(), 403);
+    }
+  }
+
   /** @param array<string,mixed> $input */
   public function settingsSave(array $input): never
   {
