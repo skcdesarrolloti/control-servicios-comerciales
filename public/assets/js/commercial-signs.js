@@ -262,6 +262,11 @@
     field(form, "id_ticket").readOnly = true;
     field(form, "id_inmueble").value = root.dataset.signProperty || "";
     field(form, "id_inmueble").defaultValue = root.dataset.signProperty || "";
+    // Con inmueble vinculado a la tarea, el código queda fijo (el servidor también rechaza otro); la consulta es automática.
+    var linked = !!root.dataset.signProperty;
+    field(form, "id_inmueble").readOnly = linked;
+    root.querySelector("[data-sign-lookup]").hidden = linked;
+    if (linked) root.querySelector("[data-sign-lookup-help]").textContent = "La tarea y el código del inmueble vienen de la tarea y no se pueden cambiar.";
     root.querySelector("[data-sign-back]").hidden = true;
     if (field(form, "id_inmueble").value) lookup(root);
   };

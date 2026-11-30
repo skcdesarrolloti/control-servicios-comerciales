@@ -234,6 +234,8 @@
   background: #fff; border-color: var(--scm-primary) !important; outline: none; box-shadow: 0 0 0 1px var(--scm-primary) !important;
 }
 .csg input:read-only, .csg select:disabled, .cpe input:read-only { background: var(--scm-line); color: var(--scm-muted); }
+/* Campos fijados (p. ej. tarea y código al añadir un aviso desde la tarea): la regla general de arriba es más específica. */
+.csg input[readonly], .cpe input[readonly] { background: var(--scm-line) !important; color: var(--scm-muted) !important; cursor: not-allowed; }
 .cpe .cpe-search { background: var(--scm-soft); border: 1px solid var(--scm-field-line); border-radius: 12px; }
 .csg.cpe .cpe-search input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 42px; background: transparent !important; border: 0 !important; box-shadow: none !important; }
 /* Dentro del formulario, la sección Fotos y video ya tiene su encabezado: no se repite el de Multimedia. */
@@ -394,3 +396,25 @@
 .cpph-sections { display: flex; flex-wrap: wrap; margin-bottom: 16px; }
 .cpph-sections .cst-pill { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .cpph-sections .cst-pill .material-symbols-outlined { font-size: 18px; }
+
+/* Campos de archivo de toda la app: recuadro punteado con el botón de la marca. :where() deja la especificidad en cero
+   para que las zonas de arrastre que esconden su input (cpm-dropzone, cpe-file, sr-only) sigan mandando; el botón sí
+   le gana a las clases file: de Tailwind para que todos se vean iguales. */
+:where(input[type=file]:not(.sr-only)) {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 52px; padding: 7px 8px;
+  border: 1.5px dashed var(--scm-field-line, #c7cde0); border-radius: 14px;
+  background: var(--scm-soft, #f4f6fd); color: var(--scm-muted, #5b6780);
+  font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+:where(input[type=file]:not(.sr-only)):hover { border-color: var(--scm-primary, #735c00); background-color: #fff; }
+:where(input[type=file]:not(.sr-only)):focus-visible { outline: 3px solid color-mix(in srgb, var(--scm-primary, #735c00) 35%, transparent); outline-offset: 2px; border-color: var(--scm-primary, #735c00); }
+:where(input[type=file]:not(.sr-only)):disabled { opacity: .6; cursor: not-allowed; }
+input[type=file]::file-selector-button {
+  margin: 0 12px 0 0; padding: 9px 16px; border: 0; border-radius: 10px;
+  background: var(--scm-primary, #735c00); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; cursor: pointer;
+  transition: filter .15s ease;
+}
+input[type=file]:hover::file-selector-button { filter: brightness(1.12); }
+input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: grayscale(.4); }

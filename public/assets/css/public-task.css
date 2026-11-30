@@ -115,3 +115,25 @@ body.ptk { margin:0; background:#f1f5f9; color:var(--ink); font-family:Poppins,A
   .ptk-entry-files img { width:40px; height:40px; }
   .ptk-summary, .ptk-signoff { break-inside:avoid; page-break-inside:avoid; padding:8px; }
 }
+
+/* Campos de archivo de toda la app: recuadro punteado con el botón de la marca. :where() deja la especificidad en cero
+   para que las zonas de arrastre que esconden su input (cpm-dropzone, cpe-file, sr-only) sigan mandando; el botón sí
+   le gana a las clases file: de Tailwind para que todos se vean iguales. */
+:where(input[type=file]:not(.sr-only)) {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 52px; padding: 7px 8px;
+  border: 1.5px dashed #cbd5e1; border-radius: 14px;
+  background: #f8fafc; color: var(--muted);
+  font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+:where(input[type=file]:not(.sr-only)):hover { border-color: var(--navy); background-color: #fff; }
+:where(input[type=file]:not(.sr-only)):focus-visible { outline: 3px solid color-mix(in srgb, var(--navy) 35%, transparent); outline-offset: 2px; border-color: var(--navy); }
+:where(input[type=file]:not(.sr-only)):disabled { opacity: .6; cursor: not-allowed; }
+input[type=file]::file-selector-button {
+  margin: 0 12px 0 0; padding: 9px 16px; border: 0; border-radius: 10px;
+  background: var(--navy); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; cursor: pointer;
+  transition: filter .15s ease;
+}
+input[type=file]:hover::file-selector-button { filter: brightness(1.12); }
+input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: grayscale(.4); }
