@@ -334,11 +334,15 @@
     if (node.tagName === "SELECT") return node.value && node.selectedOptions[0] ? node.selectedOptions[0].textContent.trim() : "";
     return String(node.value || "").trim();
   }
+  // Cada pestaña con llenado inteligente (Datos, Detalles, Características) muestra lo de sus propios campos.
   function smartKnown(root) {
-    var box = root.querySelector("[data-entry-smart-known]"); if (!box) return;
+    root.querySelectorAll("[data-entry-smart]").forEach(function (smart) { smartKnownBox(root, smart); });
+  }
+  function smartKnownBox(root, smart) {
+    var box = smart.querySelector("[data-entry-smart-known]"), panel = smart.closest("[data-entry-panel]"); if (!box || !panel) return;
     var form = root.querySelector("form"), have = [], missing = [];
     SMART_FIELDS.forEach(function (name) {
-      var node = control(form, name), container = root.querySelector('[data-property-field="' + name + '"]');
+      var node = control(form, name), container = panel.querySelector('[data-property-field="' + name + '"]');
       if (!node || !container || container.hidden) return;
       var text = smartText(node), label = fieldLabel(root, name);
       if (!text) missing.push(label);
@@ -349,9 +353,10 @@
     if (have.length) { var a = document.createElement("strong"); a.textContent = "Ya tenemos: "; haveNode.append(a, have.join(" · ")); }
     if (missing.length) { var b = document.createElement("strong"); b.textContent = "Falta (díctalo): "; missingNode.append(b, missing.join(", ")); }
     else if (have.length) missingNode.textContent = "Ya están todos los datos principales; dicta solo si quieres agregar algo.";
+    if (!smart.hasAttribute("data-entry-smart-examples")) return;
     var type = control(form, "tipo_inmueble"), label = type && type.selectedOptions[0] && type.value ? type.selectedOptions[0].textContent.trim().toLowerCase() : "";
     var key = Object.keys(SMART_EXAMPLES).find(function (word) { return label.indexOf(word) !== -1; }) || "apartamento";
-    var area = root.querySelector("[data-entry-smart-text]"); if (area) area.placeholder = SMART_EXAMPLES[key];
+    var area = smart.querySelector("[data-entry-smart-text]"); if (area) area.placeholder = SMART_EXAMPLES[key];
   }
   function smartStatus(box, text, state) { var status = box.querySelector("[data-entry-smart-status],[data-entry-write-status]"); status.textContent = text; status.dataset.state = state || ""; }
   async function smartFill(root, box) {

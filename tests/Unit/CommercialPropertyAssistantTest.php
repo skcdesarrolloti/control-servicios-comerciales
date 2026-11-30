@@ -108,6 +108,10 @@ final class CommercialPropertyAssistantTest extends TestCase
     $html = CommercialPropertyEntryView::render($this->entry, 100);
     self::assertStringContainsString('data-entry-smart', $html);
     self::assertStringContainsString('data-entry-smart-known', $html, 'El llenado inteligente muestra lo que ya se tiene y lo que falta.');
+    // Se dicta desde Datos, Detalles y Características; Ubicación no lo lleva.
+    self::assertSame(3, substr_count($html, 'data-entry-smart aria-labelledby') + substr_count($html, 'data-entry-smart data-entry-smart-examples'));
+    foreach (['cpe-smart-0-text', 'cpe-smart-1-text', 'cpe-smart-3-text'] as $id) self::assertStringContainsString('id="' . $id . '"', $html);
+    self::assertStringNotContainsString('cpe-smart-2-text', $html);
     self::assertStringContainsString('Marcar comunes del barrio', $html);
     self::assertStringNotContainsString('Marcar sugeridas', $html);
     self::assertStringContainsString('data-entry-write', $html);
