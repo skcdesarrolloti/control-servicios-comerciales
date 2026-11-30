@@ -1126,6 +1126,19 @@
     if (empty) empty.hidden = visible > 0;
   }
 
+  // Pestañas de la ventana de guías: Respuestas guía y Estados comerciales (todas las tarjetas de estados).
+  function showGuidesTab(modal, tab) {
+    modal.querySelectorAll("[data-commercial-guides-tab]").forEach(function (button) {
+      var active = button.getAttribute("data-commercial-guides-tab") === tab;
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      ["bg-inverse-surface", "text-on-secondary"].forEach(function (name) { button.classList.toggle(name, active); });
+      ["bg-surface-container", "text-on-surface", "hover:bg-surface-container-high"].forEach(function (name) { button.classList.toggle(name, !active); });
+    });
+    modal.querySelectorAll("[data-commercial-guides-pane]").forEach(function (pane) {
+      pane.hidden = pane.getAttribute("data-commercial-guides-pane") !== tab;
+    });
+  }
+
   function setGuidesModal(open, state) {
     var modal = guidesModal();
     if (!modal) return;
@@ -1138,6 +1151,7 @@
       if (editor) editor.hidden = true;
       return;
     }
+    showGuidesTab(modal, "respuestas");
     var select = modal.querySelector("[data-commercial-guides-state]");
     if (select && typeof state === "string") {
       select.value = state;
@@ -1335,6 +1349,23 @@
     if (!modal || !modal.contains(event.target)) return false;
     if (event.target === modal || event.target.closest("[data-commercial-close-guides]")) {
       setGuidesModal(false);
+      return true;
+    }
+    var tab = event.target.closest("[data-commercial-guides-tab]");
+    if (tab) {
+      showGuidesTab(modal, tab.getAttribute("data-commercial-guides-tab"));
+      return true;
+    }
+    var pick = event.target.closest("[data-commercial-guides-pick]");
+    if (pick) {
+      // Un estado de la lista abre sus respuestas guía.
+      showGuidesTab(modal, "respuestas");
+      var pickSelect = modal.querySelector("[data-commercial-guides-state]");
+      if (pickSelect) {
+        pickSelect.value = pick.getAttribute("data-commercial-guides-pick") || "";
+        if (pickSelect.value !== pick.getAttribute("data-commercial-guides-pick")) pickSelect.value = "";
+      }
+      filterGuides(modal);
       return true;
     }
     var card = event.target.closest("[data-commercial-guide]");

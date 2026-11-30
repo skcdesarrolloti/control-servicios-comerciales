@@ -1017,7 +1017,7 @@ final class CommercialTicketModalView
           <div>
             <span class="block text-[11px] uppercase tracking-wider font-semibold text-secondary/70">Guías de la tarea</span>
             <h2 class="text-lg font-bold text-[#061D49] leading-tight" id="commercial-guides-title">Estados y respuestas guía</h2>
-            <p class="text-xs text-secondary mt-0.5">Elige un estado para ver qué significa y qué responderle al cliente.</p>
+            <p class="text-xs text-secondary mt-0.5">Qué significa cada estado comercial y qué responderle al cliente.</p>
           </div>
         </div>
         <button type="button" class="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center shrink-0 transition-colors cursor-pointer" data-commercial-close-guides aria-label="Cerrar guías">
@@ -1025,6 +1025,38 @@ final class CommercialTicketModalView
         </button>
       </header>
 
+      <nav class="px-6 pt-3 flex flex-wrap gap-2" role="tablist" aria-label="Guías de la tarea">
+        <button type="button" role="tab" aria-selected="true" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors bg-inverse-surface text-on-secondary" data-commercial-guides-tab="respuestas"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>Respuestas guía</button>
+        <button type="button" role="tab" aria-selected="false" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors bg-surface-container text-on-surface hover:bg-surface-container-high" data-commercial-guides-tab="estados"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">flag</span>Estados comerciales</button>
+      </nav>
+
+      <div class="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-5" data-commercial-guides-pane="estados" hidden>
+        <p class="text-xs text-secondary">Así se usa cada estado del flujo comercial. Toca uno para ver sus respuestas guía.</p>
+        <?php foreach (CommercialStatusCatalog::buckets() as $bucketKey => $bucket): ?>
+          <?php if ($bucketKey === 'mis_tickets') continue; ?>
+          <section class="space-y-2">
+            <div class="border-b border-surface-container pb-1">
+              <h3 class="text-sm font-bold text-on-surface"><?php echo esc_html($bucket['label']); ?></h3>
+              <p class="text-[12px] text-secondary"><?php echo esc_html($bucket['description']); ?></p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <?php foreach ($bucket['statuses'] as $item): ?>
+                <?php $itemKey = CommercialReplyGuides::key($item); ?>
+                <button type="button" class="text-left p-3 rounded-xl border bg-surface-container-low hover:border-primary/40 transition-colors cursor-pointer space-y-1 <?php echo $itemKey === $current ? 'border-primary/50 ring-2 ring-primary/15' : 'border-surface-container'; ?>" data-commercial-guides-pick="<?php echo esc_attr($itemKey); ?>">
+                  <span class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+                    <span class="text-[13px] font-semibold text-on-surface"><?php echo esc_html($item); ?></span>
+                    <?php if ($itemKey === $current): ?><span class="ml-auto px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold">Estado actual</span><?php endif; ?>
+                  </span>
+                  <span class="block text-[12px] text-secondary leading-relaxed"><?php echo esc_html($descriptions[$item] ?? 'Estado del flujo comercial.'); ?></span>
+                </button>
+              <?php endforeach; ?>
+            </div>
+          </section>
+        <?php endforeach; ?>
+      </div>
+
+      <div class="flex-1 min-h-0 flex flex-col" data-commercial-guides-pane="respuestas">
       <section class="px-6 py-4 bg-surface-container-low/80 border-b border-surface-container space-y-3">
         <label class="block">
           <span class="sr-only">Estado comercial</span>
@@ -1092,6 +1124,7 @@ final class CommercialTicketModalView
           <span class="material-symbols-outlined text-[28px] text-secondary/50" aria-hidden="true">forum</span>
           <p class="text-xs text-secondary mt-1">No hay respuestas guía para este estado<?php echo $canEdit ? '. Crea una con «Nueva respuesta».' : '.'; ?></p>
         </div>
+      </div>
       </div>
 
       <footer class="px-6 py-3 border-t border-surface-container flex items-center justify-between gap-3 bg-white">

@@ -534,6 +534,11 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('<option value="mostrando" data-label="Mostrando" data-help="' . CommercialStatusCatalog::descriptions()['Mostrando'] . '" selected>Mostrando (estado actual)</option>', $modal[0]);
     self::assertStringContainsString('<option value="finalizado" data-label="Finalizado"', $modal[0], 'Se consultan todos los estados, también los de cierre.');
     self::assertStringContainsString('&quot;el inmueble&quot; &amp; más', $modal[0], 'El texto de la guía se escapa.');
+    // Pestaña Estados comerciales: la tarjeta de cada estado con su significado, como la guía general.
+    self::assertStringContainsString('data-commercial-guides-tab="estados"', $modal[0]);
+    self::assertSame(count(CommercialStatusCatalog::all()), substr_count($modal[0], 'data-commercial-guides-pick='));
+    self::assertStringContainsString(CommercialStatusCatalog::descriptions()['Pendiente colocar aviso'], $modal[0]);
+    self::assertMatchesRegularExpression('/data-commercial-guides-pick="mostrando">.*?Estado actual/s', $modal[0]);
     foreach (['data-commercial-use-guide', 'data-commercial-guide-edit', 'data-commercial-guide-delete', 'data-commercial-guide-new', 'data-commercial-guide-editor'] as $control) {
       self::assertStringContainsString($control, $modal[0], 'El administrador usa y edita: ' . $control);
     }
