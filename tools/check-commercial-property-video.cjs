@@ -29,7 +29,12 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const dialog = page.locator('.cpv-dialog');
     await dialog.waitFor();
     await page.waitForFunction(() => !document.querySelector('.cpv-dialog [data-generate]').disabled, null, {timeout:20000});
-    assert.equal(await dialog.locator('[data-option="type"]').inputValue(), 'Casa');
+    // Tipo, ciudad y barrio se escogen de las listas del ingreso; vienen con lo del formulario.
+    assert.equal(await dialog.locator('[data-option="type_id"]').inputValue(), '106');
+    assert.equal((await dialog.locator('[data-option="type_id"] option:checked').textContent()).trim(), 'Casa');
+    assert.ok(await dialog.locator('[data-option="city"] option').count() > 1);
+    assert.ok(await dialog.locator('[data-option="city"]').inputValue());
+    assert.ok(await dialog.locator('[data-barrios] option').count() >= 1);
     assert.equal(await dialog.locator('[data-option="deal"]').inputValue(), 'EN VENTA');
     // Van seleccionadas todas: la portada y la galería del formulario (con lo que ya tuviera el código adelantado).
     const total = await media.locator('[data-media-cover] img, [data-media-gallery] img').count();

@@ -38,9 +38,11 @@
     dialog.setAttribute("aria-labelledby", "cpv-heading");
     dialog.innerHTML = '<header><div class="cpv-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">movie</span></span><div><span class="cpv-eyebrow">SUCASA · VIDEO STUDIO</span><h2 id="cpv-heading">Video del inmueble</h2><p>Portada con los datos del inmueble, tus fotos o el video del recorrido y el cierre de la empresa. Revisa y pulsa <strong>Crear video</strong>.</p></div></div><button type="button" class="csg-secondary" data-close aria-label="Cerrar creador de videos"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
       '<div class="cpv-layout"><section class="cpv-settings" aria-label="Configurar video">' +
-      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble. Ajusta el texto si lo necesitas.</p></div></div>' +
-      '<div class="cpv-fields"><label>Tipo de inmueble<input data-option="type" maxlength="24" placeholder="Ej. Casa"></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
-      '<label>Ubicación *<input data-option="location" maxlength="60" required placeholder="Ej. Manga, Cartagena"></label><label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
+      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble. Escoge otro tipo, ciudad o barrio si lo necesitas.</p></div></div>' +
+      '<div class="cpv-fields"><label>Tipo de inmueble *<select data-option="type_id" required><option value="">Selecciona el tipo</option></select></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
+      '<label>Ciudad *<select data-option="city" required><option value="">Selecciona la ciudad</option></select></label>' +
+      '<label>Barrio *<input data-option="barrio" list="cpv-barrios" required autocomplete="off" placeholder="Escribe para buscar"><datalist id="cpv-barrios" data-barrios></datalist></label>' +
+      '<label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
       '<div class="cpv-step"><span>2</span><div><h3>Contenido</h3><p>Lo que va entre la portada y el cierre. Si el inmueble ya tiene un video del recorrido, súbelo aquí.</p></div></div>' +
       '<div class="cpv-fields"><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
       '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM, hasta 3 minutos. Va completo y sin su sonido.</small></label></div>' +
@@ -61,13 +63,14 @@
     document.body.append(dialog); active = dialog; dialog.showModal();
     var q = function (selector) { return dialog.querySelector(selector); };
     var canvas = q("[data-canvas]"), ctx = canvas.getContext("2d");
-    var warning = "", info = { closing: { general: "", tipos: {} }, cover: {}, music: [], contact: {}, property: null }, clip = { key: "", video: null, url: "" }, ownSong = "";
+    var warning = "", info = { closing: { general: "", tipos: {} }, cover: {}, music: [], contact: {}, property: null, catalogs: { tipos: [], ciudades: [], barrios: [] } }, clip = { key: "", video: null, url: "" }, ownSong = "";
     var photos = new Map(), urls = [], plan = null, planKey = "", building = null, playing = null, recording = null, outputUrl = null, cursor = 0.08, music = { key: "", buffer: null }, audio = null;
 
     function error(text) { q("[data-error]").hidden = !text; q("[data-error]").textContent = text || ""; }
     function status(text) { q("[data-status]").textContent = text; }
     function option(name) { return q('[data-option="' + name + '"]').value.trim(); }
-    function options() { return { type: option("type"), deal: option("deal"), location: option("location"), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: option("fill") === "1", closing: option("closing"), music: option("music") }; }
+    function typeLabel() { var select = q('[data-option="type_id"]'), chosen = select.selectedOptions[0]; return select.value && chosen ? chosen.textContent.trim() : ""; }
+    function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: option("fill") === "1", closing: option("closing"), music: option("music") }; }
     function usesPhotos() { return option("mode") !== "video"; }
     function usesClip() { return option("mode") !== "photos"; }
     function busy() { return !!recording; }
@@ -91,15 +94,44 @@
       if (node.tagName === "SELECT") { var chosen = node.selectedOptions[0]; return { value: node.value, label: chosen && node.value ? chosen.textContent.trim() : "" }; }
       return { value: node.value.trim(), label: node.value.trim() };
     }
-    function typeId() { return field("tipo_inmueble").value || String((info.property || {}).tipo_id || ""); }
+    function typeId() { return option("type_id") || field("tipo_inmueble").value || String((info.property || {}).tipo_id || ""); }
+    // Listas de la portada (las mismas del ingreso): tipos, ciudades y los barrios de la ciudad elegida.
+    function same(a, b) { return plain(a).trim() === plain(b).trim(); }
+    function ensureOption(select, value, label) {
+      if (!value || Array.prototype.some.call(select.options, function (item) { return item.value === value; })) return;
+      var item = document.createElement("option"); item.value = value; item.textContent = label || value; select.append(item);
+    }
+    function fillCatalogs() {
+      var types = q('[data-option="type_id"]'), cities = q('[data-option="city"]');
+      info.catalogs.tipos.forEach(function (type) { ensureOption(types, type.id, type.name); });
+      info.catalogs.ciudades.forEach(function (city) { ensureOption(cities, city, city); });
+    }
+    function fillBarrios() {
+      var city = option("city"), list = q("[data-barrios]"); list.replaceChildren();
+      info.catalogs.barrios.filter(function (item) { return !city || !item.ciudad || same(item.ciudad, city); }).forEach(function (item) {
+        var entry = document.createElement("option"); entry.value = item.name; list.append(entry);
+      });
+    }
+    function knownBarrio() {
+      var city = option("city"), name = option("barrio");
+      return !info.catalogs.barrios.length || info.catalogs.barrios.some(function (item) { return same(item.name, name) && (!item.ciudad || !city || same(item.ciudad, city)); });
+    }
     function prefill() {
       var saved = info.property || {}, type = field("tipo_inmueble").label || saved.tipo || "";
       var deal = field("tipo_oferta").label || saved.negocio || "";
-      var location = [field("barrio").label || saved.barrio || "", field("ciudad").label || saved.ciudad || ""].filter(Boolean).join(", ");
+      var barrio = field("barrio").label || saved.barrio || "", city = field("ciudad").label || saved.ciudad || "";
       var code = media.id_inmueble || field("codigo_adelantado").value || field("codigo_operacion").value || saved.codigo || "";
-      var values = draft.options || { type: type, deal: dealFor(deal), location: location, code: code ? String(code) : "" };
+      // El tipo se busca por su id y, si no, por su nombre (inmuebles guardados con otro catálogo).
+      var typeIdValue = field("tipo_inmueble").value || String(saved.tipo_id || "");
+      var byName = info.catalogs.tipos.find(function (item) { return same(item.name, type); });
+      if (!info.catalogs.tipos.some(function (item) { return item.id === typeIdValue; }) && byName) typeIdValue = byName.id;
+      ensureOption(q('[data-option="type_id"]'), typeIdValue, type);
+      var cityValue = (info.catalogs.ciudades.find(function (item) { return same(item, city); }) || city);
+      ensureOption(q('[data-option="city"]'), cityValue, cityValue);
+      var values = draft.options || { type_id: typeIdValue, deal: dealFor(deal), city: cityValue, barrio: barrio, code: code ? String(code) : "" };
+      ["type_id", "city"].forEach(function (key) { if (values[key]) ensureOption(q('[data-option="' + key + '"]'), values[key], key === "type_id" ? values.type || values[key] : values[key]); });
       Object.keys(values).forEach(function (key) { var node = q('[data-option="' + key + '"]'); if (node && values[key] !== undefined && values[key] !== "") node.value = typeof values[key] === "boolean" ? (values[key] ? "1" : "0") : values[key]; });
-      if (!q('[data-option="type"]').value) q('[data-option="type"]').value = "Inmueble";
+      fillBarrios();
       if (!draft.options) q('[data-option="music"]').value = info.music.length ? info.music[0].url : "none";
       musicChanged();
     }
@@ -347,8 +379,9 @@
       if (busy()) return;
       error(""); q("[data-output]").hidden = true;
       // El código y la ubicación siempre salen en la portada.
-      var missingField = [["type", "Escribe el tipo de inmueble."], ["location", "Escribe la ubicación (barrio y ciudad) del inmueble."], ["code", "Escribe el código del inmueble."]].find(function (item) { return !option(item[0]); });
+      var missingField = [["type_id", "Escoge el tipo de inmueble."], ["city", "Escoge la ciudad del inmueble."], ["barrio", "Escoge el barrio del inmueble."], ["code", "Escribe el código del inmueble."]].find(function (item) { return !option(item[0]); });
       if (missingField) { error(missingField[1]); q('[data-option="' + missingField[0] + '"]').focus(); return; }
+      if (!knownBarrio()) { error("Escoge un barrio de la lista de " + option("city") + "."); q('[data-option="barrio"]').focus(); return; }
       if (usesClip() && !q("[data-clip]").files[0]) { error("Sube el video del recorrido o elige «Solo fotos»."); return; }
       if (option("music") === "own" && !q("[data-audio]").files[0]) { error("Elige tu canción o cambia la música."); return; }
       q("[data-progress]").hidden = false; q("[data-progress]").value = 0; status("Preparando el video…");
@@ -370,6 +403,7 @@
     q('[data-option="music"]').addEventListener("change", musicChanged);
     q("[data-audio]").addEventListener("change", musicChanged);
     q("[data-clip]").addEventListener("change", changed);
+    q('[data-option="city"]').addEventListener("change", function () { fillBarrios(); if (!knownBarrio()) q('[data-option="barrio"]').value = ""; });
     q("[data-music-random]").addEventListener("click", function () {
       var current = song(); if (!current) return;
       var others = info.music.filter(function (item) { return item.style === current.style && item.url !== current.url; });
@@ -396,9 +430,9 @@
     renderPicker();
     if (!scenes) { error("No se cargó el creador de videos. Recarga la página."); return; }
     request("commercial_property_video_config").then(function (config) {
-      info = { closing: config.closing || { general: "", tipos: {} }, cover: config.cover || {}, music: config.music || [], contact: config.contact || {}, property: config.property || null };
+      info = { closing: config.closing || { general: "", tipos: {} }, cover: config.cover || {}, music: config.music || [], contact: config.contact || {}, property: config.property || null, catalogs: config.catalogs || { tipos: [], ciudades: [], barrios: [] } };
       info.closing.tipos = info.closing.tipos || {};
-      fillMusic();
+      fillMusic(); fillCatalogs();
       prefill();
       var hasImage = !!closingUrl(), choice = q("[data-closing-image]");
       choice.disabled = !hasImage; choice.textContent = hasImage ? "Imagen de la empresa" : "Imagen de la empresa (no configurada)";

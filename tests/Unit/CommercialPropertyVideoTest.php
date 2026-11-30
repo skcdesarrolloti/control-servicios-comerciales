@@ -57,6 +57,15 @@ final class CommercialPropertyVideoTest extends TestCase
     self::assertSame(['general'=>'','tipos'=>[]], $this->video->closings());
   }
 
+  public function testCatalogsComeFromThePropertyEntryLists(): void
+  {
+    $catalogs = $this->video->catalogs(['tipo_inmueble'=>[['value'=>'106','label'=>'Casa']], 'ciudad'=>[['value'=>'Cartagena','label'=>'Cartagena'],['value'=>'Cartagena','label'=>'Cartagena']],
+      'barrio'=>[['value'=>'Manga','label'=>'Manga','ciudad'=>'Cartagena'],['value'=>'Manga','label'=>'Manga','ciudad'=>'Cartagena'],['value'=>'','label'=>'','ciudad'=>'Cartagena']]]);
+    self::assertSame(['tipos'=>[['id'=>'106','name'=>'Casa']],'ciudades'=>['Cartagena'],'barrios'=>[['name'=>'Manga','ciudad'=>'Cartagena']]], $catalogs);
+    // Sin lista del ingreso, los tipos salen de WordPress.
+    self::assertContains(['id'=>'106','name'=>'Casa'], $this->video->catalogs([])['tipos']);
+  }
+
   public function testListsOnlyPropertyTypes(): void
   {
     $types = array_column($this->video->types(), 'name', 'id');

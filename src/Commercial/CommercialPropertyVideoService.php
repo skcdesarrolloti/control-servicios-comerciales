@@ -57,6 +57,25 @@ final class CommercialPropertyVideoService
     return $cover;
   }
 
+  /**
+   * Listas para escoger en la portada del video, las mismas del ingreso del inmueble: tipos (term_id y nombre),
+   * ciudades y barrios con su ciudad.
+   * @param array<string,list<array<string,string>>> $options CommercialPropertyEntryService::options()
+   * @return array{tipos:list<array{id:string,name:string}>,ciudades:list<string>,barrios:list<array{name:string,ciudad:string}>}
+   */
+  public function catalogs(array $options): array
+  {
+    $types = array_map(static fn(array $row): array => ['id' => (string) $row['value'], 'name' => (string) $row['label']], $options['tipo_inmueble'] ?? []);
+    if ($types === []) $types = $this->types();
+    $cities = array_values(array_unique(array_filter(array_map(static fn(array $row): string => trim((string) $row['label']), $options['ciudad'] ?? []))));
+    $neighborhoods = [];
+    foreach ($options['barrio'] ?? [] as $row) {
+      $name = trim((string) $row['label']);
+      if ($name !== '') $neighborhoods[$name . '|' . trim((string) ($row['ciudad'] ?? ''))] = ['name' => $name, 'ciudad' => trim((string) ($row['ciudad'] ?? ''))];
+    }
+    return ['tipos' => $types, 'ciudades' => $cities, 'barrios' => array_values($neighborhoods)];
+  }
+
   /** @return list<array{id:string,name:string}> Tipos de inmueble de WordPress, para una imagen de cierre por tipo. */
   public function types(): array
   {

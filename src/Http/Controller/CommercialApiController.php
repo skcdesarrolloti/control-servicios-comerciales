@@ -1503,7 +1503,8 @@ final class CommercialApiController
     $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
     try {
       $task = (int) ($input['ticket_pk'] ?? 0); $code = (int) ($input['id_inmueble'] ?? 0);
-      (new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input)))->task($task, 'inmueble_multimedia');
+      $entry = new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input));
+      $entry->task($task, 'inmueble_multimedia');
       $media = new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->entryConfig($input));
       if ($operation === 'photo') {
         $id = (int) ($input['attachment'] ?? 0);
@@ -1520,7 +1521,7 @@ final class CommercialApiController
       $property = null;
       try { $property = $media->videoProperty($task,$code); }
       catch (\SCM\Commercial\CommercialSignAccessDenied | \InvalidArgumentException $exception) { $property = null; }
-      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'cover'=>$video->cover(),'music'=>\SCM\Commercial\CommercialPropertyVideoService::music(SCM_PUBLIC_PATH, SCM_BASE_URL),'contact'=>$video->contact(\SCM\Core\Auth::employeeId())]);
+      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'cover'=>$video->cover(),'music'=>\SCM\Commercial\CommercialPropertyVideoService::music(SCM_PUBLIC_PATH, SCM_BASE_URL),'contact'=>$video->contact(\SCM\Core\Auth::employeeId()),'catalogs'=>$video->catalogs($entry->options())]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
     catch (\InvalidArgumentException | \RuntimeException $exception) { JsonResponse::error($exception->getMessage(),422); }
