@@ -36,5 +36,6 @@
   - tablas y vacíos en tarjeta (el vacío con ícono);
   - en los menús, cada entrada con ícono y descripción.
   Usar los tokens del panel (`surface-container*`, `primary`, `secondary`, `on-surface`, `inverse-surface`), nunca `slate-*` ni colores sueltos. Las vistas con CSS propio (`ccl-*`, `cqt-*`, `cst-pill`) toman ese estilo de `public/assets/css/commercial-unified.css`, y sus encabezados llevan `scm-head-icon`. Ejemplos: `public/assets/js/commercial-reports.js` y Llamadas. Al traer una vista de `control-servicios-inmobiliarios`, adaptarla a este estilo. Se exceptúa el motor del calendario compartido (`admin-dashboard-runtime.js`).
+- Toda selección múltiple (\<select multiple>\) se muestra con burbujas y buscador (\public/assets/js/scm-multiselect.js\, automático en el panel): no hace falta código propio. Si un campo ya tiene su interfaz (tarjetas, Select2 del calendario), va oculto o con \data-no-chips\; si un script marca opciones sin evento \change\, llama \SCMMultiSelect.refresh(select)\.
 - Al agregar clases de Tailwind en PHP o JS, regenerar `public/assets/css/tailwind.css` con `npm run build:css`.
 - Verificar con `php tools/lint.php`, `phpunit` (`.vendor-test-junction/bin/phpunit`), `phpstan` y, para el calendario y la configuración, `node tools/check-commercial-calendar.cjs` con el servidor `php -S 127.0.0.1:8769 -t .`.

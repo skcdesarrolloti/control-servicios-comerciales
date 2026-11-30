@@ -783,6 +783,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-my-space.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-my-space.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-multiselect.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-multiselect.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/property-history-report.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/property-history-report.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-quotes.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-quotes.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-studies.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-studies.js')); ?>"></script>

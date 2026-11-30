@@ -131,6 +131,8 @@
   }
   function refresh(root) {
     var form = root.querySelector("form"), definition = root._definition;
+    // El borrador y el llenado inteligente marcan opciones sin evento: las burbujas (scm-multiselect.js) se vuelven a pintar.
+    if (window.SCMMultiSelect) form.querySelectorAll("select[multiple]").forEach(window.SCMMultiSelect.refresh);
     [["departamento", "pais"], ["ciudad", "departamento"], ["barrio", "ciudad"]].forEach(function (pair) {
       var select = control(form, pair[0]), parent = value(control(form, pair[1]));
       Array.from(select.options).forEach(function (option) {
