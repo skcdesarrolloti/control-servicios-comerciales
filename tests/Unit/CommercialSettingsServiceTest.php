@@ -83,6 +83,14 @@ final class CommercialSettingsServiceTest extends TestCase
     self::assertNull($this->systemValue('otra-clave'));
     self::assertSame('1007', (string) $this->db->getVar("SELECT cct_author_id FROM wp_jet_cct_confi_sistema WHERE funcion = 'valor_aviso'"));
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_confi_sistema WHERE funcion = 'dia-retoque-venta'"));
+    // Quién cobra por aviso: solo funcionarios activos, en la fila compartida de los valores de avisos.
+    $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT)');
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '2038', 'nombre' => 'Avisos', 'activo' => 'Si']);
+    $service->save('avisos', ['values' => [], 'per_sign' => ['2038']]);
+    self::assertSame('2038', $this->systemValue(\SCM\Commercial\CommercialSignService::PER_SIGN_SETTING));
+    self::assertSame(['2038'], \SCM\Commercial\CommercialSignService::perSignEmployees($this->db));
+    $this->expectException(\InvalidArgumentException::class);
+    $service->save('avisos', ['values' => [], 'per_sign' => ['no-existe']]);
   }
 
   public function testPropertyUpdateLimitsAreStoredAndUsedWithDefaults(): void

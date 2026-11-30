@@ -139,7 +139,7 @@ final class CommercialSettingsService
       'mandatos' => $section === 'mandatos' ? $this->mandateTemplates()->summary() : [],
       'plantillas_mandato' => $section === 'plantillas_mandato' ? $this->mandateTemplates()->load() : [],
       'club_pph' => $section === 'club_pph' ? (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->load() : [],
-      'avisos' => ['values' => $signs],
+      'avisos' => ['values' => $signs] + ($section === 'avisos' ? ['per_sign' => CommercialSignService::perSignEmployees($this->db), 'employees' => (new CommercialInternalNotifications($this->db, $this->settings))->employees()] : []),
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
       // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
@@ -641,6 +641,17 @@ final class CommercialSettingsService
   /** @param array<string,mixed> $data */
   private function saveSigns(array $data): string
   {
+    // Quién cobra cada retoque a "Valor pagado por aviso" (los demás, transporte y factor prestacional).
+    if (is_array($data['per_sign'] ?? null)) {
+      $active = array_column((new CommercialInternalNotifications($this->db, $this->settings))->employees(), 'id');
+      $ids = array_values(array_unique(array_filter(array_map(static fn($id): string => trim((string) $id), $data['per_sign']), static fn(string $id): bool => $id !== '')));
+      foreach ($ids as $id) {
+        if (!in_array($id, $active, true)) {
+          throw new \InvalidArgumentException('Uno de los funcionarios que cobran por aviso ya no está activo. Recarga la configuración.');
+        }
+      }
+      $this->saveSystemValue(CommercialSignService::PER_SIGN_SETTING, implode(',', $ids));
+    }
     $values = is_array($data['values'] ?? null) ? $data['values'] : [];
     $clean = [];
     foreach (self::SIGN_KEYS as $key => [$label, , $min, $max]) {

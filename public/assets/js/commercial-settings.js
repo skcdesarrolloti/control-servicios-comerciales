@@ -391,12 +391,25 @@
           intro("Plazos para retocar e instalar avisos y valores usados al registrar avisos. Se comparten con las demás aplicaciones de SKC SuCasa Inmobiliaria.") +
           tableHtml(["Concepto", "Valor"], (settings.values || []).map(function (row) {
             return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(row.label) + '</td><td class="py-2 px-2 text-right">' + numberField(row.key, row.value, row.min, row.max, row.key === "factor_prestacional" ? "0.0001" : 1) + "</td></tr>";
-          })) + "</form>";
+          })) +
+          '<section class="mt-4"><h4 class="text-sm font-bold text-on-surface mb-1">Cobran por aviso</h4>' +
+          intro("Los marcados cobran cada retoque con aviso pegado a <strong>Valor pagado por aviso</strong>. Los demás cobran la mitad del <strong>Valor de transporte por aviso</strong> dividida por el <strong>Factor prestacional</strong>.") +
+          '<input type="search" class="w-full px-3 py-2 mb-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-sm" placeholder="Buscar funcionario" data-per-sign-filter>' +
+          checkboxGrid("per_sign", (settings.employees || []).map(function (row) { return { id: row.id, label: row.nombre || row.id, hint: row.correo || "" }; }), function (id) { return (settings.per_sign || []).indexOf(String(id)) !== -1; }) +
+          "</section></form>";
+      },
+      bind: function (pane) {
+        var filter = pane.querySelector("[data-per-sign-filter]");
+        if (!filter) return;
+        filter.addEventListener("input", function () {
+          var term = filter.value.trim().toLowerCase();
+          pane.querySelectorAll('input[name="per_sign"]').forEach(function (box) { box.closest("label").hidden = term !== "" && box.closest("label").textContent.toLowerCase().indexOf(term) < 0; });
+        });
       },
       collect: function (form) {
         var values = {};
-        form.querySelectorAll("input[name]").forEach(function (input) { values[input.name] = input.value; });
-        return { values: values };
+        form.querySelectorAll("input[name]:not([type=checkbox]):not([type=search])").forEach(function (input) { values[input.name] = input.value; });
+        return { values: values, per_sign: Array.from(form.querySelectorAll('input[name="per_sign"]:checked')).map(function (box) { return box.value; }) };
       },
     },
     // Textos que ve el cliente al final de su cotización de inmuebles (public/cotizacion.php).

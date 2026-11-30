@@ -12,7 +12,23 @@ use SCM\Support\EmailTemplate;
 /** Native counterpart of the two JetFormBuilder forms and their business hooks. */
 final class CommercialSignService
 {
+  /**
+   * Fila de jet_cct_confi_sistema con los id_empleado (separados por coma) que cobran cada retoque a valor_aviso; los
+   * demás cobran (valor_transporte / 2) / factor_prestacional. Se cambia en Configuración › Inmuebles › Avisos en fachada.
+   */
+  public const PER_SIGN_SETTING = 'avisos_cobran_por_aviso';
+  /** Mientras no se guarde la configuración, el único funcionario que cobraba por aviso. */
+  public const PER_SIGN_DEFAULT = ['2038'];
+
   public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = []) {}
+
+  /** @return list<string> id_empleado que cobran por aviso. */
+  public static function perSignEmployees(Database $db): array
+  {
+    $raw = $db->getVar('SELECT valor FROM `' . $db->table('jet_cct_confi_sistema') . '` WHERE funcion = ? ORDER BY _ID DESC LIMIT 1', [self::PER_SIGN_SETTING]);
+    if ($raw === null) return self::PER_SIGN_DEFAULT;
+    return array_values(array_unique(array_filter(array_map('trim', explode(',', (string) $raw)), static fn(string $id): bool => $id !== '')));
+  }
 
   public function authorize(): void
   {
@@ -59,7 +75,29 @@ final class CommercialSignService
     if (ctype_digit($linked) && (int) $linked > 0 && $linked !== $code && $linked !== (string) $property['_ID']) {
       throw new \InvalidArgumentException('El inmueble no corresponde a la tarea seleccionada.');
     }
-    return ['ticket'=>['_ID'=>$ticket['_ID'], 'asunto'=>$ticket['asunto'] ?? ''], 'property'=>array_intersect_key($property, array_flip(['codigo','direccion','barrio','ciudad','ruta','punto_referencia','tipo_inmueble','tipo_negocio','destinacion','ubicacion_google_maps']))];
+    return ['ticket'=>['_ID'=>$ticket['_ID'], 'asunto'=>$ticket['asunto'] ?? ''], 'property'=>self::withTaskData(array_intersect_key($property, array_flip(['codigo','direccion','barrio','ciudad','ruta','punto_referencia','tipo_inmueble','tipo_negocio','destinacion','ubicacion_google_maps'])), $ticket)];
+  }
+
+  /**
+   * Un código adelantado todavía no tiene barrio, tipo ni negocio en jet_cct_inmuebles: el aviso nuevo los toma de la
+   * tarea (vienen de la llamada; el negocio, de "Ofrece su inmueble para…" de la descripción). Lo del inmueble manda.
+   * @param array<string,mixed> $property
+   * @param array<string,mixed> $ticket
+   * @return array<string,mixed>
+   */
+  public static function withTaskData(array $property, array $ticket): array
+  {
+    $description = mb_strtolower(trim((string) ($ticket['descripcion'] ?? '')));
+    $deal = match (true) {
+      str_starts_with($description, 'ofrece su inmueble para arrendar o vender') => 'Arriendo/Venta',
+      str_starts_with($description, 'ofrece su inmueble para arrendar') => 'Arriendo',
+      str_starts_with($description, 'ofrece su inmueble para vender') => 'Venta',
+      default => '',
+    };
+    foreach (['barrio' => trim((string) ($ticket['barrio'] ?? '')), 'tipo_inmueble' => trim((string) ($ticket['tipo_inmueble'] ?? '')), 'tipo_negocio' => $deal, 'direccion' => trim((string) ($ticket['direccion'] ?? ''))] as $key => $value) {
+      if (trim((string) ($property[$key] ?? '')) === '' && $value !== '') $property[$key] = $value;
+    }
+    return $property;
   }
 
   public function taskContext(int $ticketId): array
@@ -233,7 +271,7 @@ final class CommercialSignService
       $this->db->update($this->db->table('jet_cct_tickets'), $ticketUpdate, ['_ID'=>$data['id_ticket']]);
       $this->db->insert($this->db->table('jet_cct_historial_del_ticket'), $common + ['fecha'=>$now,'id_ticket'=>$data['id_ticket'],'id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'id_empleado'=>$author,'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'respuesta'=>$ticketMessage,'fue_editada'=>'No']);
       if ($data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'Si') {
-        $this->db->insert($this->db->table('jet_cct_reportes_avisos'), $common + ['fecha'=>$now,'tipo_reporte'=>'Retoque','observacion'=>'Se ha agregado un retoque de aviso al inmueble <b>' . $data['id_inmueble'] . '</b> con evidencia <a href="https://sucasainmobiliaria.com.co/mi-cuenta/aviso/?id_aviso=' . $id . '" class="link" target="_blank" rel="noopener noreferrer">Ver aviso</a>','cantidad_avisos'=>1,'valor'=>$reportValue,'funcionario'=>$employee['nombre'],'fue_pagado'=>'No','id_empleado'=>$author,'id_inmueble'=>$data['id_inmueble'],'id_aviso'=>$id,'id_ticket'=>$data['id_ticket'],'sucursal'=>$record['sucursal'],'exportado'=>'No']);
+        $this->db->insert($this->db->table('jet_cct_reportes_avisos'), $common + ['fecha'=>$now,'tipo_reporte'=>'Retoque','observacion'=>'Se ha agregado un retoque de aviso al inmueble <b>' . $data['id_inmueble'] . '</b>. La evidencia se ve con «Ver aviso» en Reportes de avisos.','cantidad_avisos'=>1,'valor'=>$reportValue,'funcionario'=>$employee['nombre'],'fue_pagado'=>'No','id_empleado'=>$author,'id_inmueble'=>$data['id_inmueble'],'id_aviso'=>$id,'id_ticket'=>$data['id_ticket'],'sucursal'=>$record['sucursal'],'exportado'=>'No']);
       }
       $this->enqueueEmails($id, $data, $employee);
       $this->db->update($this->db->table('scm_commercial_sign_requests'), ['id_aviso'=>$id], ['request_id'=>$data['request_id']]);
@@ -253,10 +291,11 @@ final class CommercialSignService
   {
     $values = [];
     foreach ($this->db->getResults('SELECT funcion, valor FROM `' . $this->db->table('jet_cct_confi_sistema') . '` WHERE funcion IN (?,?,?)', ['valor_aviso','valor_transporte','factor_prestacional']) as $row) $values[$row['funcion']] = $row['valor'];
-    foreach ($employee === '2038' ? ['valor_aviso'] : ['valor_transporte','factor_prestacional'] as $key) {
+    $perSign = in_array(trim($employee), self::perSignEmployees($this->db), true);
+    foreach ($perSign ? ['valor_aviso'] : ['valor_transporte','factor_prestacional'] as $key) {
       if (!is_numeric($values[$key] ?? null) || !is_finite((float) $values[$key]) || (float) $values[$key] < 0) throw new \RuntimeException('Revisa la configuración de ' . $key . ' antes de registrar el retoque.');
     }
-    if ($employee === '2038') return (float) $values['valor_aviso'];
+    if ($perSign) return (float) $values['valor_aviso'];
     if ((float) $values['factor_prestacional'] <= 0) throw new \RuntimeException('El factor prestacional debe ser mayor que cero.');
     return ((float) $values['valor_transporte'] / 2) / (float) $values['factor_prestacional'];
   }
@@ -288,8 +327,9 @@ final class CommercialSignService
     $recipients = explode(',', (string) ($this->config['sign_notification_emails'] ?? 'gcorrearivera@gmail.com,sc.dircomercial@gmail.com,sucasacomercial@gmail.com,sucasacorreos@gmail.com,nabuita1@gmail.com'));
     $recipients[] = (string) ($employee['correo'] ?? '');
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
-    $url = 'https://sucasainmobiliaria.com.co/mi-cuenta/aviso/?id_aviso=' . $id;
-    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e($url) . '">Ver aviso y evidencia</a></p>');
+    // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
+    $url = \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']);
+    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a></p>');
     foreach (array_unique(array_map(static fn(string $email): string => strtolower(trim($email)), $recipients)) as $email) {
       if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
       $now = gmdate('Y-m-d H:i:s');

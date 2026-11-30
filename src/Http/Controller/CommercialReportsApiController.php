@@ -198,6 +198,23 @@ final class CommercialReportsApiController
     $this->download(CommercialSignReportsService::excel($items, 'PAGO DE REPORTES DE AVISOS · ' . $range[0] . ' a ' . $range[1] . ' · Autorizado por ' . $authorized, $authorized), 'application/vnd.ms-excel; charset=UTF-8', 'pago_reportes_avisos_' . $range[0] . '_a_' . $range[1] . '.xls');
   }
 
+  /** Evidencia del aviso de un reporte: su dueño desde Mis reportes de avisos o quien ve Reportes de avisos. @param array<string,mixed> $input */
+  public function signsEvidence(array $input): never
+  {
+    if (!$this->csrf->verify('commercial_nonce', (string) ($input['nonce'] ?? ''), false)) {
+      JsonResponse::error('Verificación de seguridad fallida.', 403);
+    }
+    $data = (new CommercialSignReportsService($this->db))->evidence((int) ($input['id'] ?? 0));
+    if ($data === null) {
+      JsonResponse::error('Reporte de aviso no encontrado.', 404);
+    }
+    $own = $this->me() !== '' && $data['reporte']['id_empleado'] === $this->me() && $this->policy->canSubview(self::VIEW, 'mis_reportes_avisos');
+    if (!$own && !$this->policy->canSubview(self::VIEW, 'reportes_avisos')) {
+      JsonResponse::error('No tienes permiso para ver este aviso.', 403);
+    }
+    JsonResponse::success($data);
+  }
+
   /** @param list<array<string,mixed>> $items @return array{0:string,1:string} Primera y última fecha (Y-m-d). */
   private static function range(array $items): array
   {

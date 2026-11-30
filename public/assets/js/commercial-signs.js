@@ -94,6 +94,7 @@
     ["ruta", "punto_referencia", "tipo_inmueble", "categoria"].forEach(function (name) { field(form, name).value = ""; });
     root.querySelector("[data-sign-retouch-barrio]").value = "";
   }
+  function plain(text) { return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase(); }
   async function lookup(root) {
     var form = root.querySelector("[data-sign-form]");
     var button = root.querySelector("[data-sign-lookup]");
@@ -116,13 +117,16 @@
         var value = property[name === "categoria" ? "tipo_negocio" : name] || "";
         var select = field(form, name);
         if (name === "categoria" && field(form, "tipo_aviso").value === "Nuevo" && value === "Arriendo/Venta" && Array.from(select.options).some(function (option) { return option.value === "Arriendo o venta"; })) value = "Arriendo o venta";
-        if (field(form, "tipo_aviso").value === "Retoque" && value && !Array.from(select.options).some(function (option) { return option.value === value; })) select.add(new Option(value, value));
+        // Sin importar mayúsculas ni tildes (los datos de la tarea vienen de la llamada).
+        var same = Array.from(select.options).find(function (option) { return value && plain(option.value) === plain(value); });
+        if (same) value = same.value;
+        if (field(form, "tipo_aviso").value === "Retoque" && value && !same) select.add(new Option(value, value));
         select.value = value;
       });
       field(form, "punto_referencia").value = property.punto_referencia || "";
       root.querySelector("[data-sign-retouch-barrio]").value = property.barrio || "";
       var barrio = field(form, "barrio_id");
-      var match = Array.from(barrio.options).find(function (option) { return option.dataset.name === property.barrio && (!property.ciudad || option.textContent.indexOf(property.ciudad) !== -1); });
+      var match = Array.from(barrio.options).find(function (option) { return property.barrio && plain(option.dataset.name) === plain(property.barrio) && (!property.ciudad || plain(option.textContent).indexOf(plain(property.ciudad)) !== -1); });
       barrio.value = match ? match.value : "";
       field(form, "ruta").value = field(form, "tipo_aviso").value === "Retoque" ? (property.ruta || "") : (match ? match.dataset.route : "");
       status(root.querySelector("[data-sign-property-status]"), "Inmueble #" + property.codigo + (property.direccion ? " · " + property.direccion : "") + " · Tarea: " + (result.ticket.asunto || "#" + result.ticket._ID));
@@ -161,6 +165,35 @@
       if (key(form) !== currentKey) return;
       status(node, error.code === 1 ? "Permite el acceso a la ubicación en tu navegador y vuelve a capturarla." : "No se pudo obtener la ubicación. Activa el GPS e inténtalo de nuevo desde el inmueble.", true);
     }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+  }
+  // Las fotos del celular pesan varios MB: se reducen a 1920 px en JPG antes de revisarlas y subirlas. Las que el
+  // navegador no puede abrir (HEIC en algunos equipos) o ya son livianas se dejan como vienen.
+  async function compress(file) {
+    if (!/^image\/(jpeg|png|webp|bmp)$/.test(file.type) || (file.size <= 900 * 1024 && file.type === "image/jpeg")) return file;
+    var url = URL.createObjectURL(file);
+    try {
+      var image = new Image(); image.src = url; await image.decode();
+      var scale = Math.min(1, 1920 / Math.max(image.naturalWidth, image.naturalHeight));
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.naturalWidth * scale); canvas.height = Math.round(image.naturalHeight * scale);
+      var ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", 0.82); });
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg", lastModified: file.lastModified });
+    } catch (_error) { return file; } finally { URL.revokeObjectURL(url); }
+  }
+  async function compressPhotos(root) {
+    var input = field(root.querySelector("[data-sign-form]"), "fotos[]");
+    var files = Array.from(input.files || []);
+    if (!files.length || !window.DataTransfer) { previews(root); return; }
+    var hint = root.querySelector('[id$="photo-help"]'), original = hint ? hint.textContent : "";
+    if (hint) hint.textContent = "Comprimiendo fotos…";
+    input.disabled = true;
+    try {
+      var ready = await Promise.all(files.map(compress));
+      var transfer = new DataTransfer(); ready.forEach(function (file) { transfer.items.add(file); });
+      input.files = transfer.files;
+    } finally { input.disabled = false; if (hint) hint.textContent = original; previews(root); }
   }
   function previews(root) {
     var form = root.querySelector("[data-sign-form]");
@@ -214,7 +247,7 @@
     if (!root) return;
     var form = root.querySelector("[data-sign-form]");
     if (event.target.name === "barrio_id") { var option = event.target.selectedOptions[0]; field(form, "ruta").value = option ? option.dataset.route || "" : ""; }
-    if (event.target.name === "fotos[]") previews(root);
+    if (event.target.name === "fotos[]") compressPhotos(root);
     conditions(root);
   });
   document.addEventListener("submit", async function (event) {

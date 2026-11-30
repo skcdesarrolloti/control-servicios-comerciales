@@ -87,6 +87,18 @@ final class CommercialSignReportsTest extends TestCase
     self::assertStringContainsString('&#039;=HYPERLINK', $excel, 'Una fórmula se escribe como texto.');
   }
 
+  public function testEvidenceReturnsTheSignWithItsPhotos(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_retoques (_ID INTEGER PRIMARY KEY, tipo_aviso TEXT, fecha TEXT, creador TEXT, id_inmueble TEXT, barrio TEXT, ruta TEXT, punto_referencia TEXT, tipo_inmueble TEXT, categoria TEXT, pego_aviso TEXT, razon TEXT, fotos TEXT)');
+    $this->db->insert('wp_jet_cct_retoques', ['_ID' => 91, 'tipo_aviso' => 'Retoque', 'fecha' => '1762000000', 'creador' => 'Consultora Uno', 'id_inmueble' => '500', 'barrio' => 'Manga', 'pego_aviso' => 'Si', 'fotos' => 'https://panel.test/file.php?n=a.jpg,javascript:alert(1),https://panel.test/file.php?n=b.jpg']);
+    $data = $this->service->evidence(1);
+    self::assertSame(1, $data['reporte']['id']);
+    self::assertSame('Manga', $data['aviso']['barrio']);
+    self::assertSame(['https://panel.test/file.php?n=a.jpg', 'https://panel.test/file.php?n=b.jpg'], $data['aviso']['fotos'], 'Solo direcciones http(s).');
+    self::assertNull($this->service->evidence(2)['aviso'], 'Reporte sin aviso guardado.');
+    self::assertNull($this->service->evidence(999));
+  }
+
   public function testSubviewsActionAndEndpointsAreRegistered(): void
   {
     self::assertSame('Mis reportes de avisos', CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']['mis_reportes_avisos']);
@@ -98,7 +110,7 @@ final class CommercialSignReportsTest extends TestCase
     $menu = (new \ReflectionClassConstant(\SCM\Views\CommercialDashboardView::class, 'REPORT_MENU'))->getValue();
     self::assertArrayHasKey('mis_reportes_avisos', $menu);
     self::assertArrayHasKey('reportes_avisos', $menu);
-    foreach (['commercial_sign_reports_own' => 'signsOwn', 'commercial_sign_reports_export' => 'signsExport', 'commercial_sign_reports_team' => 'signsTeam', 'commercial_sign_reports_pay' => 'signsPay'] as $action => $method) {
+    foreach (['commercial_sign_reports_own' => 'signsOwn', 'commercial_sign_reports_export' => 'signsExport', 'commercial_sign_reports_team' => 'signsTeam', 'commercial_sign_reports_pay' => 'signsPay', 'commercial_sign_reports_evidence' => 'signsEvidence'] as $action => $method) {
       self::assertSame($method, CommercialActionRouter::REPORT_ACTIONS[$action]);
     }
   }

@@ -114,6 +114,25 @@ final class CommercialSignServiceTest extends TestCase
     $this->db->update('wp_jet_cct_tickets', ['id_empleado'=>'2038'], ['_ID'=>100]);
     $this->save(['tipo_aviso'=>'Retoque']);
     self::assertEquals(3000, $this->db->getVar('SELECT valor FROM wp_jet_cct_reportes_avisos'));
+    self::assertStringNotContainsString('mi-cuenta/aviso', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_reportes_avisos'), 'Sin enlace a la página vieja.');
+  }
+
+  public function testWhoChargesPerSignComesFromConfiguration(): void
+  {
+    self::assertSame(['2038'], CommercialSignService::perSignEmployees($this->db), 'Sin configuración, el funcionario de siempre.');
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion'=>CommercialSignService::PER_SIGN_SETTING, 'valor'=>'101, 303']);
+    self::assertSame(['101', '303'], CommercialSignService::perSignEmployees($this->db));
+    $this->save(['tipo_aviso'=>'Retoque']);
+    self::assertEquals(3000, $this->db->getVar('SELECT valor FROM wp_jet_cct_reportes_avisos'), 'El 101 cobra a valor por aviso.');
+  }
+
+  public function testNewSignTakesMissingPropertyDataFromTheTask(): void
+  {
+    $ticket = ['barrio'=>'Manga', 'tipo_inmueble'=>'Apartamento', 'descripcion'=>'Ofrece su inmueble para arrendar o vender: tres alcobas.'];
+    self::assertSame(['codigo'=>'152917', 'barrio'=>'Manga', 'tipo_inmueble'=>'Apartamento', 'tipo_negocio'=>'Arriendo/Venta'], CommercialSignService::withTaskData(['codigo'=>'152917', 'barrio'=>'', 'tipo_inmueble'=>''], $ticket));
+    self::assertSame('Venta', CommercialSignService::withTaskData([], ['descripcion'=>'Ofrece su inmueble para vender.'])['tipo_negocio']);
+    // Lo del inmueble manda sobre lo de la tarea.
+    self::assertSame('El Poblado', CommercialSignService::withTaskData(['barrio'=>'El Poblado'], $ticket)['barrio']);
   }
 
   public function testRetryDoesNotDuplicateEvidenceHistoriesCountersOrEmails(): void

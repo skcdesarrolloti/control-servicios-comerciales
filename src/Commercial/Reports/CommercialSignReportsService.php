@@ -135,6 +135,27 @@ final class CommercialSignReportsService
   }
 
   /**
+   * Evidencia del aviso de un reporte (jet_cct_retoques), para verla en una ventana del panel en vez de la página vieja
+   * (mi-cuenta/aviso). null si el reporte no existe; el aviso puede faltar en reportes viejos.
+   * @return array{reporte:array<string,mixed>,aviso:array<string,mixed>|null}|null
+   */
+  public function evidence(int $reportId): ?array
+  {
+    $row = $reportId > 0 ? $this->db->getRow('SELECT * FROM ' . $this->table() . ' WHERE _ID = ? LIMIT 1', [$reportId]) : null;
+    if (!$row) return null;
+    $report = self::item($row);
+    $sign = $report['id_aviso'] !== '' && ctype_digit($report['id_aviso']) ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_retoques') . '` WHERE _ID = ? LIMIT 1', [(int) $report['id_aviso']]) : null;
+    if (!$sign) return ['reporte' => $report, 'aviso' => null];
+    $photos = array_values(array_filter(array_map('trim', explode(',', (string) ($sign['fotos'] ?? ''))), static fn(string $url): bool => filter_var($url, FILTER_VALIDATE_URL) !== false && in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)));
+    $text = static fn(string $key): string => trim((string) ($sign[$key] ?? ''));
+    return ['reporte' => $report, 'aviso' => [
+      'id' => (int) $sign['_ID'], 'tipo' => $text('tipo_aviso'), 'fecha' => (int) ($sign['fecha'] ?? 0), 'creador' => $text('creador'),
+      'id_inmueble' => $text('id_inmueble'), 'barrio' => $text('barrio'), 'ruta' => $text('ruta'), 'punto_referencia' => $text('punto_referencia'),
+      'tipo_inmueble' => $text('tipo_inmueble'), 'categoria' => $text('categoria'), 'pego_aviso' => $text('pego_aviso'), 'razon' => $text('razon'), 'fotos' => $photos,
+    ]];
+  }
+
+  /**
    * Exporta los reportes elegidos de quien los cobra: todos deben ser suyos y estar sin exportar; quedan exportados.
    * @param list<int> $ids
    * @return list<array<string,mixed>>

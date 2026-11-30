@@ -74,6 +74,7 @@ final class CommercialActionRouter
     'commercial_sign_reports_export' => 'signsExport',
     'commercial_sign_reports_team' => 'signsTeam',
     'commercial_sign_reports_pay' => 'signsPay',
+    'commercial_sign_reports_evidence' => 'signsEvidence',
   ];
 
   /** Actividades comerciales › Llamadas: los atiende CommercialCallsApiController. */

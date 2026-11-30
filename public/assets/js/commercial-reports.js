@@ -126,7 +126,39 @@
       (options.employee ? td(esc(item.funcionario)) : "") +
       td(item.id_ticket ? "#" + esc(item.id_ticket) : DASH) + td(item.id_inmueble ? esc(item.id_inmueble) : DASH) +
       td('<strong class="font-semibold">' + money(item.valor) + "</strong>") +
-      td('<span class="text-secondary">' + esc(item.observacion) + "</span>", "min-w-[220px]") + "</tr>";
+      td('<span class="text-secondary">' + esc(item.observacion) + "</span>", "min-w-[220px]") +
+      td(item.id_aviso ? '<button type="button" class="' + GHOST + '" data-sign-evidence="' + item.id + '">' + icon("photo_library", 15) + "Ver aviso</button>" : DASH) + "</tr>";
+  }
+
+  // Evidencia del aviso en una ventana del panel (antes abría la página vieja mi-cuenta/aviso en otra pestaña).
+  function openSignEvidence(id) {
+    post("commercial_sign_reports_evidence", { id: id }).then(function (data) {
+      var sign = data.aviso;
+      var rows = sign ? [["Aviso", "#" + sign.id + " · " + sign.tipo], ["Fecha", date(sign.fecha)], ["Funcionario", sign.creador], ["Inmueble", sign.id_inmueble], ["Barrio", sign.barrio], ["Ruta", sign.ruta], ["Punto de referencia", sign.punto_referencia], ["Tipo y categoría", [sign.tipo_inmueble, sign.categoria].filter(Boolean).join(" · ")], ["¿Pegó aviso?", sign.pego_aviso + (sign.razon ? " · " + sign.razon : "")]] : [];
+      window.Swal.fire({
+        title: "Aviso del reporte #" + data.reporte.id,
+        width: 860,
+        showConfirmButton: false,
+        showCloseButton: true,
+        customClass: { popup: "scm-calendar-swal-popup" },
+        html: sign ? '<div class="text-left space-y-4"><dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">' + rows.filter(function (row) { return row[1]; }).map(function (row) {
+          return '<div><dt class="text-[11px] font-semibold uppercase tracking-wider text-secondary">' + esc(row[0]) + '</dt><dd class="text-on-surface">' + esc(row[1]) + "</dd></div>";
+        }).join("") + "</dl>" +
+          (sign.fotos.length ? '<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">' + sign.fotos.map(function (url, index) {
+            return '<button type="button" class="block rounded-xl overflow-hidden border border-surface-container bg-surface-container-low cursor-zoom-in" data-sign-photo="' + esc(url) + '"><img class="w-full h-40 object-cover" src="' + esc(url) + '" alt="Evidencia ' + (index + 1) + '" loading="lazy"></button>';
+          }).join("") + "</div>" : '<p class="text-sm text-secondary">El aviso no tiene fotos guardadas.</p>') + "</div>"
+          : '<p class="text-sm text-secondary text-left">Este reporte no tiene el aviso guardado (reportes anteriores al panel).</p>',
+        didOpen: function (popup) {
+          popup.addEventListener("click", function (event) {
+            var photo = event.target.closest("[data-sign-photo]");
+            if (!photo) return;
+            var image = photo.querySelector("img"), open = image.classList.contains("h-40");
+            image.classList.toggle("h-40", !open); image.classList.toggle("object-cover", !open); image.classList.toggle("object-contain", open);
+            photo.classList.toggle("col-span-full", open);
+          });
+        },
+      });
+    }).catch(function (error) { notify("error", error.message); });
   }
 
   function confirmAction(title, text, confirmLabel) {
@@ -299,7 +331,7 @@
       content.innerHTML = statesHtml(["no_exportados", "exportados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
         (canExport && data.items.length ? actionBar("sign-export", "Exportar a Excel", "download") : "") +
-        tableHtml((canExport ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return signRow(item, { select: canExport }); }), canExport ? "No tienes reportes de avisos pendientes por cobrar." : "No hay reportes de avisos en este estado.", "reportes");
+        tableHtml((canExport ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: canExport }); }), canExport ? "No tienes reportes de avisos pendientes por cobrar." : "No hay reportes de avisos en este estado.", "reportes");
       setCount(data.summary.count, "reportes");
       restoreFilters();
     }
@@ -310,7 +342,7 @@
       content.innerHTML = statesHtml(["sin_exportar", "no_pagados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "funcionario", label: "Funcionario", options: data.employees }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
         (canPay && data.items.length ? actionBar("sign-pay", "Exportar y marcar pagados", "paid") : "") +
-        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return signRow(item, { select: canPay, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
+        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: canPay, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
         pagerHtml(data);
       setCount(data.summary.count, "reportes");
       restoreFilters();
@@ -420,6 +452,8 @@
         load();
       } else if (target.hasAttribute("data-report-action")) {
         runAction(target.getAttribute("data-report-action"));
+      } else if (target.hasAttribute("data-sign-evidence")) {
+        openSignEvidence(target.getAttribute("data-sign-evidence"));
       } else if (target.hasAttribute("data-account-open")) {
         openAccount(target.getAttribute("data-account-open"));
       } else if (target.hasAttribute("data-account-pdf")) {
