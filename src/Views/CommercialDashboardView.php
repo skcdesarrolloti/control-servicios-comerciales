@@ -987,12 +987,13 @@ final class CommercialDashboardView
               </a>
               <?php endif; ?>
               <?php if (in_array('club_pph', $views, true)): ?>
-              <?php foreach (\SCM\Views\CommercialClubPphView::SECTIONS as $pphKey => [$pphIcon, $pphLabel]): ?>
-              <?php if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('club_pph', $pphKey)) continue; ?>
-              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphKey])); ?>">
-                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html($pphIcon); ?></span><span><?php echo esc_html($pphKey === 'aliados' ? 'Club PPH' : $pphLabel . ($pphKey === 'fondo' ? '' : ' PPH')); ?></span>
+              <?php // Una sola entrada: Historial de puntos, Premios otorgados y Fondo PPH son píldoras dentro de la vista (CommercialClubPphView::page). ?>
+              <?php $pphSections = array_keys(\SCM\Views\CommercialClubPphView::SECTIONS); $pphFirst = null; foreach ($pphSections as $pphKey) { if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('club_pph', $pphKey)) { $pphFirst = $pphKey; break; } } ?>
+              <?php if ($pphFirst !== null): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphFirst])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html(\SCM\Views\CommercialClubPphView::SECTIONS[$pphFirst][0]); ?></span><span>Club PPH</span>
               </a>
-              <?php endforeach; ?>
+              <?php endif; ?>
               <?php endif; ?>
             <?php endif; ?>
             <?php if (in_array('actualizaciones', $views, true)): ?>
