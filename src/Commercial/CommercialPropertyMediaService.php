@@ -73,11 +73,19 @@ final class CommercialPropertyMediaService
     if ($id <= 0) return null;
     $post = $this->db->getRow('SELECT ID,guid,post_parent,post_mime_type FROM `' . $this->db->table('posts') . '` WHERE ID=? AND post_type=? AND post_status<>?', [$id,'attachment','trash']);
     if (!$post || !in_array($post['post_mime_type'], ['image/jpeg','image/png'], true)) return null;
+    $valid = static fn(string $url): bool => filter_var($url, FILTER_VALIDATE_URL) !== false && in_array(parse_url($url, PHP_URL_SCHEME), ['http','https'], true);
+    // Primero el guid, la dirección que guarda WordPress y la misma que usa el listado de Inmuebles; si no sirve, la
+    // armada con la carpeta de medios. El navegador prueba la otra (alt) y, al final, la pide al panel si no carga.
     $relative = $this->meta($id, '_wp_attached_file');
-    [, $base] = $this->uploadLocation();
-    $url = $relative !== '' && !str_contains($relative, '..') && !str_contains($relative, ':') && !str_starts_with($relative, '/') ? $base . '/' . str_replace('%2F', '/', rawurlencode($relative)) : (string) $post['guid'];
-    if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(parse_url($url, PHP_URL_SCHEME), ['http','https'], true)) return null;
-    return ['id'=>$id,'url'=>$url,'parent'=>(int) $post['post_parent']];
+    $built = '';
+    if ($relative !== '' && !str_contains($relative, '..') && !str_contains($relative, ':') && !str_starts_with($relative, '/')) {
+      try { [, $base] = $this->uploadLocation(); $built = $base . '/' . str_replace('%2F', '/', rawurlencode($relative)); }
+      catch (\RuntimeException $exception) { $built = ''; }
+    }
+    $guid = (string) $post['guid'];
+    $url = $valid($guid) ? $guid : ($valid($built) ? $built : '');
+    if ($url === '') return null;
+    return ['id'=>$id,'url'=>$url,'alt'=>$built !== $url && $valid($built) ? $built : '','parent'=>(int) $post['post_parent']];
   }
 
   public function context(int $taskId, int $code = 0): array

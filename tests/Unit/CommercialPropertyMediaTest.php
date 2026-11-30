@@ -64,6 +64,20 @@ final class CommercialPropertyMediaTest extends TestCase
     self::assertSame(500,$this->service->context(100)['id_inmueble']);
   }
 
+  public function testPhotoUrlPrefersWordPressGuidAndKeepsBuiltUrlAsAlternative(): void
+  {
+    $this->db->update('wp_posts', ['guid'=>'https://sitio.test/wp-content/uploads/2026/07/sala.jpg'], ['ID'=>901]);
+    $this->db->insert('wp_postmeta', ['post_id'=>901,'meta_key'=>'_wp_attached_file','meta_value'=>'2026/07/sala.jpg']);
+    $cover = $this->service->context(100)['portada'];
+    self::assertSame('https://sitio.test/wp-content/uploads/2026/07/sala.jpg', $cover['url']);
+    self::assertSame('https://example.test/wp-content/uploads/2026/07/sala.jpg', $cover['alt']);
+    // Sin guid válido se usa la dirección armada con la carpeta de medios.
+    $this->db->update('wp_posts', ['guid'=>''], ['ID'=>901]);
+    $cover = $this->service->context(100)['portada'];
+    self::assertSame('https://example.test/wp-content/uploads/2026/07/sala.jpg', $cover['url']);
+    self::assertSame('', $cover['alt']);
+  }
+
   public function testRequiresCoverGalleryAndYouTubeVideo(): void
   {
     foreach ([['portada_id'=>0,'galeria_ids'=>[902]],['portada_id'=>901,'galeria_ids'=>[]],['portada_id'=>901,'galeria_ids'=>['../../x']],['portada_id'=>901,'galeria_ids'=>[902],'video_del_inmueble'=>'https://youtube.com.evil.test/watch?v=abcdefghijk']] as $input) {

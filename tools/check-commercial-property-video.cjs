@@ -33,8 +33,8 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const total = await media.locator('[data-media-cover] img, [data-media-gallery] img').count();
     assert.ok(total >= 3);
     assert.equal(await dialog.locator('.cpv-photo.is-selected').count(), total);
-    // Sin imagen configurada el cierre es la tarjeta con el contacto.
-    assert.equal(await dialog.locator('[data-option="closing"]').inputValue(), 'card');
+    // Con imagen de cierre configurada viene elegida; sin ella, la tarjeta con el contacto. Se prueba la tarjeta.
+    await dialog.locator('[data-option="closing"]').selectOption('card');
     await dialog.locator('[data-option="seconds"]').selectOption('2');
     await dialog.locator('[data-option="music"]').selectOption('none');
     while (await dialog.locator('.cpv-photo.is-selected').count() > 2) await dialog.locator('.cpv-photo.is-selected input').last().click();

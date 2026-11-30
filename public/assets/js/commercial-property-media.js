@@ -24,13 +24,34 @@
     root.querySelectorAll("input,button").forEach(function (node) { node.disabled = active; });
     root.setAttribute("aria-busy", String(active));
   }
+  // Una foto guardada que no carga con su dirección prueba la otra (alt) y, al final, la trae el panel desde la carpeta de
+  // WordPress (commercial_property_video_photo, solo fotos de este inmueble). Así se ven aunque la URL de medios esté mal.
+  function showImage(root, image, item) {
+    var tried = 0;
+    image.onerror = async function () {
+      if (item.file || !item.id) return;
+      tried++;
+      if (tried === 1 && item.alt) { image.src = item.alt; return; }
+      if (tried > 2) return;
+      try {
+        var data = new FormData(); data.set("action", "commercial_property_video_photo"); data.set("nonce", runtime.nonce || ""); data.set("attachment", item.id);
+        data.set("ticket_pk", root._media.ticket_pk); data.set("id_inmueble", root._media.id_inmueble);
+        if (root._scope) { data.set("operacion", root._scope.operacion); data.set("codigo_operacion", root._scope.codigo_operacion); }
+        var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", credentials: "same-origin", body: data });
+        if (!response.ok || (response.headers.get("Content-Type") || "").indexOf("image/") !== 0) return;
+        var url = URL.createObjectURL(await response.blob());
+        item.url = url; item.local = true; tried = 3; image.src = url;
+      } catch (_error) { /* Queda el texto alternativo. */ }
+    };
+    image.src = item.url;
+  }
   function render(root) {
     var state = root._media;
     [["cover", state.portada ? [state.portada] : []], ["gallery", state.galeria]].forEach(function (group) {
       var container = root.querySelector("[data-media-" + group[0] + "]"); container.replaceChildren();
       group[1].forEach(function (item, index) {
         var card = document.createElement("div"); card.className = "cpm-card";
-        var image = document.createElement("img"); image.src = item.url; image.alt = group[0] === "cover" ? "Portada del inmueble" : "Fotografía " + (index + 1); card.append(image);
+        var image = document.createElement("img"); showImage(root, image, item); image.alt = group[0] === "cover" ? "Portada del inmueble" : "Fotografía " + (index + 1); card.append(image);
         var actions = document.createElement("div"); actions.className = "cpm-actions";
         function button(label, action) { var node = document.createElement("button"); node.type = "button"; node.textContent = label; node.className = "csg-secondary"; node.addEventListener("click", action); actions.append(node); return node; }
         button("Editar", async function () {
@@ -128,6 +149,7 @@
     });
   };
   window.commercialPropertyMedia = {
+    showImage: showImage,
     setLimit: function (root, limit) { root._media.max_gallery = limit; render(root); },
     loadDraft: async function (root, code) {
       if (root._busy || root._media.galeria.length || root._media.portada) return;

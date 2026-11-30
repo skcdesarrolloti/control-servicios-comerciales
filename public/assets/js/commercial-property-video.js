@@ -57,7 +57,7 @@
     document.body.append(dialog); active = dialog; dialog.showModal();
     var q = function (selector) { return dialog.querySelector(selector); };
     var canvas = q("[data-canvas]"), ctx = canvas.getContext("2d");
-    var info = { closing: { general: "", tipos: {} }, contact: {}, property: null };
+    var warning = "", info = { closing: { general: "", tipos: {} }, contact: {}, property: null };
     var photos = new Map(), urls = [], plan = null, planKey = "", building = null, playing = null, recording = null, outputUrl = null, cursor = 0.08, music = { key: "", buffer: null }, audio = null;
 
     function error(text) { q("[data-error]").hidden = !text; q("[data-error]").textContent = text || ""; }
@@ -132,11 +132,15 @@
       if (key === planKey && plan) return Promise.resolve(plan);
       planKey = key;
       q("[data-wait]").hidden = false;
-      var current = building = Promise.all([Promise.all(selected.map(photo)), media.portada ? photo(media.portada) : Promise.resolve(null), closingImage(config)]).then(function (loaded) {
-        return scenes.build({ cover: loaded[1] || loaded[0][0], photos: loaded[0], type: config.type || "Inmueble", deal: config.deal, details: [config.location, config.code ? "Cód. " + config.code.replace(/^#/, "") : ""].filter(Boolean).join(" · "), fill: config.fill, seconds: config.seconds, style: config.style, closingImage: loaded[2], contact: config.closing === "card" || !loaded[2] ? info.contact : null });
+      var current = building = Promise.all([Promise.all(selected.map(function (item) { return photo(item).catch(function () { return null; }); })), media.portada ? photo(media.portada).catch(function () { return null; }) : Promise.resolve(null), closingImage(config).catch(function () { return null; })]).then(function (loaded) {
+        // Una foto que no carga (archivo borrado en WordPress) se salta: el video sale con las demás y se avisa.
+        var images = loaded[0].filter(Boolean), missing = loaded[0].length - images.length;
+        if (!images.length) throw new Error("No se pudo cargar ninguna de las fotos elegidas. Revisa la galería del inmueble.");
+        warning = missing ? (missing === 1 ? "Una foto no se pudo cargar y no va en el video." : missing + " fotos no se pudieron cargar y no van en el video.") : "";
+        return scenes.build({ cover: loaded[1] || images[0], photos: images, type: config.type || "Inmueble", deal: config.deal, details: [config.location, config.code ? "Cód. " + config.code.replace(/^#/, "") : ""].filter(Boolean).join(" · "), fill: config.fill, seconds: config.seconds, style: config.style, closingImage: loaded[2], contact: config.closing === "card" || !loaded[2] ? info.contact : null });
       }).then(function (built) {
         if (current !== building) return plan;
-        plan = built; error(""); seekTo(cursor); return plan;
+        plan = built; error(warning); seekTo(cursor); return plan;
       }).catch(function (exception) {
         if (current === building) { plan = null; planKey = ""; error(exception.message); }
         return null;
@@ -153,7 +157,7 @@
       selected.concat(candidates.filter(function (item) { return selected.indexOf(item) < 0; })).forEach(function (item) {
         var position = selected.indexOf(item), card = document.createElement("div"), image = document.createElement("img"), toggle = document.createElement("label"), checkbox = document.createElement("input");
         card.className = "cpv-photo" + (position >= 0 ? " is-selected" : "");
-        image.src = item.url; image.alt = ""; image.loading = "lazy";
+        image.alt = ""; image.loading = "lazy"; if (window.commercialPropertyMedia && window.commercialPropertyMedia.showImage) window.commercialPropertyMedia.showImage(root, image, item); else image.src = item.url;
         checkbox.type = "checkbox"; checkbox.checked = position >= 0;
         checkbox.setAttribute("aria-label", (position >= 0 ? "Quitar del video la foto " + (position + 1) : "Agregar foto al video"));
         checkbox.addEventListener("change", function () {
