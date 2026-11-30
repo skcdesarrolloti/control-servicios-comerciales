@@ -37,7 +37,7 @@ final class CommercialPropertyEntryView
       $panels[$step][$field['section']][] = $field;
     }
     ob_start(); ?>
-    <div class="commercial-entry-shell cpe-shell"><section class="csg cpe" data-commercial-property-entry data-property-definition="<?php echo $e($json); ?>">
+    <div class="commercial-entry-shell cpe-shell"><section class="csg cpe" data-commercial-property-entry data-property-definition="<?php echo $e($json); ?>" data-schedule-defaults="<?php echo $e((string) json_encode(CommercialPropertyEntryService::DEFAULT_SCHEDULES)); ?>">
       <header class="cpe-hero"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">add_home_work</span></span><div><span class="csg-eyebrow">Portafolio comercial <span>/</span> <?php echo $taskId > 0 ? 'Tarea #' . $e($taskId) : 'Inmuebles'; ?></span><h1><?php echo $isOperation ? $e($heading . $code) : ($draft > 0 ? 'Completar inmueble #' . $e($draft) : 'Ingresar inmueble'); ?></h1><p><?php echo $e($isOperation ? $intro : ($task['asunto'] ?? 'Todos los detalles de tu próxima publicación, en un solo lugar.')); ?></p></div><?php if ($taskId > 0): ?><button type="button" class="csg-secondary" data-commercial-return-case="<?php echo $e($taskId); ?>"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Volver a la tarea</button><?php else: ?><button type="button" class="csg-secondary" data-commercial-close-property-form><span class="material-symbols-outlined" aria-hidden="true">close</span> Cerrar</button><?php endif; ?></header>
       <?php if ($canReserve): ?>
       <div class="csg-choices cpe-start" data-entry-start-choices>

@@ -112,6 +112,8 @@ final class CommercialPropertyAssistantTest extends TestCase
     self::assertSame(3, substr_count($html, 'data-entry-smart aria-labelledby') + substr_count($html, 'data-entry-smart data-entry-smart-examples'));
     foreach (['cpe-smart-0-text', 'cpe-smart-1-text', 'cpe-smart-3-text'] as $id) self::assertStringContainsString('id="' . $id . '"', $html);
     self::assertStringNotContainsString('cpe-smart-2-text', $html);
+    // Los horarios habituales van al navegador para llenarse de entrada.
+    self::assertStringContainsString('data-schedule-defaults="{&quot;horario-mudanza-inicio-1&quot;:&quot;08:00&quot;', $html);
     self::assertStringContainsString('Marcar comunes del barrio', $html);
     self::assertStringNotContainsString('Marcar sugeridas', $html);
     self::assertStringContainsString('data-entry-write', $html);

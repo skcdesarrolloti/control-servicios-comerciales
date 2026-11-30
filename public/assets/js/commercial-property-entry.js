@@ -72,13 +72,16 @@
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
     var details = invalid.closest("details"); if (details) details.open = true;
+    // El aviso sale debajo del campo que falta (el recuadro general queda al final del formulario y no se veía).
     if (invalid.classList.contains("cpe-barrio-native")) {
-      error(root, "Busca el barrio o regístralo."); var place = root.querySelector("[data-barrio-search]"); if (place && place.offsetParent) place.focus();
+      var place = root.querySelector("[data-barrio-search]"); error(root, "Busca el barrio o regístralo.", place); if (place && place.offsetParent) place.focus();
     } else if (invalid.classList.contains("cpe-owner-native")) {
-      error(root, "Busca el propietario o regístralo."); var search = root.querySelector("[data-owner-search]"); if (search && search.offsetParent) search.focus();
+      var search = root.querySelector("[data-owner-search]"); error(root, "Busca el propietario o regístralo.", search); if (search && search.offsetParent) search.focus();
     } else if (invalid.classList.contains("cpe-native-choice")) {
-      var group = invalid.parentElement.querySelector("[data-choice-group]"); error(root, "Completa " + invalid.getAttribute("aria-label") + "."); group.querySelector("button").focus();
-    } else { invalid.reportValidity(); invalid.focus(); }
+      var group = invalid.parentElement.querySelector("[data-choice-group]"); error(root, "Completa " + invalid.getAttribute("aria-label") + ".", group); group.querySelector("button").focus();
+    } else {
+      error(root, invalid.validity.valueMissing ? "Completa " + fieldLabel(root, invalid.name) + "." : invalid.validationMessage || "Revisa " + fieldLabel(root, invalid.name) + ".", invalid); invalid.focus();
+    }
     return true;
   }
   // Características comunes (CommercialPropertyEntryService::neighborhoodSuggestions): los alrededores son del barrio y
@@ -170,6 +173,7 @@
       node.disabled = !visible || !!form._propertySaved || field.name === "presenta-aviso" || node.hasAttribute("data-locked");
       node.required = visible && field.required;
     });
+    scheduleDefaults(root);
     root.querySelectorAll(".cpe-section").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
     syncChoices(root);
     var media = root.querySelector("[data-media-embedded]");
@@ -292,10 +296,29 @@
       if (apply) { var choiceGroup = apply.closest("[data-choice-group]"), node = control(root.querySelector("form"),choiceGroup.dataset.choiceGroup), suggestions = root._suggestions[choiceGroup.dataset.choiceGroup] || {}; Array.from(node.options).forEach(function (option) { if (suggestions[option.value]) option.selected = true; }); syncChoices(root); }
     });
   };
-  function error(root, text) {
-    var node = root.querySelector("[data-property-error]"); node.textContent = text; node.hidden = !text;
+  // near: el campo que falta; el aviso va justo debajo de él en vez del recuadro del final del formulario.
+  function error(root, text, near) {
+    root.querySelectorAll("[data-field-error]").forEach(function (old) { old.remove(); });
+    var node = root.querySelector("[data-property-error]");
+    if (text && near && near.offsetParent) {
+      node.textContent = ""; node.hidden = true;
+      var message = document.createElement("p"); message.className = "csg-error cpe-field-error"; message.setAttribute("role", "alert"); message.dataset.fieldError = ""; message.textContent = text;
+      (near.closest("label.cpe-search") || near).after(message);
+      return;
+    }
+    node.textContent = text; node.hidden = !text;
     if (text) node.scrollIntoView({ block: "nearest" });
   }
+  // Al corregir el campo, el aviso de debajo se quita.
+  ["input", "change"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      var root = event.target.closest && event.target.closest("[data-commercial-property-entry]");
+      if (!root || !event.isTrusted) return;
+      root.querySelectorAll("[data-field-error]").forEach(function (old) { old.remove(); });
+      // Un horario que se cambia a mano ya no es el habitual: la copropiedad no lo reemplaza.
+      if (event.target.dataset && event.target.dataset.scheduleDefault) delete event.target.dataset.scheduleDefault;
+    });
+  });
   // IA (CommercialPropertyAssistant): llenado inteligente en Características y título/descripción antes de las fotos.
   function formValues(root) {
     var form = root.querySelector("form"), data = new FormData();
@@ -453,6 +476,18 @@
     root._dirty = true; autosave(root);
     fillFromBuilding(root, building);
   }
+  // Horarios habituales (CommercialPropertyEntryService::DEFAULT_SCHEDULES) de entrada en cuanto se ven; quedan marcados
+  // para que los de la copropiedad elegida los reemplacen mientras nadie los haya cambiado a mano.
+  function scheduleDefaults(root) {
+    var form = root.querySelector("form"), defaults;
+    if (form._propertySaved) return;
+    try { defaults = JSON.parse(root.dataset.scheduleDefaults || "{}"); } catch (_error) { return; }
+    Object.keys(defaults).forEach(function (name) {
+      var node = control(form, name), container = root.querySelector('[data-property-field="' + name + '"]');
+      if (!node || node.disabled || !container || container.hidden || node.value) return;
+      node.value = defaults[name]; node.dataset.scheduleDefault = "1";
+    });
+  }
   // Lo que ya dejó otro inmueble de la copropiedad (zonas sociales y horarios) llena lo que está vacío.
   function fillFromBuilding(root, building) {
     var form = root.querySelector("form"), linked = root.querySelector("[data-property-linked-code]");
@@ -465,7 +500,7 @@
           if (node.selectedOptions.length) return;
           Array.from(node.options).forEach(function (option) { option.selected = [].concat(incoming).indexOf(option.value) !== -1; });
           if (node.selectedOptions.length) filled.push(name);
-        } else if (!node.value) { node.value = incoming; filled.push(name); }
+        } else if (!node.value || (node.dataset.scheduleDefault === "1" && node.value !== incoming)) { node.value = incoming; delete node.dataset.scheduleDefault; filled.push(name); }
       });
       if (!filled.length) return;
       refresh(root); autosave(root);
@@ -477,8 +512,9 @@
     var block = root.querySelector("[data-building-block]");
     if (!block || block.hidden || !container.contains(block) || root.querySelector("[data-building-id]").value) return false;
     step(root, block.closest("[data-entry-panel]").dataset.entryPanel);
-    error(root, "El inmueble pertenece a propiedad horizontal: busca la copropiedad o regístrala.");
-    var search = block.querySelector("[data-building-search]"); if (search && search.offsetParent) search.focus();
+    var search = block.querySelector("[data-building-search]");
+    error(root, "El inmueble pertenece a propiedad horizontal: busca la copropiedad o regístrala.", search);
+    if (search && search.offsetParent) search.focus();
     return true;
   }
   async function saveBuilding(picker) {
