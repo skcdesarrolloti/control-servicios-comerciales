@@ -75,7 +75,7 @@ final class CommercialPropertyEntryView
                 $savedValue = $draftDefaults[$name] ?? '';
                 $selected = is_array($savedValue) ? array_map('strval', $savedValue) : [];
                 $savedValue = is_array($savedValue) ? (string) ($savedValue[0] ?? '') : (string) $savedValue;
-                $default = $name === 'id_ticket' ? ($taskId > 0 ? (string) $taskId : (string) ($isOperation && ($linked = $service->linkedTask($code)) > 0 ? $linked : '')) : ($savedValue !== '' ? $savedValue : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'ano_construccion' ? date('Y') : ($name === 'pais' ? 'Colombia' : ''))));
+                $default = $name === 'id_ticket' ? ($taskId > 0 ? (string) $taskId : (string) ($isOperation && ($linked = $service->linkedTask($code)) > 0 ? $linked : '')) : ($savedValue !== '' ? $savedValue : ($name === 'id_propietario' ? (string) ($task['id_propietario'] ?? '') : ($name === 'pais' ? 'Colombia' : '')));
                 if ($selected === [] && $default !== '') $selected = [$default];
               ?><div data-property-field="<?php echo $e($name); ?>" class="<?php echo $cards || in_array($name, ['id_propietario','barrio'], true) || $field['type'] === 'textarea' ? 'csg-full' : ''; ?>">
                 <label for="<?php echo $e($id); ?>"><?php echo $e($label . ($field['required'] ? ' *' : '')); ?><?php if ($feature): ?><span class="cpe-selected-count" data-feature-count="<?php echo $e($name); ?>">0 seleccionadas</span><?php endif; ?></label>
