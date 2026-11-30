@@ -7,6 +7,7 @@ namespace SCM\Http\Controller;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Reports\CommercialBillingDocument;
 use SCM\Commercial\Reports\CommercialReportsService;
+use SCM\Commercial\Reports\CommercialSignReportsService;
 use SCM\Core\Auth;
 use SCM\Core\Csrf;
 use SCM\Core\Database;
@@ -150,6 +151,59 @@ final class CommercialReportsApiController
   {
     $account = $this->visibleAccount($input);
     $this->download(CommercialBillingDocument::excel($account, $this->service->employee((string) $account['id_empleado'])), 'application/vnd.ms-excel; charset=UTF-8', 'cuenta_cobro_' . $account['numero'] . '.xls');
+  }
+
+  /** Mis reportes de avisos (plugin reportes-avisos, shortcode reporte_empleado). @param array<string,mixed> $input */
+  public function signsOwn(array $input): never
+  {
+    $this->require($input, 'mis_reportes_avisos');
+    JsonResponse::success((new CommercialSignReportsService($this->db))->own($this->me(), (string) ($input['state'] ?? ''), self::filters($input, ['inmueble', 'desde', 'hasta'])));
+  }
+
+  /** Exporta a Excel los reportes elegidos y quedan exportados (pendientes de pago). @param array<string,mixed> $input */
+  public function signsExport(array $input): never
+  {
+    $this->require($input, 'mis_reportes_avisos');
+    try {
+      $items = (new CommercialSignReportsService($this->db))->export($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
+    } catch (\DomainException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $range = self::range($items);
+    $this->download(CommercialSignReportsService::excel($items, 'REPORTES DE AVISOS · ' . ($items[0]['funcionario'] ?? '') . ' · ' . $range[0] . ' a ' . $range[1]), 'application/vnd.ms-excel; charset=UTF-8', 'reportes_avisos_' . $range[0] . '_a_' . $range[1] . '.xls');
+  }
+
+  /** Reportes de avisos de todo el equipo (shortcode reporte_admin). @param array<string,mixed> $input */
+  public function signsTeam(array $input): never
+  {
+    $this->require($input, 'reportes_avisos');
+    $data = (new CommercialSignReportsService($this->db))->team((string) ($input['state'] ?? ''), self::filters($input, ['funcionario', 'inmueble', 'desde', 'hasta']), (int) ($input['page'] ?? 1));
+    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('avisos_pagar')]);
+  }
+
+  /** Marca pagados los reportes exportados elegidos y entrega su Excel con quien autorizó el pago. @param array<string,mixed> $input */
+  public function signsPay(array $input): never
+  {
+    $this->require($input, 'reportes_avisos', 'avisos_pagar');
+    $authorized = trim((string) preg_replace('/\s+/u', ' ', is_string($input['autorizado'] ?? null) ? $input['autorizado'] : ''));
+    if ($authorized === '' || mb_strlen($authorized) > 120) {
+      JsonResponse::error('Escribe el nombre de quien autoriza el pago.', 422);
+    }
+    try {
+      $items = (new CommercialSignReportsService($this->db))->pay(CommercialReportsService::parseIds($input['ids'] ?? ''));
+    } catch (\DomainException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $range = self::range($items);
+    $this->download(CommercialSignReportsService::excel($items, 'PAGO DE REPORTES DE AVISOS · ' . $range[0] . ' a ' . $range[1] . ' · Autorizado por ' . $authorized, $authorized), 'application/vnd.ms-excel; charset=UTF-8', 'pago_reportes_avisos_' . $range[0] . '_a_' . $range[1] . '.xls');
+  }
+
+  /** @param list<array<string,mixed>> $items @return array{0:string,1:string} Primera y última fecha (Y-m-d). */
+  private static function range(array $items): array
+  {
+    $dates = array_values(array_filter(array_map(static fn(array $item): int => (int) $item['fecha'], $items)));
+    if ($dates === []) return [date('Y-m-d'), date('Y-m-d')];
+    return [date('Y-m-d', min($dates)), date('Y-m-d', max($dates))];
   }
 
   /** La cuenta la ve su dueño desde Mis reportes o quien tiene la subpestaña Cuentas de cobro. @param array<string,mixed> $input @return array<string,mixed> */

@@ -1,6 +1,8 @@
 /*
  * Reportes comerciales: Mis reportes, Consolidado y Cuentas de cobro. Mismo flujo que Reportes administrativos del panel
  * inmobiliario (control-servicios-inmobiliarios/public/assets/js/admin-administrative-reports.js).
+ * Mis reportes de avisos y Reportes de avisos: flujo del plugin reportes-avisos (assets/js y shortcodes reporte_empleado
+ * y reporte_admin): exportar a Excel marca exportados; pagar pide quién autoriza y entrega el Excel del pago.
  */
 (function () {
   "use strict";
@@ -19,11 +21,11 @@
   var CHECK = "w-4 h-4 rounded border-outline-variant accent-[#1E3C76] cursor-pointer";
   var LABELS = {
     no_exportados: "Sin exportar", en_cobro: "En cobro", pagados: "Pagados", cuentas: "Mis cuentas",
-    sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago",
+    sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago", exportados: "Exportados",
   };
   var STATE_ICONS = {
     no_exportados: "pending_actions", en_cobro: "hourglass_top", pagados: "paid", cuentas: "request_quote",
-    sin_exportar: "pending_actions", no_pagados: "hourglass_top",
+    sin_exportar: "pending_actions", no_pagados: "hourglass_top", exportados: "hourglass_top",
   };
 
   // Clases escritas completas para que Tailwind las incluya al compilar.
@@ -89,6 +91,42 @@
       if (loader) loader.fail(error.message);
       else notify("error", error.message);
     });
+  }
+
+  // Descarga un archivo que el servidor genera al hacer la acción (exportar o pagar reportes de avisos).
+  function postDownload(action, fields, fallbackName, detail) {
+    var loader = window.SCMLoader;
+    if (loader) loader.show({ title: "Generando Excel", detail: detail });
+    return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body(action, fields), credentials: "same-origin" }).then(function (response) {
+      if (/json/.test(response.headers.get("Content-Type") || "")) {
+        return response.json().then(function (json) { throw new Error((json && json.data && json.data.message) || "No se pudo generar el archivo."); });
+      }
+      if (!response.ok) throw new Error("No se pudo generar el archivo.");
+      var match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
+      return response.blob().then(function (blob) {
+        var link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = match ? match[1] : fallbackName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
+        if (loader) loader.hide();
+      });
+    }).catch(function (error) {
+      if (loader) loader.hide();
+      throw error;
+    });
+  }
+
+  function signRow(item, options) {
+    return '<tr class="hover:bg-surface-container-low/60 transition-colors" data-report-row="' + item.id + '" data-valor="' + Number(item.valor) + '">' +
+      (options.select ? td('<input type="checkbox" class="' + CHECK + '" data-report-check value="' + item.id + '" aria-label="Seleccionar reporte ' + item.id + '">') : "") +
+      td('<span class="font-semibold text-primary">#' + item.id + "</span>") + td(esc(date(item.fecha))) +
+      (options.employee ? td(esc(item.funcionario)) : "") +
+      td(item.id_ticket ? "#" + esc(item.id_ticket) : DASH) + td(item.id_inmueble ? esc(item.id_inmueble) : DASH) +
+      td('<strong class="font-semibold">' + money(item.valor) + "</strong>") +
+      td('<span class="text-secondary">' + esc(item.observacion) + "</span>", "min-w-[220px]") + "</tr>";
   }
 
   function confirmAction(title, text, confirmLabel) {
@@ -193,7 +231,7 @@
     root.setAttribute("data-report-ready", "1");
     var sub = root.getAttribute("data-sub");
     var content = root.querySelector("[data-report-content]");
-    var state = sub === "mis_reportes" ? "no_exportados" : "sin_exportar";
+    var state = { mis_reportes: "no_exportados", mis_reportes_avisos: "no_exportados", reportes_avisos: "no_pagados" }[sub] || "sin_exportar";
     var page = 1;
     var filters = {};
 
@@ -255,6 +293,29 @@
       restoreFilters();
     }
 
+    // Mis reportes de avisos: se exportan a Excel los que se van a cobrar (quedan exportados, pendientes de pago).
+    function renderOwnSigns(data) {
+      var canExport = state === "no_exportados";
+      content.innerHTML = statesHtml(["no_exportados", "exportados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
+        filtersHtml([{ name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
+        (canExport && data.items.length ? actionBar("sign-export", "Exportar a Excel", "download") : "") +
+        tableHtml((canExport ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return signRow(item, { select: canExport }); }), canExport ? "No tienes reportes de avisos pendientes por cobrar." : "No hay reportes de avisos en este estado.", "reportes");
+      setCount(data.summary.count, "reportes");
+      restoreFilters();
+    }
+
+    // Reportes de avisos del equipo: los exportados se marcan pagados con el nombre de quien autoriza.
+    function renderTeamSigns(data) {
+      var canPay = state === "no_pagados" && data.can_pay;
+      content.innerHTML = statesHtml(["sin_exportar", "no_pagados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
+        filtersHtml([{ name: "funcionario", label: "Funcionario", options: data.employees }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
+        (canPay && data.items.length ? actionBar("sign-pay", "Exportar y marcar pagados", "paid") : "") +
+        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return signRow(item, { select: canPay, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
+        pagerHtml(data);
+      setCount(data.summary.count, "reportes");
+      restoreFilters();
+    }
+
     function restoreFilters() {
       var form = content.querySelector("[data-report-filters]");
       if (!form) return;
@@ -264,11 +325,13 @@
     function load() {
       content.setAttribute("aria-busy", "true");
       content.classList.add("opacity-60");
-      var action = sub === "mis_reportes" ? "commercial_reports_own" : (sub === "reportes_consolidado" ? "commercial_reports_consolidated" : "commercial_reports_accounts");
+      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: "commercial_sign_reports_team" }[sub] || "commercial_reports_accounts";
       var fields = Object.assign({}, filters, { state: state === "cuentas" ? "no_exportados" : state, page: page });
       return post(action, fields).then(function (data) {
         if (sub === "mis_reportes") renderOwn(data);
         else if (sub === "reportes_consolidado") renderConsolidated(data);
+        else if (sub === "mis_reportes_avisos") renderOwnSigns(data);
+        else if (sub === "reportes_avisos") renderTeamSigns(data);
         else renderAccounts(data);
       }).catch(function (error) {
         content.innerHTML = '<div class="' + CARD + ' rounded-3xl p-10 text-center space-y-2"><span class="material-symbols-outlined text-[32px] text-error" aria-hidden="true">error</span><p class="text-sm font-semibold text-on-surface">' + esc(error.message) + "</p></div>";
@@ -290,9 +353,40 @@
       }).catch(function (error) { notify("error", error.message); });
     }
 
+    function runSignAction(type, boxes, total) {
+      var ids = JSON.stringify(boxes.map(function (box) { return box.value; }));
+      var summary = boxes.length + " reporte(s) por " + money(total);
+      if (type === "sign-export") {
+        confirmAction("Exportar reportes de avisos", "Se descargará el Excel de " + summary + " y quedarán exportados (pendientes de pago). Ya no podrás volver a exportarlos.", "Exportar").then(function (ok) {
+          if (!ok) return null;
+          return postDownload("commercial_sign_reports_export", { ids: ids }, "reportes_avisos.xls", "Exportando tus reportes de avisos.").then(function () {
+            notify("success", "Reportes exportados. Quedaron pendientes de pago.");
+            return load();
+          });
+        }).catch(function (error) { notify("error", error.message); });
+        return;
+      }
+      window.Swal.fire({
+        title: "Marcar como pagados", text: "Se pagarán " + summary + " y se descargará el Excel del pago.", icon: "question",
+        input: "text", inputLabel: "Nombre de quien autoriza el pago", inputAttributes: { maxlength: "120", autocomplete: "off" },
+        showCancelButton: true, confirmButtonText: "Pagar y exportar", cancelButtonText: "Cancelar",
+        inputValidator: function (value) { return value && value.trim() ? undefined : "Escribe el nombre de quien autoriza el pago."; },
+      }).then(function (result) {
+        if (!result.isConfirmed) return null;
+        return postDownload("commercial_sign_reports_pay", { ids: ids, autorizado: result.value.trim() }, "pago_reportes_avisos.xls", "Registrando el pago de los reportes de avisos.").then(function () {
+          notify("success", "Reportes de avisos marcados como pagados.");
+          return load();
+        });
+      }).catch(function (error) { notify("error", error.message); });
+    }
+
     function runAction(type) {
       var boxes = checked("[data-report-check], [data-account-check]");
       if (!boxes.length) return;
+      if (type === "sign-export" || type === "sign-pay") {
+        runSignAction(type, boxes, boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0));
+        return;
+      }
       var ids = JSON.stringify(boxes.map(function (box) { return box.value; }));
       var total = boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0);
       var late = boxes.filter(function (box) { var row = box.closest("[data-report-row]"); return row && row.getAttribute("data-late") === "1"; }).length;

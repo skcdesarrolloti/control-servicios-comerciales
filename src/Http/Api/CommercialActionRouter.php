@@ -70,6 +70,10 @@ final class CommercialActionRouter
     'commercial_reports_account' => 'account',
     'commercial_reports_account_pdf' => 'accountPdf',
     'commercial_reports_account_excel' => 'accountExcel',
+    'commercial_sign_reports_own' => 'signsOwn',
+    'commercial_sign_reports_export' => 'signsExport',
+    'commercial_sign_reports_team' => 'signsTeam',
+    'commercial_sign_reports_pay' => 'signsPay',
   ];
 
   /** Actividades comerciales › Llamadas: los atiende CommercialCallsApiController. */
