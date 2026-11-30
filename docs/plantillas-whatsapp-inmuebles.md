@@ -12,6 +12,8 @@ Créalas en **Meta Business Suite → Administrador de WhatsApp → Plantillas d
 
 Las dos plantillas del propietario llevan además un segundo botón **Ir al sitio web** con URL **Estática**: `Entrar a mi menú de propietario`, con `https://sucasainmobiliaria.com.co/propietario/`. El panel no le manda datos a ese botón: Meta lo envía tal cual.
 
+Si Meta dice "La categoría no coincide" y recomienda Marketing, el cuerpo suena a promoción (por ejemplo "sin costo", "promoción comercial" o la lista de servicios). Esa plantilla será rechazada como Utilidad. Cancela y deja el texto como una confirmación de lo que pasó con el inmueble, como los cuerpos de abajo.
+
 Quién recibe cada aviso:
 
 - **Propietario:** correo y WhatsApp, salvo que haya bloqueado el canal en su ficha.
@@ -30,15 +32,13 @@ Para el propietario, al publicarse su inmueble.
 ```text
 Hola *{{1}}.*
 
-Nuestro equipo publicó su inmueble *#{{2}}* y desde hoy inicia su promoción comercial, sin costo para usted.
+Le confirmamos que su inmueble *#{{2}}* quedó publicado en nuestra página web y en los portales inmobiliarios.
 
-Lo mostramos en nuestra página web y en portales especializados (Fincaraíz, Ciencuadras, Proppit), con seguimiento de interesados, coordinación de visitas y acompañamiento en la negociación.
-
-Le compartimos los términos y condiciones de publicación, comercialización y administración inmobiliaria en el documento adjunto.
+Adjuntamos los términos y condiciones de publicación, comercialización y administración inmobiliaria que aplican a su inmueble.
 
 *Su consultor/a asignado es* {{3}}.
 
-En su menú de propietario puede consultar la información y el avance de sus inmuebles. Su usuario y contraseña son su número de documento.
+Puede consultar la información y el estado de su inmueble en su menú de propietario. Su usuario y contraseña son su número de documento.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -63,13 +63,13 @@ Para el propietario, al actualizarse su inmueble (ya publicado). `{{3}}` es lo q
 ```text
 Hola *{{1}}.*
 
-Actualizamos la información de su inmueble *#{{2}}* en nuestra página web y en los portales.
+Le confirmamos que actualizamos la información de su inmueble *#{{2}}* en nuestra página web y en los portales inmobiliarios.
 
 *Se actualizó:* {{3}}.
 
 *Su consultor/a asignado es* {{4}}.
 
-Si algo no coincide con su inmueble, comuníquese con su consultor/a. En su menú de propietario puede consultar la información de sus inmuebles; su usuario y contraseña son su número de documento.
+Si algún dato no coincide con su inmueble, comuníquese con su consultor/a. Puede consultar la información de su inmueble en su menú de propietario; su usuario y contraseña son su número de documento.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
