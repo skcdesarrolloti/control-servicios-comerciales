@@ -117,7 +117,7 @@ final class CommercialCallsNotifier
         '<p>Se creó una tarea comercial de <strong>' . $topic . '</strong> desde el medio <strong>' . $e($task['medio'] ?? '') . '</strong>, asignada a <strong>' . $employee . '</strong>.</p>',
         $this->buttons(self::panelUrl($id), 'Ver tarea'), 'llamadas:tarea:' . $id . ':admin');
     }
-    foreach ($staff as $person) {
+    foreach (self::byWhatsApp($staff) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_ASSIGNED,
         [$person['nombre'], (string) $id, $task['solicitante'] ?? '', $task['tema_ayuda'] ?? '', $task['medio'] ?? '', self::contactLine($task)], StaffTaskLink::reference($id, $person['id']),
         'llamadas:tarea:' . $id . ':whatsapp:' . $person['id']);
@@ -157,7 +157,7 @@ final class CommercialCallsNotifier
     if ($copies !== []) {
       $this->send($copies, 'El cliente respondió la tarea #' . $id, 'Respuesta del cliente', $body, $this->buttons(self::panelUrl($id), 'Ver tarea'), $key . ':copias');
     }
-    foreach ($staff as $person) {
+    foreach (self::byWhatsApp($staff) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_CLIENT_REPLY,
         [$person['nombre'], $task['solicitante'] ?? '', (string) $id, $message], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
     }
@@ -306,7 +306,7 @@ final class CommercialCallsNotifier
     if ($copies !== []) {
       $this->send($copies, $subject, 'Movimiento en una tarea', $body, $this->buttons(self::panelUrl($id), 'Ver tarea'), $key . ':copias');
     }
-    foreach ($people as $person) {
+    foreach (self::byWhatsApp($people) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_STAFF_MOVED,
         [$person['nombre'], $author, (string) $id, $client, $movement, $text], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
     }
@@ -344,7 +344,7 @@ final class CommercialCallsNotifier
     if ($copies !== []) {
       $this->send($copies, $subject, 'Seguimiento registrado', $body, $this->buttons(self::panelUrl($id), 'Ver tarea'), $key . ':copias');
     }
-    foreach ($people as $person) {
+    foreach (self::byWhatsApp($people) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_FOLLOW_UP,
         [$person['nombre'], $author, (string) $id, $client, $text], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
     }
@@ -477,29 +477,41 @@ final class CommercialCallsNotifier
   /**
    * El responsable y los funcionarios marcados en el evento, una vez cada uno.
    * @param array<string,mixed> $task
-   * @return list<array{id:string,nombre:string,correo:string,celular:string,copia:bool}>
+   * @return list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}>
    */
   private function staff(array $task, string $event): array
   {
     $assigned = trim((string) ($task['id_empleado'] ?? ''));
-    $people = [['id' => $assigned, 'nombre' => (string) ($task['nombre_empleado'] ?? ''), 'correo' => (string) ($task['correo_empleado'] ?? ''), 'celular' => (string) ($task['celular_empleado'] ?? ''), 'copia' => false]];
+    $people = [['id' => $assigned, 'nombre' => (string) ($task['nombre_empleado'] ?? ''), 'correo' => (string) ($task['correo_empleado'] ?? ''), 'celular' => (string) ($task['celular_empleado'] ?? ''), 'copia' => false, 'por_correo' => true, 'por_whatsapp' => true]];
+    $mail = $this->internal->sends($event, 'correo');
+    $whatsapp = $this->internal->sends($event, 'whatsapp');
     foreach ($this->internal->recipients($event) as $recipient) {
-      if ($recipient['id'] !== $assigned) {
-        $people[] = $recipient + ['copia' => true];
+      if ($recipient['id'] !== $assigned && ($mail || $whatsapp)) {
+        $people[] = $recipient + ['copia' => true, 'por_correo' => $mail, 'por_whatsapp' => $whatsapp];
       }
     }
     return $people;
   }
 
   /**
-   * @param list<array{id:string,nombre:string,correo:string,celular:string,copia:bool}> $staff
+   * El responsable y las copias cuyo evento va por WhatsApp (Configuración › Notificaciones internas).
+   * @param list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}> $staff
+   * @return list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}>
+   */
+  private static function byWhatsApp(array $staff): array
+  {
+    return array_values(array_filter($staff, static fn(array $person): bool => $person['por_whatsapp']));
+  }
+
+  /**
+   * @param list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}> $staff
    * @return list<string>
    */
   private function copies(array $staff): array
   {
     $emails = [];
     foreach ($staff as $person) {
-      if ($person['copia'] && filter_var($person['correo'], FILTER_VALIDATE_EMAIL) !== false) {
+      if ($person['copia'] && $person['por_correo'] && filter_var($person['correo'], FILTER_VALIDATE_EMAIL) !== false) {
         $emails[] = $person['correo'];
       }
     }

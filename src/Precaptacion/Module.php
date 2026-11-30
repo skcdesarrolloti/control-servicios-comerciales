@@ -57,14 +57,16 @@ final class Module
   }
 
   /**
-   * Correos de Notificaciones internas para ese evento; mientras no se marque a nadie se usan los de siempre.
+   * Correos de Notificaciones internas para ese evento; mientras no se marque a nadie se usan los de siempre (si el aviso se apagó por correo, ninguno).
    * @param array<int,string> $fallback
    * @return array<int,string>
    */
   public static function internalEmails(string $event, array $fallback): array
   {
     if (!self::$settings instanceof Settings) return $fallback;
-    return (new \SCM\Commercial\CommercialInternalNotifications(self::db(), self::$settings))->emails($event) ?: $fallback;
+    $internal = new \SCM\Commercial\CommercialInternalNotifications(self::db(), self::$settings);
+    if (!$internal->sends($event, 'correo')) return [];
+    return $internal->emails($event) ?: $fallback;
   }
 
   /** Solo para pruebas: reemplaza el envío real a shared-notifications. */

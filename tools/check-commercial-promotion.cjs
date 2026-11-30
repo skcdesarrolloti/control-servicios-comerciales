@@ -250,11 +250,19 @@ function daysBetween(from, to) {
     await stock.locator('[data-internal-toggle="1"]').click();
     assert.equal(await stock.locator('[data-event-count]').innerText(), '1', 'Marcar todos solo marca a quienes deja ver la búsqueda');
     assert.match(await internal.locator('[data-internal-select] option[value="pop_stock_bajo"]').innerText(), /· 1 marcados/);
+    // Canal de las copias: lo que ya iba por correo y WhatsApp sigue marcado; las copias de inmuebles, solo correo.
+    assert.equal(await internal.locator('[data-channel-event="llamada_tarea_creada"][value="whatsapp"]').isChecked(), true);
+    assert.equal(await internal.locator('[data-channel-event="inmueble_publicado"][value="correo"]').isChecked(), true);
+    assert.equal(await internal.locator('[data-channel-event="inmueble_publicado"][value="whatsapp"]').isChecked(), false);
+    assert.equal(await stock.locator('[data-channel-event][value="whatsapp"]').count(), 0, 'Un aviso solo por correo no ofrece WhatsApp');
+    await internal.locator('[data-internal-select]').selectOption('inmueble_publicado');
+    await internal.locator('[data-channel-event="inmueble_publicado"][value="whatsapp"]').check();
     const savedInternal = page.waitForResponse(response => response.request().method() === 'POST' && (response.request().postData() || '').includes('commercial_settings_save'));
     await page.locator('.swal2-confirm').click();
     const internalResponse = await savedInternal;
     assert.equal((await internalResponse.json()).success, true);
     assert.match(internalResponse.request().postData() || '', /pop_stock_bajo/);
+    assert.match(decodeURIComponent(internalResponse.request().postData() || ''), /"inmueble_publicado":\{"correo":true,"whatsapp":true\}/);
     await page.locator('.swal2-popup', { hasText: 'Notificaciones internas guardadas' }).waitFor();
     await page.locator('.swal2-confirm').click().catch(() => {});
 

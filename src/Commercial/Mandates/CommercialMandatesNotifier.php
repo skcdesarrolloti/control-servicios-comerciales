@@ -142,7 +142,7 @@ final class CommercialMandatesNotifier
       $creator = $this->repository->creator($mandate);
       $people[$creatorId] = ['id' => $creatorId, 'nombre' => $creator['nombre'], 'celular' => $creator['celular']];
     }
-    foreach ($this->internal->recipients($event) as $person) {
+    foreach ($this->internal->recipients($event, 'whatsapp') as $person) {
       $people[$person['id']] ??= ['id' => $person['id'], 'nombre' => $person['nombre'], 'celular' => $person['celular']];
     }
     foreach ($people as $person) {

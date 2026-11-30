@@ -309,7 +309,10 @@ final class CommercialPropertyOperationService
       $id = trim((string) ($person['id_empleado'] ?? ''));
       if ($id !== '') $people[$id] ??= ['id'=>$id, 'nombre'=>trim((string) ($person['nombre'] ?? '')), 'correo'=>trim((string) ($person['correo'] ?? '')), 'celular'=>trim((string) ($person['celular'] ?? '')), 'directo'=>true];
     }
-    foreach ((new CommercialInternalNotifications($this->db, $this->settings))->recipients(self::EVENTS[$operation]) as $person) $people[$person['id']] ??= $person + ['directo'=>false];
+    $internal = new CommercialInternalNotifications($this->db, $this->settings);
+    $copyMail = $internal->sends(self::EVENTS[$operation], 'correo');
+    $copyWhatsApp = $internal->sends(self::EVENTS[$operation], 'whatsapp');
+    foreach ($internal->recipients(self::EVENTS[$operation]) as $person) $people[$person['id']] ??= $person + ['directo'=>false];
     $staff = $p('El inmueble <b>#' . $e((string) $code) . '</b>' . ($ownerName !== '' ? ' del propietario <b>' . $e($ownerName) . '</b>' : '') . ' fue ' . ($published ? 'publicado' : 'actualizado') . ' por <b>' . $e($by) . '</b>.')
       . ($detail !== '' ? $p(($published ? '' : 'Se actualizó: ') . '<b>' . $e($detail) . '</b>.') : '') . $closing;
     $staffButtons = [$view, ['url'=>(defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/?tab=inmuebles', 'label'=>'Ver el portafolio']];
@@ -317,12 +320,12 @@ final class CommercialPropertyOperationService
     foreach ($people as $person) {
       if (!filter_var($person['correo'], FILTER_VALIDATE_EMAIL)) continue;
       if ($person['directo']) $this->mail($person['correo'], $subject, 'Apreciado/a ' . $person['nombre'], $staff, $key . ':funcionario:' . $person['id'], $staffButtons);
-      else $copies[strtolower($person['correo'])] = $person['correo'];
+      elseif ($copyMail) $copies[strtolower($person['correo'])] = $person['correo'];
     }
     if ($copies !== []) $this->mail(array_values($copies), $subject, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':internos', $staffButtons);
     $actorId = trim((string) ($actor['id_empleado'] ?? ''));
     foreach ($people as $person) {
-      if ($person['id'] === $actorId) continue;
+      if ($person['id'] === $actorId || (!$person['directo'] && !$copyWhatsApp)) continue;
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_STAFF, [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $code, $ownerName ?: 'sin nombre', $published ? 'publicado' : 'actualizado', $by ?: 'el equipo comercial', $detail ?: 'Sin observaciones'],
         (string) $code, $key . ':funcionario:' . $person['id'] . ':whatsapp');
     }

@@ -15,10 +15,16 @@ use SCM\Core\Settings;
  *
  * Para que un módulo nuevo avise a funcionarios internos: agregar su evento a CATALOG y pedir los destinatarios con
  * recipients() o emails(), sin correos fijos en el código. El evento aparece solo en Configuración › Notificaciones internas.
+ *
+ * Cada evento ofrece los canales de su `channel` (Correo, WhatsApp) y en Configuración se elige por cuál llegan las copias.
+ * De entrada van marcados todos los que ofrece, salvo los de `off` (por ejemplo, el WhatsApp de inmuebles a los marcados).
+ * Al consultor/a, al responsable o a quien hizo el movimiento les llega siempre por los dos: esto solo toca a las copias.
  */
 final class CommercialInternalNotifications
 {
   public const SETTING = 'internal_admin_notifications';
+  public const CHANNELS_SETTING = 'internal_admin_notifications_channels';
+  public const CHANNELS = ['correo' => 'Correo', 'whatsapp' => 'WhatsApp'];
 
   public const CATALOG = [
     'llamadas' => [
@@ -66,8 +72,8 @@ final class CommercialInternalNotifications
     'inmuebles' => [
       'label' => 'Inmuebles',
       'items' => [
-        'inmueble_actualizado' => ['label' => 'Inmueble actualizado', 'description' => 'Qué se actualizó y quién lo hizo. El propietario, el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp'],
-        'inmueble_publicado' => ['label' => 'Inmueble publicado', 'description' => 'Inmueble publicado y quién lo publicó. El propietario (con los términos y condiciones en PDF), el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp'],
+        'inmueble_actualizado' => ['label' => 'Inmueble actualizado', 'description' => 'Qué se actualizó y quién lo hizo. El propietario, el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
+        'inmueble_publicado' => ['label' => 'Inmueble publicado', 'description' => 'Inmueble publicado y quién lo publicó. El propietario (con los términos y condiciones en PDF), el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
         'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
       ],
     ],
@@ -105,11 +111,56 @@ final class CommercialInternalNotifications
     return self::clean(is_array($raw) ? $raw : []);
   }
 
-  /** @param array<string,mixed> $raw */
-  public function save(array $raw): void
+  /**
+   * @param array<string,mixed> $raw evento => id_empleado marcados
+   * @param array<string,mixed>|null $channels evento => {correo: bool, whatsapp: bool}; null deja los que había
+   */
+  public function save(array $raw, ?array $channels = null): void
   {
     $this->settings->set(self::SETTING, self::clean($raw), Auth::userId());
+    if ($channels !== null) {
+      $out = [];
+      foreach (self::events() as $event) {
+        foreach (self::offered($event) as $channel) {
+          $out[$event][$channel] = filter_var(((array) ($channels[$event] ?? []))[$channel] ?? false, FILTER_VALIDATE_BOOLEAN);
+        }
+      }
+      $this->settings->set(self::CHANNELS_SETTING, $out, Auth::userId());
+    }
     $this->settings->refresh();
+  }
+
+  /** @return list<string> Canales que ofrece el evento (correo, whatsapp), según su `channel` del catálogo. */
+  public static function offered(string $event): array
+  {
+    $label = '';
+    foreach (self::CATALOG as $group) {
+      if (isset($group['items'][$event])) $label = (string) $group['items'][$event]['channel'];
+    }
+    return array_values(array_filter(array_keys(self::CHANNELS), static fn(string $channel): bool => stripos($label, self::CHANNELS[$channel]) !== false));
+  }
+
+  /** @return array<string,array<string,bool>> evento => canal => si las copias llegan por ahí (lo guardado o, si no, lo de entrada). */
+  public function channels(): array
+  {
+    $saved = $this->settings->get(self::CHANNELS_SETTING, []);
+    $saved = is_array($saved) ? $saved : [];
+    $out = [];
+    foreach (self::CATALOG as $group) {
+      foreach ($group['items'] as $event => $item) {
+        foreach (self::offered($event) as $channel) {
+          $stored = is_array($saved[$event] ?? null) ? ($saved[$event][$channel] ?? null) : null;
+          $out[$event][$channel] = is_bool($stored) ? $stored : !in_array($channel, (array) ($item['off'] ?? []), true);
+        }
+      }
+    }
+    return $out;
+  }
+
+  /** Si las copias del evento llegan por ese canal (correo o whatsapp). */
+  public function sends(string $event, string $channel): bool
+  {
+    return (bool) ($this->channels()[$event][$channel] ?? false);
   }
 
   /**
@@ -148,18 +199,22 @@ final class CommercialInternalNotifications
     return $out;
   }
 
-  /** @return list<array{id:string,nombre:string,correo:string,celular:string}> Funcionarios activos marcados en ese evento. */
-  public function recipients(string $event): array
+  /**
+   * Funcionarios activos marcados en ese evento. Con $channel, solo si las copias del evento van por ese canal.
+   * @return list<array{id:string,nombre:string,correo:string,celular:string}>
+   */
+  public function recipients(string $event, string $channel = ''): array
   {
+    if ($channel !== '' && !$this->sends($event, $channel)) return [];
     $selected = array_flip($this->settings()[$event] ?? []);
     return $selected === [] ? [] : array_values(array_filter($this->employees(), static fn(array $employee): bool => isset($selected[$employee['id']])));
   }
 
-  /** @return list<string> */
+  /** @return list<string> Correos de los marcados, si las copias del evento van por correo. */
   public function emails(string $event): array
   {
     $emails = [];
-    foreach ($this->recipients($event) as $recipient) {
+    foreach ($this->recipients($event, 'correo') as $recipient) {
       if (filter_var($recipient['correo'], FILTER_VALIDATE_EMAIL) !== false) {
         $emails[strtolower($recipient['correo'])] = $recipient['correo'];
       }

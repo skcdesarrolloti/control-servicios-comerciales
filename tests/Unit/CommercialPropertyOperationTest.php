@@ -6,6 +6,7 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\CommercialPropertyOperationService;
 use SCM\Commercial\CommercialSignAccessDenied;
@@ -154,6 +155,30 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertSame(CommercialPropertyOperationService::TEMPLATE_STAFF, $staff['template']);
     self::assertSame(['Laura', (string) $this->code, 'Propietario de prueba', 'actualizado', 'Funcionario de prueba', 'Precio. El propietario bajó el canon.'], array_column($staff['components'][0]['parameters'], 'text'));
     self::assertCount(2, $this->whatsapps, 'Quien actualiza no recibe su propio WhatsApp.');
+  }
+
+  public function testInternalCopiesGoByEmailOnlyUntilWhatsAppIsTurnedOn(): void
+  {
+    $this->makePublic();
+    $_SESSION['scm_user_cargo'] = '11';
+    $this->db->insert('wp_jet_cct_funcionarios', ['_ID'=>404,'id_empleado'=>'404','nombre'=>'Copia Interna','correo'=>'copia@example.test','celular'=>'3004040404','activo'=>'Si']);
+    $internal = new CommercialInternalNotifications($this->db, new Settings($this->db, false, 'control_servicios_comerciales_config'));
+    $internal->save(['inmueble_actualizado'=>['404']]);
+    self::assertSame(['correo'=>true, 'whatsapp'=>false], $internal->channels()['inmueble_actualizado'], 'De entrada, las copias de inmuebles solo por correo.');
+    self::assertSame(['correo'=>true, 'whatsapp'=>true], $internal->channels()['llamada_tarea_creada'], 'Los avisos que ya iban por los dos siguen marcados.');
+    self::assertSame(['correo'=>true], $internal->channels()['cotizacion_creada']);
+
+    $update = fn(string $request) => $this->operations($this->entry('actualizar'))->save(0, 'actualizar', $this->code, $this->input(['request_id'=>$request,'observacion_actualizacion'=>'Precio','evidencia_texto'=>'Cambio.']));
+    $update(str_repeat('a', 32));
+    self::assertContains(['copia@example.test'], array_column($this->mails, 'to'), 'Los marcados reciben el correo.');
+    self::assertNotContains('+573004040404', array_column($this->whatsapps, 'phone'), 'Sin WhatsApp para los marcados.');
+    self::assertContains('+573003030303', array_column($this->whatsapps, 'phone'), 'Quien ingresó el inmueble lo recibe siempre.');
+
+    $internal->save(['inmueble_actualizado'=>['404']], ['inmueble_actualizado'=>['correo'=>false, 'whatsapp'=>true]]);
+    $this->mails = $this->whatsapps = [];
+    $update(str_repeat('d', 32));
+    self::assertNotContains(['copia@example.test'], array_column($this->mails, 'to'));
+    self::assertContains('+573004040404', array_column($this->whatsapps, 'phone'));
   }
 
   /** @return array{phone:string,template:string,components:list<array<string,mixed>>} */

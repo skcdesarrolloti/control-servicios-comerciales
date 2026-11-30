@@ -934,6 +934,10 @@ final class CommercialCallsTest extends TestCase
     self::assertSame(['llamada_tarea_creada' => ['303', '202']], $internal->settings());
     self::assertSame(['303@example.test'], $internal->emails('llamada_tarea_creada'), 'Un funcionario inactivo no recibe.');
     self::assertSame([], $internal->emails('precaptacion_creada'));
+    $internal->save(['llamada_tarea_creada' => ['303']], ['llamada_tarea_creada' => ['correo' => false, 'whatsapp' => true], 'cotizacion_creada' => ['whatsapp' => true]]);
+    self::assertSame([], $internal->emails('llamada_tarea_creada'), 'Con el correo apagado, las copias no llegan por correo.');
+    self::assertCount(1, $internal->recipients('llamada_tarea_creada', 'whatsapp'));
+    self::assertSame(['correo' => false], $internal->channels()['cotizacion_creada'], 'Solo se guardan los canales que ofrece el aviso.');
   }
 
   public function testNotifierUsesConfiguredRecipients(): void

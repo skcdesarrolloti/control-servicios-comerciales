@@ -15,10 +15,10 @@ Las dos plantillas del propietario llevan además un segundo botón **Ir al siti
 Quién recibe cada aviso:
 
 - **Propietario:** correo y WhatsApp, salvo que haya bloqueado el canal en su ficha.
-- **Funcionarios** (por correo y WhatsApp):
+- **Funcionarios** (siempre por correo y WhatsApp):
   - el consultor/a asignado;
-  - quien ingresó el inmueble, tomado de su historial de captación;
-  - los marcados en **Configuración › Notificaciones internas › Inmuebles** (Inmueble publicado / Inmueble actualizado).
+  - quien ingresó el inmueble, tomado de su historial de captación.
+- **Marcados en Notificaciones internas:** **Configuración › Notificaciones internas › Inmuebles** (Inmueble publicado / Inmueble actualizado). De entrada les llega solo el correo. Si quieres que también les llegue el WhatsApp, enciéndelo en "Las copias llegan por" de ese aviso.
 - Quien publica o actualiza no recibe su propio WhatsApp.
 
 ## 1. `scm_inmueble_publicado_propietario_v1`
@@ -90,7 +90,7 @@ Botón 2 `Entrar a mi menú de propietario` (estático): `https://sucasainmobili
 
 ## 3. `scm_inmueble_movimiento_funcionario_v1`
 
-Para los funcionarios (consultor/a asignado, quien ingresó el inmueble y Notificaciones internas) al publicar o actualizar. Sin encabezado.
+Para los funcionarios (consultor/a asignado, quien ingresó el inmueble y, si se encendió su WhatsApp, los marcados en Notificaciones internas) al publicar o actualizar. Sin encabezado.
 
 ```text
 Hola *{{1}}.*

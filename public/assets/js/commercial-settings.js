@@ -247,6 +247,8 @@
         var events = settings.events || {};
         var employees = settings.employees || [];
         var catalog = settings.catalog || {};
+        var channels = settings.channels || {};
+        var channelLabels = { correo: "Correo", whatsapp: "WhatsApp" };
         var first = "";
         var options = "";
         var cards = "";
@@ -269,6 +271,12 @@
               '<span class="font-label-md font-semibold text-on-surface">' + esc(item.label) + "</span>" +
               '<span class="font-label-sm text-secondary">' + esc(group.label) + " · " + esc(item.channel) + " · <span data-event-count>" + selected.length + "</span> marcados</span></div>" +
               '<p class="text-[11px] text-secondary">' + esc(item.description) + "</p>" +
+              // Por qué canal llegan las copias de los marcados (solo los que ofrece el aviso).
+              '<div class="flex flex-wrap items-center gap-2"><span class="font-label-sm text-secondary font-semibold">Las copias llegan por</span>' +
+              Object.keys(channels[eventKey] || {}).map(function (channel) {
+                return '<label class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-lowest border border-surface-container text-body-sm text-on-surface cursor-pointer">' +
+                  '<input type="checkbox" data-channel-event="' + esc(eventKey) + '" value="' + esc(channel) + '"' + (channels[eventKey][channel] ? " checked" : "") + ' class="rounded text-primary">' + esc(channelLabels[channel] || channel) + "</label>";
+              }).join("") + "</div>" +
               '<div class="flex flex-wrap items-center justify-between gap-2">' +
               '<input type="search" data-employee-filter class="w-full sm:w-72 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface" placeholder="Buscar funcionario" aria-label="Buscar funcionario">' +
               '<span class="flex gap-2">' +
@@ -280,7 +288,7 @@
           options += "</optgroup>";
         });
         return '<form data-config-form class="text-left space-y-space-md">' +
-          '<p class="text-[11px] text-secondary">Elige un aviso y marca qué funcionarios reciben copia. El responsable de cada tarea lo recibe siempre; los módulos nuevos aparecen aquí con sus avisos.</p>' +
+          '<p class="text-[11px] text-secondary">Elige un aviso, marca qué funcionarios reciben copia y por qué canal (correo o WhatsApp). El responsable de cada tarea lo recibe siempre por los dos; los módulos nuevos aparecen aquí con sus avisos.</p>' +
           '<label class="block"><span class="block font-label-sm text-secondary font-semibold pb-1">Aviso a configurar</span>' +
           '<select class="w-full md:w-96 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface" data-internal-select>' + options + "</select></label>" +
           cards + "</form>";
@@ -324,7 +332,12 @@
           var key = input.getAttribute("data-event");
           (events[key] = events[key] || []).push(input.value);
         });
-        return { events: events };
+        var channels = {};
+        form.querySelectorAll("[data-channel-event]").forEach(function (input) {
+          var key = input.getAttribute("data-channel-event");
+          (channels[key] = channels[key] || {})[input.value] = input.checked;
+        });
+        return { events: events, channels: channels };
       },
     },
     tiempos: {

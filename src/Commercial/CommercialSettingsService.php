@@ -290,7 +290,7 @@ final class CommercialSettingsService
       case 'calendario':
         return $this->saveCalendar($data);
       case 'notificaciones_internas':
-        (new CommercialInternalNotifications($this->db, $this->settings))->save((array) ($data['events'] ?? []));
+        (new CommercialInternalNotifications($this->db, $this->settings))->save((array) ($data['events'] ?? []), isset($data['channels']) ? (array) $data['channels'] : null);
         return 'Notificaciones internas guardadas.';
       case 'tiempos':
         return $this->saveSla($data);
@@ -656,7 +656,7 @@ final class CommercialSettingsService
   private function internalNotifications(): array
   {
     $internal = new CommercialInternalNotifications($this->db, $this->settings);
-    return ['catalog' => CommercialInternalNotifications::CATALOG, 'employees' => $internal->employees(), 'events' => $internal->settings()];
+    return ['catalog' => CommercialInternalNotifications::CATALOG, 'employees' => $internal->employees(), 'events' => $internal->settings(), 'channels' => $internal->channels()];
   }
 
   private function savePropertyUpdates(array $data): string
