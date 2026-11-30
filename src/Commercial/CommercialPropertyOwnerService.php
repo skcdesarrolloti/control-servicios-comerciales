@@ -79,6 +79,8 @@ final class CommercialPropertyOwnerService
       foreach ($this->db->getResults('SELECT pais, codigo FROM `' . $paises . '` ORDER BY pais ASC') as $row) {
         if (trim((string) $row['codigo']) !== '') $countries[] = ['value'=>trim((string) $row['codigo']), 'label'=>trim((string) $row['pais']), 'pais'=>trim((string) $row['pais'])];
       }
+      // Colombia de primero, como en la ubicación del inmueble.
+      usort($countries, static fn(array $a, array $b): int => (int) (mb_strtolower($b['pais']) === 'colombia') <=> (int) (mb_strtolower($a['pais']) === 'colombia'));
     }
     return [
       'tipo_persona' => $this->glossary(self::GLOSSARY_PERSON_TYPE),

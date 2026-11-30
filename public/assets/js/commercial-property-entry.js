@@ -712,7 +712,13 @@
   function ownerRefresh(picker) {
     var juridica = /^jur[ií]dica$/i.test(ownerField(picker, "tipo_persona").value);
     picker.querySelector("[data-owner-legal]").hidden = !juridica;
-    var state = ownerField(picker, "departamento").value, city = ownerField(picker, "ciudad");
+    // Departamentos del país elegido (si el país no tiene ninguno en el catálogo, se dejan todos).
+    var country = ownerField(picker, "indicativo").selectedOptions[0], states = ownerField(picker, "departamento");
+    var countryName = country && country.value ? (country.dataset.pais || "").toLowerCase() : "";
+    var hasStates = !!countryName && Array.from(states.options).some(function (option) { return (option.dataset.pais || "").toLowerCase() === countryName; });
+    Array.from(states.options).forEach(function (option) { if (option.value) option.hidden = hasStates && (option.dataset.pais || "").toLowerCase() !== countryName; });
+    if (states.selectedOptions[0] && states.selectedOptions[0].hidden) states.value = "";
+    var state = states.value, city = ownerField(picker, "ciudad");
     Array.from(city.options).forEach(function (option) { if (option.value) option.hidden = !!state && option.dataset.departamento !== state; });
     if (city.selectedOptions[0] && city.selectedOptions[0].hidden) city.value = "";
   }
@@ -727,7 +733,7 @@
     try {
       var data = await post("commercial_property_owner_save", values);
       pickOwner(picker, data.owner); picker.querySelector("[data-owner-change]").focus();
-      picker.querySelectorAll("[data-owner-field]").forEach(function (node) { node.value = ""; });
+      picker.querySelectorAll("[data-owner-field]").forEach(function (node) { node.value = node.dataset.default || ""; });
       var status = picker.closest("[data-commercial-property-entry]").querySelector("[data-property-save-status]"); if (status) status.textContent = data.message || "";
     } catch (exception) { box.textContent = exception.message; box.hidden = false; }
     finally { button.disabled = false; }

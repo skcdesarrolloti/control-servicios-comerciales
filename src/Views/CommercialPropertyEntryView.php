@@ -229,14 +229,19 @@ final class CommercialPropertyEntryView
   private static function ownerPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string
   {
     $owners = $service->owners(); $owner = $owners->find($selectedId); $options = $owners->options();
-    $select = static function (string $name, string $label, array $items, string $placeholder = 'Selecciona una opción') use ($e): string {
-      $html = '<div><label for="cpe-owner-' . $name . '">' . $e($label) . ' *</label><select id="cpe-owner-' . $name . '" data-owner-field="' . $name . '" data-owner-required><option value="">' . $e($placeholder) . '</option>';
+    // $default: valor elegido de entrada (Colombia, Bolívar y Cartagena, que van de primeros en su lista).
+    $select = static function (string $name, string $label, array $items, string $default = '') use ($e): string {
+      $html = '<div><label for="cpe-owner-' . $name . '">' . $e($label) . ' *</label><select id="cpe-owner-' . $name . '" data-owner-field="' . $name . '" data-owner-required data-default="' . $e($default) . '"><option value="">Selecciona una opción</option>';
       foreach ($items as $item) {
-        $html .= '<option value="' . $e($item['value']) . '"';
+        $html .= '<option value="' . $e($item['value']) . '"' . ($default !== '' && $item['value'] === $default ? ' selected' : '');
         foreach (['pais','departamento'] as $extra) if (isset($item[$extra])) $html .= ' data-' . $extra . '="' . $e($item[$extra]) . '"';
         $html .= '>' . $e($item['label']) . '</option>';
       }
       return $html . '</select></div>';
+    };
+    $first = static function (array $items, string $start): string {
+      $label = strtr(mb_strtolower(trim((string) ($items[0]['label'] ?? ''))), ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']);
+      return str_starts_with($label, $start) ? (string) $items[0]['value'] : '';
     };
     $input = static fn(string $name, string $label, string $type = 'text', bool $required = true, string $extra = ''): string => '<div><label for="cpe-owner-' . $name . '">' . $e($label) . ($required ? ' *' : '') . '</label><input id="cpe-owner-' . $name . '" type="' . $type . '" data-owner-field="' . $name . '"' . ($required ? ' data-owner-required' : '') . $extra . '></div>';
     ob_start(); ?>
@@ -262,12 +267,12 @@ final class CommercialPropertyEntryView
           <?php echo $input('expedicion', 'Lugar de expedición'); ?>
           <?php echo $select('sexo', 'Sexo', $options['sexo']); ?>
           <div class="csg-full" data-owner-legal hidden><div class="csg-grid"><?php echo $input('representante_legal', 'Representante legal'); ?><?php echo $input('documento_legal', 'Documento del representante legal'); ?></div></div>
-          <?php echo $select('indicativo', 'País', $options['indicativo']); ?>
+          <?php echo $select('indicativo', 'País', $options['indicativo'], $first($options['indicativo'], 'colombia')); ?>
           <?php echo $input('celular', 'Celular', 'tel', true, ' inputmode="numeric"'); ?>
           <?php echo $input('correo', 'Correo', 'email'); ?>
           <?php echo $input('direccion', 'Dirección'); ?>
-          <?php echo $select('departamento', 'Departamento', $options['departamento'], 'Si no es de Colombia, elige OTRO'); ?>
-          <?php echo $select('ciudad', 'Ciudad', $options['ciudad'], 'Si no es de Colombia, elige OTRO'); ?>
+          <?php echo $select('departamento', 'Departamento', $options['departamento'], $first($options['departamento'], 'bolivar')); ?>
+          <?php echo $select('ciudad', 'Ciudad', $options['ciudad'], $first($options['ciudad'], 'cartagena')); ?>
           <?php echo $input('cumpleanos', 'Cumpleaños', 'date', false, ' max="' . date('Y-m-d') . '"'); ?>
         </div>
         <p class="csg-error" role="alert" data-owner-error hidden></p>

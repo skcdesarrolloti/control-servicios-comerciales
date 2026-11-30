@@ -129,7 +129,9 @@ final class CommercialPropertyOwnerTest extends TestCase
     self::assertStringContainsString('<option value="10" selected>Propietario de prueba · 123456</option>', $html);
     self::assertStringContainsString('Registrar propietario nuevo', $html);
     self::assertStringContainsString('data-owner-field="tipo_persona"', $html);
-    self::assertStringContainsString('<option value="+57" data-pais="Colombia">Colombia</option>', $html);
+    // Colombia de primera y elegida de entrada; departamento y ciudad sin el aviso de "OTRO".
+    self::assertStringContainsString('data-default="+57"><option value="">Selecciona una opción</option><option value="+57" selected data-pais="Colombia">Colombia</option>', $html);
+    self::assertStringNotContainsString('Si no es de Colombia', $html);
   }
 
   /** @return array<string,string> */
