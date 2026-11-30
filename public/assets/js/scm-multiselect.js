@@ -4,6 +4,8 @@
  * formulario (oculto pero válido para reportValidity), así que los formularios lo envían y leen igual que antes.
  * Se salta los que ya tienen su propia interfaz: ocultos (tarjetas del ingreso del inmueble, precaptación), Select2
  * del calendario o con data-no-chips.
+ * Con data-allow-create el buscador ofrece «Agregar …» cuando lo escrito no está en la lista (sin tildes ni mayúsculas),
+ * así nunca se repite una opción; el servidor debe aceptar y crear el valor nuevo.
  */
 (function () {
   "use strict";
@@ -37,6 +39,7 @@
     if (label) { input.id = id + "-input"; label.setAttribute("for", input.id); select.dataset.scmMsLabel = select.id; }
     input.setAttribute("aria-label", label ? label.textContent.trim() : "Seleccionar opciones");
     var active = -1;
+    var creatable = select.hasAttribute("data-allow-create");
 
     function options() { return Array.prototype.filter.call(select.options, function (option) { return option.value !== "" && !option.disabled; }); }
     function changed() { select.dispatchEvent(new Event("input", { bubbles: true })); select.dispatchEvent(new Event("change", { bubbles: true })); }
@@ -55,7 +58,7 @@
         chip.append(remove); chips.append(chip);
       });
       var count = options().filter(function (option) { return option.selected; }).length;
-      input.placeholder = count ? "Agregar otra…" : (select.dataset.placeholder || "Buscar y seleccionar…");
+      input.placeholder = count ? (creatable ? "Buscar o escribir otra…" : "Agregar otra…") : (select.dataset.placeholder || (creatable ? "Buscar o escribir una nueva…" : "Buscar y seleccionar…"));
       input.disabled = select.disabled;
       box.classList.toggle("is-disabled", select.disabled);
       if (!list.hidden) fill();
@@ -64,7 +67,22 @@
     function fill() {
       var term = plain(input.value), items = options().filter(function (option) { return !option.selected && (!term || plain(option.textContent).indexOf(term) !== -1); });
       list.replaceChildren();
-      if (!items.length) {
+      var typed = input.value.trim().replace(/\s+/g, " "), same = typed ? options().filter(function (option) { return plain(option.textContent) === term || plain(option.value) === term; })[0] : null;
+      if (creatable && typed && same && same.selected) {
+        var already = document.createElement("li"); already.className = "scm-ms-empty";
+        already.textContent = "«" + same.textContent.trim() + "» ya está agregada.";
+        list.append(already);
+      }
+      var create = null;
+      if (creatable && typed && !same) {
+        create = document.createElement("li");
+        create.className = "scm-ms-option scm-ms-create"; create.id = id + "-new"; create.setAttribute("role", "option"); create.setAttribute("aria-selected", "false");
+        create.textContent = "Agregar «" + typed + "»";
+        create.addEventListener("mousedown", function (event) { event.preventDefault(); });
+        create.addEventListener("click", function () { add(typed); });
+        create._create = typed;
+      }
+      if (!items.length && !list.children.length && !create) {
         var empty = document.createElement("li"); empty.className = "scm-ms-empty";
         empty.textContent = options().length && options().every(function (option) { return option.selected; }) ? "Ya elegiste todas las opciones." : "Sin coincidencias.";
         list.append(empty);
@@ -74,12 +92,20 @@
         item.className = "scm-ms-option"; item.id = id + "-opt-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false");
         item.textContent = option.textContent.trim();
         item.addEventListener("mousedown", function (event) { event.preventDefault(); });
-        item.addEventListener("click", function () { input.value = ""; setSelected(option, true); input.focus(); open(); });
+        item.addEventListener("click", function () { pick(item); input.focus(); });
         item._option = option;
         list.append(item);
       });
+      if (create) list.append(create);
       highlight(Math.min(active, items.length - 1));
     }
+    function add(name) {
+      var option = document.createElement("option");
+      option.value = name; option.textContent = name;
+      select.append(option);
+      input.value = ""; setSelected(option, true); input.focus(); open();
+    }
+    function pick(item) { if (item._create) add(item._create); else { input.value = ""; setSelected(item._option, true); open(); } }
     function highlight(index) {
       var items = list.querySelectorAll(".scm-ms-option");
       active = items.length ? Math.max(0, index) : -1;
@@ -98,7 +124,7 @@
       var items = list.querySelectorAll(".scm-ms-option");
       if (event.key === "ArrowDown") { event.preventDefault(); if (list.hidden) open(); else highlight(Math.min(active + 1, items.length - 1)); }
       else if (event.key === "ArrowUp") { event.preventDefault(); highlight(Math.max(active - 1, 0)); }
-      else if (event.key === "Enter") { if (!list.hidden && items[active]) { event.preventDefault(); input.value = ""; setSelected(items[active]._option, true); open(); } }
+      else if (event.key === "Enter") { if (!list.hidden && items[active]) { event.preventDefault(); pick(items[active]); } }
       else if (event.key === "Escape") { if (!list.hidden) { event.preventDefault(); event.stopPropagation(); close(); } }
       else if (event.key === "Backspace" && input.value === "") {
         var chosen = options().filter(function (option) { return option.selected; });

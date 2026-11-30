@@ -210,6 +210,17 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
   }
 
+  public function testWrittenAgenciesAreCreatedOnceAndExistingOnesAreNotDuplicated(): void
+  {
+    $this->save(['promocionado_por'=>['Inmmobiliaria'],'competencia'=>['inmobiliaria  de PRUEBA','Nueva Raíz','nueva raiz',' Nueva   Raíz ']]);
+    self::assertSame(['Inmobiliaria de prueba','Nueva Raíz'], unserialize((string) $this->db->getVar('SELECT competencia FROM wp_jet_cct_retoques')));
+    self::assertSame(['Inmobiliaria de prueba','Nueva Raíz'], array_column($this->db->getResults('SELECT inmobiliaria FROM wp_jet_cct_inmobiliarias ORDER BY _ID'), 'inmobiliaria'));
+    self::assertSame('101', $this->db->getVar("SELECT cct_author_id FROM wp_jet_cct_inmobiliarias WHERE inmobiliaria = 'Nueva Raíz'"));
+    $this->save(['request_id'=>str_repeat('b', 32),'promocionado_por'=>['Inmmobiliaria'],'competencia'=>['NUEVA RAIZ']]);
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'));
+    self::assertStringContainsString('data-allow-create', CommercialSignView::render($this->service, $this->policy));
+  }
+
   public function testMissingGpsAndInvalidCoordinatesCannotCreateRecords(): void
   {
     foreach (['','abc','NaN','91','INF'] as $latitude) {

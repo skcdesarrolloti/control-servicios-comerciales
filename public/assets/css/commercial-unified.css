@@ -435,6 +435,8 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 .scm-ms-list { position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 6px); max-height: 240px; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid var(--scm-line, #e2e8f0); border-radius: 14px; box-shadow: 0 14px 34px rgba(7, 24, 42, .16); }
 .scm-ms-option { padding: 9px 12px; border-radius: 10px; font-size: 14px; color: var(--scm-ink, #0f172a); cursor: pointer; }
 .scm-ms-option:hover, .scm-ms-option.is-active { background: var(--scm-soft, #f4f6fd); color: var(--scm-active, #0b2a5b); font-weight: 600; }
+.scm-ms-create { color: var(--scm-primary, #735c00); font-weight: 600; }
+.scm-ms-create:not(:first-child) { border-top: 1px dashed var(--scm-line, #e2e8f0); margin-top: 4px; border-radius: 0 0 10px 10px; }
 .scm-ms-empty { padding: 9px 12px; font-size: 13px; color: var(--scm-muted, #64748b); }
 @keyframes scm-ms-in { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 

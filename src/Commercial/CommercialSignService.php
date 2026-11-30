@@ -180,9 +180,22 @@ final class CommercialSignService
     }
     foreach ($data['promocionado_por'] as $value) $this->choice($value, $options['promocionado_por'], 'promocionado por');
     if (array_intersect($data['promocionado_por'], ['Inmmobiliaria','Inmobiliaria']) === []) $data['competencia'] = [];
+    // Una inmobiliaria escrita a mano se guarda con el nombre del catálogo si ya existe (sin importar tildes, mayúsculas
+    // ni espacios); si no existe, queda en nuevas_inmobiliarias para crearla al guardar. Nunca se repite.
+    $catalog = [];
+    foreach (array_column($options['competencia'], 'inmobiliaria') as $name) $catalog[self::agencyKey((string) $name)] ??= (string) $name;
+    $agencies = [];
+    $data['nuevas_inmobiliarias'] = [];
     foreach ($data['competencia'] as $value) {
-      if (!in_array($value, array_column($options['competencia'], 'inmobiliaria'), true)) throw new \InvalidArgumentException('Selecciona una inmobiliaria del catálogo.');
+      $name = trim((string) preg_replace('/\s+/u', ' ', $value));
+      if ($name === '') continue;
+      if (mb_strlen($name) > 180) throw new \InvalidArgumentException('El nombre de la inmobiliaria admite hasta 180 caracteres.');
+      $key = self::agencyKey($name);
+      if (isset($agencies[$key])) continue;
+      if (!isset($catalog[$key])) $data['nuevas_inmobiliarias'][] = $name;
+      $agencies[$key] = $catalog[$key] ?? $name;
     }
+    $data['competencia'] = array_values($agencies);
     foreach (['mapa_latitud'=>90, 'mapa_longitud'=>180, 'mapa_precision'=>100000] as $field => $limit) {
       $value = $input[$field] ?? '';
       if (!is_scalar($value) || !is_numeric($value) || !is_finite((float) $value) || abs((float) $value) > $limit || ($field === 'mapa_precision' && (float) $value < 0)) {
@@ -192,6 +205,12 @@ final class CommercialSignService
     }
     $data['unpublish'] = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'No' && in_array($data['razon'], ['Arrendado','Vendido','No quiere promocion'], true);
     return $data;
+  }
+
+  /** Clave para comparar nombres de inmobiliarias sin tildes, mayúsculas ni espacios de más. */
+  public static function agencyKey(string $name): string
+  {
+    return strtr(mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)), 'UTF-8'), ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','ü'=>'u','ñ'=>'n']);
   }
 
   private function choice(string $value, array $options, string $field): void
@@ -238,6 +257,8 @@ final class CommercialSignService
       if (!is_array($photos) || count($photos) < 1 || count($photos) > 3) throw new \InvalidArgumentException('Adjunta entre una y tres fotografías de evidencia.');
       $record = array_intersect_key($data, array_flip(['tipo_aviso','id_inmueble','id_ticket','ruta','barrio','punto_referencia','tipo_inmueble','categoria','cantidad','pego_aviso','razon','aviso_senuelo']));
       $record += ['fecha'=>$now,'creador'=>(string) $employee['nombre'],'id_empleado'=>$author,'sucursal'=>(string) ($employee['id_sucursal'] ?? ''),'fotos'=>implode(',', $photos),'promocionado_por'=>serialize($data['promocionado_por']),'competencia'=>serialize($data['competencia'])];
+      // Las inmobiliarias nuevas quedan en el catálogo compartido (el mismo de precaptación) para la próxima vez.
+      foreach ($data['nuevas_inmobiliarias'] as $agency) $this->db->insert($this->db->table('jet_cct_inmobiliarias'), ['inmobiliaria'=>$agency] + $common);
       $this->db->insert($this->db->table('jet_cct_retoques'), $record + $common);
       $id = (int) $this->db->lastInsertId();
       $meta = ['punto-referencia'=>$data['punto_referencia'],'presenta-aviso'=>$data['pego_aviso']];
