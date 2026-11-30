@@ -90,6 +90,8 @@ body.ptk { margin:0; background:#f1f5f9; color:var(--ink); font-family:Poppins,A
 .ptk-entry-files { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.625rem; }
 .ptk-entry-files button:has(img) { border:1px solid var(--line); border-radius:.5rem; background:#f8fafc; padding:.25rem; cursor:zoom-in; }
 .ptk-entry-files img { display:block; width:4.5rem; height:4.5rem; object-fit:cover; border-radius:.375rem; }
+.ptk-sign-photos img { width:11rem; height:11rem; }
+@media (max-width:480px) { .ptk-sign-photos button:has(img) { flex:1 1 100%; } .ptk-sign-photos img { width:100%; height:auto; aspect-ratio:4/3; } }
 .ptk-doc { word-break:break-all; text-align:left; }
 .ptk-signoff { border-top:1px solid var(--line); padding-top:16px; }
 .ptk-signoff-name { margin:4px 0 0; font-size:.875rem; font-weight:600; }

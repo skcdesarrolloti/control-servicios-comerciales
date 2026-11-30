@@ -161,10 +161,16 @@
           (sign.fotos.length ? '<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">' + sign.fotos.map(function (url, index) {
             return '<button type="button" class="block rounded-xl overflow-hidden border border-surface-container bg-surface-container-low cursor-zoom-in" data-sign-photo="' + esc(url) + '"><img class="w-full h-40 object-cover" src="' + esc(url) + '" alt="Evidencia ' + (index + 1) + '" loading="lazy"></button>';
           }).join("") + "</div>" : '<p class="text-sm text-secondary">El aviso no tiene fotos guardadas.</p>') +
+          (sign.publico ? '<div class="flex flex-wrap gap-2"><a class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-white text-sm font-semibold" href="' + esc(sign.publico) + '" target="_blank" rel="noopener noreferrer">' + icon("open_in_new", 16) + 'Abrir página pública</a><button type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container text-on-surface text-sm font-semibold" data-sign-copy="' + esc(sign.publico) + '">' + icon("link", 16) + "Copiar enlace</button></div>" : "") +
           (sign.mapa ? '<a class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline" href="' + esc(sign.mapa) + '" target="_blank" rel="noopener noreferrer">' + icon("location_on", 16) + "Ver ubicación en Google Maps</a>" : "") + "</div>"
           : '<p class="text-sm text-secondary text-left">' + esc(emptyText) + "</p>",
         didOpen: function (popup) {
           popup.addEventListener("click", function (event) {
+            var copy = event.target.closest("[data-sign-copy]");
+            if (copy) {
+              navigator.clipboard.writeText(copy.getAttribute("data-sign-copy")).then(function () { copy.lastChild.textContent = "Enlace copiado"; }, function () { window.prompt("Copia el enlace del aviso:", copy.getAttribute("data-sign-copy")); });
+              return;
+            }
             var photo = event.target.closest("[data-sign-photo]");
             if (!photo) return;
             var image = photo.querySelector("img"), open = image.classList.contains("h-40");

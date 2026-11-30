@@ -227,6 +227,7 @@ final class CommercialReportsApiController
     if (!$own && !$this->policy->canSubview(self::VIEW, 'reportes_avisos')) {
       JsonResponse::error('No tienes permiso para ver este aviso.', 403);
     }
+    if (is_array($data['aviso'] ?? null)) $data['aviso']['publico'] = \SCM\Support\PublicSignAccess::url((int) $data['aviso']['id']);
     JsonResponse::success($data);
   }
 

@@ -141,6 +141,7 @@ final class CommercialSignService
       : $this->db->getRow($sql . " AND tipo_aviso = 'Nuevo' ORDER BY _ID DESC LIMIT 1", $keys);
     if (!$sign) return null;
     $item = \SCM\Commercial\Reports\CommercialSignReportsService::signItem($sign);
+    $item['publico'] = \SCM\Support\PublicSignAccess::url((int) $sign['_ID']);
     $item['mapa'] = '';
     try {
       $map = $this->db->getVar('SELECT google_maps_url FROM `' . $this->db->table('skc_ubicacion_inmuebles_mapa') . '` WHERE codigo_inmueble = ? AND cct_created = ? ORDER BY id DESC LIMIT 1', [(string) ($sign['id_inmueble'] ?? ''), (string) ($sign['cct_created'] ?? '')]);
@@ -395,7 +396,7 @@ final class CommercialSignService
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
     // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
     $url = \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']);
-    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a></p>');
+    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a> · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a></p>');
     foreach (array_unique(array_map(static fn(string $email): string => strtolower(trim($email)), $recipients)) as $email) {
       if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
       $now = gmdate('Y-m-d H:i:s');

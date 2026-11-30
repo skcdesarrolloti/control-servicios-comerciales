@@ -240,6 +240,33 @@ final class CommercialSignServiceTest extends TestCase
     self::assertStringContainsString("'commercial_task_sign_view' => 'taskSignView'", (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Api/CommercialActionRouter.php'));
   }
 
+  public function testPublicSignPageShowsTheSignWithoutLocationOnlyWithAValidLink(): void
+  {
+    $result = $this->save();
+    $id = (int) $result['id_aviso'];
+    $url = \SCM\Support\PublicSignAccess::url($id);
+    self::assertStringStartsWith(rtrim((string) SCM_BASE_URL, '/') . '/aviso.php?a=' . $id . '.', $url);
+    $reference = substr($url, strpos($url, '=') + 1);
+    self::assertSame($id, \SCM\Support\PublicSignAccess::verify($reference));
+    self::assertSame(0, \SCM\Support\PublicSignAccess::verify(substr($reference, 0, -1) . (str_ends_with($reference, 'a') ? 'b' : 'a')));
+    self::assertSame(0, \SCM\Support\PublicSignAccess::verify(\SCM\Support\PublicSignAccess::reference($id, time() - 1)));
+    self::assertSame(0, \SCM\Support\PublicTaskAccess::verify($reference), 'Un enlace de aviso no abre una tarea.');
+    $this->db->update('wp_jet_cct_retoques', ['fotos'=>'https://example.test/file.php?n=a.jpg&s=1,javascript:alert(1)'], ['_ID'=>$id]);
+    $data = \SCM\Http\Controller\PublicSignPageController::publicData((array) $this->db->getRow('SELECT * FROM wp_jet_cct_retoques WHERE _ID = ?', [$id]));
+    self::assertSame(['https://example.test/file.php?n=a.jpg&s=1'], $data['fotos']);
+    self::assertSame('2', $data['cantidad']);
+    foreach (['mapa', 'ruta', 'sucursal', 'mapa_latitud'] as $hidden) self::assertArrayNotHasKey($hidden, $data);
+    $html = \SCM\Views\PublicSignView::render($data, []);
+    self::assertStringContainsString('Aviso nuevo #' . $id, $html);
+    self::assertStringContainsString('Frente al parque', $html);
+    self::assertStringContainsString('file.php?n=a.jpg&amp;s=1', $html);
+    self::assertStringNotContainsString('maps', $html);
+    self::assertStringContainsString('no es válido', \SCM\Views\PublicSignView::render(null, [], 'Este enlace no es válido o venció.'));
+    // El correo del aviso y «Ver aviso» de la tarea llevan el enlace público.
+    self::assertStringContainsString('aviso.php?a=' . $id . '.', (string) $this->db->getVar("SELECT message_html FROM skc_notification_queue WHERE channel = 'email' LIMIT 1"));
+    self::assertStringStartsWith(rtrim((string) SCM_BASE_URL, '/') . '/aviso.php?a=' . $id . '.', $this->service->taskSign((array) $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = 100'))['publico']);
+  }
+
   public function testMissingGpsAndInvalidCoordinatesCannotCreateRecords(): void
   {
     foreach (['','abc','NaN','91','INF'] as $latitude) {
