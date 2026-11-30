@@ -66,9 +66,16 @@ final class CommercialPropertyBuildingTest extends TestCase
   public function testRegisterNeedsTheBasicDataAndTheTask(): void
   {
     $buildings = $this->entry->buildings();
-    foreach ([['copropiedad'=>''], ['nit'=>'12'], ['administrador'=>''], ['correo'=>'mal'], ['contacto'=>'123'], ['tipo_cuenta'=>'Otra']] as $change) {
+    foreach ([['copropiedad'=>''], ['nit'=>'12'], ['correo'=>'mal'], ['contacto'=>'123'], ['tipo_cuenta'=>'Otra']] as $change) {
       try { $buildings->register(100, $this->building($change)); self::fail('Se aceptó ' . json_encode($change)); } catch (\InvalidArgumentException $exception) {}
     }
+    // Desde el inmueble basta el nombre y el NIT.
+    $only = $buildings->register(100, ['copropiedad'=>'Edificio Solo Nombre', 'nit'=>'900111222']);
+    self::assertTrue($only['created']);
+    self::assertSame('Edificio Solo Nombre', $only['building']['nombre']);
+    $html = CommercialPropertyEntryView::render($this->entry, 100);
+    self::assertStringContainsString('data-building-field="nit"', $html);
+    self::assertStringNotContainsString('data-building-field="administrador"', $html);
     $this->expectException(CommercialSignAccessDenied::class);
     $buildings->search(200, 'torres');
   }

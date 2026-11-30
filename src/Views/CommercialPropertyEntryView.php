@@ -169,17 +169,10 @@ final class CommercialPropertyEntryView
           <button type="button" class="csg-secondary" data-building-new><span class="material-symbols-outlined" aria-hidden="true">domain_add</span>Registrar copropiedad nueva</button>
         </div>
         <div class="cpe-owner-new" data-building-form hidden>
-          <div class="cpe-owner-new-head"><span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">domain_add</span></span><div><strong>Nueva copropiedad</strong><span>Con los datos básicos, como en la hoja de cierre. Queda registrada y seleccionada para este inmueble.</span></div></div>
+          <div class="cpe-owner-new-head"><span class="cpe-icon" aria-hidden="true"><span class="material-symbols-outlined">domain_add</span></span><div><strong>Nueva copropiedad</strong><span>Solo el nombre y el NIT. Queda registrada y seleccionada para este inmueble; el administrador y los demás datos se completan después en Copropiedades.</span></div></div>
           <div class="csg-grid">
             <?php echo $input('copropiedad', 'Nombre de la copropiedad'); ?>
             <?php echo $input('nit', 'NIT', 'text', true, ' inputmode="numeric"'); ?>
-            <?php echo $input('administrador', 'Administrador'); ?>
-            <?php echo $input('contacto', 'Celular', 'tel', true, ' inputmode="numeric"'); ?>
-            <?php echo $input('correo', 'Correo', 'email'); ?>
-            <?php echo $input('direccion', 'Dirección', 'text', false); ?>
-            <div><label for="cpe-building-tipo_cuenta">Tipo de cuenta</label><select id="cpe-building-tipo_cuenta" data-building-field="tipo_cuenta"><option value="">Sin cuenta por ahora</option><option value="Ahorros">Ahorros</option><option value="Corriente">Corriente</option></select></div>
-            <?php echo $input('numero_cuenta', 'Número de cuenta', 'text', false, ' inputmode="numeric"'); ?>
-            <?php echo $input('banco', 'Banco', 'text', false); ?>
           </div>
           <p class="csg-error" role="alert" data-building-error hidden></p>
           <div class="cpe-owner-actions"><button type="button" class="csg-secondary" data-building-cancel>Cancelar</button><button type="button" class="csg-primary" data-building-save><span class="material-symbols-outlined" aria-hidden="true">check</span>Guardar copropiedad</button></div>

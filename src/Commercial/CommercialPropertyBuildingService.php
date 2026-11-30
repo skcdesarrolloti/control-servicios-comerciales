@@ -57,13 +57,14 @@ final class CommercialPropertyBuildingService
       'tipo_cuenta'=>$v('tipo_cuenta'), 'numero_cuenta'=>(string) preg_replace('/\D/', '', $v('numero_cuenta')), 'banco'=>$v('banco'),
       'direccion'=>$v('direccion'), 'barrio'=>$v('barrio'),
     ];
-    $labels = ['copropiedad'=>'el nombre de la copropiedad', 'nit'=>'el NIT', 'administrador'=>'el nombre del administrador', 'correo'=>'el correo', 'contacto'=>'el celular'];
+    // Desde el inmueble solo se piden el nombre y el NIT; lo demás es opcional y se completa en Copropiedades.
+    $labels = ['copropiedad'=>'el nombre de la copropiedad', 'nit'=>'el NIT'];
     foreach ($labels as $key => $label) if ($data[$key] === '') throw new \InvalidArgumentException('Escribe ' . $label . ' de la copropiedad.');
     foreach ($data as $key => $value) if (mb_strlen($value) > 255) throw new \InvalidArgumentException('Revisa los datos de la copropiedad: hay un campo demasiado largo.');
     if (mb_strlen($data['copropiedad']) < 3) throw new \InvalidArgumentException('Escribe el nombre de la copropiedad.');
     if (strlen((string) preg_replace('/\D/', '', $data['nit'])) < 6) throw new \InvalidArgumentException('Revisa el NIT de la copropiedad.');
-    if (!filter_var($data['correo'], FILTER_VALIDATE_EMAIL)) throw new \InvalidArgumentException('Escribe un correo válido de la copropiedad.');
-    if (strlen($data['contacto']) < 7 || strlen($data['contacto']) > 15) throw new \InvalidArgumentException('Escribe un celular válido de la copropiedad.');
+    if ($data['correo'] !== '' && !filter_var($data['correo'], FILTER_VALIDATE_EMAIL)) throw new \InvalidArgumentException('Escribe un correo válido de la copropiedad.');
+    if ($data['contacto'] !== '' && (strlen($data['contacto']) < 7 || strlen($data['contacto']) > 15)) throw new \InvalidArgumentException('Escribe un celular válido de la copropiedad.');
     if ($data['tipo_cuenta'] !== '' && !in_array($data['tipo_cuenta'], ['Ahorros', 'Corriente'], true)) throw new \InvalidArgumentException('Elige el tipo de cuenta de la copropiedad.');
 
     $existing = $this->duplicate($data['nit'], $data['copropiedad']);

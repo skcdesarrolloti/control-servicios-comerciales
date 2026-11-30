@@ -522,7 +522,7 @@
     box.hidden = true;
     var missing = Array.from(picker.querySelectorAll("[data-building-required]")).find(function (node) { return !node.value.trim(); });
     if (missing) { box.textContent = "Completa " + missing.closest("div").querySelector("label").textContent.replace(" *", "") + "."; box.hidden = false; missing.focus(); return; }
-    var email = picker.querySelector('[data-building-field="correo"]'); if (!email.checkValidity()) { box.textContent = "Escribe un correo válido."; box.hidden = false; email.focus(); return; }
+    var email = picker.querySelector('[data-building-field="correo"]'); if (email && !email.checkValidity()) { box.textContent = "Escribe un correo válido."; box.hidden = false; email.focus(); return; }
     picker.querySelectorAll("[data-building-field]").forEach(function (node) { values[node.dataset.buildingField] = node.value.trim(); });
     button.disabled = true;
     try {
