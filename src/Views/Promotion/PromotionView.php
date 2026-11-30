@@ -19,6 +19,8 @@ final class PromotionView
 {
   public const ASSET_CSS = '/assets/css/commercial-promotion.css';
   public const ASSET_JS = '/assets/js/commercial-promotion.js';
+  /** Subpestaña => sección de CommercialSettingsService::PROMOTION_SECTIONS. */
+  private const SETTINGS_SUBVIEWS = ['videos_inmuebles' => 'video', 'banner_revista' => 'banner_revista'];
 
   /**
    * Contexto y vista en un paso, para la carga inicial y la navegación por AJAX.
@@ -43,6 +45,12 @@ final class PromotionView
       $body = BrandAssetsView::render(BrandAssetsView::context($input, $policy, $db), $baseUrl);
     } elseif ($sub === 'fichas_funcionarios' && $policy->canSubview('promocion', 'fichas_funcionarios')) {
       $body = StaffCardsView::render(StaffCardsView::context($policy, $db), $baseUrl);
+    } elseif (isset(self::SETTINGS_SUBVIEWS[$sub]) && $policy->canSubview('promocion', $sub)) {
+      // Videos de inmuebles y Banner y revista: los valores de Configuración que Promoción cambia cada mes.
+      $service = new \SCM\Commercial\CommercialSettingsService($db, $settings, $policy, []);
+      $section = self::SETTINGS_SUBVIEWS[$sub];
+      $data = $service->promotionSection($section);
+      $body = $section === 'video' ? PromotionSettingsView::video($data, $service->canEditPromotion($section)) : PromotionSettingsView::banner(['banner' => (string) $data['banner'], 'link_revista' => (string) $data['link_revista']], $service->canEditPromotion($section));
     } else {
       $sub = '';
       $body = '<p class="cpr-empty">Esta sección de Promoción no está disponible.</p>';

@@ -361,11 +361,12 @@ y los archivos de esa prueba se guardan en el directorio temporal, separados del
 - **Contenido**: solo fotos, solo el video del recorrido, o los dos en el orden que se elija. Las fotos (hasta
   20) van sin logo, con acercamiento suave y transiciones (variadas, alegres, suaves, clásica o sorpresa). El
   video del recorrido se lee en el navegador (MP4, MOV o WebM, hasta 3 minutos), completo y sin su sonido.
-- **Cierre**: la imagen de Configuración (general o por tipo de inmueble) o una tarjeta con el
+- **Cierre**: la imagen de Promoción › Videos de inmuebles (general o por tipo de inmueble) o una tarjeta con el
   celular comercial (el funcionario activo con `id_cargo` = 1; si hay varios, el de su sucursal).
 
-**Configuración › Promoción › Videos de inmuebles** cambia el diseño cada mes: marco PNG transparente de la
+**Promoción › Videos de inmuebles** (menú Promoción, permiso `videos_editar`) cambia el diseño cada mes: marco PNG transparente de la
 portada, colores del tipo y de la franja, aclarado de la foto, altura del texto e imágenes de cierre.
+**Promoción › Banner y revista** (permiso `banner_editar`) cambia el banner de los correos y el link de la revista.
 
 La música está en `public/assets/audio/musica/<estilo>/` (Alegre, Playas, Romántico, Tropical y SuCasa, de
 Pixabay): para agregar una canción se sube el MP3 a la carpeta de su estilo. En el estudio se escucha antes de

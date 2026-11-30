@@ -739,4 +739,61 @@
       submit.disabled = false;
     }
   });
+  // Promoción › Videos de inmuebles y Banner y revista (PromotionSettingsView): la imagen se sube al elegirla y todo
+  // queda en uso al pulsar Guardar (commercial_settings_save, que valida el permiso videos_editar o banner_editar).
+  function promoSlotShow(slot, url, text) {
+    var preview = slot.querySelector("[data-promo-preview]"), empty = slot.querySelector("[data-promo-empty]"), remove = slot.querySelector("[data-promo-remove]");
+    slot.querySelector("[data-promo-url]").value = url;
+    if (preview) { preview.src = url; preview.classList.toggle("hidden", !url); }
+    if (empty) empty.classList.toggle("hidden", !!url);
+    if (remove) remove.classList.toggle("hidden", !url);
+    var hint = slot.querySelector("[data-promo-hint]"); if (hint) hint.textContent = text;
+  }
+  document.addEventListener("change", function (event) {
+    var input = event.target.closest && event.target.closest("[data-promo-file]");
+    if (!input || !input.files.length) return;
+    var slot = input.closest("[data-promo-slot]"), hint = slot.querySelector("[data-promo-hint]"), fields = {};
+    fields[slot.getAttribute("data-promo-field")] = input.files[0];
+    if (hint) hint.textContent = "Subiendo imagen…";
+    input.disabled = true;
+    request(slot.getAttribute("data-promo-endpoint"), fields).then(function (data) {
+      promoSlotShow(slot, data.url, "Imagen subida. Pulsa Guardar para usarla.");
+    }).catch(function (problem) { if (hint) hint.textContent = problem.message; }).finally(function () { input.disabled = false; input.value = ""; });
+  });
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest("[data-promo-remove]");
+    if (button) promoSlotShow(button.closest("[data-promo-slot]"), "", "Se quitará al pulsar Guardar.");
+  });
+  document.addEventListener("input", function (event) {
+    var range = event.target.closest && event.target.closest("[data-promo-range]");
+    if (!range) return;
+    var label = range.closest("form").querySelector('[data-range-value="' + range.name + '"]');
+    if (label) label.textContent = range.value + " %";
+  });
+  document.addEventListener("submit", async function (event) {
+    var form = event.target.closest && event.target.closest("form[data-promo-settings]");
+    if (!form) return;
+    event.preventDefault();
+    var section = form.getAttribute("data-promo-settings"), error = form.querySelector("[data-promo-error]"), submit = form.querySelector('[type="submit"]'), payload;
+    if (section === "video") {
+      payload = { general: "", tipos: {}, portada: {} };
+      form.querySelectorAll("[data-promo-slot]").forEach(function (slot) {
+        var key = slot.getAttribute("data-promo-slot"), url = slot.querySelector("[data-promo-url]").value;
+        if (key === "general") payload.general = url; else if (key === "marco") payload.portada.marco = url; else if (url) payload.tipos[key] = url;
+      });
+      ["color_tipo", "color_franja", "color_texto_franja"].forEach(function (name) { payload.portada[name] = form.querySelector('[name="' + name + '"]').value; });
+      ["aclarado", "altura"].forEach(function (name) { payload.portada[name] = Number(form.querySelector('[name="' + name + '"]').value); });
+    } else {
+      payload = { banner_url: form.querySelector('[name="banner_url"]').value.trim(), link_revista: form.querySelector('[name="link_revista"]').value.trim() };
+    }
+    if (error) error.hidden = true;
+    submit.disabled = true;
+    try {
+      var result = await request("commercial_settings_save", { section: section, payload: JSON.stringify(payload) });
+      notify("success", result.message || "Cambios guardados.");
+      announce(form.closest("[data-commercial-promotion]"), result.message || "Cambios guardados.");
+    } catch (problem) {
+      if (error) { error.textContent = problem.message; error.hidden = false; } else notify("error", problem.message);
+    } finally { submit.disabled = false; }
+  });
 })();

@@ -60,6 +60,12 @@ final class CommercialSettingsService
 
   public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
+  /**
+   * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
+   * Configuración) con su permiso de acción; los administradores también. sección => [subpestaña, acción].
+   */
+  public const PROMOTION_SECTIONS = ['video' => ['videos_inmuebles', 'videos_editar'], 'banner_revista' => ['banner_revista', 'banner_editar']];
+
   /** Operaciones de la sección "medios" (todas guardan, salvo preview, que solo cuenta). */
   public const MEDIOS_OPS = ['add', 'rename', 'toggle', 'merge', 'aliases', 'alias_raw', 'rewrite_raw', 'preview'];
 
@@ -89,6 +95,9 @@ final class CommercialSettingsService
    */
   public function load(string $section = ''): array
   {
+    if (isset(self::PROMOTION_SECTIONS[$section]) && !$this->policy->canManage()) {
+      return [$section => $this->promotionSection($section)];
+    }
     $this->authorize();
     $calendar = new CommercialCalendarService($this->db, $this->settings, $this->policy, $this->config);
     $sla = new CommercialSlaService($this->db);
@@ -134,7 +143,7 @@ final class CommercialSettingsService
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
       'destacados' => ['portals' => $highlights],
       // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
-      'video' => $section === 'video' ? $this->videoService()->closings() + ['portada' => $this->videoService()->cover(), 'types' => $this->videoService()->types()] : [],
+      'video' => $section === 'video' ? $this->promotionSection('video') : [],
       'aseo' => $this->cleaningSettings(),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),
@@ -143,7 +152,7 @@ final class CommercialSettingsService
       // Catálogos del Plan estratégico con su uso: solo al abrir esa sección.
       'plan' => $section === 'plan' ? (new StrategicPlanRepository($this->db))->catalogSettings() : [],
       'material_pop' => $section === 'material_pop' ? $this->popSettings() : [],
-      'banner_revista' => $section === 'banner_revista' ? ['banner' => (string) $this->systemValue('banner'), 'link_revista' => (string) $this->systemValue('link_revista')] : [],
+      'banner_revista' => $section === 'banner_revista' ? $this->promotionSection('banner_revista') : [],
     ];
   }
 
@@ -288,6 +297,10 @@ final class CommercialSettingsService
    */
   public function save(string $section, array $data): string
   {
+    if (isset(self::PROMOTION_SECTIONS[$section])) {
+      $this->authorizePromotion($section, true);
+      return $section === 'video' ? $this->videoService()->saveClosings($data, Auth::userId()) : $this->saveBannerSection($data);
+    }
     $this->authorize();
     switch ($section) {
       case 'calendario':
@@ -317,8 +330,6 @@ final class CommercialSettingsService
         return $this->savePropertyUpdates($data);
       case 'destacados':
         return $this->saveHighlights($data);
-      case 'video':
-        return $this->videoService()->saveClosings($data, Auth::userId());
       case 'aseo':
         // Mismas filas que la calculadora de aseo del panel inmobiliario y el plugin de WordPress.
         (new CleaningSettings($this->db))->save($data, trim(Auth::employeeId()));
@@ -338,18 +349,6 @@ final class CommercialSettingsService
         }
         PopConfig::save($this->settings, $data, Auth::userId());
         return 'Configuración de Material POP guardada.';
-      case 'banner_revista':
-        foreach (['banner_url' => 'La imagen del banner', 'link_revista' => 'El link de la revista'] as $key => $label) {
-          $url = trim((string) ($data[$key] ?? ''));
-          if ($url !== '' && (filter_var($url, FILTER_VALIDATE_URL) === false || !str_starts_with(strtolower($url), 'https://'))) {
-            throw new \InvalidArgumentException($label . ' debe ser una dirección https válida.');
-          }
-        }
-        if (trim((string) ($data['banner_url'] ?? '')) !== '') {
-          $this->saveBanner(trim((string) $data['banner_url']));
-        }
-        $this->saveSystemValue('link_revista', trim((string) ($data['link_revista'] ?? '')));
-        return 'Banner y link de la revista guardados.';
       case 'analitica':
         if (($data['op'] ?? '') === 'merge_campaign') {
           return $this->mergeCampaign((string) ($data['from'] ?? ''), (string) ($data['to'] ?? ''));
@@ -706,7 +705,7 @@ final class CommercialSettingsService
   /** Imagen del video (marco de la portada o cierre, Configuración › Promoción › Videos de inmuebles): se guarda al subirla y queda al pulsar Guardar. */
   public function storeVideoClosing(): string
   {
-    $this->authorize();
+    $this->authorizePromotion('video', true);
     return CommercialPropertyVideoService::storeUpload(\SCM\Support\StoredFileService::fromRuntime());
   }
 
@@ -718,7 +717,7 @@ final class CommercialSettingsService
   /** Guarda la imagen subida como banner: la reduce el almacenamiento del panel y queda con enlace firmado. */
   public function saveBannerUpload(PopFiles $files): string
   {
-    $this->authorize();
+    $this->authorizePromotion('banner_revista', true);
     $urls = $files->store('banner_image', 1);
     if ($urls === []) {
       throw new \InvalidArgumentException('Elige la imagen del banner.');
@@ -747,6 +746,53 @@ final class CommercialSettingsService
       throw new \InvalidArgumentException('Los resúmenes se están actualizando. Intenta de nuevo en unos minutos.');
     }
     return number_format($result['updated'], 0, ',', '.') . ' visitas pasaron de "' . $result['from'] . '" a "' . $result['to'] . '".';
+  }
+
+  /**
+   * Datos de Promoción › Videos de inmuebles o Banner y revista, para su subpestaña y para Configuración.
+   * @return array<string,mixed>
+   */
+  public function promotionSection(string $section): array
+  {
+    $this->authorizePromotion($section, false);
+    if ($section === 'video') {
+      $video = $this->videoService();
+      return $video->closings() + ['portada' => $video->cover(), 'types' => $video->types()];
+    }
+    return ['banner' => (string) $this->systemValue('banner'), 'link_revista' => (string) $this->systemValue('link_revista')];
+  }
+
+  /** Puede guardar la sección de Promoción: administradores, o quien entra a su subpestaña y tiene su acción. */
+  public function canEditPromotion(string $section): bool
+  {
+    [$sub, $action] = self::PROMOTION_SECTIONS[$section] ?? ['', ''];
+    if ($sub === '') return false;
+    return $this->policy->canManage() || ($this->policy->canView('promocion') && $this->policy->canSubview('promocion', $sub) && $this->policy->canAct($action));
+  }
+
+  private function authorizePromotion(string $section, bool $write): void
+  {
+    [$sub] = self::PROMOTION_SECTIONS[$section] ?? [''];
+    $allowed = $write ? $this->canEditPromotion($section) : ($sub !== '' && ($this->policy->canManage() || ($this->policy->canView('promocion') && $this->policy->canSubview('promocion', $sub))));
+    if (!$allowed) {
+      throw new \RuntimeException($write ? 'No tienes permiso para cambiar este diseño de Promoción.' : 'No tienes permiso para entrar a esta sección de Promoción.');
+    }
+  }
+
+  /** @param array<string,mixed> $data */
+  private function saveBannerSection(array $data): string
+  {
+    foreach (['banner_url' => 'La imagen del banner', 'link_revista' => 'El link de la revista'] as $key => $label) {
+      $url = trim((string) ($data[$key] ?? ''));
+      if ($url !== '' && (filter_var($url, FILTER_VALIDATE_URL) === false || !str_starts_with(strtolower($url), 'https://'))) {
+        throw new \InvalidArgumentException($label . ' debe ser una dirección https válida.');
+      }
+    }
+    if (trim((string) ($data['banner_url'] ?? '')) !== '') {
+      $this->saveBanner(trim((string) $data['banner_url']));
+    }
+    $this->saveSystemValue('link_revista', trim((string) ($data['link_revista'] ?? '')));
+    return 'Banner y link de la revista guardados.';
   }
 
   private function authorize(): void

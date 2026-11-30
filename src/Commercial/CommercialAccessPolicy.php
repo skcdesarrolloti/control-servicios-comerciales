@@ -93,6 +93,8 @@ final class CommercialAccessPolicy
     'piezas_gestionar' => 'Banco de piezas: subir y editar piezas y vincular publicaciones',
     'piezas_archivar' => 'Banco de piezas: archivar y restaurar piezas',
     'fichas_gestionar' => 'Fichas de funcionarios: subir, reemplazar y quitar la imagen que llega a los clientes',
+    'videos_editar' => 'Videos de inmuebles: cambiar el diseño de la portada y las imágenes de cierre',
+    'banner_editar' => 'Banner y revista: cambiar el banner de los correos y el link de la revista',
     'campanas_enviar' => 'Envíos masivos: crear, enviar, pausar, reanudar, reintentar y cancelar',
     'campanas_eliminar' => 'Envíos masivos: eliminar envíos terminados o cancelados con su historial (además de enviar)',
     'plantillas_editar' => 'Plantillas de correo: crear, editar, duplicar y archivar',
@@ -102,7 +104,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -152,6 +154,8 @@ final class CommercialAccessPolicy
       'redes_sociales' => 'Redes sociales',
       'banco_piezas' => 'Banco de piezas',
       'fichas_funcionarios' => 'Fichas de funcionarios',
+      'videos_inmuebles' => 'Videos de inmuebles',
+      'banner_revista' => 'Banner y revista',
     ],
     // Notificaciones: el envío uno a uno, las campañas masivas (traídas de dashboard-marketing) y sus plantillas de correo.
     'notificaciones' => [
