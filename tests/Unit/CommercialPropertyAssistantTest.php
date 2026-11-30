@@ -97,6 +97,11 @@ final class CommercialPropertyAssistantTest extends TestCase
     self::assertSame(['Balcon'], $result['campos']['interiores']);
     self::assertSame(['Habitaciones: dijiste 4 y el formulario tiene 3', 'Precio de arriendo: dijiste 2800000 y el formulario tiene 2500000'], $result['diferencias']);
     self::assertStringContainsString('Lo que ya tiene el formulario', $this->prompts[1][1]['content']);
+
+    // En Características solo se llenan características, aunque la IA traiga precios o habitaciones; basta una palabra corta.
+    $result = $this->assistant($answer)->fill(100, 'sala y parques', ['alcance'=>'caracteristicas']);
+    self::assertSame(['interiores', 'alrededores'], array_keys($result['campos']));
+    self::assertStringNotContainsString('Campos numéricos', $this->prompts[2][1]['content']);
     $assistant = $this->assistant('{}');
 
     $this->expectException(\InvalidArgumentException::class);

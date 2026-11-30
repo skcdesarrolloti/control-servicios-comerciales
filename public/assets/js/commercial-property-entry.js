@@ -344,13 +344,14 @@
   }
   // Llenado inteligente: lo que ya tiene el formulario y lo que falta, para dictar solo eso.
   var SMART_FIELDS = ["tipo_oferta", "tipo_inmueble", "destinacion", "barrio", "estrato", "pertenece_regimen", "habitaciones", "banos", "area_construida", "area_privada", "area_terreno", "piso", "tiene_parqueadero", "parqueaderos", "tiene_deposito", "tiene_vigilancia", "amoblado", "ano_construccion", "precio_arriendo", "precio_venta", "precio_administracion", "interiores", "exteriores", "alrededores", "zonas_sociales"];
+  // Ejemplos de Características: solo lo que tiene el inmueble (sin precios ni áreas), según su tipo.
   var SMART_EXAMPLES = {
-    lote: "Ej.: Lote esquinero de 300 metros, plano, con servicios de agua y luz, cerca a la avenida principal. Venta 450.000.000.",
-    local: "Ej.: Local de 60 metros en primer piso, con baño, vitrina a la calle y cortina metálica, zona de alto flujo. Arriendo 3.500.000.",
-    bodega: "Ej.: Bodega de 400 metros, altura de 8 metros, con oficina, baño y portón para camiones. Arriendo 9.000.000.",
-    oficina: "Ej.: Oficina de 45 metros en piso 10, con baño privado, aire acondicionado y un parqueadero. Arriendo 2.200.000 más administración 380.000.",
-    casa: "Ej.: Casa de 2 pisos con 4 habitaciones y 3 baños, 180 metros, patio, terraza, cocina integral y garaje para 2 carros. Venta 650.000.000.",
-    apartamento: "Ej.: 3 habitaciones y 2 baños, 85 metros, piso 7 con balcón y vista al mar, cocina integral, aire acondicionado, parqueadero cubierto. Arriendo 2.800.000 más administración 450.000."
+    lote: "Ej.: Esquinero, plano, con agua y luz, árboles, cerca de la avenida principal y de colegios.",
+    local: "Ej.: Baño, vitrina a la calle, cortina metálica, aire acondicionado, cerca de bancos y centros comerciales.",
+    bodega: "Ej.: Oficina, baño, portón para camiones, zona de cargue, vigilancia, cerca de la vía principal.",
+    oficina: "Ej.: Baño privado, aire acondicionado, ascensor, recepción, cerca de bancos y restaurantes.",
+    casa: "Ej.: Patio, terraza, cocina integral, garaje, árboles, cerca de parques, colegios y supermercados.",
+    apartamento: "Ej.: Piscina, gimnasio, canchas, salón social, zona BBQ, cine, balcón, cocina integral, cerca de parques."
   };
   function smartText(node) {
     if (node.multiple) return node.selectedOptions.length ? node.selectedOptions.length + "" : "";
@@ -383,10 +384,11 @@
   }
   function smartStatus(box, text, state) { var status = box.querySelector("[data-entry-smart-status],[data-entry-write-status]"); status.textContent = text; status.dataset.state = state || ""; }
   async function smartFill(root, box) {
-    var text = box.querySelector("[data-entry-smart-text]").value.trim(), button = box.querySelector("[data-entry-smart-fill]");
-    if (text.length < 15) { smartStatus(box, "Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).", "error"); return; }
+    var text = box.querySelector("[data-entry-smart-text]").value.trim(), button = box.querySelector("[data-entry-smart-fill]"), scope = box.dataset.entrySmartScope || "";
+    if (text.length < (scope ? 4 : 15)) { smartStatus(box, scope ? "Dicta lo que tiene el inmueble (por ejemplo piscina, canchas, árboles, cine)." : "Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).", "error"); return; }
     var form = root.querySelector("form"), data = formValues(root);
     data.set("texto", text);
+    if (scope) data.set("alcance", scope);
     button.disabled = true; smartStatus(box, "Leyendo cómo es el inmueble…", "");
     try {
       var result = await postData("commercial_property_ai_fill", data), filled = [], added = 0;

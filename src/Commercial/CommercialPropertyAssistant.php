@@ -75,10 +75,12 @@ final class CommercialPropertyAssistant
   {
     $this->entry->task($taskId);
     $text = trim(mb_substr((string) preg_replace('/\s+/u', ' ', $text), 0, 4000));
-    if (mb_strlen($text) < 15) throw new \InvalidArgumentException('Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).');
+    // En Características (alcance=caracteristicas) solo se dicta lo que tiene el inmueble: piscina, canchas, árboles…
+    $onlyFeatures = is_scalar($input['alcance'] ?? null) && (string) $input['alcance'] === 'caracteristicas';
+    if (mb_strlen($text) < ($onlyFeatures ? 4 : 15)) throw new \InvalidArgumentException($onlyFeatures ? 'Dicta lo que tiene el inmueble (por ejemplo piscina, canchas, árboles, cine).' : 'Dicta o escribe lo que falta del inmueble (por ejemplo habitaciones, baños, área y sus características).');
     $options = $this->entry->options();
     $catalog = [];
-    foreach (array_merge(self::CHOICES, self::FEATURES) as $field) $catalog[$field] = array_map(static fn(array $choice): string => $choice['value'] === $choice['label'] ? $choice['value'] : $choice['value'] . ' = ' . $choice['label'], $options[$field] ?? []);
+    foreach ($onlyFeatures ? self::FEATURES : array_merge(self::CHOICES, self::FEATURES) as $field) $catalog[$field] = array_map(static fn(array $choice): string => $choice['value'] === $choice['label'] ? $choice['value'] : $choice['value'] . ' = ' . $choice['label'], $options[$field] ?? []);
     $known = [];
     $barrio = is_scalar($input['barrio'] ?? null) ? trim((string) $input['barrio']) : '';
     if ($barrio !== '') {
@@ -93,20 +95,21 @@ final class CommercialPropertyAssistant
         . "Números sin puntos ni símbolos (precios en pesos colombianos completos: \"2 millones\" = 2000000). Sí/No van como el catálogo (Si o No).\n"
         . "Alrededores: además de lo mencionado, puedes agregar los más comunes del barrio solo si el texto dice que el inmueble está en ese barrio. Zonas sociales y características internas o externas: SOLO las que el texto menciona.\n"
         . "El formulario ya tiene algunos datos: no los repitas salvo que el texto diga claramente otro valor.\n"
-        . "Responde SOLO un objeto JSON con los campos que puedas llenar, por ejemplo {\"habitaciones\": 3, \"interiores\": [\"Sala\"]}."],
+        . ($onlyFeatures ? "Solo se llenan características (interiores, exteriores, alrededores y zonas sociales): ubica cada cosa mencionada en la lista que corresponda. Ignora precios, áreas y demás datos.\n" : '')
+        . "Responde SOLO un objeto JSON con los campos que puedas llenar, por ejemplo " . ($onlyFeatures ? "{\"zonas_sociales\": [\"Piscina\"], \"alrededores\": [\"Parques\"]}" : "{\"habitaciones\": 3, \"interiores\": [\"Sala\"]}") . "."],
       ['role'=>'user', 'content'=>"Catálogos:\n" . implode("\n", array_map(static fn(string $field, array $values): string => $field . ': ' . implode(' | ', $values), array_keys($catalog), $catalog))
-        . "\nCampos numéricos: " . implode(', ', self::NUMBERS)
+        . ($onlyFeatures ? '' : "\nCampos numéricos: " . implode(', ', self::NUMBERS))
         . (($filled = $this->summary($input)) !== [] ? "\n\nLo que ya tiene el formulario:\n- " . implode("\n- ", $filled) : '')
         . ($known !== [] ? "\n\nLo que se sabe del barrio:\n- " . implode("\n- ", $known) : '')
         . "\n\nTexto del funcionario:\n" . $text],
     ];
     $answer = MiniMaxChat::decodeJson(($this->chat())($messages, 1200, 0.1)) ?? [];
     $fields = [];
-    foreach (self::CHOICES as $field) {
+    foreach ($onlyFeatures ? [] : self::CHOICES as $field) {
       $value = $this->choice($answer[$field] ?? null, $options[$field] ?? []);
       if ($value !== '') $fields[$field] = $value;
     }
-    foreach (self::NUMBERS as $field) {
+    foreach ($onlyFeatures ? [] : self::NUMBERS as $field) {
       $raw = $answer[$field] ?? null;
       if (is_string($raw)) $raw = str_replace(['.', ',', '$', ' '], ['', '.', '', ''], $raw);
       if (is_numeric($raw) && (float) $raw >= 0 && (float) $raw < 1e13) $fields[$field] = (string) (0 + $raw);
