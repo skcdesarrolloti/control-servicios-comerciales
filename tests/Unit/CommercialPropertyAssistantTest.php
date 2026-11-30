@@ -68,6 +68,23 @@ final class CommercialPropertyAssistantTest extends TestCase
     $assistant->write(100, $this->form());
   }
 
+  public function testGarbledTextIsRetriedAndNeverDelivered(): void
+  {
+    $bad = '{"titulo": "Apartamento en arriendo", "descripcion": "Pensados para-IP comfortable. Además, cuenta conEQ zonas sociales y sorroundings queVI framework"}';
+    $good = '{"titulo": "Apartamento en arriendo en Manga", "descripcion": "Amplio apartamento con balcón y zonas sociales."}';
+    foreach (['para-IP', 'cuenta conEQ zonas', 'queVI', 'framework', 'comfortable'] as $sample) self::assertTrue(CommercialPropertyAssistant::garbled($sample), $sample);
+    self::assertFalse(CommercialPropertyAssistant::garbled('Apartamento en SKC SuCasa Inmobiliaria con aire acondicionado, cerca del C.C. Caribe Plaza.'));
+
+    // El primer intento llega dañado y el segundo bien: se entrega el bueno.
+    $answers = [$bad, $good];
+    $assistant = new CommercialPropertyAssistant($this->db, $this->entry, function () use (&$answers): string { return (string) array_shift($answers); });
+    self::assertSame('Amplio apartamento con balcón y zonas sociales.', $assistant->write(100, $this->form())['descripcion']);
+    // Los dos dañados: no se entrega y no gasta versión.
+    $remaining = CommercialPropertyAssistant::remaining(100);
+    try { $this->assistant($bad)->write(100, $this->form()); self::fail('Se entregó un texto dañado.'); } catch (\RuntimeException $exception) {}
+    self::assertSame($remaining, CommercialPropertyAssistant::remaining(100));
+  }
+
   public function testWritingNeedsDataAndTheAi(): void
   {
     try { $this->assistant('{}')->write(100, ['tipo_inmueble'=>'106']); self::fail('Se escribió sin datos.'); } catch (\InvalidArgumentException $exception) {}

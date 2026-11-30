@@ -53,12 +53,31 @@ final class CommercialPropertyAssistant
         . ($examples !== [] ? "\n\nTítulos de inmuebles parecidos ya publicados (solo como referencia de estilo, no los copies):\n- " . implode("\n- ", $examples) : '')
         . ($used > 0 ? "\n\nEs la versión " . ($used + 1) . ": escribe una distinta a las anteriores." : '')],
     ];
-    $answer = MiniMaxChat::decodeJson($chat($messages, 1200, $used > 0 ? 0.8 : 0.5)) ?? [];
-    $title = trim(strip_tags((string) ($answer['titulo'] ?? '')));
-    $text = trim(strip_tags((string) ($answer['descripcion'] ?? '')));
-    if ($title === '' || $text === '') throw new \RuntimeException('La IA no devolvió el título y la descripción. Intenta de nuevo.');
+    // A veces el modelo devuelve texto dañado (palabras en inglés, pedazos pegados como "conEQ" o "para-IP"): se
+    // vuelve a pedir una vez más con menos temperatura y, si sigue dañado, no se entrega ni se cuenta la versión.
+    $title = $text = '';
+    foreach ([$used > 0 ? 0.7 : 0.5, 0.3] as $temperature) {
+      $answer = MiniMaxChat::decodeJson($chat($messages, 1200, $temperature)) ?? [];
+      $title = trim(strip_tags((string) ($answer['titulo'] ?? '')));
+      $text = trim(strip_tags((string) ($answer['descripcion'] ?? '')));
+      if ($title !== '' && $text !== '' && !self::garbled($title . "\n" . $text)) break;
+      $title = $text = '';
+    }
+    if ($title === '' || $text === '') throw new \RuntimeException('La IA devolvió un texto con errores. Intenta de nuevo; no se contó como versión.');
     $_SESSION['scm_property_ai_texts'][$taskId] = $used + 1;
     return ['titulo'=>mb_substr($title, 0, 120), 'descripcion'=>mb_substr($text, 0, 4000), 'restantes'=>self::MAX_TEXTS - $used - 1];
+  }
+
+  /**
+   * Texto dañado por el modelo: palabras en inglés frecuentes, minúsculas pegadas a siglas ("conEQ", "queVI"),
+   * guion seguido de sigla ("para-IP") o caracteres de otros alfabetos.
+   */
+  public static function garbled(string $text): bool
+  {
+    return preg_match('/\b(the|and|with|for|framework|surroundings?|sorroundings?|comfortable|located|features?|amenities|nearby|bedrooms?|bathrooms?)\b/iu', $text) === 1
+      || preg_match('/\p{Ll}{2,}\p{Lu}{2,}\b/u', $text) === 1
+      || preg_match('/\p{L}-\p{Lu}{2,}\b/u', $text) === 1
+      || preg_match('/[\p{Han}\p{Cyrillic}\p{Arabic}\p{Hangul}\p{Hiragana}\p{Katakana}]/u', $text) === 1;
   }
 
   /** Generaciones que le quedan a la tarea en esta sesión. */

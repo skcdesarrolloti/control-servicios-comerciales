@@ -56,7 +56,37 @@
     root.querySelector("[data-property-submit]").hidden = root._step !== last;
     root.querySelector("[data-entry-progress]").textContent = ["Datos del inmueble","Detalles y condiciones","Ubicación del inmueble","Características seleccionables","Título y descripción","Fotos, galería y video"][root._step] || "";
     if (previous !== root._step) root.closest(".commercial-entry-shell").scrollTop = 0;
+    // Al mostrarse la pestaña, sus textos largos toman su alto (oculta, el alto no se puede medir).
+    root.querySelectorAll('[data-entry-panel="' + root._step + '"] textarea').forEach(autosize);
   }
+  // Título y Fotos (pestañas 5 y 6) se abren cuando Datos, Detalles, Ubicación y Características están completas.
+  var LOCKED_FROM = 4;
+  function pendingPanel(root) {
+    for (var index = 0; index < LOCKED_FROM; index++) {
+      var panel = root.querySelector('[data-entry-panel="' + index + '"]'); if (!panel) continue;
+      var block = root.querySelector("[data-building-block]"), id = root.querySelector("[data-building-id]");
+      if (block && !block.hidden && panel.contains(block) && id && !id.value) return panel;
+      if (Array.from(panel.querySelectorAll("input,select,textarea")).some(function (node) { return node.willValidate && !node.validity.valid; })) return panel;
+    }
+    return null;
+  }
+  function tabLocks(root) {
+    var locked = !!pendingPanel(root);
+    root.querySelectorAll("[data-entry-tab]").forEach(function (button) {
+      var lock = locked && Number(button.dataset.entryTab) >= LOCKED_FROM;
+      button.classList.toggle("is-locked", lock);
+      button.setAttribute("aria-disabled", lock ? "true" : "false");
+      if (lock) button.title = "Completa primero Datos, Detalles, Ubicación y Características."; else button.removeAttribute("title");
+    });
+    return locked;
+  }
+  // Los textos largos (descripción, observaciones) crecen con lo escrito en vez de mostrar barra de desplazamiento.
+  function autosize(node) {
+    if (!node || node.tagName !== "TEXTAREA" || node.closest("[data-entry-smart]") || !node.offsetParent) return;
+    node.style.height = "auto";
+    node.style.height = (node.scrollHeight + 2) + "px";
+  }
+  document.addEventListener("input", function (event) { if (event.target.closest && event.target.closest("[data-commercial-property-entry]")) autosize(event.target); });
   function syncChoices(root) {
     var form = root.querySelector("form");
     root.querySelectorAll("[data-choice-group]").forEach(function (group) {
@@ -174,6 +204,7 @@
       node.required = visible && field.required;
     });
     scheduleDefaults(root);
+    tabLocks(root);
     root.querySelectorAll(".cpe-section").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
     syncChoices(root);
     var media = root.querySelector("[data-media-embedded]");
@@ -287,9 +318,19 @@
     var linked = root.querySelector("[data-property-linked-code]");
     if (linked && Number(linked.value) > 0) window.commercialPropertyMedia.loadDraft(root.querySelector("[data-media-embedded]"),Number(linked.value));
     root.addEventListener("click", function (event) {
-      var tab = event.target.closest("[data-entry-tab]"); if (tab) step(root,tab.dataset.entryTab);
+      var tab = event.target.closest("[data-entry-tab]");
+      if (tab) {
+        // Pestaña bloqueada: se lleva al primer campo que falta, con su aviso.
+        var pending = Number(tab.dataset.entryTab) >= LOCKED_FROM && pendingPanel(root);
+        if (pending) invalidField(root, pending); else step(root,tab.dataset.entryTab);
+      }
       if (event.target.closest("[data-entry-prev]")) step(root,root._step - 1);
-      if (event.target.closest("[data-entry-next]")) { if (!invalidField(root,root.querySelector('[data-entry-panel="' + root._step + '"]'))) step(root,root._step + 1); }
+      if (event.target.closest("[data-entry-next]")) {
+        if (!invalidField(root,root.querySelector('[data-entry-panel="' + root._step + '"]'))) {
+          var before = root._step + 1 >= LOCKED_FROM && pendingPanel(root);
+          if (before) invalidField(root, before); else step(root,root._step + 1);
+        }
+      }
       var button = event.target.closest("[data-choice-value]");
       if (button) { var group = button.closest("[data-choice-group]"), select = control(root.querySelector("form"),group.dataset.choiceGroup); if (select.disabled) return; if (select.multiple) Array.from(select.options).forEach(function (option) { if (option.value === button.dataset.choiceValue) option.selected = !option.selected; }); else select.value = button.dataset.choiceValue; select.dispatchEvent(new Event("change",{bubbles:true})); }
       var apply = event.target.closest("[data-apply-suggestions]");
@@ -315,6 +356,7 @@
       var root = event.target.closest && event.target.closest("[data-commercial-property-entry]");
       if (!root || !event.isTrusted) return;
       root.querySelectorAll("[data-field-error]").forEach(function (old) { old.remove(); });
+      tabLocks(root);
       // Un horario que se cambia a mano ya no es el habitual: la copropiedad no lo reemplaza.
       if (event.target.dataset && event.target.dataset.scheduleDefault) delete event.target.dataset.scheduleDefault;
     });
@@ -417,7 +459,7 @@
       var result = await postData("commercial_property_ai_write", formValues(root));
       var title = control(form, "titulo"), text = control(form, "descripcion");
       root._writeUndo = { titulo: title.value, descripcion: text.value };
-      title.value = result.titulo; text.value = result.descripcion;
+      title.value = result.titulo; text.value = result.descripcion; autosize(text);
       box.querySelector("[data-entry-write-undo]").hidden = !(root._writeUndo.titulo || root._writeUndo.descripcion);
       box.dataset.remaining = result.restantes;
       box.querySelector("[data-entry-write-label]").textContent = "Generar otra versión";

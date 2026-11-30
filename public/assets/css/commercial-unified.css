@@ -248,6 +248,11 @@
 .cpe-step { border-radius: 12px; background: var(--scm-line); color: var(--scm-ink); font-weight: 500; min-height: 44px; padding: 8px; }
 .cpe-step:hover { background: var(--scm-soft-hover); }
 .cpe-step[aria-current=step] { background: var(--scm-active); color: #fff; box-shadow: 0 1px 2px rgba(0, 25, 68, .12); }
+/* Título y Fotos bloqueadas hasta completar las secciones anteriores. */
+.cpe-step.is-locked { opacity: .5; cursor: not-allowed; }
+.cpe-step.is-locked:hover { background: var(--scm-line); }
+/* Los textos largos crecen con lo escrito (commercial-property-entry.js: autosize). */
+.cpe textarea:not([data-entry-smart-text]) { min-height: 96px; resize: vertical; }
 .cpe-step-number { background: #fff; color: var(--scm-muted); font-weight: 700; }
 .cpe-step[aria-current=step] .cpe-step-number { background: var(--scm-gold); color: var(--scm-ink); }
 .cpe-step .material-symbols-outlined { font-size: 18px; }
