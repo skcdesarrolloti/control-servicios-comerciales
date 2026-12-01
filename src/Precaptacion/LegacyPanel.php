@@ -131,10 +131,6 @@ final class LegacyPanel
                         <?php self::render_bulk_promocionado_por_button(self::count_promocionado_por_por_normalizar($table)); ?>
                         <?php self::render_bulk_competencia_button(self::count_competencia_por_normalizar($table)); ?>
                     <?php endif; ?>
-                    <?php if ((string) $atts['url_formulario'] !== '' && Module::policy()->canAct('precaptacion_crear')) : ?>
-                        <?php // El formulario es su propia página (Añadir precaptación): se abre en el panel, no encima del listado. ?>
-                        <a class="precap-register inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold" href="<?php echo esc_url((string) $atts['url_formulario']); ?>" target="_top"><span class="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>Añadir precaptación</a>
-                    <?php endif; ?>
                 </div>
             </header>
             <div class="precap-metrics" data-precap-metrics><?php self::render_metrics($table, $filters, $is_control); ?></div>

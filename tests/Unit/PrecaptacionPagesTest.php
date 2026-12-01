@@ -136,7 +136,7 @@ final class PrecaptacionPagesTest extends TestCase
     self::assertStringContainsString('>Precaptaciones</h1>', $team);
     self::assertStringContainsString('2 precaptaciones', $team, 'Píldora de conteo del encabezado.');
     self::assertStringContainsString('<span>Por llamar</span><span class="precap-pill-count">2</span>', $team, 'Estados como píldoras con su conteo.');
-    self::assertStringContainsString('index.php?tab=precaptacion&amp;subtab=registrar', $team, 'Añadir precaptación abre su página.');
+    self::assertStringNotContainsString('precap-register', $team, 'Los listados no llevan el botón Añadir: se registra desde el menú.');
     self::assertStringNotContainsString('data-precap-open="precap-create"', $team);
 
     $_SESSION['scm_employee_id'] = '';
@@ -171,7 +171,7 @@ final class PrecaptacionPagesTest extends TestCase
     self::assertStringContainsString('tab=precaptacion&subtab=listado', $decoded);
     self::assertStringContainsString('tab=precaptacion&subtab=mias', $decoded);
     self::assertStringNotContainsString('tab=precaptacion&abrir=registrar', $decoded);
-    self::assertStringContainsString('Una oportunidad encontrada en campo', $html, 'Cada entrada con ícono y descripción.');
+    self::assertStringNotContainsString('Una oportunidad encontrada en campo', $html, 'Sin descripción en el menú: ocupaba mucho espacio.');
 
     $_SESSION['scm_user_cargo'] = '9';
     $consultant = $this->boot();

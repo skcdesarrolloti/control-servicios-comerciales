@@ -953,7 +953,7 @@ final class CommercialDashboardView
               <?php if (in_array('precaptacion', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('precaptacion', 'registrar') && $policy->canAct('precaptacion_crear')))): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" data-commercial-precaptacion-link="registrar" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => 'registrar'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">add_location_alt</span>
-                <span><span class="block">Añadir precaptación</span><span class="block text-[11px] text-secondary">Una oportunidad encontrada en campo</span></span>
+                <span>Añadir precaptación</span>
               </a>
               <?php endif; ?>
               <?php if (in_array('club_pph', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canAct('pph_registrar'))): ?>
@@ -973,7 +973,7 @@ final class CommercialDashboardView
               <?php if (in_array('precaptacion', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('precaptacion', 'listado') && $policy->canSeeAll('precaptacion')))): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" data-commercial-precaptacion-link="listado" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => 'listado'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">list_alt</span>
-                <span><span class="block">Precaptaciones</span><span class="block text-[11px] text-secondary">Las del equipo: llamar, depurar y crear tareas</span></span>
+                <span>Precaptaciones</span>
               </a>
               <?php endif; ?>
               <?php if (in_array('cotizaciones', $views, true)): ?>
