@@ -939,6 +939,11 @@
     var button = form.querySelector("[data-property-submit]");
     if (!button.dataset.label) button.dataset.label = button.textContent.trim();
     form._saving = true; controls.forEach(function (node) { node.disabled = true; }); button.textContent = "Guardando…";
+    // Loader de la marca durante todo el guardado (datos → fotos y video → publicación), para saber cuándo terminó.
+    var heading = {publicar:"Publicando el inmueble", actualizar:"Actualizando el inmueble", editar:"Guardando los cambios"}[operation] || "Guardando el inmueble";
+    var loading = function (detail, icon) { if (window.SCMLoader) window.SCMLoader.show({ title: heading, detail: detail, icon: icon || "image" }); };
+    var loaderFailed = false;
+    loading(form._propertySaved ? "Los datos ya están guardados. Seguimos con lo que faltó." : "Guardando los datos del inmueble. No cierres esta ventana.");
     try {
       var payload;
       if (!form._propertySaved) {
@@ -950,12 +955,14 @@
         forgetDraft(root);
       }
       root.querySelector("[data-property-save-status]").textContent = "Datos guardados. Guardando fotos y video…";
+      if (!form._mediaSaved) loading("Datos guardados. Subiendo la portada, la galería y el video…");
       if (!form._mediaSaved) { await window.commercialPropertyMedia.save(media,form._propertySaved.id_inmueble); form._mediaSaved = true; }
       payload = {data:form._propertySaved};
       root._operationSaved = true;
       var done = "Inmueble #" + payload.data.id_inmueble + " guardado con su portada, galería y video. La tarea quedó por publicar.";
       if (operation === "publicar") {
         root.querySelector("[data-property-save-status]").textContent = "Fotos guardadas. Publicando el inmueble…";
+        loading("Datos y fotos guardados. Publicando el inmueble en la página web…");
         done = (await post("commercial_property_publish", { ticket_pk: 0 })).message;
       } else if (operation) done = form._propertySaved.message + " Fotos y video guardados.";
       form.hidden = true;
@@ -968,7 +975,14 @@
       result.append(back);
       result.hidden = false; result.scrollIntoView({ block: "nearest" }); root._dirty = false;
       root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
-    } catch (exception) { if (form._propertySaved) root._operationSaved = true; error(root, (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. " + (form._mediaSaved ? "Revisa lo que falta y vuelve a intentar." : "Reintenta la multimedia sin crear otro registro.") + " " : "") + (exception.message || "No se pudo guardar el inmueble.")); }
-    finally { controls.forEach(function (node, index) { node.disabled = form._propertySaved && !media.contains(node) && node.matches("input,select,textarea") ? true : disabled[index]; }); button.textContent = form._propertySaved ? (form._mediaSaved && operation === "publicar" ? "Reintentar publicación" : "Reintentar multimedia") : (button.dataset.label || "Guardar inmueble"); form._saving = false; }
+    } catch (exception) {
+      if (form._propertySaved) root._operationSaved = true;
+      var failure = (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. " + (form._mediaSaved ? "Revisa lo que falta y vuelve a intentar." : "Reintenta la multimedia sin crear otro registro.") + " " : "") + (exception.message || "No se pudo guardar el inmueble.");
+      error(root, failure);
+      // Que quede claro que no terminó (ni se publicó): el loader pasa a error con el mismo mensaje.
+      if (window.SCMLoader) { window.SCMLoader.fail((operation === "publicar" ? "El inmueble no se publicó. " : "") + failure); loaderFailed = true; }
+    }
+    finally {
+      if (!loaderFailed && window.SCMLoader) window.SCMLoader.hide(); controls.forEach(function (node, index) { node.disabled = form._propertySaved && !media.contains(node) && node.matches("input,select,textarea") ? true : disabled[index]; }); button.textContent = form._propertySaved ? (form._mediaSaved && operation === "publicar" ? "Reintentar publicación" : "Reintentar multimedia") : (button.dataset.label || "Guardar inmueble"); form._saving = false; }
   });
 })();
