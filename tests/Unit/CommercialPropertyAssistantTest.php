@@ -72,7 +72,7 @@ final class CommercialPropertyAssistantTest extends TestCase
   {
     $bad = '{"titulo": "Apartamento en arriendo", "descripcion": "Pensados para-IP comfortable. Además, cuenta conEQ zonas sociales y sorroundings queVI framework"}';
     $good = '{"titulo": "Apartamento en arriendo en Manga", "descripcion": "Amplio apartamento con balcón y zonas sociales."}';
-    foreach (['para-IP', 'cuenta conEQ zonas', 'queVI', 'framework', 'comfortable'] as $sample) self::assertTrue(CommercialPropertyAssistant::garbled($sample), $sample);
+    foreach (['para-IP', 'cuenta conEQ zonas', 'queVI', 'framework', 'comfortable', 'cerca de colleges', 'churches', 'supermarkets'] as $sample) self::assertTrue(CommercialPropertyAssistant::garbled($sample), $sample);
     self::assertFalse(CommercialPropertyAssistant::garbled('Apartamento en SKC SuCasa Inmobiliaria con aire acondicionado, cerca del C.C. Caribe Plaza.'));
 
     // El primer intento llega dañado y el segundo bien: se entrega el bueno.
