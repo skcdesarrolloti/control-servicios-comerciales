@@ -78,6 +78,11 @@ final class CommercialPropertyMediaService
     if ($url === '') {
       $options = $this->db->table('options');
       $url = rtrim((string) $this->db->getVar('SELECT option_value FROM `' . $options . '` WHERE option_name=?', ['upload_url_path']), '/');
+      // El panel vive dentro del mismo WordPress cuya carpeta de medios usa: su dominio es el de las fotos. El siteurl de
+      // la base puede seguir con un dominio anterior (skcinmobiliaria.com) que ya no sirve los archivos.
+      $base = defined('SCM_BASE_URL') ? (string) SCM_BASE_URL : (string) ($this->config['base_url'] ?? '');
+      $scheme = parse_url($base, PHP_URL_SCHEME); $host = parse_url($base, PHP_URL_HOST); $port = parse_url($base, PHP_URL_PORT);
+      if ($url === '' && in_array($scheme, ['http','https'], true) && is_string($host) && $host !== '') $url = $scheme . '://' . $host . ($port ? ':' . $port : '') . '/wp-content/uploads';
       if ($url === '') $url = rtrim((string) $this->db->getVar('SELECT option_value FROM `' . $options . '` WHERE option_name=?', ['siteurl']), '/') . '/wp-content/uploads';
     }
     if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(parse_url($url, PHP_URL_SCHEME), ['http','https'], true)) throw new \RuntimeException('Configura una URL válida en WORDPRESS_UPLOAD_URL.');

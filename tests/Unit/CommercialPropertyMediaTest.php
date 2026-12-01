@@ -48,6 +48,17 @@ final class CommercialPropertyMediaTest extends TestCase
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_postmeta WHERE post_id=500 AND meta_key='_thumbnail_id'"));
   }
 
+  public function testUploadUrlUsesPanelDomainInsteadOfStaleSiteUrl(): void
+  {
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
+    $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_options (option_name TEXT, option_value TEXT)');
+    $this->db->insert('wp_options', ['option_name'=>'siteurl','option_value'=>'https://dominio-anterior.test']);
+    $service = new CommercialPropertyMediaService($this->db, new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['11']), ['wordpress_upload_path'=>sys_get_temp_dir()]);
+    $location = (new \ReflectionMethod($service, 'uploadLocation'))->invoke($service);
+    $parts = parse_url((string) SCM_BASE_URL);
+    self::assertSame($parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . '/wp-content/uploads', $location[1]);
+  }
+
   public function testRejectsAttachmentsFromAnotherPropertyWithoutPartialChanges(): void
   {
     try { $this->service->save(100,500,['portada_id'=>901,'galeria_ids'=>[902,904]]); self::fail('Se aceptó una foto ajena.'); }
