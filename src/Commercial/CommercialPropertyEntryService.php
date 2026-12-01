@@ -506,6 +506,27 @@ final class CommercialPropertyEntryService
     return mb_substr($medio, 0, 120);
   }
 
+  /** Datos de ingreso que no se cambian al actualizar un inmueble publicado (solo al añadir, editar o publicar). */
+  public const ENTRY_FIXED_ON_UPDATE = ['tipo_captacion', 'codigo_anterior'];
+
+  /**
+   * Los datos de ingreso guardados del inmueble que quedan fijos al actualizar. Uno vacío (inmuebles antiguos) no se
+   * fija: se puede completar.
+   *
+   * @param array<string,mixed> $savedValues savedValues()
+   * @return array<string,string>
+   */
+  public static function entryFixed(array $savedValues): array
+  {
+    $fixed = [];
+    foreach (self::ENTRY_FIXED_ON_UPDATE as $name) {
+      $value = $savedValues[$name] ?? '';
+      $value = is_array($value) ? (string) ($value[0] ?? '') : trim((string) $value);
+      if ($value !== '') $fixed[$name] = $value;
+    }
+    return $fixed;
+  }
+
   /**
    * @param string $operation ingresar (desde la tarea) o editar, actualizar y publicar sobre el inmueble $code: estas
    *   completan el mismo inmueble (como un código adelantado) y conservan su procedencia.
@@ -515,10 +536,13 @@ final class CommercialPropertyEntryService
     if ($operation !== 'ingresar') {
       if (!isset(self::OPERATIONS[$operation]) || $code <= 0) throw new \InvalidArgumentException('Operación del inmueble inválida.');
       $input = ['modo_ingreso'=>'adelantado', 'codigo_adelantado'=>$code] + $input;
-      $saved = trim((string) ($this->savedValues($code)['procedencia'] ?? ''));
+      $savedValues = $this->savedValues($code);
+      $saved = trim((string) ($savedValues['procedencia'] ?? ''));
       $origin = $saved !== '' ? $saved : ($taskId > 0 ? $this->taskOrigin($this->task($taskId)) : '');
+      $fixed = $operation === 'actualizar' ? self::entryFixed($savedValues) : [];
     } else {
       $origin = $this->taskOrigin($this->task($taskId));
+      $fixed = [];
     }
     $mode = $input['modo_ingreso'] ?? '';
     if (!in_array($mode, ['nuevo','adelantado'], true)) throw new \InvalidArgumentException('Elige cómo ingresar el inmueble.');
@@ -531,6 +555,7 @@ final class CommercialPropertyEntryService
       // ¿Presenta aviso? no lo elige el funcionario: lo calcula el servidor (más abajo) según el aviso nuevo registrado.
       if ($name === 'presenta-aviso') { $data[$name] = ''; continue; }
       if ($name === 'procedencia' && $origin !== '') { $data[$name] = $origin; continue; }
+      if (array_key_exists($name, $fixed)) { $data[$name] = $fixed[$name]; continue; }
       $value = $input[$name] ?? (self::multiple($field) ? [] : '');
       if (self::multiple($field)) {
         if (!is_array($value) || count($value) > 100) throw new \InvalidArgumentException('Selección inválida en ' . $field['label'] . '.');
@@ -574,6 +599,7 @@ final class CommercialPropertyEntryService
         continue;
       }
       if ($name === 'procedencia' && $origin !== '') continue;
+      if (array_key_exists($name, $fixed)) continue;
       if ($field['source'] !== '') foreach ((array) $value as $item) if (!in_array((string) $item, array_column($options[$name] ?? [], 'value'), true)) throw new \InvalidArgumentException('Selecciona una opción válida en ' . $field['label'] . '.');
       if (in_array($field['type'], ['number','calculated'], true) && (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0 || (float) $value > 1e16)) throw new \InvalidArgumentException('Escribe un número válido en ' . $field['label'] . '.');
       if ($field['type'] === 'time' && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', (string) $value)) throw new \InvalidArgumentException('Hora inválida en ' . $field['label'] . '.');

@@ -110,6 +110,7 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertMatchesRegularExpression('#<textarea id="cpe-descripcion" name="descripcion"[^>]*>Descripción del inmueble</textarea>#', $html);
     self::assertMatchesRegularExpression('#<option value="Sala" selected>#', $html);
     self::assertStringContainsString('Guardar cambios', $html);
+    self::assertMatchesRegularExpression('#<select id="cpe-tipo_captacion" name="tipo_captacion">#', $html, 'Al editar, el tipo de captación se puede cambiar.');
 
     $mails = (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue');
     $captured = $this->meta('fecha-captado');
@@ -139,11 +140,15 @@ final class CommercialPropertyOperationTest extends TestCase
     // El consultor/a solo se muestra, aun con permiso de transferir: se cambia con Transferir en la tarjeta.
     self::assertMatchesRegularExpression('#<input id="cpe-consultant" type="text" value="[^"]*" readonly#', $html);
     self::assertStringNotContainsString('name="id_empleado_asignado"', $html);
+    // El tipo de captación es dato de ingreso: al actualizar se muestra bloqueado (solo se cambia al añadir, editar o publicar).
+    self::assertMatchesRegularExpression('#<select id="cpe-tipo_captacion" name="tipo_captacion" data-locked[^>]*><option value="Nueva" selected>Nueva</option></select>#', $html);
+    self::assertStringContainsString('no se cambia al actualizarlo', $html);
 
     try { $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('e',32)])); self::fail('Se actualizó sin decir qué.'); }
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('qué se actualizó', $exception->getMessage()); }
 
-    $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'precio_arriendo'=>'1700000','observacion_actualizacion'=>'Precio','evidencia_texto'=>'El propietario bajó el canon.','id_empleado_asignado'=>'202']));
+    $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'precio_arriendo'=>'1700000','observacion_actualizacion'=>'Precio','evidencia_texto'=>'El propietario bajó el canon.','id_empleado_asignado'=>'202','tipo_captacion'=>'Recaptacion','codigo_anterior'=>'555']));
+    self::assertSame(['Nueva','Nueva'], [$this->meta('tipo-captacion'), $this->db->getVar('SELECT tipo_captacion FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code])], 'Actualizar no cambia el tipo de captación aunque llegue otro.');
     self::assertSame(['101','101'], [$this->meta('id_empleado'), $this->db->getVar('SELECT id_funcionario FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code])], 'Actualizar no cambia el consultor/a aunque llegue otro.');
     self::assertSame(['Publico','1','Precio','101','1700000'], [$this->meta('estado'), $this->meta('actualizaciones'), $this->meta('observacion_actualizacion'), $this->meta('actualizado_por'), $this->meta('valor-arriendo')]);
     $record = $this->db->getRow('SELECT * FROM wp_jet_cct_actualizaciones WHERE id_inmueble=?', [(string) $this->code]);

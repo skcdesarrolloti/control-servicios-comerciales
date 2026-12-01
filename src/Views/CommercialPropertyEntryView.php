@@ -17,6 +17,8 @@ final class CommercialPropertyEntryView
     $isOperation = $operation !== 'ingresar' && $code > 0;
     // Con un código adelantado vinculado a la tarea, el formulario solo completa ese código (y propone lo que dejó el aviso nuevo).
     $draft = $isOperation ? $code : $service->linkedDraftCode($task); $draftDefaults = $draft > 0 ? $service->draftDefaults($draft) : [];
+    // Al actualizar, los datos de ingreso (tipo de captación y código anterior) se muestran pero no se cambian.
+    $entryFixed = $operation === 'actualizar' ? CommercialPropertyEntryService::entryFixed($draftDefaults) : [];
     $saved = $draftDefaults['procedencia'] ?? '';
     $origin = $isOperation && is_string($saved) && $saved !== '' ? $saved : $service->taskOrigin($task); // Procedencia = medio de la tarea, no se cambia.
     // Sin inmueble vinculado, Ingresar inmueble pregunta primero: generar un código adelantado (para pegar el aviso antes) o ingresarlo completo.
@@ -86,6 +88,8 @@ final class CommercialPropertyEntryView
                 <?php if ($signLocked): ?><p class="csg-help">El aviso nuevo de este código ya se montó: queda en «Sí» y no se cambia.</p><?php endif; ?>
                 <?php if ($name === 'id_propietario'): echo self::ownerPicker($service, $taskId, (int) $default, $e); ?>
                 <?php elseif ($name === 'procedencia' && $origin !== ''): ?><select id="<?php echo $e($id); ?>" name="procedencia" data-locked aria-describedby="cpe-procedencia-help"><option value="<?php echo $e($origin); ?>" selected><?php echo $e(self::choiceLabel($options['procedencia'] ?? [], $origin)); ?></option></select><p class="csg-help" id="cpe-procedencia-help">Es el medio con el que se creó la tarea; no se cambia aquí.</p>
+                <?php elseif (isset($entryFixed[$name]) && $field['source'] !== ''): ?><select id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" data-locked aria-describedby="<?php echo $e($id); ?>-fixed"><option value="<?php echo $e($entryFixed[$name]); ?>" selected><?php echo $e(self::choiceLabel($options[$name] ?? [], $entryFixed[$name])); ?></option></select><p class="csg-help" id="<?php echo $e($id); ?>-fixed">Se define al añadir, editar o publicar el inmueble; no se cambia al actualizarlo.</p>
+                <?php elseif (isset($entryFixed[$name])): ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="text" value="<?php echo $e($entryFixed[$name]); ?>" readonly data-locked aria-describedby="<?php echo $e($id); ?>-fixed"><p class="csg-help" id="<?php echo $e($id); ?>-fixed">Se define al añadir, editar o publicar el inmueble; no se cambia al actualizarlo.</p>
                 <?php elseif ($field['source'] !== ''): ?>
                   <select id="<?php echo $e($id); ?>" name="<?php echo $e($name . ($multiple ? '[]' : '')); ?>"<?php echo $multiple ? ' multiple size="4"' : ''; ?><?php echo $signLocked ? ' data-locked' : ''; ?><?php echo $cards ? ' class="cpe-native-choice" tabindex="-1" aria-label="' . $e($label) . '"' : ($name === 'barrio' ? ' class="cpe-native-choice cpe-barrio-native" tabindex="-1" aria-label="Barrio"' : ''); ?>>
                     <?php if (!$multiple): ?><option value="">Selecciona una opción</option><?php endif; ?>
