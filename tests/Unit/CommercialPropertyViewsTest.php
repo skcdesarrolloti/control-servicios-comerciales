@@ -256,4 +256,19 @@ final class CommercialPropertyViewsTest extends TestCase
     $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 2, 'pagination' => []], ['property_subtab' => 'publicos', 'orden' => 'precio_asc'], [], $policy, 'http://x');
     self::assertMatchesRegularExpression('/<option value="precio_asc" selected>/', $html);
   }
+
+  public function testEveryCardButtonExplainsWhatItDoes(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $row = ['_ID' => 1, 'codigo' => '84016', 'estado' => 'Publico', 'tipo_negocio' => 'Arriendo', 'id_funcionario' => '900', 'funcionario_nombre' => 'Ana Pérez'];
+    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [$row], 'total' => 1, 'pagination' => []], ['property_subtab' => 'publicos'], [], $policy, 'http://x');
+    preg_match('/Pie de Tarjeta.*?<\/article>/s', $html, $footer);
+    self::assertNotEmpty($footer);
+    preg_match_all('/<button\b[^>]*>/', $footer[0], $buttons);
+    self::assertGreaterThan(1, count($buttons[0]));
+    foreach ($buttons[0] as $button) {
+      self::assertMatchesRegularExpression('/data-scm-tip="[^"]+" data-scm-tip-detail="[^"]+"/', $button);
+      self::assertStringNotContainsString(' title=', $button, 'Sin title: el del navegador saldría encima del tooltip.');
+    }
+  }
 }
