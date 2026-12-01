@@ -107,6 +107,25 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame('Retocando', $this->db->getVar('SELECT estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100'));
   }
 
+  public function testRetouchDoesNotNeedATaskButANewSignDoes(): void
+  {
+    $ticketBefore = $this->db->getRow('SELECT estado, estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100');
+    $history = (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket');
+    self::assertNull($this->service->lookup(0, '500')['ticket'], 'Sin tarea se consulta solo el inmueble.');
+    $this->save(['tipo_aviso'=>'Retoque','id_ticket'=>'']);
+    $sign = $this->db->getRow('SELECT * FROM wp_jet_cct_retoques');
+    self::assertSame(['Retoque', '', '500'], [$sign['tipo_aviso'], (string) $sign['id_ticket'], $sign['id_inmueble']]);
+    self::assertSame('', (string) $this->db->getVar('SELECT id_ticket FROM wp_jet_cct_reportes_avisos'));
+    self::assertSame('', (string) $this->db->getVar("SELECT id_ticket FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Retoque'"));
+    self::assertSame($ticketBefore, $this->db->getRow('SELECT estado, estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100'), 'No toca ninguna tarea.');
+    self::assertSame($history, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket'));
+    self::assertStringNotContainsString('Ver la tarea en el panel', (string) $this->db->getVar('SELECT message_html FROM skc_notification_queue ORDER BY id DESC LIMIT 1'));
+
+    $this->expectException(\InvalidArgumentException::class);
+    $this->expectExceptionMessage('número de tarea');
+    $this->save(['request_id'=>str_repeat('c', 32),'id_ticket'=>'']);
+  }
+
   public function testSpecialEmployeeKeepsTheOriginalPaymentRule(): void
   {
     $_SESSION['scm_employee_id'] = '2038';

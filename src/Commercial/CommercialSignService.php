@@ -78,10 +78,12 @@ final class CommercialSignService
   public function lookup(int $ticketId, string $code): array
   {
     $this->authorize();
-    $ticket = $this->ticket($ticketId);
+    // Sin tarea (0): un retoque, que no la necesita. El aviso nuevo la exige en validate().
+    $ticket = $ticketId === 0 ? [] : $this->ticket($ticketId);
     if (!preg_match('/^[1-9][0-9]*$/D', $code)) throw new \InvalidArgumentException('Escribe un código de inmueble válido.');
     $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo = ? LIMIT 1' . $this->writeLock(), [$code]);
     if (!$property) throw new \InvalidArgumentException('No se encontró el inmueble.');
+    if ($ticket === []) return ['ticket'=>null, 'property'=>array_intersect_key($property, array_flip(['codigo','direccion','barrio','ciudad','ruta','punto_referencia','tipo_inmueble','tipo_negocio','destinacion','ubicacion_google_maps']))];
     $linked = trim((string) ($ticket['id_inmueble'] ?? ''), " \t\n\r\0\x0B\"[]");
     if (ctype_digit($linked) && (int) $linked > 0 && $linked !== $code && $linked !== (string) $property['_ID']) {
       throw new \InvalidArgumentException('El inmueble no corresponde a la tarea seleccionada.');
@@ -176,8 +178,10 @@ final class CommercialSignService
     }
     if (!in_array($data['tipo_aviso'], ['Nuevo','Retoque'], true)) throw new \InvalidArgumentException('Selecciona aviso nuevo o retoque.');
     if (!preg_match('/^[a-f0-9]{32}$/D', $data['request_id'])) throw new \InvalidArgumentException('Recarga el formulario antes de enviarlo.');
-    $data['id_ticket'] = filter_var($input['id_ticket'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
-    if (!$data['id_ticket']) throw new \InvalidArgumentException('Escribe un número de tarea válido.');
+    // El retoque no necesita tarea (se hace recorriendo la ruta); si se escribe, se valida y queda ligado a ella.
+    $rawTicket = trim((string) (is_scalar($input['id_ticket'] ?? null) ? $input['id_ticket'] : ''));
+    $data['id_ticket'] = $rawTicket === '' && $data['tipo_aviso'] === 'Retoque' ? 0 : filter_var($rawTicket, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+    if ($data['id_ticket'] === false) throw new \InvalidArgumentException('Escribe un número de tarea válido.');
     $lookup = $this->lookup($data['id_ticket'], $data['id_inmueble']);
     $property = $lookup['property'];
     $data['pego_aviso'] = $data['tipo_aviso'] === 'Nuevo' ? 'Si' : $data['pego_aviso'];
@@ -295,6 +299,7 @@ final class CommercialSignService
       $photos = $storePhotos();
       if (!is_array($photos) || count($photos) < 1 || count($photos) > 3) throw new \InvalidArgumentException('Adjunta entre una y tres fotografías de evidencia.');
       $record = array_intersect_key($data, array_flip(['tipo_aviso','id_inmueble','id_ticket','ruta','barrio','punto_referencia','tipo_inmueble','categoria','cantidad','pego_aviso','razon','aviso_senuelo']));
+      if ($data['id_ticket'] === 0) $record['id_ticket'] = ''; // Retoque sin tarea.
       $record += ['fecha'=>$now,'creador'=>(string) $employee['nombre'],'id_empleado'=>$author,'sucursal'=>(string) ($employee['id_sucursal'] ?? ''),'fotos'=>implode(',', $photos),'promocionado_por'=>serialize($data['promocionado_por']),'competencia'=>serialize($data['competencia'])];
       // Las inmobiliarias nuevas quedan en el catálogo compartido (el mismo de precaptación) para la próxima vez.
       foreach ($data['nuevas_inmobiliarias'] as $agency) $this->db->insert($this->db->table('jet_cct_inmobiliarias'), ['inmobiliaria'=>$agency] + $common);
@@ -331,12 +336,15 @@ final class CommercialSignService
       $message = $data['tipo_aviso'] === 'Nuevo' ? 'Hemos colocado el aviso con el fin de promocionar el inmueble y agilizar la gestión del mismo.' : ($data['pego_aviso'] === 'Si' ? 'Hemos retocado el aviso promocional con el fin de continuar con el proceso.' : 'No se pegó aviso. Motivo: ' . $data['razon'] . '.');
       $ticketMessage = $data['tipo_aviso'] === 'Nuevo' ? 'Estimado Propietario nos permitimos comunicarle que hemos colocado el aviso con el fin de promocionar el inmueble y agilizar la gestión del mismo.' : ($data['pego_aviso'] === 'Si' ? 'Se ha agregado retoque de aviso en la ruta que me fue asignada.' : $message);
       $this->history($common, $data, $employee, $now, $data['tipo_aviso'] === 'Nuevo' ? 'Aviso' : 'Retoque', $message);
-      $ticketUpdate = ['fecha_actualizacion'=>$now];
-      if ($data['tipo_aviso'] === 'Retoque') $ticketUpdate += ['estado'=>'En proceso','estado_comercial'=>'Retocando'];
-      $this->db->update($this->db->table('jet_cct_tickets'), $ticketUpdate, ['_ID'=>$data['id_ticket']]);
-      $this->db->insert($this->db->table('jet_cct_historial_del_ticket'), $common + ['fecha'=>$now,'id_ticket'=>$data['id_ticket'],'id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'id_empleado'=>$author,'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'respuesta'=>$ticketMessage,'fue_editada'=>'No']);
+      // La tarea (si la hay): su estado y la respuesta que ve el cliente. Un retoque sin tarea no toca ninguna.
+      if ($data['id_ticket'] > 0) {
+        $ticketUpdate = ['fecha_actualizacion'=>$now];
+        if ($data['tipo_aviso'] === 'Retoque') $ticketUpdate += ['estado'=>'En proceso','estado_comercial'=>'Retocando'];
+        $this->db->update($this->db->table('jet_cct_tickets'), $ticketUpdate, ['_ID'=>$data['id_ticket']]);
+        $this->db->insert($this->db->table('jet_cct_historial_del_ticket'), $common + ['fecha'=>$now,'id_ticket'=>$data['id_ticket'],'id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'id_empleado'=>$author,'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'respuesta'=>$ticketMessage,'fue_editada'=>'No']);
+      }
       if ($data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'Si') {
-        $this->db->insert($this->db->table('jet_cct_reportes_avisos'), $common + ['fecha'=>$now,'tipo_reporte'=>'Retoque','observacion'=>'Se ha agregado un retoque de aviso al inmueble <b>' . $data['id_inmueble'] . '</b>. La evidencia se ve con «Ver aviso» en Reportes de avisos.','cantidad_avisos'=>1,'valor'=>$reportValue,'funcionario'=>$employee['nombre'],'fue_pagado'=>'No','id_empleado'=>$author,'id_inmueble'=>$data['id_inmueble'],'id_aviso'=>$id,'id_ticket'=>$data['id_ticket'],'sucursal'=>$record['sucursal'],'exportado'=>'No']);
+        $this->db->insert($this->db->table('jet_cct_reportes_avisos'), $common + ['fecha'=>$now,'tipo_reporte'=>'Retoque','observacion'=>'Se ha agregado un retoque de aviso al inmueble <b>' . $data['id_inmueble'] . '</b>. La evidencia se ve con «Ver aviso» en Reportes de avisos.','cantidad_avisos'=>1,'valor'=>$reportValue,'funcionario'=>$employee['nombre'],'fue_pagado'=>'No','id_empleado'=>$author,'id_inmueble'=>$data['id_inmueble'],'id_aviso'=>$id,'id_ticket'=>$record['id_ticket'],'sucursal'=>$record['sucursal'],'exportado'=>'No']);
       }
       $this->enqueueEmails($id, $data, $employee);
       $this->db->update($this->db->table('scm_commercial_sign_requests'), ['id_aviso'=>$id], ['request_id'=>$data['request_id']]);
@@ -384,7 +392,7 @@ final class CommercialSignService
 
   private function history(array $common, array $data, array $employee, int $now, string $type, string $message): void
   {
-    $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), $common + ['fecha'=>$now,'id_inmueble'=>$data['id_inmueble'],'id_ticket'=>$data['id_ticket'],'id_empleado'=>$employee['id_empleado'],'funcionario'=>$employee['nombre'],'tipo_reporte'=>$type,'observacion'=>$message]);
+    $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), $common + ['fecha'=>$now,'id_inmueble'=>$data['id_inmueble'],'id_ticket'=>$data['id_ticket'] ?: '','id_empleado'=>$employee['id_empleado'],'funcionario'=>$employee['nombre'],'tipo_reporte'=>$type,'observacion'=>$message]);
   }
 
   private function enqueueEmails(int $id, array $data, array $employee): void
@@ -395,8 +403,8 @@ final class CommercialSignService
     $recipients = array_merge([(string) ($employee['correo'] ?? '')], $this->internalEmails());
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
     // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
-    $url = \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']);
-    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a> · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a></p>');
+    $url = (int) $data['id_ticket'] > 0 ? \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']) : '';
+    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a>' . ($url !== '' ? ' · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a>' : '') . '</p>');
     $unique = [];
     foreach ($recipients as $email) {
       $email = trim((string) $email);

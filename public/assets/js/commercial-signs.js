@@ -43,6 +43,11 @@
     var noSign = retouch && field(form, "pego_aviso").value === "No";
     root.querySelector("[data-sign-retouch]").hidden = !retouch;
     field(form, "pego_aviso").disabled = !retouch;
+    // El retoque no pide tarea (se hace recorriendo la ruta); desde una tarea sí queda ligado a ella.
+    var noTask = retouch && !root.dataset.signTask;
+    root.querySelector("[data-sign-ticket-field]").hidden = noTask;
+    field(form, "id_ticket").disabled = noTask;
+    root.querySelector("[data-sign-lookup-help]").textContent = noTask ? "Escribe el código del inmueble para consultar sus datos." : "Escribe la tarea asignada y el código del inmueble para consultar sus datos.";
     root.querySelector("[data-sign-reason]").hidden = !noSign;
     field(form, "razon").disabled = !noSign;
     field(form, "cantidad").min = noSign ? "0" : "1";
@@ -104,16 +109,16 @@
   async function lookup(root) {
     var form = root.querySelector("[data-sign-form]");
     var button = root.querySelector("[data-sign-lookup]");
-    if (!field(form, "id_ticket").reportValidity() || !field(form, "id_inmueble").reportValidity()) return;
+    if ((!field(form, "id_ticket").disabled && !field(form, "id_ticket").reportValidity()) || !field(form, "id_inmueble").reportValidity()) return;
     if (form._lookupAbort) form._lookupAbort.abort();
     var abort = new AbortController();
     form._lookupAbort = abort;
     var currentKey = key(form);
     button.disabled = true;
-    status(root.querySelector("[data-sign-property-status]"), "Consultando tarea e inmueble…");
+    status(root.querySelector("[data-sign-property-status]"), field(form, "id_ticket").disabled ? "Consultando el inmueble…" : "Consultando tarea e inmueble…");
     try {
       var data = new FormData();
-      data.set("id_ticket", field(form, "id_ticket").value);
+      data.set("id_ticket", field(form, "id_ticket").disabled ? "" : field(form, "id_ticket").value);
       data.set("id_inmueble", field(form, "id_inmueble").value);
       var result = await request("commercial_sign_lookup", data, abort.signal);
       if (currentKey !== key(form) || abort.signal.aborted) return;
