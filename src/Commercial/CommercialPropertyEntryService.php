@@ -11,6 +11,8 @@ use SCM\Support\EmailTemplate;
 
 final class CommercialPropertyEntryService
 {
+  /** Evento de Notificaciones internas que recibe la copia del inmueble ingresado desde una tarea. */
+  public const INTERNAL_EVENT = 'inmueble_ingresado';
   private array $columns = [];
   private ?array $catalogs = null;
 
@@ -677,7 +679,7 @@ final class CommercialPropertyEntryService
       $this->update('jet_cct_tickets', ['fecha_actualizacion'=>$now,'estado'=>'En proceso','estado_comercial'=>'Por publicar','id_inmueble'=>$code,'id_inmueble_data'=>$propertyId,'nombre_empleado'=>$employee['nombre'],'correo_empleado'=>$employee['correo'] ?? ''], ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_empleado'=>$employee['id_empleado'],'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'id_inmueble'=>$code,'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e((string) $owner['nombre']) . '. Se ha remitido la información del inmueble ' . $code . '. Una vez que la publicidad esté lista, se enviará el código de verificación correspondiente.','fue_editada'=>'Si']);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_inmueble'=>$code,'id_empleado'=>$employee['id_empleado'],'funcionario'=>$employee['nombre'],'tipo_reporte'=>'Captación','observacion'=>'Información del inmueble ingresada desde la tarea #' . $taskId . '.']);
-      $this->emails($code, $taskId, $employee, $request);
+      $this->emails($code, $taskId, $employee, $request, $data, $owner);
       $this->db->update($receipt, ['property_id'=>$code], ['request_id'=>$request]);
       $pdo->commit();
       return $this->result($code);
@@ -760,17 +762,55 @@ final class CommercialPropertyEntryService
     }
   }
 
-  private function emails(int $code, int $taskId, array $employee, string $request): void
+  /**
+   * Un solo correo: a quien ingresó el inmueble, con copia (CC) a los marcados en Notificaciones internas (inmueble_ingresado);
+   * mientras no haya nadie marcado, a los correos de siempre (PROPERTY_ENTRY_NOTIFICATION_EMAILS). Lleva los enlaces para
+   * revisar el inmueble antes de publicarlo (Inmuebles › Pendientes por publicar), abrir la tarea y su página en la web.
+   * Se encola dentro de la misma transacción del registro, por eso va directo a la cola compartida.
+   * @param array<string,mixed> $data @param array<string,mixed> $owner
+   */
+  private function emails(int $code, int $taskId, array $employee, string $request, array $data = [], array $owner = []): void
   {
-    $recipients = explode(',', (string) ($this->config['property_entry_notification_emails'] ?? 'sucasacomercial@gmail.com,gcorrearivera@gmail.com,sc.dircomercial@gmail.com'));
-    $recipients[] = (string) ($employee['correo'] ?? '');
-    $subject = 'Nuevo inmueble #' . $code . ' agregado';
-    $html = EmailTemplate::render($subject, '<p>' . EmailTemplate::e((string) $employee['nombre']) . ' ingresó el inmueble #' . $code . ' desde la tarea #' . $taskId . '.</p>');
-    foreach (array_unique(array_map(static fn(string $email): string => strtolower(trim($email)), $recipients)) as $email) {
-      if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
-      $now = gmdate('Y-m-d H:i:s');
-      $this->db->insert('skc_notification_queue', ['project_code'=>'control-servicios-comerciales','source_module'=>'commercial_property_entries','channel'=>'email','provider'=>'email_smtp','destination'=>$email,'destination_name'=>'','subject'=>$subject,'message_html'=>$html,'message_text'=>strip_tags($html),'payload_json'=>'{}','meta_json'=>json_encode(['property_entry'=>['id_inmueble'=>$code,'ticket_id'=>$taskId,'request_id'=>$request,'user_id'=>Auth::userId(),'employee_id'=>$employee['id_empleado']]], JSON_THROW_ON_ERROR),'status'=>'pending','priority'=>100,'max_attempts'=>3,'scheduled_at'=>$now,'created_at'=>$now,'updated_at'=>$now,'created_by'=>'control-servicios-comerciales','dedupe_key'=>'property_entry:' . $request . ':' . $code . ':' . $taskId . ':' . $email]);
+    $copies = $this->entryCopies();
+    $recipients = array_merge([(string) ($employee['correo'] ?? '')], $copies);
+    $unique = [];
+    foreach ($recipients as $email) {
+      $email = trim($email);
+      if (filter_var($email, FILTER_VALIDATE_EMAIL) && !isset($unique[strtolower($email)])) $unique[strtolower($email)] = $email;
     }
+    $list = array_values($unique);
+    if ($list === []) return;
+    $to = $list[0];
+    $cc = array_slice($list, 1);
+    $e = static fn($value): string => EmailTemplate::e((string) $value);
+    $p = static fn(string $html): string => '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#061d49;">' . $html . '</p>';
+    $base = rtrim((string) (defined('SCM_BASE_URL') ? SCM_BASE_URL : ($this->config['base_url'] ?? '')), '/');
+    $title = trim((string) ($data['titulo'] ?? ''));
+    $ownerName = trim((string) ($owner['nombre'] ?? ''));
+    $subject = 'Nuevo inmueble #' . $code . ' por revisar antes de publicar';
+    $body = $p('<b>' . $e($employee['nombre'] ?? '') . '</b> ingresó el inmueble <b>#' . $code . '</b> desde la tarea <b>#' . $taskId . '</b>.')
+      . ($title !== '' ? $p('<b>Inmueble:</b> ' . $e($title)) : '')
+      . ($ownerName !== '' ? $p('<b>Propietario:</b> ' . $e($ownerName)) : '')
+      . $p('Quedó <b>pendiente por publicar</b>: revisa la información, las fotos y el video antes de publicarlo.')
+      . '<div style="text-align:center;">' . EmailTemplate::buttons([
+        ['url'=>$base . '/index.php?tab=inmuebles&subtab=pendientes&busqueda=' . $code, 'label'=>'Revisar antes de publicar'],
+        ['url'=>\SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl($taskId), 'label'=>'Ver la tarea'],
+        ['url'=>CommercialPropertyOperationService::PROPERTY_URL . $code, 'label'=>'Vista del inmueble en la web'],
+      ]) . '</div>'
+      . $p('<small>La vista en la web se ve cuando el inmueble esté publicado.</small>')
+      . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+    $html = EmailTemplate::render('Inmueble por revisar', $body);
+    $now = gmdate('Y-m-d H:i:s');
+    $this->db->insert('skc_notification_queue', ['project_code'=>'control-servicios-comerciales','source_module'=>'commercial_property_entries','channel'=>'email','provider'=>'email_smtp','destination'=>$to,'destination_name'=>(string) ($employee['nombre'] ?? ''),'subject'=>$subject,'message_html'=>$html,'message_text'=>strip_tags($html),'payload_json'=>json_encode(['cc'=>$cc], JSON_THROW_ON_ERROR),'meta_json'=>json_encode(['cc'=>$cc,'property_entry'=>['id_inmueble'=>$code,'ticket_id'=>$taskId,'request_id'=>$request,'user_id'=>Auth::userId(),'employee_id'=>$employee['id_empleado']]], JSON_THROW_ON_ERROR),'status'=>'pending','priority'=>100,'max_attempts'=>3,'scheduled_at'=>$now,'created_at'=>$now,'updated_at'=>$now,'created_by'=>'control-servicios-comerciales','dedupe_key'=>'property_entry:' . $request . ':' . $code . ':' . $taskId]);
+  }
+
+  /** @return list<string> Copias del aviso de inmueble ingresado (Notificaciones internas o, sin nadie marcado, los de siempre). */
+  private function entryCopies(): array
+  {
+    $fallback = array_values(array_filter(array_map('trim', explode(',', (string) ($this->config['property_entry_notification_emails'] ?? '')))));
+    $internal = new CommercialInternalNotifications($this->db, new \SCM\Core\Settings($this->db, true));
+    if (!$internal->sends(self::INTERNAL_EVENT, 'correo')) return [];
+    return $internal->emails(self::INTERNAL_EVENT) ?: $fallback;
   }
 
   private function result(int $code): array

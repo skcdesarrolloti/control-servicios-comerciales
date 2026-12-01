@@ -94,6 +94,7 @@ return [
   'wordpress_upload_url' => $env('WORDPRESS_UPLOAD_URL', ''),
   'upload_max_files' => (int) $env('UPLOAD_MAX_FILES', '10'),
   'sign_notification_emails' => $env('SIGN_NOTIFICATION_EMAILS', 'gcorrearivera@gmail.com,sc.dircomercial@gmail.com,sucasacomercial@gmail.com,sucasacorreos@gmail.com,nabuita1@gmail.com'),
+  // Solo mientras no haya nadie marcado en Configuración › Notificaciones internas › Inmueble ingresado desde una tarea.
   'property_entry_notification_emails' => $env('PROPERTY_ENTRY_NOTIFICATION_EMAILS', 'sucasacomercial@gmail.com,gcorrearivera@gmail.com,sc.dircomercial@gmail.com'),
 
   'cliente_notifications_override' => [

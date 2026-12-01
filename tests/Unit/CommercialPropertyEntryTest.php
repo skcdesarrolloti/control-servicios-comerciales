@@ -27,6 +27,8 @@ final class CommercialPropertyEntryTest extends TestCase
   protected function setUp(): void
   {
     $this->previous = $_SESSION ?? [];
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $_SESSION = ['scm_user_id'=>1,'scm_employee_id'=>'101','scm_user_cargo'=>'9','scm_user'=>'Funcionario de prueba'];
     $this->db = CommercialPropertyEntryDatabase::create();
     $this->policy = new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['11']);
@@ -62,7 +64,13 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame('10', $this->db->getVar('SELECT parent_object_id FROM wp_jet_rel_658 WHERE child_object_id=?', [$code]));
     self::assertSame('101', $this->db->getVar('SELECT parent_object_id FROM wp_jet_rel_941 WHERE child_object_id=?', [$code]));
     self::assertSame(3, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_term_relationships WHERE object_id=?', [$code]));
-    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    // Un solo correo: a quien lo ingresó, con copia a los de siempre, y con los enlaces para revisarlo, la tarea y su página.
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    $mail = $this->db->getRow('SELECT * FROM skc_notification_queue');
+    self::assertSame(['admin@example.test'], json_decode((string) $mail['payload_json'], true)['cc']);
+    self::assertStringContainsString('tab=inmuebles&amp;subtab=pendientes&amp;busqueda=' . $code, (string) $mail['message_html']);
+    self::assertStringContainsString('abrir_tarea=100', (string) $mail['message_html']);
+    self::assertStringContainsString('inmuebles/inmueble-' . $code, (string) $mail['message_html']);
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_inmueble=?', [$code]));
     self::assertSame('101', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='id_empleado'", [$code]));
     self::assertSame(serialize(['Si']), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='desea-aviso'", [$code]));
@@ -197,13 +205,22 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame('No', $this->service->validate(100, $this->input(['request_id'=>str_repeat('e',32)]))['presenta-aviso'], 'Un inmueble nuevo aún no tiene aviso.');
   }
 
+  public function testEntryCopiesGoToTheInternalNotificationRecipients(): void
+  {
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'555','nombre'=>'Dirección comercial','correo'=>'direccion@example.test','celular'=>'300','activo'=>'Si']);
+    (new \SCM\Commercial\CommercialInternalNotifications($this->db, new Settings($this->db)))->save([CommercialPropertyEntryService::INTERNAL_EVENT => ['555']]);
+    $this->service->save(100, $this->input());
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    self::assertSame(['direccion@example.test'], json_decode((string) $this->db->getVar('SELECT payload_json FROM skc_notification_queue'), true)['cc'], 'Con alguien marcado ya no van los correos de siempre.');
+  }
+
   public function testRetriedSubmissionDoesNotDuplicateBusinessRecords(): void
   {
     $first = $this->service->save(100, $this->input());
     $second = $this->service->save(100, $this->input());
     self::assertSame($first, $second);
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket'));
-    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
   }
 
   public function testPublishedAndOtherEmployeesReservedCodesCannotBeOverwritten(): void
@@ -496,7 +513,7 @@ final class CommercialPropertyEntryTest extends TestCase
     $input['titulo'] = 'Información completada';
     $this->service->save(100, $input);
     self::assertSame('Información completada', $this->db->getVar('SELECT post_title FROM wp_posts WHERE ID=800'));
-    self::assertSame(4, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE codigo=800'));
   }
 }
