@@ -246,10 +246,11 @@
       return current;
     }
     var timer = null;
-    // Cualquier cambio (fotos, estilo, música, cierre…) vuelve la vista previa al inicio para ver cómo queda; si se estaba
-    // reproduciendo, arranca de nuevo desde el principio con el cambio aplicado.
-    function changed() {
-      var wasPlaying = !!playing;
+    // Cualquier cambio (fotos, estilo, música, cierre…) vuelve la vista previa al inicio. Los de estilo y música
+    // (autoplay) la reproducen de una vez desde el principio para ver cómo queda; al elegir o mover fotos solo vuelve
+    // a reproducirse si ya estaba sonando.
+    function changed(autoplay) {
+      var wasPlaying = !!playing || autoplay === true;
       stopPreview(); clearTimeout(timer);
       cursor = 0; q("[data-seek]").value = 0;
       timer = setTimeout(function () {
@@ -415,17 +416,18 @@
     q("[data-cancel]").addEventListener("click", function () { if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); } });
 
     q('[data-option="music"]').addEventListener("change", musicChanged);
-    q("[data-audio]").addEventListener("change", function () { musicChanged(); changed(); });
-    q("[data-clip]").addEventListener("change", changed);
+    q("[data-audio]").addEventListener("change", function () { musicChanged(); changed(true); });
+    q("[data-clip]").addEventListener("change", function () { changed(true); });
     q('[data-option="city"]').addEventListener("change", function () { fillBarrios(); if (!knownBarrio()) q('[data-option="barrio"]').value = ""; });
     q("[data-music-random]").addEventListener("click", function () {
       var current = song(); if (!current) return;
       var others = info.music.filter(function (item) { return item.style === current.style && item.url !== current.url; });
       if (!others.length) return;
-      q('[data-option="music"]').value = others[Math.floor(Math.random() * others.length)].url; musicChanged(); changed();
-      q("[data-music-preview]").play().catch(function () {});
+      q('[data-option="music"]').value = others[Math.floor(Math.random() * others.length)].url; musicChanged(); changed(true);
     });
-    dialog.querySelectorAll("[data-option]").forEach(function (node) { node.addEventListener(node.tagName === "SELECT" ? "change" : "input", changed); });
+    // Las listas (estilo, música, cierre, tipo…) reproducen la vista previa desde el inicio; lo que se escribe (barrio,
+    // código) solo la vuelve al inicio, para no arrancarla con cada letra.
+    dialog.querySelectorAll("[data-option]").forEach(function (node) { if (node.tagName === "SELECT") node.addEventListener("change", function () { changed(true); }); else node.addEventListener("input", function () { changed(); }); });
     function close() { if (recording && !window.confirm("El video se está creando. ¿Cerrar y detenerlo?")) return; if (dialog.open) dialog.close(); }
     q("[data-close]").addEventListener("click", close);
     dialog.addEventListener("cancel", function (event) { event.preventDefault(); close(); });
