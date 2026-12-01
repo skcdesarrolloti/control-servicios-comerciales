@@ -6,7 +6,14 @@ use SCM\Core\Database;
 
 final class SharedNotificationsBridge
 {
-  private const PROJECT_CODE = 'control-servicios-inmobiliarios';
+  /**
+   * Código con el que el panel comercial (dashboard-comercial) firma todo lo que encola: correos, WhatsApp, SMS, calendario,
+   * campañas y avisos. Antes se mezclaban control-servicios-inmobiliarios (copiado del panel inmobiliario),
+   * control-servicios-comerciales y calendario-actividades, y en la cola no se distinguía qué panel había enviado qué.
+   */
+  public const PROJECT_CODE = 'dashboard-comercial';
+  /** Código propio anterior: el procesador y los historiales lo siguen leyendo. */
+  public const PREVIOUS_PROJECT_CODE = 'control-servicios-comerciales';
 
   private Database $db;
   private string $packageRoot;
@@ -77,10 +84,10 @@ final class SharedNotificationsBridge
       $rows = $this->db->getResults(
         "SELECT `status`, COUNT(*) AS cnt
            FROM `{$this->queueTable()}`
-          WHERE `project_code` = ?
+          WHERE `project_code` IN (?, ?)
             AND `channel` = ?
           GROUP BY `status`",
-        [self::PROJECT_CODE, trim($channel)]
+        [self::PROJECT_CODE, self::PREVIOUS_PROJECT_CODE, trim($channel)]
       );
     } catch (\Throwable $exception) {
       $this->lastError = $exception->getMessage();

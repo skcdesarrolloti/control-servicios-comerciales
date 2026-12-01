@@ -26,7 +26,9 @@ use SCM\Support\SchemaInspector;
  */
 final class CampaignEngine
 {
-  public const PROJECT_CODE = 'control-servicios-comerciales';
+  public const PROJECT_CODE = \SCM\Support\SharedNotificationsBridge::PROJECT_CODE;
+  /** Código anterior del panel: sus campañas siguen en el historial. */
+  public const PREVIOUS_PROJECT = \SCM\Support\SharedNotificationsBridge::PREVIOUS_PROJECT_CODE;
   public const SOURCE_MODULE = 'commercial_campaigns';
   /** Proyecto con que dashboard-marketing encolaba sus campañas (historial). */
   public const LEGACY_PROJECT = 'gestor-actores';
@@ -471,7 +473,7 @@ final class CampaignEngine
           $this->db->update($table, ['campaign_tag' => $new], ['campaign_tag' => $tag]);
         }
       }
-      $pdo->prepare('UPDATE `' . self::QUEUE . "` SET `meta_json` = JSON_SET(`meta_json`, '$.gda.campaign_tag', ?) WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?)")->execute([$new, $tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
+      $pdo->prepare('UPDATE `' . self::QUEUE . "` SET `meta_json` = JSON_SET(`meta_json`, '$.gda.campaign_tag', ?) WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?)")->execute([$new, $tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
       $pdo->commit();
     } catch (\Throwable $exception) {
       $pdo->rollBack();
@@ -487,15 +489,15 @@ final class CampaignEngine
   public function delete(string $tag): int
   {
     $this->requireCampaign($tag);
-    $active = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?) AND `status` NOT IN ('sent', 'failed', 'cancelled')", [$tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
+    $active = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?) AND `status` NOT IN ('sent', 'failed', 'cancelled')", [$tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
     if ($active > 0) {
       throw new \InvalidArgumentException('La campaña tiene mensajes por salir. Cancela lo pendiente antes de eliminarla.');
     }
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {
-      $statement = $pdo->prepare('DELETE FROM `' . self::QUEUE . '` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?)');
-      $statement->execute([$tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
+      $statement = $pdo->prepare('DELETE FROM `' . self::QUEUE . '` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?)');
+      $statement->execute([$tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
       foreach ([$this->config, $this->db->table('jet_cct_campaign_batches'), $this->db->table('jet_cct_campaign_exclusions')] as $table) {
         if ($this->schema->tableExists($table)) {
           $this->db->delete($table, ['campaign_tag' => $tag]);
@@ -525,8 +527,8 @@ final class CampaignEngine
   {
     $set['updated_at'] = gmdate('Y-m-d H:i:s');
     $columns = implode(', ', array_map(static fn(string $column): string => "`{$column}` = ?", array_keys($set)));
-    $statement = $this->db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET {$columns} WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?) AND {$condition}");
-    $statement->execute([...array_values($set), $tag, self::PROJECT_CODE, self::LEGACY_PROJECT, ...$args]);
+    $statement = $this->db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET {$columns} WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?) AND {$condition}");
+    $statement->execute([...array_values($set), $tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT, ...$args]);
     return $statement->rowCount();
   }
 
@@ -546,7 +548,7 @@ final class CampaignEngine
         SUM(CASE WHEN `status` IN (\'pending\', \'processing\', \'paused\') THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN `status` = \'cancelled\' THEN 1 ELSE 0 END) AS cancelled, MIN(`created_at`) AS first_at, MAX(`created_at`) AS last_at,
         GROUP_CONCAT(DISTINCT `channel`) AS channels
-      FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` IS NOT NULL AND `gda_campaign_tag` <> '' AND `project_code` IN (?, ?) GROUP BY `gda_campaign_tag`", [self::PROJECT_CODE, self::LEGACY_PROJECT]);
+      FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` IS NOT NULL AND `gda_campaign_tag` <> '' AND `project_code` IN (?, ?, ?) GROUP BY `gda_campaign_tag`", [self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
     $byTag = [];
     foreach ($rows as $row) {
       $byTag[(string) $row['tag']] = $row;
@@ -588,9 +590,9 @@ final class CampaignEngine
     if ($summary === null) {
       throw new \InvalidArgumentException('La campaña no existe.');
     }
-    $byType = $this->db->getResults('SELECT `gda_tipo_actor` AS type, `channel`, `status`, COUNT(*) AS total FROM `' . self::QUEUE . '` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?) GROUP BY `gda_tipo_actor`, `channel`, `status`', [$tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
-    $failures = $this->db->getResults('SELECT `id`, `destination_name`, `destination`, `channel`, `gda_tipo_actor` AS type, `gda_id_actor` AS actor, `last_error`, `attempts`, `updated_at` FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?) AND `status` = 'failed' ORDER BY `id` DESC LIMIT 25", [$tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
-    $next = $this->db->getVar('SELECT MIN(`scheduled_at`) FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?) AND `status` = 'pending'", [$tag, self::PROJECT_CODE, self::LEGACY_PROJECT]);
+    $byType = $this->db->getResults('SELECT `gda_tipo_actor` AS type, `channel`, `status`, COUNT(*) AS total FROM `' . self::QUEUE . '` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?) GROUP BY `gda_tipo_actor`, `channel`, `status`', [$tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
+    $failures = $this->db->getResults('SELECT `id`, `destination_name`, `destination`, `channel`, `gda_tipo_actor` AS type, `gda_id_actor` AS actor, `last_error`, `attempts`, `updated_at` FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?) AND `status` = 'failed' ORDER BY `id` DESC LIMIT 25", [$tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
+    $next = $this->db->getVar('SELECT MIN(`scheduled_at`) FROM `' . self::QUEUE . "` WHERE `gda_campaign_tag` = ? AND `project_code` IN (?, ?, ?) AND `status` = 'pending'", [$tag, self::PROJECT_CODE, self::PREVIOUS_PROJECT, self::LEGACY_PROJECT]);
     $batches = $this->schema->tableExists($this->batches) ? $this->db->getResults("SELECT batch_number, channel, total_actors, id_funcionario, cct_created FROM `{$this->batches}` WHERE campaign_tag = ? ORDER BY _ID DESC LIMIT 20", [$tag]) : [];
     $visits = $this->visits((string) ($summary['meta']['utm_campaign'] ?? ''));
     // Nombres de las listas; las campañas del panel anterior usaban propietarios, arrendatarios, copropiedades...

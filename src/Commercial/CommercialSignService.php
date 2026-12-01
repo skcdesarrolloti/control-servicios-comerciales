@@ -407,11 +407,11 @@ final class CommercialSignService
     foreach (array_slice($list, 0, 1) as $email) {
       $now = gmdate('Y-m-d H:i:s');
       $this->db->insert('skc_notification_queue', [
-        'project_code'=>'control-servicios-comerciales','source_module'=>'commercial_signs','channel'=>'email','provider'=>'email_smtp',
+        'project_code'=>\SCM\Support\SharedNotificationsBridge::PROJECT_CODE,'source_module'=>'commercial_signs','channel'=>'email','provider'=>'email_smtp',
         'destination'=>$email,'destination_name'=>'','subject'=>$subject,'message_html'=>$html,'message_text'=>strip_tags($html),
         'payload_json'=>json_encode(['reply_to'=>(string) ($employee['correo'] ?? ''),'cc'=>$cc], JSON_THROW_ON_ERROR),'meta_json'=>json_encode(['cc'=>$cc,'commercial_signs'=>['id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'user_id'=>Auth::userId(),'employee_id'=>$employee['id_empleado']]], JSON_THROW_ON_ERROR),
         'status'=>'pending','priority'=>100,'max_attempts'=>3,'scheduled_at'=>$now,'created_at'=>$now,'updated_at'=>$now,
-        'created_by'=>'control-servicios-comerciales','dedupe_key'=>'commercial_sign:' . $id . ':' . $email,
+        'created_by'=>\SCM\Support\SharedNotificationsBridge::PROJECT_CODE,'dedupe_key'=>'commercial_sign:' . $id . ':' . $email,
       ]);
     }
   }

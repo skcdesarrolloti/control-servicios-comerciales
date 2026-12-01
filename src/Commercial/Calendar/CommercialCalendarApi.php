@@ -639,6 +639,10 @@ final class CommercialCalendarApi
     if ($ticket > 0 && !$this->canSeeTicket($ticket)) {
       throw new \DomainException('Esta tarea no está asignada a tu usuario.');
     }
+    // Cada panel agenda solo sobre sus tareas: sin estado comercial es un caso del panel inmobiliario.
+    if ($ticket > 0 && trim((string) ($this->store->ticket($ticket)['estado_comercial'] ?? '')) === '') {
+      throw new \DomainException('Esa tarea es un caso del panel inmobiliario: agéndala desde ese panel.');
+    }
     foreach ($employees as $employee) {
       if ($employee === '') {
         throw new \InvalidArgumentException('Selecciona un funcionario.');

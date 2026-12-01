@@ -11,7 +11,7 @@ use SCM\Support\SchemaInspector;
 
 class AdministrativeNotificationsService
 {
-  public const PROJECT_CODE = 'control-servicios-inmobiliarios';
+  public const PROJECT_CODE = \SCM\Support\SharedNotificationsBridge::PROJECT_CODE;
   public const SOURCE_MODULE = 'admin_notifications';
   public const QUEUE_TABLE = 'skc_notification_queue';
   public const SMS_MAX = 160;

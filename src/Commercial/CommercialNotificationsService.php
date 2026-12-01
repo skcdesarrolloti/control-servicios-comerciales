@@ -12,7 +12,7 @@ use SCM\Support\EmailTemplate;
 /** Reutiliza búsqueda, contratos y preferencias del módulo inmobiliario. Campaigns\CampaignRecipients la extiende. */
 class CommercialNotificationsService extends AdministrativeNotificationsService
 {
-  public const PROJECT_CODE = 'control-servicios-comerciales';
+  public const PROJECT_CODE = \SCM\Support\SharedNotificationsBridge::PROJECT_CODE;
   public const SOURCE_MODULE = 'commercial_notifications';
   public const TEMPLATE_BODY = "Hola {{1}}, recibe un cordial saludo de SKC SuCasa Inmobiliaria.\n\nTe compartimos la siguiente información:\n{{2}}\n\nAtentamente,\n{{3}}\n\nGracias por confiar en SKC SuCasa Inmobiliaria.";
 
@@ -341,8 +341,9 @@ class CommercialNotificationsService extends AdministrativeNotificationsService
   /** @return array{0:string,1:array<int,mixed>} */
   private function historyScope(): array
   {
-    $where = '`project_code` = ? AND `source_module` = ?';
-    $args = [self::PROJECT_CODE, self::SOURCE_MODULE];
+    // También lo enviado con el código anterior del panel.
+    $where = '`project_code` IN (?, ?) AND `source_module` = ?';
+    $args = [self::PROJECT_CODE, \SCM\Support\SharedNotificationsBridge::PREVIOUS_PROJECT_CODE, self::SOURCE_MODULE];
     if (!$this->policy->canSeeAll('notificaciones')) {
       $where .= ' AND ' . $this->metadataField('employee_id') . ' = ?';
       $args[] = $this->currentEmployeeId();

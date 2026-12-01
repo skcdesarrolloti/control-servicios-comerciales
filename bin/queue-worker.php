@@ -43,10 +43,20 @@ try {
     throw new \RuntimeException('No se pudo crear el worker de shared-notifications.');
   }
 
-  $stats = $worker->run($limit, $bridge->projectCode());
+  // Lo del panel (dashboard-comercial) y lo que quedó encolado con su código anterior.
+  $runAll = static function () use ($worker, $limit): array {
+    $total = [];
+    foreach ([\SCM\Support\SharedNotificationsBridge::PROJECT_CODE, \SCM\Support\SharedNotificationsBridge::PREVIOUS_PROJECT_CODE] as $code) {
+      foreach ($worker->run($limit, $code) as $key => $value) {
+        $total[$key] = is_int($value) ? (int) ($total[$key] ?? 0) + $value : $value;
+      }
+    }
+    return $total + ['picked' => 0, 'processed' => 0, 'sent' => 0, 'failed' => 0, 'retried' => 0];
+  };
+  $stats = $runAll();
   if (!$isHttp && (int) ($stats['retried'] ?? 0) > 0) {
     sleep(10);
-    $followUp = $worker->run($limit, $bridge->projectCode());
+    $followUp = $runAll();
     foreach (['picked', 'processed', 'sent', 'failed', 'retried'] as $key) {
       $stats[$key] = (int) ($stats[$key] ?? 0) + (int) ($followUp[$key] ?? 0);
     }

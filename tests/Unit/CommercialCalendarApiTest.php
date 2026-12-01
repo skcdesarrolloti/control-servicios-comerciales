@@ -465,6 +465,16 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertStringNotContainsString('Tarea:', $withoutTask);
   }
 
+  public function testInmobiliarioCasesAreScheduledFromTheirOwnPanel(): void
+  {
+    $api = $this->api('13', '100');
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => ''], ['_ID' => 5]);
+    $result = $api->handle('crear_evento', self::event(['id_ticket' => '5']));
+    self::assertFalse($result['success']);
+    self::assertStringContainsString('panel inmobiliario', $result['message']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM calendario_actividades WHERE id_ticket = 5'));
+  }
+
   public function testTaskCitasNeedAQuoteAndCaptacionNeedsTheProperty(): void
   {
     $api = $this->api('9', '100');

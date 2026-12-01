@@ -27,7 +27,7 @@ final class EmailQueue
     }
 
     $recipients = is_array($to) ? $to : [$to];
-    $sourceModule = trim((string) ($options['source_module'] ?? $options['source'] ?? 'control-servicios-inmobiliarios-email'));
+    $sourceModule = trim((string) ($options['source_module'] ?? $options['source'] ?? 'dashboard-comercial-email'));
     $priority = (int) ($options['priority'] ?? 100);
     $maxAttempts = (int) ($options['max_attempts'] ?? 3);
     $provider = trim((string) ($options['provider'] ?? 'email_smtp'));
@@ -89,7 +89,7 @@ final class EmailQueue
           'max_attempts' => $maxAttempts,
           'scheduled_at' => $scheduledAt,
           'dedupe_key' => $dedupeKey !== '' ? ($dedupeKey . ':' . strtolower($email)) : null,
-          'created_by' => 'control-servicios-inmobiliarios',
+          'created_by' => $this->bridge->projectCode(),
         ]);
       } catch (\Throwable $exception) {
         // No interrumpir el flujo principal si la cola falla.

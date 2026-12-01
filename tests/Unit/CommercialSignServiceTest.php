@@ -88,7 +88,7 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame('Si', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE meta_key = 'presenta-aviso'"));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_aviso = ?', [$result['id_aviso']]));
-    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM skc_notification_queue WHERE status='pending' AND source_module='commercial_signs' AND project_code='control-servicios-comerciales'"), 'Un solo correo con copias.');
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM skc_notification_queue WHERE status='pending' AND source_module='commercial_signs' AND project_code='dashboard-comercial'"), 'Un solo correo con copias, firmado por el panel (dashboard-comercial).');
     self::assertSame('101', $this->db->getVar('SELECT created_by FROM wp_skc_ubicacion_inmuebles_mapa'));
     self::assertEquals(6.2, $this->db->getVar('SELECT latitud FROM wp_skc_ubicacion_inmuebles_mapa'));
     self::assertArrayNotHasKey('warning', $result);

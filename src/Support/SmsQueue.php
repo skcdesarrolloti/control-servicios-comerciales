@@ -95,7 +95,7 @@ final class SmsQueue
         'max_attempts' => $maxAttempts,
         'scheduled_at' => $scheduledAt,
         'dedupe_key' => $dedupeKey !== '' ? ($dedupeKey . ':' . $phone) : null,
-        'created_by' => 'control-servicios-inmobiliarios',
+        'created_by' => $this->bridge->projectCode(),
       ]);
       return true;
     } catch (\Throwable $exception) {

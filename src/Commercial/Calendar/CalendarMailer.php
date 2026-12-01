@@ -16,7 +16,8 @@ use SCM\Support\StaffTaskLink;
  */
 class CalendarMailer
 {
-  private const PROJECT = 'calendario-actividades';
+  // El panel comercial firma sus avisos del calendario con su propio código (no calendario-actividades), para distinguirlos.
+  private const PROJECT = SharedNotificationsBridge::PROJECT_CODE;
   private const ORANGE_LINK = 'color:#1E3C76;font-weight:bold;';
 
   private CalendarStore $store;
