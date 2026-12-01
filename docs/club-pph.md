@@ -14,6 +14,7 @@ El Club PPH sale de WordPress y del formulario `actores/club-pph/registro.php` y
   - asigna la siguiente tarjeta de bienvenida;
   - el aliado queda Bronce, activo y sin tarjeta física;
   - el teléfono no se puede repetir.
+  - Familiar, Amistad y Funcionario (`ClubPphService::CARGOS_SIN_COPROPIEDAD`) no trabajan en una propiedad horizontal: el formulario (registro y edición) oculta "Propiedad horizontal donde trabaja" y su barrio, el servidor no los pide y los guarda vacíos. El listado muestra "No aplica".
   - Si lo refirió otro aliado (por su tarjeta), ese aliado suma un referido y recibe los puntos de `cantidad_por_referido` de `wp_jet_cct_puntos_pph`, multiplicados por su membresía (plata, oro o platino). Esos puntos quedan en `wp_jet_cct_historial_puntos_pph`.
   - El consultor/a es quien registra. Quien ve todo el equipo puede elegir otro.
   - Se guarda el `id_empleado` real de `wp_jet_cct_funcionarios`. El formulario anterior guardaba el ID de usuario de WordPress.
@@ -86,7 +87,7 @@ Ejemplos:
 - `{{1}}` Jocabeth
 - `{{2}}` Deivis Puello Payares
 - `{{3}}` 13158
-- `{{4}}` Punta Alta Alto Faro
+- `{{4}}` Punta Alta Alto Faro (si el cargo es Familiar, Amistad o Funcionario, que no trabajan en una propiedad horizontal: `No aplica (Familiar)`)
 - `{{5}}` Royner Guardo
 
 Botón **Ir al sitio web**, URL **Dinámica**, texto `Ver aliado`:

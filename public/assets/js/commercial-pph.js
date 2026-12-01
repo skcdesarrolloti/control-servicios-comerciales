@@ -178,8 +178,19 @@
   document.addEventListener("input", function (event) {
     if (event.target instanceof Element && event.target.matches("[data-cpph-phone]")) checkPhone(event.target);
   });
+  // Familiar, Amistad, Funcionario… (ClubPphService::CARGOS_SIN_COPROPIEDAD) no trabajan en una propiedad horizontal:
+  // se ocultan sus campos y dejan de ser obligatorios; el servidor tampoco los pide ni los guarda.
+  function syncBuilding(select) {
+    var form = select.closest("form");
+    var without = [];
+    try { without = JSON.parse(form.getAttribute("data-cpph-sin-copropiedad") || "[]"); } catch (error) { without = []; }
+    var building = without.indexOf(select.value) === -1;
+    form.querySelectorAll("[data-cpph-building-field]").forEach(function (label) { label.hidden = !building; });
+    form.querySelectorAll("[data-cpph-building]").forEach(function (input) { input.required = building; });
+  }
   document.addEventListener("change", function (event) {
     var target = event.target;
+    if (target instanceof Element && target.matches("[data-cpph-cargo]")) { syncBuilding(target); return; }
     if (!(target instanceof Element) || !target.matches("[data-cpph-referred]")) return;
     var box = target.closest("form").querySelector("[data-cpph-referrer]");
     if (!box) return;

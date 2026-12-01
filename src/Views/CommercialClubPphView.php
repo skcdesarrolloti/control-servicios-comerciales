@@ -199,7 +199,7 @@ final class CommercialClubPphView
         . '<td data-label="Tarjeta" class="cpph-nowrap"><strong>#' . self::e($row['tarjeta'] ?: '—') . '</strong><small>' . self::e($row['fecha']) . '</small></td>'
         . '<td data-label="Aliado"><strong>' . self::e($row['nombre'] ?: 'Sin nombre') . '</strong><small>' . self::e($row['cargo']) . ($row['cumpleanos'] !== '' ? ' · Cumpleaños ' . self::e(substr($row['cumpleanos'], 0, 5)) : '') . '</small>' . $tags . '</td>'
         . '<td data-label="Contacto">' . ($whatsapp !== '' ? '<a class="cqt-link" href="' . self::e($whatsapp) . '" target="_blank" rel="noopener">' . self::icon('chat') . self::e($phone) . '</a>' : '<span class="cqt-muted">Sin teléfono</span>') . '</td>'
-        . '<td data-label="Propiedad horizontal"><strong>' . self::e($row['copropiedad'] ?: 'Sin dato') . '</strong><small>' . self::e($row['barrio']) . '</small></td>'
+        . '<td data-label="Propiedad horizontal">' . ($row['copropiedad'] === '' && !ClubPphService::worksInBuilding($row['cargo']) ? '<span class="cqt-muted">No aplica</span>' : '<strong>' . self::e($row['copropiedad'] ?: 'Sin dato') . '</strong>' . ($row['barrio'] !== '' ? '<small>' . self::e($row['barrio']) . '</small>' : '')) . '</td>'
         . '<td data-label="Consultor/a">' . self::e($row['consultor'] ?: 'Sin consultor/a') . '</td>'
         . '<td data-label="Membresía"><span class="cqt-tag">' . self::e($row['membresia']) . '</span><small>' . number_format($row['puntos'], 0, ',', '.') . ' puntos' . ($row['puntos_fondo'] > 0 ? ' · ' . number_format($row['puntos_fondo'], 0, ',', '.') . ' en el fondo' : '') . ($row['referidos'] > 0 ? ' · ' . $row['referidos'] . ' referidos' : '') . '</small></td>'
         . '<td data-label="Acciones"><div class="cqt-row-actions cst-row-actions cpph-row-actions">' . ($actions !== '' ? $actions : '<span class="cqt-muted">Solo consulta</span>') . '</div></td>'
@@ -229,7 +229,11 @@ final class CommercialClubPphView
     foreach ($options['paises'] as $item) $countries[$item['value']] = $item['label'];
     $yesNo = ['Si' => 'Sí', 'No' => 'No'];
     $list = static fn(string $id, array $values): string => '<datalist id="' . $id . '">' . implode('', array_map(static fn(string $item): string => '<option value="' . self::e($item) . '"></option>', $values)) . '</datalist>';
-    $html = '<form class="cpph-form" data-cpph-form novalidate>'
+    // Familiar, Amistad y Funcionario no trabajan en una propiedad horizontal: sus campos se ocultan y no se piden.
+    $building = ClubPphService::worksInBuilding($value('cargo'));
+    $buildingAttrs = ' data-cpph-building' . ($building ? ' required' : '');
+    $buildingHidden = $building ? '' : ' hidden';
+    $html = '<form class="cpph-form" data-cpph-form data-cpph-sin-copropiedad="' . self::e((string) json_encode(ClubPphService::CARGOS_SIN_COPROPIEDAD, JSON_UNESCAPED_UNICODE)) . '" novalidate>'
       . ($editing ? '<input type="hidden" name="id" value="' . (int) $row['_ID'] . '">' : '')
       . '<header class="cqt-viewer-head"><div><p class="cqt-eyebrow">Club PPH</p><h2 id="cpph-form-title">' . ($editing ? 'Editar aliado · tarjeta #' . self::e($value('tarjeta_bienvenida')) : 'Registrar aliado') . '</h2></div>'
       . '<button type="button" class="cqt-icon" data-cpph-close aria-label="Cerrar">' . self::icon('close') . '</button></header>'
@@ -237,7 +241,7 @@ final class CommercialClubPphView
       . ($editing ? '' : '<p class="cqt-hint">Al guardar se le asigna la siguiente tarjeta de bienvenida y queda como aliado Bronce activo. Si lo refirió otro aliado, ese aliado recibe sus puntos por referido.</p>')
       . '<section class="cqt-panel"><h2>' . self::icon('badge') . 'Datos personales</h2><div class="cqt-grid">'
       . '<label class="cqt-field cqt-span"><span>Nombre completo <em aria-hidden="true">*</em></span><input name="nombre" value="' . self::e($value('nombre')) . '" maxlength="150" required autocomplete="off"></label>'
-      . self::select('cargo', 'Cargo', self::pairs(ClubPphService::CARGOS), $value('cargo'), 'Elige el cargo', true)
+      . self::select('cargo', 'Cargo', self::pairs(ClubPphService::CARGOS), $value('cargo'), 'Elige el cargo', true, ' data-cpph-cargo')
       . self::select('sexo', 'Sexo', self::pairs(ClubPphService::SEXOS), $value('sexo'), 'Elige una opción', true)
       . '<label class="cqt-field"><span>Fecha de cumpleaños <em aria-hidden="true">*</em></span><input type="date" name="cumpleanos" value="' . self::e($birthday) . '" max="' . date('Y-m-d') . '" required></label>'
       . '<label class="cqt-field"><span>Documento</span><input name="documento" value="' . self::e($value('documento')) . '" inputmode="numeric" maxlength="20" autocomplete="off"></label>'
@@ -248,8 +252,8 @@ final class CommercialClubPphView
       . self::select('indicativo', 'País', $countries ?: ['57' => 'Colombia (57)'], $country, 'Elige el país', true)
       . '<label class="cqt-field"><span>Número telefónico <em aria-hidden="true">*</em></span><input type="tel" name="telefono" value="' . self::e($value('telefono')) . '" inputmode="numeric" maxlength="15" required autocomplete="off" data-cpph-phone' . ($editing ? ' data-cpph-except="' . (int) $row['_ID'] . '"' : '') . '><small class="cpph-field-error" data-cpph-phone-error hidden>Este número ya está registrado en el Club PPH.</small></label>'
       . '<label class="cqt-field"><span>Correo</span><input type="email" name="correo" value="' . self::e($value('correo')) . '" maxlength="120" autocomplete="off"></label>'
-      . '<label class="cqt-field cqt-span"><span>Propiedad horizontal donde trabaja <em aria-hidden="true">*</em></span><input name="nombre_copropiedad" value="' . self::e($value('nombre_copropiedad')) . '" maxlength="150" required autocomplete="off"></label>'
-      . '<label class="cqt-field cqt-span"><span>Barrio de la propiedad horizontal <em aria-hidden="true">*</em></span><input name="barrio_copropiedad" list="cpph-barrios" value="' . self::e($value('barrio_copropiedad')) . '" required autocomplete="off"></label>'
+      . '<label class="cqt-field cqt-span" data-cpph-building-field' . $buildingHidden . '><span>Propiedad horizontal donde trabaja <em aria-hidden="true">*</em></span><input name="nombre_copropiedad" value="' . self::e($value('nombre_copropiedad')) . '" maxlength="150"' . $buildingAttrs . ' autocomplete="off"></label>'
+      . '<label class="cqt-field cqt-span" data-cpph-building-field' . $buildingHidden . '><span>Barrio de la propiedad horizontal <em aria-hidden="true">*</em></span><input name="barrio_copropiedad" list="cpph-barrios" value="' . self::e($value('barrio_copropiedad')) . '"' . $buildingAttrs . ' autocomplete="off"></label>'
       . '</div></section>'
       . '<section class="cqt-panel"><h2>' . self::icon('handshake') . 'Vinculación</h2><div class="cqt-grid">'
       . ($options['choose_consultant'] ? self::select('id_empleado', 'Consultor/a', $options['consultores'], $value('id_empleado'), $editing ? 'Sin cambiar' : 'Yo (quien registra)') : '<p class="cqt-hint cqt-span">' . ($editing ? 'Consultor/a: ' . self::e($value('empleado') ?: 'sin asignar') . '.' : 'Quedará a tu cargo como consultor/a.') . '</p>');

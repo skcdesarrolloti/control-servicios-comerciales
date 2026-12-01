@@ -30,6 +30,11 @@ final class ClubPphService
   public const TEMPLATE_STAFF = 'scm_pph_registrado_funcionario_v1';
   public const PER_PAGE = 25;
   public const CARGOS = ['Asistente', 'Conserje', 'Electricista', 'Jardinero', 'Personal de limpieza', 'Plomero', 'Portero', 'Recepcionista', 'Tecnico de mantenimiento', 'Familiar', 'Amistad', 'Funcionario'];
+  /**
+   * Cargos que no trabajan en una propiedad horizontal (vínculos personales o del equipo): no se les pide la
+   * propiedad horizontal ni su barrio, ni en el navegador ni aquí. Los demás de CARGOS sí trabajan en una.
+   */
+  public const CARGOS_SIN_COPROPIEDAD = ['Familiar', 'Amistad', 'Funcionario'];
   public const SEXOS = ['Masculino', 'Femenino'];
   /** Pastillas del listado: clave => [texto, condición]. */
   public const STATES = [
@@ -285,7 +290,10 @@ final class ClubPphService
     $birthday = $text('cumpleanos', 10);
     $stamp = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $birthday) === 1 ? strtotime($birthday . ' 00:00:00') : false;
     if ($stamp === false || $stamp > time()) throw new \InvalidArgumentException('Escribe una fecha de cumpleaños válida.');
-    foreach (['barrio_residencia' => 'el barrio donde reside', 'municipio' => 'el municipio donde reside', 'nombre_copropiedad' => 'la propiedad horizontal donde trabaja', 'barrio_copropiedad' => 'el barrio de la propiedad horizontal'] as $key => $label) {
+    $building = self::worksInBuilding($text('cargo'));
+    $required = ['barrio_residencia' => 'el barrio donde reside', 'municipio' => 'el municipio donde reside']
+      + ($building ? ['nombre_copropiedad' => 'la propiedad horizontal donde trabaja', 'barrio_copropiedad' => 'el barrio de la propiedad horizontal'] : []);
+    foreach ($required as $key => $label) {
       if ($text($key) === '') throw new \InvalidArgumentException('Escribe ' . $label . '.');
     }
     $country = self::digits($text('indicativo', 8));
@@ -297,9 +305,15 @@ final class ClubPphService
     if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) throw new \InvalidArgumentException('Escribe un correo válido o déjalo vacío.');
     return [
       'nombre' => $name, 'cargo' => $text('cargo'), 'sexo' => $text('sexo'), 'cumpleanos' => (int) $stamp, 'barrio_residencia' => $text('barrio_residencia'), 'municipio' => $text('municipio'),
-      'indicativo' => $country, 'telefono' => $phone, 'nombre_copropiedad' => $text('nombre_copropiedad'), 'barrio_copropiedad' => $text('barrio_copropiedad'), 'correo' => $email,
+      'indicativo' => $country, 'telefono' => $phone, 'nombre_copropiedad' => $building ? $text('nombre_copropiedad') : '', 'barrio_copropiedad' => $building ? $text('barrio_copropiedad') : '', 'correo' => $email,
       'documento' => self::digits($text('documento', 20)),
     ];
+  }
+
+  /** ¿El cargo trabaja en una propiedad horizontal? (Familiar, Amistad y Funcionario no: no se les pide). */
+  public static function worksInBuilding(string $cargo): bool
+  {
+    return !in_array(trim($cargo), self::CARGOS_SIN_COPROPIEDAD, true);
   }
 
   /** @return array{id:string,nombre:string} Consultor/a del aliado: quien registra, o el elegido si ve todo el equipo. */
@@ -452,7 +466,7 @@ final class ClubPphService
     foreach ($people as $person) {
       $phone = $person['whatsapp'] ? CommercialCallsNotifier::phone($person['celular'], '57') : '';
       if ($phone === '') continue;
-      $values = [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $data['nombre'], (string) $card, (string) $data['nombre_copropiedad'], $actor];
+      $values = [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $data['nombre'], (string) $card, (string) $data['nombre_copropiedad'] !== '' ? (string) $data['nombre_copropiedad'] : 'No aplica (' . $data['cargo'] . ')', $actor];
       $components = [
         ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)],
         ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => (string) $card]]],

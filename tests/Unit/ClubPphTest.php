@@ -106,6 +106,45 @@ final class ClubPphTest extends TestCase
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('ya está registrado', $exception->getMessage()); }
   }
 
+  public function testFamilyFriendsAndStaffDoNotNeedAPropertyBuilding(): void
+  {
+    [$db, $policy, $settings] = $this->boot(true);
+    (new CommercialInternalNotifications($db, $settings))->save([ClubPphService::EVENT => ['901']]);
+    $service = $this->service($db, $policy, $settings);
+    self::assertSame(['Familiar', 'Amistad', 'Funcionario'], ClubPphService::CARGOS_SIN_COPROPIEDAD);
+    self::assertSame([], array_diff(ClubPphService::CARGOS_SIN_COPROPIEDAD, ClubPphService::CARGOS), 'Salen de la misma lista de cargos.');
+    self::assertTrue(ClubPphService::worksInBuilding('Portero'));
+    self::assertFalse(ClubPphService::worksInBuilding('Familiar'));
+
+    $result = $service->register($this->input(['cargo' => 'Familiar', 'nombre_copropiedad' => '', 'barrio_copropiedad' => '', 'id_empleado' => '900']));
+    $row = $service->find($result['id']);
+    self::assertSame(['Familiar', '', ''], [$row['cargo'], $row['nombre_copropiedad'], $row['barrio_copropiedad']]);
+    self::assertStringNotContainsString('Propiedad horizontal', $this->mails[0]['html'], 'El correo no imprime una propiedad horizontal vacía.');
+    self::assertSame('No aplica (Familiar)', $this->whatsapps[0]['components'][0]['parameters'][3]['text']);
+    // Lo que llegue de una propiedad horizontal para un familiar no se guarda.
+    $friend = $service->register($this->input(['cargo' => 'Amistad', 'telefono' => '3009998877']));
+    self::assertSame('', $service->find($friend['id'])['nombre_copropiedad']);
+
+    foreach (['nombre_copropiedad', 'barrio_copropiedad'] as $field) {
+      try {
+        $service->register($this->input(['cargo' => 'Portero', $field => '', 'telefono' => '3001112233']));
+        self::fail('Al portero se le sigue pidiendo ' . $field);
+      } catch (\InvalidArgumentException $exception) {
+        self::assertStringContainsString('propiedad horizontal', $exception->getMessage());
+      }
+    }
+
+    $form = CommercialClubPphView::form($service->options());
+    self::assertStringContainsString('data-cpph-sin-copropiedad="[&quot;Familiar&quot;,&quot;Amistad&quot;,&quot;Funcionario&quot;]"', $form);
+    self::assertStringContainsString('name="cargo" required data-cpph-cargo', $form);
+    self::assertMatchesRegularExpression('/<label class="cqt-field cqt-span" data-cpph-building-field><span>Propiedad horizontal donde trabaja.*?name="nombre_copropiedad"[^>]*data-cpph-building required/', $form, 'En el registro se pide hasta elegir el cargo.');
+    $edit = CommercialClubPphView::form($service->options(), $service->find($result['id']));
+    self::assertSame(2, substr_count($edit, 'data-cpph-building-field hidden'), 'Al editar un familiar los campos salen ocultos.');
+    self::assertStringNotContainsString('data-cpph-building required', $edit);
+    $list = CommercialClubPphView::page([], $service);
+    self::assertStringContainsString('<span class="cqt-muted">No aplica</span>', $list);
+  }
+
   public function testTheConsultantAndTheMarkedStaffAreNotified(): void
   {
     [$db, $policy, $settings] = $this->boot(true);
