@@ -111,14 +111,20 @@
     return count ? count + (count === 1 ? " funcionario" : " funcionarios") : "Nadie más";
   }
 
-  function categoryRowHtml(row, enabled) {
+  // Panel de cada categoría (fila compartida calendario_categorias_panel): comercial y ambos salen en el calendario comercial;
+  // inmobiliario y ambos, en el del panel inmobiliario.
+  var CATEGORY_PANELS = [["ambos", "Ambos"], ["comercial", "Comercial"], ["inmobiliario", "Inmobiliario"]];
+
+  function categoryRowHtml(row) {
     var id = String(row.id || "");
     var events = Number(row.eventos || 0);
+    var panel = String(row.panel || "ambos");
     var notifyCount = notifyIds(row).filter(function (employeeId) {
       return calendarEmployees.some(function (employee) { return String(employee.id) === employeeId; });
     }).length;
     return '<tr data-category-row data-id="' + esc(id) + '">' +
-      '<td class="py-1.5 px-2 text-center"><input type="checkbox" name="category_ids" value="' + esc(id) + '"' + (enabled ? " checked" : "") + ' aria-label="Usar en comercial"></td>' +
+      '<td class="py-1.5 px-2"><select data-field="panel" class="px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" aria-label="Panel">' +
+      CATEGORY_PANELS.map(function (option) { return '<option value="' + option[0] + '"' + (option[0] === panel ? " selected" : "") + ">" + option[1] + "</option>"; }).join("") + "</select></td>" +
       '<td class="py-1.5 px-2"><input type="color" data-field="color" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(String(row.color || "")) ? row.color : "#1e3c76") + '" class="w-8 h-8 rounded border border-outline-variant/40 cursor-pointer" aria-label="Color"></td>' +
       '<td class="py-1.5 px-2"><input data-field="nombre" value="' + esc(row.nombre || "") + '" maxlength="100" required class="w-full px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" aria-label="Nombre"></td>' +
       '<td class="py-1.5 px-2"><button type="button" data-category-notify-toggle aria-expanded="false" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container text-xs font-semibold text-on-surface whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications</span><span data-category-notify-count>' + categoryNotifyLabel(notifyCount) + "</span></button></td>" +
@@ -131,7 +137,6 @@
       title: "Calendario comercial",
       html: function (settings) {
         var data = { settings: settings };
-        var current = (settings.category_ids || []).map(String);
         var categories = settings.categories || [];
         calendarEmployees = settings.employees || [];
         var reportCargos = (settings.report_cargo_ids || []).map(String);
@@ -142,12 +147,10 @@
         var selectedCargos = (data.settings.cargo_ids || []).map(String);
         return '<form data-config-form class="text-left space-y-4">' +
           "<section>" + '<h4 class="text-sm font-bold text-on-surface mb-1">Categorías del calendario</h4>' +
-          intro("Marca las que se usan en comercial: solo esas salen al crear y agendar. Nombres, colores y <strong>Notificar a</strong> son compartidos con el panel administrativo: al crear un evento se avisa por correo al responsable y a los funcionarios de Notificar a de su categoría. Una categoría con eventos no se puede eliminar.") +
-          (categories.length
-            ? '<div class="flex gap-2 mb-2"><button type="button" class="px-3 py-1 rounded-lg bg-surface-container text-xs font-semibold" data-toggle-all="category_ids" data-value="1">Marcar todas</button><button type="button" class="px-3 py-1 rounded-lg bg-surface-container text-xs font-semibold" data-toggle-all="category_ids" data-value="0">Quitar todas</button></div>'
-            : '<p class="text-sm text-rose-700 mb-2">No se pudieron consultar las categorías del calendario.</p>') +
-          '<div class="max-h-[34vh] overflow-y-auto border border-surface-container rounded-xl"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2 text-center">Comercial</th><th class="py-2 px-2">Color</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Notificar a</th><th class="py-2 px-2 text-right">Eventos</th><th></th></tr></thead><tbody data-category-rows class="divide-y divide-surface-container">' +
-          categories.map(function (row) { return categoryRowHtml(row, !current.length || current.indexOf(String(row.id)) !== -1); }).join("") +
+          intro("<strong>Panel</strong> dice dónde se usa cada categoría: <strong>Comercial</strong> solo en este panel, <strong>Inmobiliario</strong> solo en el administrativo y <strong>Ambos</strong> en los dos (hay eventos que sirven a los dos). Cada panel ofrece al crear y agendar solo las suyas y las de ambos. Nombres, colores, panel y <strong>Notificar a</strong> son compartidos con el panel administrativo: al crear un evento se avisa por correo al responsable y a los funcionarios de Notificar a de su categoría. Una categoría con eventos no se puede eliminar.") +
+          (categories.length ? "" : '<p class="text-sm text-rose-700 mb-2">No se pudieron consultar las categorías del calendario.</p>') +
+          '<div class="max-h-[34vh] overflow-y-auto border border-surface-container rounded-xl"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2">Panel</th><th class="py-2 px-2">Color</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Notificar a</th><th class="py-2 px-2 text-right">Eventos</th><th></th></tr></thead><tbody data-category-rows class="divide-y divide-surface-container">' +
+          categories.map(function (row) { return categoryRowHtml(row); }).join("") +
           "</tbody></table></div>" +
           '<button type="button" data-category-add class="mt-2 px-3 py-1.5 rounded-lg bg-[#1E3C76] text-white text-xs font-semibold">Agregar categoría</button>' +
           "</section><section>" + '<h4 class="text-sm font-bold text-on-surface mb-1">Cita con cliente</h4>' +
@@ -166,23 +169,23 @@
         var values = function (name, onlyChecked) {
           return Array.prototype.slice.call(form.querySelectorAll('[name="' + name + '"]' + (onlyChecked ? ":checked" : ""))).map(function (input) { return input.value; });
         };
-        var available = values("category_ids", false);
-        var categories = values("category_ids", true);
-        if (!categories.length) throw new Error("Selecciona al menos una categoría.");
-        if (!values("cargo_ids", true).length) throw new Error("Selecciona al menos un cargo.");
         var rows = Array.prototype.slice.call(form.querySelectorAll("[data-category-row]")).map(function (row) {
+          var panel = row.querySelector('[data-field="panel"]').value;
           return {
             id: row.getAttribute("data-id") || "",
             nombre: row.querySelector('[data-field="nombre"]').value,
             color: row.querySelector('[data-field="color"]').value,
-            comercial: row.querySelector('[name="category_ids"]').checked,
+            panel: panel,
+            comercial: panel !== "inmobiliario",
             notificar: Array.prototype.slice.call(row.nextElementSibling.querySelectorAll("[data-category-notify]:checked")).map(function (input) { return input.value; }),
           };
         });
+        if (!rows.some(function (row) { return row.comercial; })) throw new Error("Deja al menos una categoría para el panel comercial (Comercial o Ambos).");
+        if (!values("cargo_ids", true).length) throw new Error("Selecciona al menos un cargo.");
         var existing = function (list) { return list.filter(Boolean); };
         return {
-          category_ids: existing(categories),
-          available_category_ids: existing(available),
+          category_ids: existing(rows.filter(function (row) { return row.comercial; }).map(function (row) { return row.id; })),
+          available_category_ids: existing(rows.map(function (row) { return row.id; })),
           cargo_ids: values("cargo_ids", true),
           categories: rows,
           deleted_category_ids: (form.getAttribute("data-deleted-categories") || "").split(",").filter(Boolean),

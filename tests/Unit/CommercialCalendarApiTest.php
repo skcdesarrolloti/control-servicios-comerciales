@@ -421,6 +421,28 @@ final class CommercialCalendarApiTest extends TestCase
     $service->save('calendario', $base + ['categories' => [['id' => '', 'nombre' => 'feria', 'color' => '#000000']]]);
   }
 
+  public function testEachCategorySaysWhichPanelUsesIt(): void
+  {
+    $api = $this->api('13', '100');
+    $service = new CommercialSettingsService($this->db, $this->settings, new CommercialAccessPolicy($this->settings, $this->db, ['13']), []);
+    // Sin nada guardado: lo que el panel comercial ofrecía queda en ambos y lo demás en inmobiliario.
+    $this->settings->set(\SCM\Commercial\CommercialCalendarService::CATEGORY_SETTING, ['3', '26'], 1);
+    $panels = array_column($service->load('calendario')['calendario']['categories'], 'panel', 'id');
+    self::assertSame(['ambos', 'inmobiliario', 'ambos'], [$panels['3'], $panels['8'], $panels['26']]);
+
+    $service->save('calendario', ['cargo_ids' => ['9'], 'category_ids' => [], 'available_category_ids' => [], 'categories' => [
+      ['id' => '3', 'nombre' => 'Cita con cliente', 'color' => '#D50B8B', 'panel' => 'comercial'],
+      ['id' => '8', 'nombre' => 'Mantenimiento', 'color' => '#0D4715', 'panel' => 'inmobiliario'],
+      ['id' => '26', 'nombre' => 'Captación', 'color' => '#16a34a', 'panel' => 'ambos'],
+    ]]);
+    self::assertSame(['3' => 'comercial', '8' => 'inmobiliario', '26' => 'ambos'], \SCM\Commercial\Calendar\CalendarCategoryPanels::load($this->db), 'Queda en la fila compartida con el panel inmobiliario.');
+    $loaded = $service->load('calendario')['calendario'];
+    self::assertEqualsCanonicalizing(['3', '26'], $loaded['category_ids'], 'El panel comercial ofrece las de comercial y ambos.');
+    self::assertSame('comercial', array_column($loaded['categories'], 'panel', 'id')['3']);
+    $result = $api->handle('crear_evento', self::event(['id_categoria' => 8]));
+    self::assertFalse($result['success'], 'Una categoría del panel inmobiliario no se usa en el comercial.');
+  }
+
   public function testNewEventEmailCopiesTheCategoryNotifyList(): void
   {
     $this->api('13', '300');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+use SCM\Commercial\Calendar\CalendarCategoryPanels;
 use SCM\Commercial\Calendar\CalendarCommercialReport;
 use SCM\Commercial\Calendar\CalendarStore;
 use SCM\Commercial\Medios\MedioCatalog;
@@ -122,7 +123,7 @@ final class CommercialSettingsService
     return [
       'calendario' => [
         'category_ids' => $calendar->categoryIds(),
-        'categories' => $this->calendarCategories(),
+        'categories' => $this->calendarCategoriesWithPanel($calendar->categoryIds()),
         'employees' => $section === 'calendario' ? (new CommercialInternalNotifications($this->db, $this->settings))->employees() : [],
         'cita_category_id' => $calendar->citaCategoryId(),
         'report_cargo_ids' => $this->ids($this->systemValue(CalendarCommercialReport::CARGOS_SETTING) ?? []),
@@ -499,6 +500,22 @@ final class CommercialSettingsService
     return ['globals' => $globals, 'insumos' => $config['insumos'], 'transporte' => $config['transporte'], 'tramos' => $config['tramos']];
   }
 
+  /**
+   * Cada categoría con su panel (comercial, inmobiliario o ambos). Sin valor guardado, una categoría que el panel comercial
+   * no ofrecía se muestra como del inmobiliario y las demás como de los dos.
+   * @param array<int,string> $enabled
+   * @return array<int,array<string,mixed>>
+   */
+  private function calendarCategoriesWithPanel(array $enabled): array
+  {
+    $panels = CalendarCategoryPanels::load($this->db);
+    return array_map(static function (array $row) use ($panels, $enabled): array {
+      $id = (string) ($row['id'] ?? '');
+      $row['panel'] = $panels[$id] ?? ($enabled === [] || in_array($id, $enabled, true) ? 'ambos' : 'inmobiliario');
+      return $row;
+    }, $this->calendarCategories());
+  }
+
   /** @return array<int,array<string,mixed>> Vacío si la tabla de categorías no está disponible. */
   private function calendarCategories(): array
   {
@@ -554,21 +571,32 @@ final class CommercialSettingsService
       if (is_array($row['notificar'] ?? null)) {
         $notify = array_values(array_unique(array_filter(array_map(static fn($employee): string => trim((string) $employee), $row['notificar']), static fn(string $employee): bool => isset($known[$employee]))));
       }
-      $clean[] = ['id' => $id, 'nombre' => $name, 'color' => $color, 'descripcion' => array_key_exists('descripcion', $row) ? trim((string) $row['descripcion']) : null, 'comercial' => !empty($row['comercial']), 'notificar' => $notify];
+      // El panel manda: comercial o ambos se usan en el calendario comercial. Sin panel (llamadas anteriores), la casilla.
+      $panel = CalendarCategoryPanels::clean($row['panel'] ?? null, !empty($row['comercial']) ? 'ambos' : 'inmobiliario');
+      $clean[] = ['id' => $id, 'nombre' => $name, 'color' => $color, 'descripcion' => array_key_exists('descripcion', $row) ? trim((string) $row['descripcion']) : null, 'comercial' => $panel !== 'inmobiliario', 'panel' => $panel, 'notificar' => $notify];
     }
+    $panels = CalendarCategoryPanels::load($this->db);
     foreach ($clean as $row) {
       if ($row['id'] > 0) {
         $store->updateCategory($row['id'], $row['nombre'], $row['color'], $row['descripcion'], $row['notificar']);
+        $panels[(string) $row['id']] = $row['panel'];
+        $enabled = $row['comercial'] ? array_values(array_unique(array_merge($enabled, [(string) $row['id']]))) : array_values(array_diff($enabled, [(string) $row['id']]));
         continue;
       }
       $id = (string) $store->insertCategory($row['nombre'], $row['color'], $row['descripcion'] ?? '', $row['notificar'] ?? []);
       $available[] = $id;
+      $panels[$id] = $row['panel'];
       if ($row['comercial']) {
         $enabled[] = $id;
       }
     }
     foreach ($deleted as $id) {
       $store->deleteCategory((int) $id);
+      unset($panels[(string) $id]);
+    }
+    if ($clean !== [] || $deleted !== []) {
+      // Fila compartida con el panel inmobiliario: allá solo se ofrecen las de inmobiliario y ambos.
+      $this->saveSystemValue(CalendarCategoryPanels::SETTING, (string) json_encode((object) $panels));
     }
     return [array_values(array_diff($enabled, $deleted)), array_values(array_diff($available, $deleted))];
   }

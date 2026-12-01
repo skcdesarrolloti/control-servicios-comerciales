@@ -79,7 +79,7 @@ async function closeSwal(page) {
   assert(await page.locator('[data-commercial-config-action]').count() === 6, 'El menú Configuración debe tener 6 entradas agrupadas');
   assert(!(await page.locator('[data-commercial-config-action="llamadas"], [data-commercial-config-action="reportes"]').count()), 'Llamadas y Reportes ya no se configuran');
   await page.locator('[data-commercial-config-action="actividades"]').click();
-  await page.locator('[data-config-form] [name="category_ids"]').first().waitFor();
+  await page.locator('[data-config-form] [data-category-row] [data-field="panel"]').first().waitFor();
   assert(await page.locator('[data-category-row][data-id="3"] [data-category-remove]').count() === 0, 'Una categoría con eventos se puede eliminar');
   assert(await page.locator('[data-category-row][data-id="12"] [data-category-remove]').count() === 1, 'Una categoría sin eventos no ofrece Eliminar');
   // Notificar a: cada categoría despliega los funcionarios activos que reciben copia de sus avisos.
@@ -92,12 +92,14 @@ async function closeSwal(page) {
   const newCategory = page.locator('[data-category-rows] [data-category-row]').last();
   await newCategory.locator('[data-field="nombre"]').fill('Feria inmobiliaria');
   const categorySave = page.waitForResponse(response => response.request().method() === 'POST' && (response.request().postData() || '').includes('commercial_settings_save'));
-  await page.locator('[data-toggle-all="category_ids"][data-value="0"]').click();
-  await page.locator('[name="category_ids"][value="3"]').check();
-  await page.locator('[name="category_ids"][value="26"]').check();
-  await newCategory.locator('[name="category_ids"]').check();
+  // Panel de cada categoría: comercial y ambos se usan aquí; inmobiliario, solo en el panel administrativo.
+  for (const select of await page.locator('[data-category-row] [data-field="panel"]').all()) await select.selectOption('inmobiliario');
+  await page.locator('[data-category-row][data-id="3"] [data-field="panel"]').selectOption('comercial');
+  await page.locator('[data-category-row][data-id="26"] [data-field="panel"]').selectOption('ambos');
+  await newCategory.locator('[data-field="panel"]').selectOption('ambos');
   await page.locator('.swal2-confirm').click();
   assert(/"id":"3"[^}]*"notificar":\["[^"]+"\]/.test((await categorySave).request().postData() || ''), 'No se envía Notificar a de la categoría');
+  assert(/"id":"3"[^}]*"panel":"comercial"/.test((await categorySave).request().postData() || ''), 'No se envía el panel de la categoría');
   const savedCategories = ((await (await categorySave).json()).data.settings || {}).calendario || {};
   assert((savedCategories.categories || []).some(row => row.nombre === 'Feria inmobiliaria'), 'La categoría nueva no quedó guardada');
   assert((savedCategories.category_ids || []).length === 3, 'La categoría nueva no quedó habilitada para comercial');
@@ -378,6 +380,11 @@ async function closeSwal(page) {
   // La simulación tiene un evento de 09:00 a 10:00 y la hora la coloca la persona.
   await page.locator('[data-commercial-schedule-form] [name="hora_inicio"]').fill('09:30');
   await page.locator('[data-commercial-schedule-agenda] .scm-calendar-availability-status.is-busy').waitFor();
+  assert(await page.locator('[data-commercial-schedule-form] [name="fecha"]').inputValue() === today, 'Agendar desde la tarea propone la fecha de hoy');
+  // Para guardar se pasa a mañana: hoy a las 09:30 puede haber pasado según la hora de la prueba.
+  const tomorrowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  await page.locator('[data-commercial-schedule-form] [name="fecha"]').fill(`${tomorrowDate.getFullYear()}-${pad(tomorrowDate.getMonth() + 1)}-${pad(tomorrowDate.getDate())}`);
+  await page.locator('[data-commercial-schedule-form] [name="hora_inicio"]').fill('10:30');
   await page.locator('[data-commercial-schedule-form] [name="id_categoria"]').selectOption('3');
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-schedule-form]'));
