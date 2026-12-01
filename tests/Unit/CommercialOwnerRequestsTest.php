@@ -8,7 +8,10 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\CommercialOwnerRequests;
 use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Commercial\CommercialInternalNotifications;
+use SCM\Commercial\CommercialOwnerRequestNotifier;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 use SCM\Views\CommercialOwnerRequestsView;
 
 final class CommercialOwnerRequestsTest extends TestCase
@@ -38,7 +41,8 @@ final class CommercialOwnerRequestsTest extends TestCase
       . ($newColumns ? ', tipo_solicitud TEXT, precio_solicitado TEXT, respuesta TEXT, id_empleado_atendio TEXT' : '') . ')');
     $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, estado TEXT, direccion TEXT, barrio TEXT, tipo_inmueble TEXT, precio_arriendo TEXT, precio_venta TEXT, id_funcionario TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_propietarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, correo TEXT, bloqueo_email INTEGER)');
-    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT DEFAULT "Si")');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
     $db = new Database($pdo);
     $db->insert('wp_jet_cct_propietarios', ['_ID' => 418, 'nombre' => 'Ana Propietaria', 'correo' => 'ana@example.test', 'bloqueo_email' => 0]);
     $db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '5', 'nombre' => 'Laura Consultora', 'correo' => 'laura@example.test', 'celular' => '3001112233']);
@@ -135,5 +139,29 @@ final class CommercialOwnerRequestsTest extends TestCase
 
     $empty = CommercialOwnerRequestsView::render(['rows' => [], 'counts' => ['pendientes' => 0, 'atendidas' => 0], 'estado' => 'pendientes'], [], null, 'http://x');
     self::assertStringContainsString('No hay solicitudes pendientes.', $empty);
+  }
+
+  public function testANewRequestNoticeGoesToTheConsultantAndTheMarkedPeople(): void
+  {
+    $settings = new Settings($this->db);
+    $settings->set(CommercialInternalNotifications::SETTING, [CommercialOwnerRequestNotifier::EVENT => ['8']], 1);
+    $whatsapps = [];
+    $notifier = new CommercialOwnerRequestNotifier($this->db, $settings,
+      function ($to, string $subject, string $html): void { $this->mails[] = compact('to', 'subject', 'html'); },
+      function (string $phone, string $template, array $components) use (&$whatsapps): void { $whatsapps[] = compact('phone', 'template', 'components'); });
+
+    self::assertSame(['correo' => 1, 'whatsapp' => 1], $notifier->created(2));
+    self::assertSame(['laura@example.test', 'pedro@example.test'], $this->mails[0]['to'], 'Un solo correo: el consultor/a del inmueble y los marcados.');
+    self::assertSame('Cambio de precio · inmueble #86577 · solicitud #2', $this->mails[0]['subject']);
+    self::assertStringContainsString('Precio pedido: <b>$ 2.300.000</b>', $this->mails[0]['html']);
+    self::assertStringContainsString('property_subtab=solicitudes_propietario', $this->mails[0]['html']);
+    self::assertCount(1, $whatsapps, 'Las copias de los marcados van solo por correo hasta que se encienda su WhatsApp.');
+    self::assertSame([CommercialOwnerRequestNotifier::TEMPLATE_STAFF, '+573001112233'], [$whatsapps[0]['template'], $whatsapps[0]['phone']]);
+    $values = array_column($whatsapps[0]['components'][0]['parameters'], 'text');
+    self::assertSame(['Laura', 'Ana Propietaria', 'cambio de precio', '86577', 'Precio pedido: $ 2.300.000. Bajar el canon'], $values);
+    self::assertSame('2', $whatsapps[0]['components'][1]['parameters'][0]['text'], 'El botón abre la solicitud en el panel.');
+
+    $this->expectException(\InvalidArgumentException::class);
+    $notifier->created(999);
   }
 }

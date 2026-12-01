@@ -77,6 +77,7 @@ final class CommercialInternalNotifications
         'inmueble_actualizado' => ['label' => 'Inmueble actualizado', 'description' => 'Qué se actualizó y quién lo hizo. El propietario, el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
         'inmueble_publicado' => ['label' => 'Inmueble publicado', 'description' => 'Inmueble publicado y quién lo publicó. El propietario (con los términos y condiciones en PDF), el consultor/a del inmueble y quien lo ingresó lo reciben siempre; nadie recibe el WhatsApp de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
         'inmueble_despublicado' => ['label' => 'Inmueble despublicado', 'description' => 'Estado, motivo y quién lo despublicó. El propietario y el consultor/a del inmueble lo reciben siempre.', 'channel' => 'Correo'],
+        'propietario_solicitud' => ['label' => 'Solicitud de un propietario', 'description' => 'Lo que pide el propietario desde su menú: actualización, cambio de precio, publicar de nuevo o retirar el inmueble. El consultor/a del inmueble la recibe siempre por correo y WhatsApp.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
       ],
     ],
     'club_pph' => [

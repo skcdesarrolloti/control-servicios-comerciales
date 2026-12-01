@@ -124,6 +124,41 @@ Botón `Ver inmueble`:
 - URL del sitio web: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-`
 - URL de muestra: `https://sucasainmobiliaria.com.co/inmuebles/inmueble-84016`
 
+## 4. `scm_propietario_solicitud_funcionario_v1`
+
+Para el consultor/a del inmueble (siempre) y, si se encendió su WhatsApp, los marcados en **Notificaciones internas › Inmuebles › Solicitud de un propietario**, cuando el propietario hace una solicitud desde su menú (actualizar, cambiar el precio, publicar de nuevo o retirar). La envía `CommercialOwnerRequestNotifier`. Sin encabezado.
+
+```text
+Hola *{{1}}.*
+
+El propietario *{{2}}* envió una solicitud de *{{3}}* para el inmueble *#{{4}}*.
+
+*Detalle:* {{5}}.
+
+Atiéndela desde el panel con el botón: al actualizar, publicar o despublicar el inmueble queda atendida.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Variables:
+
+- `{{1}}`: primer nombre de quien recibe.
+- `{{3}}`: el tipo, en minúsculas: `actualización`, `cambio de precio`, `publicar de nuevo` o `retirar de la promoción`.
+- `{{5}}`: el precio pedido (si es cambio de precio) y el mensaje del propietario.
+
+Ejemplos:
+
+- `{{1}}` Laura
+- `{{2}}` Ana Propietaria
+- `{{3}}` cambio de precio
+- `{{4}}` 86577
+- `{{5}}` Precio pedido: $ 2.300.000. El edificio subió la administración
+
+Botón `Atender solicitud` (URL dinámica, el número de la solicitud):
+
+- URL del sitio web: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/?tab=inmuebles&property_subtab=solicitudes_propietario&solicitud=`
+- URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/?tab=inmuebles&property_subtab=solicitudes_propietario&solicitud=35`
+
 ## PDF de términos y condiciones
 
 - Lo genera `PromotionTermsPdf` (Chromium, hoja carta, membrete `resources/assets/membrete-sucasa.jpg` en cada hoja, estilos en `public/assets/css/terms-document.css`).
