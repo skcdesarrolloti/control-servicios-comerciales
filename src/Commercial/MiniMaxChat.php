@@ -46,7 +46,7 @@ final class MiniMaxChat
 
   /**
    * Envía la conversación y devuelve el texto de la respuesta.
-   * @param list<array{role:string,content:string}> $messages
+   * @param list<array<string,mixed>> $messages Con imágenes, content es un arreglo de partes (text / image_url).
    */
   public function complete(array $messages, int $maxTokens = 1800, float $temperature = 0.2): string
   {

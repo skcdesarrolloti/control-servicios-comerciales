@@ -110,7 +110,9 @@ final class CommercialCallsApiController
   /** @param array<string,mixed> $input */
   public function smartFill(array $input): never
   {
-    $this->guarded($input, fn(): array => $this->service->smartFill(is_scalar($input['texto'] ?? null) ? (string) $input['texto'] : ''));
+    // Las capturas del chat se leen en memoria desde el archivo temporal de PHP; nunca se guardan ni se registran.
+    $files = is_array($_FILES['capturas'] ?? null) ? $_FILES['capturas'] : [];
+    $this->guarded($input, fn(): array => $this->service->smartFill(is_scalar($input['texto'] ?? null) ? (string) $input['texto'] : '', null, $files));
   }
 
   /** @param array<string,mixed> $input */

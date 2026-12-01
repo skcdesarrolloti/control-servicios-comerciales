@@ -41,6 +41,8 @@
     var node = modal();
     if (!node) return;
     stopDictation();
+    var smartBox = content().querySelector("[data-ccl-smart]");
+    if (smartBox) clearShots(smartBox);
     node.classList.remove("open");
     content().innerHTML = "";
     document.body.classList.remove("commercial-modal-open");
@@ -164,6 +166,94 @@
     status.textContent = text;
     status.dataset.state = state || "";
   }
+
+  // Capturas del chat (hasta 3): se pegan con Ctrl + V (scm-paste-images.js las pone en el campo), se eligen o se arrastran.
+  // Se reducen en el navegador (lado mayor 1600 px, JPG 0,85) antes de subirlas; el servidor no las guarda.
+  var MAX_SHOTS = 3;
+  var SHOT_SIDE = 1600;
+  var shotsByBox = new WeakMap();
+  function shotsOf(box) {
+    if (!shotsByBox.has(box)) shotsByBox.set(box, []);
+    return shotsByBox.get(box);
+  }
+  function shrinkShot(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var image = new Image();
+      image.onload = function () {
+        var ratio = Math.min(1, SHOT_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+        var context = canvas.getContext("2d", { alpha: false });
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(function (blob) {
+          canvas.width = canvas.height = 0;
+          if (blob) resolve(blob); else reject(new Error("toBlob"));
+        }, "image/jpeg", 0.85);
+      };
+      image.onerror = function () { URL.revokeObjectURL(url); reject(new Error("load")); };
+      image.src = url;
+    });
+  }
+  function renderShots(box) {
+    var list = box.querySelector("[data-ccl-smart-thumbs]");
+    if (!list) return;
+    var shots = shotsOf(box);
+    list.innerHTML = "";
+    shots.forEach(function (shot, index) {
+      var item = document.createElement("li");
+      var img = document.createElement("img");
+      img.src = shot.url;
+      img.alt = "Captura " + (index + 1);
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.setAttribute("data-ccl-smart-remove", String(index));
+      remove.setAttribute("aria-label", "Quitar la captura " + (index + 1));
+      remove.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
+      item.appendChild(img);
+      item.appendChild(remove);
+      list.appendChild(item);
+    });
+    list.hidden = shots.length === 0;
+  }
+  function addShots(box, files) {
+    var images = Array.prototype.filter.call(files || [], function (file) { return /^image\/(jpeg|png|webp)$/i.test(file.type || ""); });
+    var skipped = (files || []).length - images.length;
+    var shots = shotsOf(box);
+    var room = MAX_SHOTS - shots.length;
+    if (!images.length) {
+      if (skipped) smartStatus(box, "Solo se aceptan imágenes JPG, PNG o WebP.", "error");
+      return Promise.resolve();
+    }
+    if (room <= 0) { smartStatus(box, "Ya hay " + MAX_SHOTS + " capturas: quita una para agregar otra.", "error"); return Promise.resolve(); }
+    var taken = images.slice(0, room);
+    return Promise.all(taken.map(function (file) { return shrinkShot(file).catch(function () { return null; }); })).then(function (blobs) {
+      var added = 0;
+      blobs.forEach(function (blob) {
+        if (!blob || shotsOf(box).length >= MAX_SHOTS) return;
+        shotsOf(box).push({ blob: blob, url: URL.createObjectURL(blob) });
+        added++;
+      });
+      renderShots(box);
+      if (added < blobs.length) smartStatus(box, "No se pudo abrir una de las imágenes. Intenta con otra captura.", "error");
+      else if (images.length > room || skipped) smartStatus(box, "Se agregaron " + added + " capturas (máximo " + MAX_SHOTS + ", solo JPG, PNG o WebP).", "warn");
+      else smartStatus(box, added === 1 ? "Captura lista. Pulsa Completar formulario." : added + " capturas listas. Pulsa Completar formulario.", "");
+    });
+  }
+  function removeShot(box, index) {
+    var shots = shotsOf(box);
+    var shot = shots.splice(index, 1)[0];
+    if (shot) URL.revokeObjectURL(shot.url);
+    renderShots(box);
+  }
+  function clearShots(box) {
+    shotsOf(box).forEach(function (shot) { URL.revokeObjectURL(shot.url); });
+    shotsByBox.delete(box);
+  }
   function stopDictation() {
     if (listening) listening.stop();
   }
@@ -248,11 +338,17 @@
     var form = button.closest("form");
     var text = box.querySelector("[data-ccl-smart-text]").value.trim();
     stopDictation();
-    if (text.length < 15) { smartStatus(box, "Dicta o escribe un poco más de lo que dijo el cliente.", "error"); return; }
+    var shots = shotsOf(box);
+    if (!shots.length && text.length < 15) { smartStatus(box, "Dicta o escribe un poco más de lo que dijo el cliente, o pega una captura del chat.", "error"); return; }
+    var data = new FormData();
+    data.append("texto", text);
+    shots.forEach(function (shot, index) { data.append("capturas[]", shot.blob, "captura-" + (index + 1) + ".jpg"); });
     button.disabled = true;
-    smartStatus(box, "Leyendo lo que dijo el cliente…", "");
-    if (window.SCMLoader) window.SCMLoader.show({ icon: "ai", title: "Completando el formulario", detail: "La IA está leyendo lo que dijo el cliente." });
-    request("commercial_calls_smart_fill", { texto: text }).then(function (result) {
+    smartStatus(box, shots.length ? "Leyendo la captura…" : "Leyendo lo que dijo el cliente…", "");
+    if (window.SCMLoader) window.SCMLoader.show(shots.length
+      ? { icon: "ai", title: "Leyendo la captura…", detail: "La IA está leyendo el chat para completar el formulario. Puede tardar unos segundos." }
+      : { icon: "ai", title: "Completando el formulario", detail: "La IA está leyendo lo que dijo el cliente." });
+    request("commercial_calls_smart_fill", data).then(function (result) {
       var fields = result.campos || {};
       var touched = false;
       SMART_ORDER.concat(Object.keys(fields)).forEach(function (name, index, all) {
@@ -468,6 +564,11 @@
       keep.then(function (ok) { if (ok) autoDescription(composeForm, true); });
       return;
     }
+    var removeShotButton = event.target.closest("[data-ccl-smart-remove]");
+    if (removeShotButton) {
+      removeShot(removeShotButton.closest("[data-ccl-smart]"), Number(removeShotButton.getAttribute("data-ccl-smart-remove")));
+      return;
+    }
     var smartButton = event.target.closest("[data-ccl-dictate],[data-ccl-smart-fill]");
     if (smartButton) {
       if (smartButton.hasAttribute("data-ccl-dictate")) toggleDictation(smartButton);
@@ -538,12 +639,41 @@
   });
   document.addEventListener("change", function (event) {
     if (!event.target.closest("[data-ccl-modal]")) return;
+    if (event.target.matches("[data-ccl-smart-files]")) {
+      // Lo elegido o pegado pasa a la lista de capturas y el campo se vacía para la siguiente.
+      var shotInput = event.target;
+      var picked = Array.prototype.slice.call(shotInput.files || []);
+      shotInput.value = "";
+      addShots(shotInput.closest("[data-ccl-smart]"), picked);
+      return;
+    }
     syncForm();
     var form = event.target.form;
     if (!form) return;
     if (event.target.name === "celular") lookupContact(form);
     if (event.target.name === "tarjeta_pph") lookupCard(form);
     if (event.target.matches("[data-ccl-property-code]")) lookupProperty(event.target);
+  });
+  // Arrastrar capturas a cualquier parte del recuadro del llenado inteligente.
+  ["dragenter", "dragover"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      var drop = event.target.closest && event.target.closest("[data-ccl-smart-drop]");
+      if (!drop || !event.dataTransfer || Array.prototype.indexOf.call(event.dataTransfer.types || [], "Files") < 0) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      drop.classList.add("is-dragging");
+    });
+  });
+  document.addEventListener("dragleave", function (event) {
+    var drop = event.target.closest && event.target.closest("[data-ccl-smart-drop]");
+    if (drop && !drop.contains(event.relatedTarget)) drop.classList.remove("is-dragging");
+  });
+  document.addEventListener("drop", function (event) {
+    var drop = event.target.closest && event.target.closest("[data-ccl-smart-drop]");
+    if (!drop || !event.dataTransfer || !event.dataTransfer.files.length) return;
+    event.preventDefault();
+    drop.classList.remove("is-dragging");
+    addShots(drop.closest("[data-ccl-smart]"), Array.prototype.slice.call(event.dataTransfer.files));
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && modal() && modal().classList.contains("open") && !document.querySelector(".swal2-container")) closeModal();

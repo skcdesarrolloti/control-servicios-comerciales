@@ -482,19 +482,22 @@ final class CommercialCallsService
   }
 
   /**
-   * Llenado inteligente de Registrar llamada: lo dictado o pegado se vuelve campos del formulario (CommercialCallsSmartFill).
+   * Llenado inteligente de Registrar llamada: lo dictado, lo pegado o las capturas del chat (capturas[] de $_FILES, en
+   * memoria, nunca se guardan) se vuelven campos del formulario (CommercialCallsSmartFill).
+   * @param array<string,mixed> $files
    * @return array<string,mixed>
    */
-  public function smartFill(string $text, ?\SCM\Commercial\MiniMaxChat $chat = null): array
+  public function smartFill(string $text, \SCM\Commercial\MiniMaxChat|\Closure|null $chat = null, array $files = []): array
   {
     if (!$this->policy->canAct('llamadas_crear')) {
       throw new \RuntimeException('No tienes permiso para registrar llamadas.');
     }
     $text = trim(mb_substr($text, 0, 4000));
-    if (mb_strlen($text) < 15) {
-      throw new \InvalidArgumentException('Dicta o escribe un poco más de lo que dijo el cliente.');
+    $images = CommercialCallsSmartFill::images($files);
+    if ($images === [] && mb_strlen($text) < 15) {
+      throw new \InvalidArgumentException('Dicta o escribe un poco más de lo que dijo el cliente, o pega una captura del chat.');
     }
-    return (new CommercialCallsSmartFill($chat ?? \SCM\Commercial\MiniMaxChat::fromConfig($this->config)))->fill($text, $this->options());
+    return (new CommercialCallsSmartFill($chat ?? \SCM\Commercial\MiniMaxChat::fromConfig($this->config)))->fill($text, $this->options(), $images);
   }
 
   /**

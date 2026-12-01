@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\Calls\CommercialCallsService;
+use SCM\Commercial\Calls\CommercialCallsSmartFill;
 use SCM\Commercial\CommercialAccessPolicy;
 
 /** Actividades comerciales › Llamadas: listado con filtros, formulario de la llamada, tarea e historial del contacto. */
@@ -287,10 +288,16 @@ final class CommercialCallsView
   /** Llenado inteligente: dictar o pegar lo que dijo el cliente y que la IA complete el formulario (commercial-calls.js). */
   private static function smartFill(): string
   {
-    return '<section class="ccl-smart" data-ccl-smart aria-labelledby="ccl-smart-title">'
+    return '<section class="ccl-smart" data-ccl-smart data-ccl-smart-drop aria-labelledby="ccl-smart-title">'
       . '<div class="ccl-smart-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">auto_awesome</span></span>'
-      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente y la IA completa el formulario. Marca no comisionista, cliente inmediato y que merece tarea; revisa todo antes de guardar.</p></div></div>'
+      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente, o adjunta capturas del chat de WhatsApp, y la IA completa el formulario. Marca no comisionista, cliente inmediato y que merece tarea; revisa todo antes de guardar.</p></div></div>'
       . '<label class="ccl-field"><span>Lo que dijo el cliente</span><textarea rows="3" data-ccl-smart-text placeholder="Ej.: Laura Gómez, interesada en arriendo de apartamento para vivienda en Laureles. Celular 300 123 4567, correo laura arroba gmail punto com. Presupuesto 2.500.000. Nos encontró en Facebook."></textarea></label>'
+      // Capturas del chat: pegar con Ctrl + V (scm-paste-images.js las pone en este campo), elegir o arrastrar; hasta 3.
+      . '<div class="ccl-smart-shots">'
+      . '<label class="ccl-smart-pick"><input type="file" accept="image/jpeg,image/png,image/webp" multiple data-ccl-smart-files aria-describedby="ccl-smart-shots-hint">'
+      . '<span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>'
+      . '<span><strong>Capturas del chat</strong><small id="ccl-smart-shots-hint">Pega con Ctrl + V, arrastra o elige hasta ' . CommercialCallsSmartFill::MAX_IMAGES . ' imágenes (JPG, PNG o WebP).</small></span></label>'
+      . '<ul class="ccl-smart-thumbs" data-ccl-smart-thumbs aria-label="Capturas adjuntas" hidden></ul></div>'
       . '<div class="ccl-smart-actions"><button type="button" class="ccl-secondary" data-ccl-dictate aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span data-ccl-dictate-label>Dictar</span></button>'
       . '<button type="button" class="ccl-primary" data-ccl-smart-fill><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>Completar formulario</button>'
       . '<p class="ccl-hint" data-ccl-smart-status role="status" aria-live="polite"></p></div></section>';

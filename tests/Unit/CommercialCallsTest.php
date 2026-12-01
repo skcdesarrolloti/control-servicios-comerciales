@@ -25,6 +25,8 @@ final class CommercialCallsTest extends TestCase
 {
   private Database $db;
   private array $previousSession;
+  /** @var list<string> */
+  private array $tempFiles = [];
 
   protected function setUp(): void
   {
@@ -40,6 +42,8 @@ final class CommercialCallsTest extends TestCase
   protected function tearDown(): void
   {
     $_SESSION = $this->previousSession;
+    CommercialCallsSmartFill::$allowLocalFiles = false;
+    foreach ($this->tempFiles as $path) @unlink($path);
   }
 
   private function login(string $employee, string $cargo): void
@@ -1006,6 +1010,133 @@ final class CommercialCallsTest extends TestCase
     self::assertSame('84016', $fields['id_inmueble']);
     self::assertSame('Busca apartamento en Laureles.', $fields['descripcion']);
     self::assertSame(['tiene_presupuesto' => 'No'], array_intersect_key(CommercialCallsSmartFill::validate(['tiene_presupuesto' => 'no'], $options), ['tiene_presupuesto' => 1]));
+  }
+
+  /** Arma $_FILES['capturas'] con archivos temporales (las pruebas no suben por HTTP). @param list<string> $contents */
+  private function shots(array $contents, array $sizes = []): array
+  {
+    CommercialCallsSmartFill::$allowLocalFiles = true;
+    $files = ['name' => [], 'type' => [], 'tmp_name' => [], 'error' => [], 'size' => []];
+    foreach ($contents as $index => $content) {
+      $path = tempnam(sys_get_temp_dir(), 'ccl');
+      file_put_contents($path, $content);
+      $this->tempFiles[] = $path;
+      $files['name'][] = 'captura-' . $index . '.png';
+      $files['type'][] = 'image/png';
+      $files['tmp_name'][] = $path;
+      $files['error'][] = UPLOAD_ERR_OK;
+      $files['size'][] = $sizes[$index] ?? strlen($content);
+    }
+    return $files;
+  }
+
+  private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  public function testSmartFillReadsChatScreenshotsAsImagePartsAndAppliesTheRulesToTheTranscription(): void
+  {
+    $calls = [];
+    $chat = function (array $messages, int $maxTokens) use (&$calls): string {
+      $calls[] = [$messages, $maxTokens];
+      return '{"cliente": "ana ruiz", "tema_ayuda": "Captacion", "precio": "450.000.000", "presupuesto": "3.000.000", "transcripcion": "Hola soy Ana Ruiz, mi correo es ana.ruiz@correo.com y mi cel 310 555 12 34, quiero vender mi casa"}';
+    };
+    try {
+      $result = $this->service()->smartFill('', $chat, $this->shots([base64_decode(self::PNG), base64_decode(self::PNG)]));
+    } finally {
+      CommercialCallsSmartFill::$allowLocalFiles = false;
+    }
+    [$messages, $maxTokens] = $calls[0];
+    $parts = $messages[1]['content'];
+    self::assertIsArray($parts, 'Con capturas el mensaje va por partes.');
+    self::assertSame('text', $parts[0]['type']);
+    self::assertStringContainsString('burbujas de la izquierda', $parts[0]['text']);
+    self::assertStringContainsString('transcripcion', $parts[0]['text']);
+    self::assertStringContainsString('"tema_ayuda":', $parts[0]['text'], 'Las listas del formulario siguen en el prompt.');
+    self::assertCount(3, $parts);
+    self::assertSame('image_url', $parts[1]['type']);
+    self::assertSame('data:image/png;base64,' . self::PNG, $parts[1]['image_url']['url']);
+    self::assertSame(1400, $maxTokens);
+    self::assertTrue($result['ia']);
+    self::assertSame('', $result['aviso']);
+    self::assertSame('ana.ruiz@correo.com', $result['campos']['email'], 'El correo sale de la transcripción por reglas.');
+    self::assertSame('3105551234', $result['campos']['celular']);
+    self::assertSame('Ana Ruiz', $result['campos']['cliente']);
+    self::assertSame('450000000', $result['campos']['precio']);
+    self::assertArrayNotHasKey('presupuesto', $result['campos'], 'Quien ofrece su inmueble no tiene presupuesto.');
+    self::assertArrayNotHasKey('transcripcion', $result['campos']);
+    self::assertSame('Si', $result['campos']['merece_ticket']);
+  }
+
+  public function testSmartFillWithoutScreenshotsKeepsTheTextPrompt(): void
+  {
+    $calls = [];
+    $chat = function (array $messages, int $maxTokens) use (&$calls): string {
+      $calls[] = [$messages, $maxTokens];
+      return '{"tema_ayuda": "Arriendo"}';
+    };
+    $result = $this->service()->smartFill('Laura busca arriendo, celular 300 123 45 67', $chat);
+    self::assertIsString($calls[0][0][1]['content']);
+    self::assertStringStartsWith('Del texto, devuelve JSON con estas llaves: cliente (nombre completo', $calls[0][0][1]['content']);
+    self::assertStringEndsWith('Texto: Laura busca arriendo, celular 300 123 45 67', $calls[0][0][1]['content']);
+    self::assertSame(900, $calls[0][1]);
+    self::assertSame(['Arriendo', '3001234567'], [$result['campos']['tema_ayuda'], $result['campos']['celular']]);
+    $this->expectExceptionMessage('o pega una captura del chat');
+    $this->service()->smartFill('corto', $chat);
+  }
+
+  public function testSmartFillScreenshotFailureKeepsTheRulesAndNeverEchoesTheError(): void
+  {
+    $chat = static function (): string { throw new \RuntimeException('HTTP 500 con datos privados'); };
+    try {
+      $result = $this->service()->smartFill('cel 300 123 45 67', $chat, $this->shots([base64_decode(self::PNG)]));
+      $offline = $this->service()->smartFill('', new \SCM\Commercial\MiniMaxChat(''), $this->shots([base64_decode(self::PNG)]));
+      $garbage = $this->service()->smartFill('', static fn(): string => 'no pude leer', $this->shots([base64_decode(self::PNG)]));
+    } finally {
+      CommercialCallsSmartFill::$allowLocalFiles = false;
+    }
+    self::assertFalse($result['ia']);
+    self::assertSame(CommercialCallsSmartFill::IMAGE_FAILED, $result['aviso']);
+    self::assertStringNotContainsString('privados', json_encode($result) ?: '');
+    self::assertSame('3001234567', $result['campos']['celular'], 'Lo que sacaron las reglas del texto se conserva.');
+    self::assertStringContainsString('MINIMAX_API_KEY', $offline['aviso']);
+    self::assertStringContainsString(CommercialCallsSmartFill::IMAGE_FAILED, $offline['aviso']);
+    self::assertSame(CommercialCallsSmartFill::IMAGE_FAILED, $garbage['aviso'], 'Una respuesta sin JSON cuenta como captura no leída.');
+  }
+
+  public function testSmartFillValidatesTheScreenshots(): void
+  {
+    $png = base64_decode(self::PNG);
+    $cases = [
+      'Adjunta máximo 3 capturas.' => $this->shots([$png, $png, $png, $png]),
+      'Las capturas deben ser imágenes JPG, PNG o WebP.' => $this->shots(['no es una imagen']),
+      'Las capturas deben ser imágenes JPG, PNG o WebP. ' => $this->shots(["GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"]),
+      'Una captura pesa demasiado: máximo 4 MB cada una.' => $this->shots([$png], [5 * 1024 * 1024]),
+    ];
+    $never = static function (): string { throw new \LogicException('No debe llamarse a la IA.'); };
+    try {
+      foreach ($cases as $message => $files) {
+        try {
+          $this->service()->smartFill('', $never, $files);
+          self::fail('Se aceptó: ' . $message);
+        } catch (\InvalidArgumentException $exception) {
+          self::assertSame(trim($message), $exception->getMessage());
+        }
+      }
+      $notUploaded = $this->shots([$png]);
+      CommercialCallsSmartFill::$allowLocalFiles = false;
+      $this->expectExceptionMessage('No se pudo recibir una de las capturas.');
+      $this->service()->smartFill('', $never, $notUploaded);
+    } finally {
+      CommercialCallsSmartFill::$allowLocalFiles = false;
+    }
+  }
+
+  public function testSmartFillBoxAcceptsScreenshots(): void
+  {
+    $service = $this->service();
+    $html = CommercialCallsView::form($service->formData([]), $service->options());
+    self::assertStringContainsString('<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-ccl-smart-files', $html);
+    self::assertStringContainsString('data-ccl-smart-thumbs', $html);
+    self::assertStringContainsString('hasta 3 imágenes', $html);
   }
 
   public function testTaskStoresThePropertyNeighborhoodOrTheChosenOne(): void
