@@ -46,11 +46,20 @@ final class CommercialOwnerRequests
     $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
   }
 
+  /** Cómo llama el menú del propietario a cada tipo (lo pone como "[Etiqueta] " al inicio del mensaje sin la columna tipo_solicitud). */
+  private const PORTAL_LABELS = ['Actualizar información' => 'actualizacion', 'Cambiar el precio' => 'precio', 'Publicar de nuevo' => 'publicar', 'Retirar de la promoción' => 'retirar'];
+
   /** @param array<string,mixed> $row */
   public static function type(array $row): string
   {
     $type = trim((string) ($row['tipo_solicitud'] ?? ''));
-    return isset(self::TYPES[$type]) ? $type : 'actualizacion';
+    if (isset(self::TYPES[$type])) return $type;
+    // Sin la columna, el menú del propietario deja el tipo como prefijo del mensaje.
+    if (preg_match('/^\[([^\]]+)\]/u', trim((string) ($row['mensaje'] ?? '')), $match)) {
+      $label = trim($match[1]);
+      return self::PORTAL_LABELS[$label] ?? (array_flip(self::TYPES)[$label] ?? 'actualizacion');
+    }
+    return 'actualizacion';
   }
 
   /** Solicitudes pendientes que ve la persona (todas con alcance de equipo; si no, las de sus inmuebles); null sin tabla. */

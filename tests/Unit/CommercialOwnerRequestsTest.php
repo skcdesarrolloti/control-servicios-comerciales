@@ -124,6 +124,11 @@ final class CommercialOwnerRequestsTest extends TestCase
     self::assertSame(['actualizacion'], array_values(array_unique(array_map([CommercialOwnerRequests::class, 'type'], $this->service($db)->listing([], true)['rows']))));
     self::assertSame(3, $this->service($db)->attend('86577', 'actualizar', '5'));
     self::assertSame(0, $this->service($db)->attend('41298', 'publicar', '5'));
+    // El menú del propietario deja el tipo como prefijo del mensaje mientras no exista la columna.
+    $db->insert('wp_jet_cct_solicitudes_actualizacion', ['mensaje' => '[Retirar de la promoción] Lo vendí.', 'id_inmueble' => '86956', 'estado' => CommercialOwnerRequests::PENDING, 'id_funcionario' => '8']);
+    self::assertSame('retirar', CommercialOwnerRequests::type(['mensaje' => '[Retirar de la promoción] Lo vendí.']));
+    self::assertSame('precio', CommercialOwnerRequests::type(['mensaje' => '[Cambiar el precio] Nuevo precio: $ 2.000.000']));
+    self::assertSame(1, $this->service($db)->attend('86956', 'despublicar', '8'));
   }
 
   public function testTheListOffersTheActionThatAttendsEachRequest(): void
