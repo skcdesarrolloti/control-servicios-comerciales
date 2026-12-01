@@ -85,6 +85,26 @@ final class CommercialPropertyAssistantTest extends TestCase
     self::assertSame($remaining, CommercialPropertyAssistant::remaining(100));
   }
 
+  public function testWrittenTextIsPlainAndNeverRevealsTheBuildingOrReferencePoint(): void
+  {
+    self::assertSame("Apartamento de 200 m2 con cocina, cocineta y balcón.\n\nCerca de parques.", CommercialPropertyAssistant::plain("<p>Apartamento de 200 m² con “cocina” · cocineta y balcón •.</p>\n\n\n Cerca de parques."));
+    $form = $this->form() + ['nombre_del_conjunto'=>'Roy Bandidos y Asociados', 'punto_referencia'=>'Tienda El Imán', 'direccion_completa'=>'Calle 25 # 20-30'];
+    self::assertTrue(CommercialPropertyAssistant::revealsLocation('Dentro del conjunto ROY BANDIDOS Y ASOCIADOS.', $form));
+    self::assertTrue(CommercialPropertyAssistant::revealsLocation('A pocos pasos de la Tienda El Iman.', $form));
+    self::assertFalse(CommercialPropertyAssistant::revealsLocation('Apartamento en arriendo en Manga, Cartagena.', $form));
+
+    $bad = '{"titulo": "Apartamento en arriendo en Manga", "descripcion": "Dentro del conjunto Roy Bandidos y Asociados, cerca de la Tienda El Imán."}';
+    $good = '{"titulo": "Apartamento en arriendo en Manga, Cartagena.", "descripcion": "Apartamento de 200 m² en Manga · Cartagena."}';
+    $answers = [$bad, $good];
+    $assistant = new CommercialPropertyAssistant($this->db, $this->entry, function (array $messages) use (&$answers): string { $this->prompts[] = $messages; return (string) array_shift($answers); });
+    $result = $assistant->write(100, $form);
+    self::assertSame(['Apartamento en arriendo en Manga, Cartagena', 'Apartamento de 200 m2 en Manga, Cartagena.'], [$result['titulo'], $result['descripcion']]);
+    $prompt = $this->prompts[0][1]['content'];
+    self::assertStringNotContainsString('Roy Bandidos', $prompt, 'El nombre del conjunto no va a la IA.');
+    self::assertStringNotContainsString('Tienda El Imán', $prompt, 'El punto de referencia no va a la IA.');
+    self::assertStringContainsString('SEO', $this->prompts[0][0]['content']);
+  }
+
   public function testWritingNeedsDataAndTheAi(): void
   {
     try { $this->assistant('{}')->write(100, ['tipo_inmueble'=>'106']); self::fail('Se escribió sin datos.'); } catch (\InvalidArgumentException $exception) {}

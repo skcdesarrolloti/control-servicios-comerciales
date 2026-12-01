@@ -44,10 +44,12 @@ final class CommercialPropertyAssistant
     $chat = $this->chat();
     $examples = $this->similarTitles($input);
     $messages = [
-      ['role'=>'system', 'content'=>"Eres redactor inmobiliario de SKC SuCasa Inmobiliaria en Colombia. Escribes en español de Colombia, en tercera persona y con trato de usted, claro y atractivo, sin exagerar.\n"
+      ['role'=>'system', 'content'=>"Eres redactor inmobiliario de SKC SuCasa Inmobiliaria en Colombia. Escribes en español de Colombia, en tercera persona y con trato de usted, claro y atractivo, sin exagerar, pensando en el posicionamiento en buscadores (SEO).\n"
         . "Reglas: usa SOLO los datos dados (nunca inventes características, medidas, precios ni lugares); no pongas datos de contacto, teléfonos, correos ni enlaces; no uses emojis ni mayúsculas sostenidas; no digas \"asesor\".\n"
-        . "Título: máximo 80 caracteres, con el tipo de inmueble, la oferta y el barrio o la zona.\n"
-        . "Descripción: 2 a 4 párrafos cortos (entre 500 y 1100 caracteres): espacios, características destacadas, zonas sociales y alrededores, y cierra invitando a agendar una visita.\n"
+        . "Privacidad: nunca escribas el nombre del conjunto, edificio o copropiedad, ni la dirección, ni puntos de referencia, ni tiendas o negocios con nombre propio, ni la torre o el número del apartamento: la ubicación va solo con el barrio y la ciudad.\n"
+        . "Caracteres: solo letras, números y puntuación común (. , : ; ( ) -). Nada de símbolos como ², ·, •, comillas, viñetas ni barras; las áreas se escriben m2. Todo en español, sin palabras en inglés.\n"
+        . "Título (SEO): entre 50 y 70 caracteres, sin punto final; empieza por el tipo de inmueble y la oferta, y lleva el barrio y la ciudad (por ejemplo: Apartamento en arriendo en Manga, Cartagena, con 2 habitaciones).\n"
+        . "Descripción (SEO): 2 a 4 párrafos cortos (entre 500 y 1100 caracteres); el primero dice con naturalidad el tipo de inmueble, la oferta, el barrio y la ciudad; luego espacios, características destacadas, zonas sociales y alrededores en general, y cierra invitando a agendar una visita.\n"
         . "Responde SOLO un objeto JSON: {\"titulo\": \"...\", \"descripcion\": \"...\"}."],
       ['role'=>'user', 'content'=>"Datos del inmueble:\n- " . implode("\n- ", $summary)
         . ($examples !== [] ? "\n\nTítulos de inmuebles parecidos ya publicados (solo como referencia de estilo, no los copies):\n- " . implode("\n- ", $examples) : '')
@@ -58,9 +60,9 @@ final class CommercialPropertyAssistant
     $title = $text = '';
     foreach ([$used > 0 ? 0.7 : 0.5, 0.3] as $temperature) {
       $answer = MiniMaxChat::decodeJson($chat($messages, 1200, $temperature)) ?? [];
-      $title = trim(strip_tags((string) ($answer['titulo'] ?? '')));
-      $text = trim(strip_tags((string) ($answer['descripcion'] ?? '')));
-      if ($title !== '' && $text !== '' && !self::garbled($title . "\n" . $text)) break;
+      $title = rtrim(self::plain((string) ($answer['titulo'] ?? '')), '.');
+      $text = self::plain((string) ($answer['descripcion'] ?? ''));
+      if ($title !== '' && $text !== '' && !self::garbled($title . "\n" . $text) && !self::revealsLocation($title . "\n" . $text, $input)) break;
       $title = $text = '';
     }
     if ($title === '' || $text === '') throw new \RuntimeException('La IA devolvió un texto con errores. Intenta de nuevo; no se contó como versión.');
@@ -74,10 +76,39 @@ final class CommercialPropertyAssistant
    */
   public static function garbled(string $text): bool
   {
-    return preg_match('/\b(the|and|with|for|framework|surroundings?|sorroundings?|comfortable|located|features?|amenities|nearby|bedrooms?|bathrooms?)\b/iu', $text) === 1
+    return preg_match('/\b(the|and|with|for|framework|surroundings?|sorroundings?|comfortable|located|features?|amenities|nearby|bedrooms?|bathrooms?|supermarkets?|parking|rooftop)\b/iu', $text) === 1
       || preg_match('/\p{Ll}{2,}\p{Lu}{2,}\b/u', $text) === 1
       || preg_match('/\p{L}-\p{Lu}{2,}\b/u', $text) === 1
       || preg_match('/[\p{Han}\p{Cyrillic}\p{Arabic}\p{Hangul}\p{Hiragana}\p{Katakana}]/u', $text) === 1;
+  }
+
+  /**
+   * Texto limpio para publicar (SEO): sin HTML ni símbolos raros. "m²" pasa a "m2", los guiones tipográficos al común,
+   * "·" a coma y se quitan comillas, viñetas, emojis y demás símbolos; se conservan los saltos de párrafo.
+   */
+  public static function plain(string $text): string
+  {
+    $text = strtr(strip_tags($text), ['²'=>'2', '³'=>'3', '–'=>'-', '—'=>'-', '…'=>'...', '·'=>',', '/'=>' o ', "\u{00A0}"=>' ']);
+    $text = (string) preg_replace('/[^\p{L}\p{N}\s.,:;()¿?¡!%$-]/u', '', $text);
+    $text = (string) preg_replace('/[ \t]+/u', ' ', $text);
+    $text = (string) preg_replace('/ *\n */u', "\n", $text);
+    $text = (string) preg_replace('/\n{3,}/u', "\n\n", $text);
+    $text = (string) preg_replace('/ ([.,:;])/u', '$1', $text);
+    return trim((string) preg_replace('/,{2,}/u', ',', $text));
+  }
+
+  /**
+   * El texto nombra el conjunto, el punto de referencia o la dirección del formulario: le daría la ubicación al cliente.
+   * @param array<string,mixed> $input
+   */
+  public static function revealsLocation(string $text, array $input): bool
+  {
+    $haystack = CommercialPropertyNeighborhoodService::normalize($text);
+    foreach (['nombre_del_conjunto', 'punto_referencia', 'direccion_completa', 'direccion_fisica'] as $field) {
+      $value = is_scalar($input[$field] ?? null) ? CommercialPropertyNeighborhoodService::normalize((string) $input[$field]) : '';
+      if (mb_strlen($value) >= 4 && str_contains($haystack, $value)) return true;
+    }
+    return false;
   }
 
   /** Generaciones que le quedan a la tarea en esta sesión. */
@@ -185,14 +216,14 @@ final class CommercialPropertyAssistant
     $lines = [];
     foreach (CommercialPropertyEntryService::definition()['fields'] as $field) {
       $name = $field['name'];
-      if (in_array($name, ['id_ticket', 'id_propietario', 'titulo', 'descripcion', 'observaciones_internas', 'restricciones', 'referencia_catastral', 'matricula_inmobiliaria', 'avaluo_catastral', 'fecha_avaluo', 'codigo_anterior', 'latitud', 'longitud', 'codigo_postal', 'ruta', 'direccion_completa', 'direccion_fisica', 'presenta-aviso', 'desea_aviso', 'procedencia', 'tipo_captacion', 'id_pph', 'responsable_iva'], true) || $field['type'] === 'media' || str_starts_with($name, 'horario') || str_ends_with($name, '_llaves') || str_ends_with($name, '_per')) continue;
+      if (in_array($name, ['id_ticket', 'id_propietario', 'titulo', 'descripcion', 'observaciones_internas', 'nombre_del_conjunto', 'punto_referencia', 'restricciones', 'referencia_catastral', 'matricula_inmobiliaria', 'avaluo_catastral', 'fecha_avaluo', 'codigo_anterior', 'latitud', 'longitud', 'codigo_postal', 'ruta', 'direccion_completa', 'direccion_fisica', 'presenta-aviso', 'desea_aviso', 'procedencia', 'tipo_captacion', 'id_pph', 'responsable_iva'], true) || $field['type'] === 'media' || str_starts_with($name, 'horario') || str_ends_with($name, '_llaves') || str_ends_with($name, '_per')) continue;
       $raw = $input[$name] ?? null;
       $values = array_values(array_filter(array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', is_array($raw) ? $raw : [$raw]), static fn(string $value): bool => $value !== ''));
       if ($values === []) continue;
       $labels = array_column($options[$name] ?? [], 'label', 'value');
       $values = array_map(static fn(string $value): string => (string) ($labels[$value] ?? $value), $values);
       $label = ['interiores'=>'Características internas', 'exteriores'=>'Características externas', 'alrededores'=>'Alrededores', 'zonas_sociales'=>'Zonas sociales', 'tipo_apartamento'=>'Tipo de apartamento'][$name] ?? $field['label'];
-      $lines[] = $label . ': ' . mb_substr(implode(', ', $values), 0, 400);
+      $lines[] = str_replace('m²', 'm2', $label) . ': ' . mb_substr(implode(', ', $values), 0, 400);
     }
     return $lines;
   }
