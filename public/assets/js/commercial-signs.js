@@ -15,7 +15,13 @@
     node.hidden = !message;
     if (message) node.scrollIntoView({ block: "nearest" });
   }
-  async function request(action, data, signal) {
+  // Lo que tarda (subir las fotos de evidencia y avisar) muestra el loader de la marca.
+  var LOADERS = { commercial_sign_save: { title: "Guardando el aviso", detail: "Subimos las fotos de evidencia y avisamos a los responsables. No cierres esta ventana.", icon: "image" } };
+  function request(action, data, signal) {
+    if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, data, signal); });
+    return sendRequest(action, data, signal);
+  }
+  async function sendRequest(action, data, signal) {
     data.set("action", action);
     data.set("nonce", runtime.nonce || "");
     var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin", signal: signal });

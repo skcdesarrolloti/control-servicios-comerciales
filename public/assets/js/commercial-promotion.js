@@ -669,11 +669,17 @@
     data.set("nonce", runtime.nonce || "");
     submit.disabled = true;
     error.hidden = true;
-    try {
+    var saveCard = async function () {
       var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" });
-      var json = null;
-      try { json = await response.json(); } catch (_error) { json = null; }
-      if (!response.ok || !json || !json.success) throw new Error((json && json.data && json.data.message) || "No se pudo guardar la ficha.");
+      var body = null;
+      try { body = await response.json(); } catch (_error) { body = null; }
+      return { ok: response.ok && !!body && !!body.success, body: body };
+    };
+    try {
+      // Guardar la ficha (con su foto) muestra el loader de la marca.
+      var json = await (window.SCMLoader ? window.SCMLoader.run({ title: "Guardando la ficha", detail: "Guardamos la ficha y su foto. No cierres esta ventana.", icon: "image" }, saveCard) : saveCard());
+      if (!json.ok) throw new Error((json.body && json.body.data && json.body.data.message) || "No se pudo guardar la ficha.");
+      json = json.body;
       notify("success", json.data.message || "Ficha guardada.");
       navigate("");
     } catch (problem) {

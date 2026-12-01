@@ -210,7 +210,9 @@
     if (!data.getAll("estados[]").length) { setStatus(status, "Selecciona al menos un estado del inmueble.", true); return; }
     submit.disabled = true;
     setStatus(status, "Procesando datos…");
-    post("commercial_tools_market_analyze", data).then(function (response) {
+    // Analizar el mercado recorre muchos inmuebles: muestra el loader de la marca.
+    var analyzeMarket = function () { return post("commercial_tools_market_analyze", data); };
+    (window.SCMLoader ? window.SCMLoader.run({ title: "Analizando el mercado", detail: "Comparamos los inmuebles con los filtros elegidos. Puede tardar unos segundos.", icon: "pdf" }, analyzeMarket) : analyzeMarket()).then(function (response) {
       var m = market(root);
       m.state = { admin: !!response.admin, venta: response.venta || [], arriendo: response.arriendo || [], items: response.items || [], without_area: response.without_area || 0, excluded: {} };
       setStatus(status, "");
@@ -281,14 +283,18 @@
     data.set("mode", mode);
     button.disabled = true;
     setStatus(status, "Generando PDF…");
-    send("commercial_tools_cleaning_pdf", data).then(function (response) {
-      var type = response.headers.get("Content-Type") || "";
-      if (type.indexOf("application/json") !== -1) {
-        return response.json().then(function (json) { throw new Error((json && json.data && json.data.message) || "No se pudo generar el PDF."); });
-      }
-      if (!response.ok) throw new Error("No se pudo generar el PDF.");
-      return response.blob();
-    }).then(function (blob) {
+    // El PDF se genera en el servidor: el loader de la marca acompaña toda la espera hasta la descarga.
+    var makePdf = function () {
+      return send("commercial_tools_cleaning_pdf", data).then(function (response) {
+        var type = response.headers.get("Content-Type") || "";
+        if (type.indexOf("application/json") !== -1) {
+          return response.json().then(function (json) { throw new Error((json && json.data && json.data.message) || "No se pudo generar el PDF."); });
+        }
+        if (!response.ok) throw new Error("No se pudo generar el PDF.");
+        return response.blob();
+      });
+    };
+    (window.SCMLoader ? window.SCMLoader.run({ title: "Generando el PDF", detail: "Preparamos el PDF de la calculadora de aseo. Puede tardar unos segundos.", icon: "pdf" }, makePdf) : makePdf()).then(function (blob) {
       download(blob, "aseo-" + mode + "-" + new Date().toISOString().slice(0, 10) + ".pdf");
       setStatus(status, "");
     }).catch(function (error) { setStatus(status, error.message, true); })

@@ -17,7 +17,13 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
-  async function request(action, data) {
+  // Crear la cotización (con sus inmuebles, enlace público y avisos) muestra el loader de la marca.
+  var LOADERS = { commercial_quote_create: { title: "Creando la cotización", detail: "Armamos la cotización con los inmuebles elegidos, generamos su PDF y se la enviamos al cliente. Puede tardar unos segundos.", icon: "pdf" } };
+  function request(action, data) {
+    if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, data); });
+    return sendRequest(action, data);
+  }
+  async function sendRequest(action, data) {
     var body = data instanceof FormData ? data : new FormData();
     if (!(data instanceof FormData)) Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
     body.set("action", action);

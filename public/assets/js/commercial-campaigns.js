@@ -207,7 +207,11 @@
     button.disabled = true;
     dialog.setAttribute("aria-busy", "true");
     try {
-      var result = await post({ preview: "commercial_campaign_preview", test: "commercial_campaign_test", send: "commercial_campaign_send" }[action], data);
+      var request = function () { return post({ preview: "commercial_campaign_preview", test: "commercial_campaign_test", send: "commercial_campaign_send" }[action], data); };
+      // Enviar la campaña o su prueba muestra el loader de la marca; la vista previa se calcula sola, sin loader.
+      var loader = { test: { title: "Enviando la prueba", detail: "Enviamos el mensaje de prueba. Puede tardar unos segundos.", icon: "pdf" },
+        send: { title: "Programando la campaña", detail: "Preparamos los lotes de envío de la campaña. No cierres esta ventana.", icon: "pdf" } }[action];
+      var result = await (loader && window.SCMLoader ? window.SCMLoader.run(loader, request) : request());
       dialog.querySelector("[data-camp-error]").hidden = true;
       if (action === "preview") { if (calculation === form.__calculation) renderPreview(form, result); }
       else if (action === "test") notify("success", result.message);

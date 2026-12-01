@@ -148,9 +148,12 @@
     button.disabled = true;
     message.classList.remove("error");
     message.textContent = "Guardando…";
+    var loader = null;
     try {
       if (action === "precaptacion_create") {
         message.textContent = "Comprimiendo fotografías…";
+        loader = window.SCMLoader;
+        if (loader) loader.show({ title: "Guardando la precaptación", detail: "Comprimiendo las fotografías…", icon: "image" });
         data.delete("fotos[]");
         var photos = Array.from(form.elements["fotos[]"].files);
         for (var photo of photos) {
@@ -159,6 +162,7 @@
           data.append("fotos[]", optimized, optimized.name);
         }
         message.textContent = "Subiendo fotografías y guardando…";
+        if (loader) loader.show({ title: "Guardando la precaptación", detail: "Subiendo las fotografías y guardando. No cierres esta ventana.", icon: "image" });
       }
       var response = await fetch(body.dataset.precapApi, {method:"POST", body:data, credentials:"same-origin"});
       var result = await response.json();
@@ -169,7 +173,7 @@
       message.classList.add("error");
       message.textContent = error.message;
       return null;
-    } finally { button.disabled = false; }
+    } finally { button.disabled = false; if (loader) loader.hide(); }
   }
   function activeLocationValue(form, name) {
     var control = form.querySelector('[data-precap-location-control="' + name + '"]');
@@ -312,6 +316,7 @@
     data.set("mode", panel.dataset.mode);
     var status = panel.querySelector("[data-precaptaciones-status]");
     button.disabled = true;
+    if (window.SCMLoader) window.SCMLoader.show({ title: "Exportando el listado", detail: "Preparamos el archivo con las precaptaciones filtradas.", icon: "pdf" });
     try {
       var response = await fetch(body.dataset.precapApi, {method:"POST",body:data,credentials:"same-origin"});
       if (!response.ok || !response.headers.get("content-type").includes("text/csv")) throw new Error("No se pudo exportar el listado. Recarga la página e inténtalo de nuevo.");
@@ -322,7 +327,7 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       status.textContent = "";
     } catch (error) { status.textContent = error.message; status.classList.add("is-error"); }
-    finally { button.disabled = false; }
+    finally { button.disabled = false; if (window.SCMLoader) window.SCMLoader.hide(); }
   }
   document.addEventListener("input", function (event) {
     var catalogForm = event.target.closest("[data-precap-catalog]");

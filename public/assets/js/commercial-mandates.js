@@ -14,7 +14,16 @@
   function notify(type, message) {
     if (window.Swal) window.Swal.fire({ toast: true, position: "top-end", timer: 4200, showConfirmButton: false, icon: type, title: message });
   }
-  async function request(action, data) {
+  // Lo que tarda (guardar y avisar, enviar a firma digital) muestra el loader de la marca.
+  var LOADERS = {
+    commercial_mandate_save: { title: "Guardando el mandato", detail: "Guardamos el mandato y avisamos a los responsables. No cierres esta ventana.", icon: "pdf" },
+    commercial_mandate_sign: { title: "Enviando a firma digital", detail: "Preparamos el contrato en eSignatures y se lo enviamos a cada propietario por correo y celular.", icon: "pdf" }
+  };
+  function request(action, data) {
+    if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, data); });
+    return sendRequest(action, data);
+  }
+  async function sendRequest(action, data) {
     var body = new FormData();
     Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
     body.set("action", action);

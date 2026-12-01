@@ -638,7 +638,30 @@
     event.preventDefault();
   }
 
+  // Lo que guarda y avisa (acciones de la tarea con sus adjuntos, cambios del inmueble) muestra el loader de la marca.
+  var SAVING = "Guardamos la acción y enviamos los avisos. No cierres esta ventana.";
+  var LOADERS = {
+    commercial_ticket_reply: { title: "Enviando la respuesta", detail: "Guardamos la respuesta con sus adjuntos y se la enviamos al cliente. No cierres esta ventana.", icon: "image" },
+    commercial_ticket_note: { title: "Guardando la nota", detail: SAVING, icon: "pdf" },
+    commercial_ticket_follow_up: { title: "Guardando el seguimiento", detail: SAVING, icon: "pdf" },
+    commercial_ticket_postpone: { title: "Postergando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_ticket_activate: { title: "Retomando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_ticket_close: { title: "Cerrando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_ticket_status: { title: "Cambiando el estado", detail: SAVING, icon: "pdf" },
+    commercial_ticket_reassign: { title: "Trasladando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_ticket_edit: { title: "Guardando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_property_transfer: { title: "Trasladando el inmueble", detail: "Asignamos el inmueble al nuevo consultor/a y enviamos los avisos.", icon: "image" },
+    commercial_property_change_status: { title: "Cambiando el estado del inmueble", detail: "Guardamos el nuevo estado del inmueble. No cierres esta ventana.", icon: "image" },
+    commercial_property_unpublish: { title: "Despublicando el inmueble", detail: "Retiramos el inmueble de la página web. No cierres esta ventana.", icon: "image" },
+    commercial_highlight_request: { title: "Solicitando el destacado", detail: "Guardamos la solicitud del destacado. No cierres esta ventana.", icon: "image" },
+  };
+
   function request(action, input, signal) {
+    if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, input, signal); });
+    return sendRequest(action, input, signal);
+  }
+
+  function sendRequest(action, input, signal) {
     var body = input instanceof FormData ? input : new FormData();
     if (!(input instanceof FormData)) {
       Object.keys(input || {}).forEach(function (key) { body.append(key, input[key]); });

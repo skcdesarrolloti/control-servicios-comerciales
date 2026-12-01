@@ -14,7 +14,13 @@
   function notify(type, message) {
     if (window.Swal) window.Swal.fire({ toast: true, position: "top-end", timer: 4800, showConfirmButton: false, icon: type, title: message });
   }
-  async function request(action, data) {
+  // Registrar o editar un aliado (y avisar) muestra el loader de la marca.
+  var LOADERS = { commercial_pph_save: { title: "Guardando el aliado", detail: "Guardamos los datos del aliado del Club PPH. No cierres esta ventana.", icon: "pdf" } };
+  function request(action, data) {
+    if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, data); });
+    return sendRequest(action, data);
+  }
+  async function sendRequest(action, data) {
     var body = data instanceof FormData ? data : new FormData();
     if (!(data instanceof FormData)) Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
     body.set("action", action);

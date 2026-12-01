@@ -147,7 +147,8 @@
     root.querySelector("form").addEventListener("submit", async function (event) {
       event.preventDefault(); if (root._busy) return;
       try {
-        var result = await window.commercialPropertyMedia.save(root, root._media.id_inmueble);
+        var save = function () { return window.commercialPropertyMedia.save(root, root._media.id_inmueble); };
+        var result = await (window.SCMLoader ? window.SCMLoader.run({ title: "Guardando fotos y video", detail: "Subimos la portada, la galería y el video del inmueble. No cierres esta ventana.", icon: "image" }, save) : save());
         message(root, result.message, false);
         root.dispatchEvent(new CustomEvent("scm:task-updated", {bubbles:true}));
       } catch (error) { message(root, error.message, true); }

@@ -3,6 +3,7 @@
  * tarde en generarse o cargar (PDF, imágenes, videos…), para que la persona sepa que está pasando algo:
  *   SCMLoader.show({ title: "Generando el PDF", detail: "…", icon: "pdf" | "image" | "video" });
  *   SCMLoader.hide();  SCMLoader.fail("No se pudo…");
+ *   SCMLoader.run({ title, detail, icon }, function () { return fetch(…); })   // loader mientras dura la promesa
  *   SCMLoader.download(url, "archivo.pdf", { title, detail })   // fetch → descarga, con el loader mientras tanto
  * Cualquier enlace con data-scm-loader-download="nombre.pdf" se descarga así (data-scm-loader-title y -detail opcionales).
  */
@@ -36,9 +37,23 @@
     return root;
   }
 
+  // Una ventana nativa abierta con showModal() queda por encima de todo (capa superior) y deja inerte el resto: el loader
+  // se mueve dentro de la última abierta para verse encima de ella; sin ninguna, vuelve al body.
+  function place(el) {
+    var host = document.body;
+    var open = document.querySelectorAll("dialog[open]");
+    for (var i = open.length - 1; i >= 0; i--) {
+      var modal = false;
+      try { modal = open[i].matches(":modal"); } catch (_error) { modal = false; }
+      if (modal) { host = open[i]; break; }
+    }
+    if (el.parentNode !== host) host.appendChild(el);
+  }
+
   function show(options) {
     options = options || {};
     var el = build();
+    place(el);
     lastFocus = document.activeElement;
     el.classList.remove("is-error");
     el.querySelector(".scm-loader-icon").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[options.icon] || ICONS.pdf) + "</svg>";
@@ -57,6 +72,7 @@
 
   function fail(message) {
     var el = build();
+    place(el);
     el.hidden = false;
     el.classList.add("is-error");
     el.removeAttribute("aria-busy");
@@ -99,5 +115,15 @@
     });
   });
 
-  window.SCMLoader = { show: show, hide: hide, fail: fail, download: download };
+  // Muestra el loader mientras corre `work` (función que devuelve una promesa) y lo cierra al terminar, bien o mal. El
+  // error sigue su curso: quien llama lo muestra en su formulario, como ya hacía.
+  function run(options, work) {
+    show(options);
+    var promise;
+    try { promise = Promise.resolve(typeof work === "function" ? work() : work); }
+    catch (error) { hide(); return Promise.reject(error); }
+    return promise.then(function (value) { hide(); return value; }, function (error) { hide(); throw error; });
+  }
+
+  window.SCMLoader = { show: show, hide: hide, fail: fail, download: download, run: run };
 })();
