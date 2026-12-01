@@ -17,6 +17,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'publicos' => 'Inmuebles públicos',
     'pendientes' => 'Pendientes por publicar',
     'negocio_desistido' => 'Negocio desistido',
+    'solicitudes_propietario' => 'Solicitudes del propietario',
     'no_publicos' => 'Inmuebles no públicos',
     'destacados' => 'Inmuebles destacados',
     'mis_solicitudes' => 'Solicitudes por destacar',

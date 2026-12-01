@@ -270,17 +270,19 @@ final class CommercialPropertiesRepository
   }
 
   /**
-   * Conteo de Negocio desistido, aparte: sin la tabla de estudios no debe dejar el menú sin los demás conteos.
+   * Conteos de Negocio desistido y Solicitudes del propietario, aparte: sin sus tablas no deben dejar el menú sin los demás.
    * @return array<string,int>
    */
   private function desistedCount(bool $canSeeAll): array
   {
     [$where, $args] = $this->buildWhereClauses(['property_subtab' => 'negocio_desistido'], $canSeeAll);
+    $pending = (new CommercialOwnerRequests($this->db))->pendingCount($canSeeAll);
+    $requests = $pending === null ? [] : ['inmuebles.solicitudes_propietario' => $pending];
     try {
-      return ['inmuebles.negocio_desistido' => (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . implode(' AND ', $where), $args)];
+      return $requests + ['inmuebles.negocio_desistido' => (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . implode(' AND ', $where), $args)];
     } catch (\Throwable $error) {
       error_log('[commercial-properties] No se pudo contar Negocio desistido: ' . $error->getMessage());
-      return [];
+      return $requests;
     }
   }
 

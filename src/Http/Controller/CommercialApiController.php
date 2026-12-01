@@ -156,8 +156,15 @@ final class CommercialApiController
       $propertiesRepo = new CommercialPropertiesRepository($this->db);
       $canSeeAll = $this->policy->canSeeAll('inmuebles');
       $propFilters = $this->propertyFilters($input, !$canSeeAll);
-      $propResult = $propertiesRepo->search($propFilters, $canSeeAll, (int) ($propFilters['page'] ?? 1), 24);
+      $ownerRequests = $propFilters['property_subtab'] === 'solicitudes_propietario';
       $propOptions = $propertiesRepo->filterOptions();
+      if ($ownerRequests) {
+        // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
+        $propOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propFilters, $canSeeAll);
+        $propResult = ['rows' => [], 'total' => (int) ($propOptions['owner_requests']['counts']['pendientes'] ?? 0), 'pagination' => []];
+      } else {
+        $propResult = $propertiesRepo->search($propFilters, $canSeeAll, (int) ($propFilters['page'] ?? 1), 24);
+      }
       $html = CommercialDashboardView::renderPropertiesPage(
         $propResult,
         $propFilters,
@@ -2090,6 +2097,18 @@ final class CommercialApiController
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
   }
 
+  /** Inmuebles › Solicitudes del propietario: cerrar una solicitud con la respuesta para el propietario. @param array<string,mixed> $input */
+  public function ownerRequestClose(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', 'solicitudes_propietario')) JsonResponse::error('No tienes permiso para atender solicitudes de propietarios.', 403);
+    try {
+      JsonResponse::success((new \SCM\Commercial\CommercialOwnerRequests($this->db))->close((int) ($input['id'] ?? 0), (string) ($input['respuesta'] ?? ''), $this->policy->canSeeAll('inmuebles')));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[solicitudes-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo cerrar la solicitud. Intenta de nuevo.', 500); }
+  }
+
   public function propertyUnpublish(array $input): never
   {
     $this->verify($input);
@@ -2205,7 +2224,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -2220,6 +2239,8 @@ final class CommercialApiController
       'destacado' => $clean('destacado'),
       'estado' => $clean('estado'),
       'id_funcionario' => $clean('id_funcionario'),
+      'estado_solicitud' => $clean('estado_solicitud'),
+      'tipo_solicitud' => $clean('tipo_solicitud'),
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),
       'per_page' => 24,

@@ -887,6 +887,7 @@
       "precaptaciones_estado_contacto", "precaptaciones_agenda", "precaptaciones_pendientes", "precaptaciones_id", "abrir",
       "tipo_inmueble",
       "tipo_negocio",
+      "estado_solicitud", "tipo_solicitud",
       "ciudad",
       "id_funcionario",
       "page",
@@ -894,6 +895,13 @@
       "pr_vista", "pr_estado", "pr_categoria", "pr_canal", "pr_visibilidad", "pr_producto", "pr_origen", "pr_tipo", "tpl_archivadas", "pr_red",
     ].forEach(function (key) {
       data.append(key, nextUrl.searchParams.get(key) || "");
+    });
+    // El resto de los filtros de la dirección también (Inmuebles: destinación, destacados, estado y características);
+    // sin esto se perdían al filtrar sin recargar la página.
+    var listed = {};
+    data.forEach(function (_value, key) { listed[key] = true; });
+    nextUrl.searchParams.forEach(function (value, key) {
+      if (!listed[key]) data.append(key, value);
     });
     return request("commercial_tickets_filter", data, listRequest.signal)
       .then(function (response) {

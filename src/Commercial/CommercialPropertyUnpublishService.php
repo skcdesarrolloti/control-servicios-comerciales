@@ -105,6 +105,8 @@ final class CommercialPropertyUnpublishService
         'tipo_publicacion'=>(string) ($property['tipo_inmueble'] ?? ''), 'categoria_publicacion'=>(string) ($property['tipo_negocio'] ?? ''), 'destinacion_publicacion'=>(string) ($property['destinacion'] ?? '')];
       $columns = $this->columns('jet_cct_despublicaciones');
       if ($columns !== []) $this->db->insert($this->db->table('jet_cct_despublicaciones'), array_intersect_key($record, array_flip($columns)));
+      // Las solicitudes del propietario de retirar este inmueble de la promoción quedan atendidas.
+      (new CommercialOwnerRequests($this->db))->attend($code, 'despublicar', $employeeId);
       if ($own) $pdo->commit();
     } catch (\Throwable $error) {
       if ($own) $pdo->rollBack();

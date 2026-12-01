@@ -352,6 +352,7 @@ final class CommercialActionRouter
       'commercial_property_unpublish_form' => 'propertyUnpublishForm',
       'commercial_property_publish' => 'propertyPublish',
       'commercial_property_unpublish' => 'propertyUnpublish',
+      'commercial_owner_request_close' => 'ownerRequestClose',
       'commercial_property_history' => 'propertyHistory',
       'commercial_property_history_pdf' => 'propertyHistoryPdf',
       'commercial_property_transfer_options' => 'propertyTransferOptions',

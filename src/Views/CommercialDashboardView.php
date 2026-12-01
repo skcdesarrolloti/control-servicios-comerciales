@@ -785,6 +785,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-tooltip.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-tooltip.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-paste-images.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-paste-images.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-requests.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-requests.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-multiselect.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-multiselect.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-form-drafts.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-form-drafts.js')); ?>"></script>
@@ -1176,6 +1177,15 @@ final class CommercialDashboardView
                 <span><?php echo $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido'; ?></span>
               </span>
               <span class="font-label-sm text-[11px] bg-error-container text-error px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('negocio_desistido', 'Por publicar')); ?></span>
+            </a>
+            <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'solicitudes_propietario')): ?>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'solicitudes_propietario'])); ?>">
+              <span class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] text-primary">contact_mail</span>
+                <span><?php echo $canSeeAll ? 'Solicitudes del propietario' : 'Solicitudes de mis propietarios'; ?></span>
+              </span>
+              <span class="font-label-sm text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('solicitudes_propietario', 'Pendientes')); ?></span>
             </a>
             <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'no_publicos')): ?>
@@ -3768,7 +3778,7 @@ final class CommercialDashboardView
     $total = (int) ($result['total'] ?? 0);
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $currentSubtab = trim((string) ($filters['property_subtab'] ?? 'publicos'));
-    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
+    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
     if (!in_array($currentSubtab, $validSubtabs, true)) {
       $currentSubtab = 'publicos';
     }
@@ -3844,6 +3854,8 @@ final class CommercialDashboardView
 
       <?php if ($currentSubtab === 'mis_solicitudes'): ?>
         <?php echo self::renderUserHighlightRequests($options, $baseUrl, $policy); ?>
+      <?php elseif ($currentSubtab === 'solicitudes_propietario'): ?>
+        <?php echo CommercialOwnerRequestsView::render(is_array($options['owner_requests'] ?? null) ? $options['owner_requests'] : ['rows' => [], 'counts' => ['pendientes' => 0, 'atendidas' => 0], 'estado' => 'pendientes'], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl); ?>
       <?php else: ?>
         <!-- Filtros Avanzados para Inmuebles -->
         <form method="GET" action="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles'])); ?>" data-commercial-properties-filter-form class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs space-y-4">
@@ -4039,6 +4051,7 @@ final class CommercialDashboardView
       'publicos' => ['label' => 'Inmuebles públicos', 'icon' => 'public', 'desc' => 'Los inmuebles activos en el portal web.'],
       'pendientes' => ['label' => 'Pendientes por publicar', 'icon' => 'pending_actions', 'desc' => 'Inmuebles en borrador o en revisión, antes de salir al portal.'],
       'negocio_desistido' => ['label' => $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido', 'icon' => 'undo', 'desc' => 'Inmuebles que volvieron a borrador porque se desistió el negocio de su estudio. Revísalos y publícalos de nuevo.'],
+      'solicitudes_propietario' => ['label' => $canSeeAll ? 'Solicitudes del propietario' : 'Solicitudes de mis propietarios', 'icon' => 'contact_mail', 'desc' => 'Lo que piden los propietarios desde su menú: actualizar, cambiar el precio, publicar de nuevo o retirar el inmueble. Al hacer la acción, la solicitud queda atendida.'],
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
       'destacados' => ['label' => $canSeeAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados', 'icon' => 'star', 'desc' => $canSeeAll ? 'Inmuebles destacados y promocionados en los portales.' : 'Tus inmuebles destacados y promocionados en los portales.'],
       'mis_solicitudes' => ['label' => $canSeeAll ? 'Solicitudes por destacar' : 'Mis solicitudes por destacar', 'icon' => 'assignment_turned_in', 'desc' => 'Cupos de destacados por portal y seguimiento de las solicitudes.'],

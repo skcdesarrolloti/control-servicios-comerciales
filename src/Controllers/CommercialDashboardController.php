@@ -78,10 +78,16 @@ final class CommercialDashboardController
     $propertiesRepository = new CommercialPropertiesRepository($this->db);
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
-    $propertyResult = $bucket === 'inmuebles'
+    $ownerRequests = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'solicitudes_propietario';
+    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
+    if ($ownerRequests) {
+      // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
+      $propertyOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propertyFilters, $canSeeAll);
+      $propertyResult['total'] = (int) ($propertyOptions['owner_requests']['counts']['pendientes'] ?? 0);
+    }
     $subtab = trim((string) ($input['subtab'] ?? 'mine'));
     if (!in_array($subtab, ['mine', 'team', 'due'], true)) {
       $subtab = 'mine';
@@ -153,7 +159,7 @@ final class CommercialDashboardController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -168,6 +174,8 @@ final class CommercialDashboardController
       'destacado' => $clean('destacado'),
       'estado' => $clean('estado'),
       'id_funcionario' => $clean('id_funcionario'),
+      'estado_solicitud' => $clean('estado_solicitud'),
+      'tipo_solicitud' => $clean('tipo_solicitud'),
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),
       'per_page' => 24,

@@ -171,6 +171,8 @@ final class CommercialPropertyOperationService
       'empleado'=>$actorName, 'id_empleado'=>$actorId, 'evidencia_texto'=>$notes, 'evidencia_imagen'=>$evidence,
       'categoria_publicacion'=>(string) ($data['tipo_oferta_1'] ?? ''), 'tipo_publicacion'=>(string) ($data['tipo_inmueble_1'] ?? ''), 'destinacion_publicacion'=>(string) ($data['destinacion_1'] ?? '')]);
     if ($requestId > 0) $this->update('jet_cct_solicitudes_actualizacion', ['estado'=>'Actualizado', 'fecha_actualizacion'=>$now], ['_ID'=>$requestId]);
+    // Las solicitudes del propietario de actualización o cambio de precio de este inmueble quedan atendidas.
+    (new CommercialOwnerRequests($this->db))->attend((string) $code, 'actualizar', $actorId);
   }
 
   /**
@@ -210,6 +212,8 @@ final class CommercialPropertyOperationService
         'celular'=>(string) ($actor['celular'] ?? ''), 'id_inmueble'=>(string) $code, 'fue_editada'=>'Si',
         'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e(trim((string) ($owner['nombre'] ?? ''))) . '. </br> </br> Me dirijo a usted con el fin de darle la bienvenida a nuestra inmobiliaria. </br> </br> Su inmueble código <b>' . $code . '</b> ha sido publicado en nuestra página web. </br> </br> Para nosotros es un placer administrar y promocionar su inmueble.']);
       $this->awardPphPoints($code, $task ? $taskId : 0, $actorId, $now);
+      // Las solicitudes del propietario de publicar de nuevo este inmueble quedan atendidas.
+      (new CommercialOwnerRequests($this->db))->attend((string) $code, 'publicar', $actorId);
       $pdo->commit();
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) $pdo->rollBack();
