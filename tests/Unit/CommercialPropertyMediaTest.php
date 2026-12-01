@@ -50,7 +50,7 @@ final class CommercialPropertyMediaTest extends TestCase
 
   public function testRejectsAttachmentsFromAnotherPropertyWithoutPartialChanges(): void
   {
-    try { $this->service->save(100,500,['portada_id'=>901,'galeria_ids'=>[904]]); self::fail('Se aceptó una foto ajena.'); }
+    try { $this->service->save(100,500,['portada_id'=>901,'galeria_ids'=>[902,904]]); self::fail('Se aceptó una foto ajena.'); }
     catch (CommercialSignAccessDenied $exception) {}
     self::assertSame('901', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=500 AND meta_key='_thumbnail_id'"));
     self::assertFalse($this->db->pdo()->inTransaction());
@@ -88,10 +88,15 @@ final class CommercialPropertyMediaTest extends TestCase
 
   public function testGalleryLimitUsesPropertyTypeAndKeepsHistoricalGallery(): void
   {
+    // Mínimo 6 para locales, lotes y bodegas y 12 para los demás; se pueden subir más, hasta 30.
+    self::assertSame(['min'=>6,'max'=>30], CommercialPropertyMediaService::galleryLimits(true));
+    self::assertSame(['min'=>12,'max'=>30], CommercialPropertyMediaService::galleryLimits(false));
+    self::assertSame(['min'=>3,'max'=>30], CommercialPropertyMediaService::galleryLimits(false, 3), 'Un inmueble antiguo con pocas fotos se puede editar.');
+    self::assertSame(['min'=>12,'max'=>40], CommercialPropertyMediaService::galleryLimits(false, 40), 'Uno que ya tenía más del máximo las conserva.');
+
     $this->db->insert('wp_term_relationships', ['object_id'=>500,'term_taxonomy_id'=>113]);
-    self::assertSame(6,$this->service->context(100)['max_gallery']);
     $this->db->update('wp_postmeta', ['meta_value'=>serialize(range(901,915))], ['post_id'=>500,'meta_key'=>'galeria-del-inmueble']);
-    self::assertSame(15,$this->service->context(100)['max_gallery']);
+    self::assertSame([6,30], [$this->service->context(100)['min_gallery'], $this->service->context(100)['max_gallery']]);
   }
 
   public function testAcceptsOnlySupportedYouTubeVideoUrls(): void

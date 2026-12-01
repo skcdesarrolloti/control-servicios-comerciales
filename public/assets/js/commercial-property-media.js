@@ -77,7 +77,8 @@
         card.append(actions); container.append(card);
       });
     });
-    root.querySelector("[data-media-count]").textContent = state.galeria.length + " de " + state.max_gallery + " fotografías · mínimo 1. Usa las flechas para cambiar el orden.";
+    var min = state.min_gallery || 1, missing = Math.max(0, min - state.galeria.length);
+    root.querySelector("[data-media-count]").textContent = state.galeria.length + (state.galeria.length === 1 ? " fotografía" : " fotografías") + " · mínimo " + min + (missing ? " (faltan " + missing + ")" : "") + ", puedes subir hasta " + state.max_gallery + ". Usa las flechas para cambiar el orden.";
   }
   async function prepare(file) {
     if (["image/jpeg", "image/png"].indexOf(file.type) < 0) throw new Error("Solo se permiten imágenes JPG y PNG.");
@@ -155,7 +156,8 @@
   };
   window.commercialPropertyMedia = {
     showImage: showImage,
-    setLimit: function (root, limit) { root._media.max_gallery = limit; render(root); },
+    // Mínimo de fotos según el tipo de inmueble (lo elige el formulario de Ingresar inmueble).
+    setMinimum: function (root, minimum) { root._media.min_gallery = minimum; render(root); },
     loadDraft: async function (root, code) {
       if (root._busy || root._media.galeria.length || root._media.portada) return;
       root._media.id_inmueble = code; var requested = code;
@@ -169,9 +171,11 @@
     resetDraft: function (root) { root._media.id_inmueble = 0; root._media.baseline_gallery = 0; root._media.galeria = root._media.galeria.filter(function (item) { return !!item.file; }); if (root._media.portada && !root._media.portada.file) root._media.portada = null; root.querySelector('[name="video_del_inmueble"]').value = ""; render(root); },
     validate: function (root) {
       if (root._busy) throw new Error("Espera a que termine de preparar las imágenes.");
-      if (!root._media.portada || !root._media.galeria.length) throw new Error("Selecciona una portada y al menos una imagen de galería.");
+      var min = root._media.min_gallery || 1;
+      if (!root._media.portada) throw new Error("Selecciona la foto de portada.");
+      if (root._media.galeria.length < min) throw new Error("La galería necesita al menos " + min + " fotografías para este tipo de inmueble (tiene " + root._media.galeria.length + ").");
       if (root._scope && root._scope.operacion === "publicar" && !root.querySelector('[name="video_del_inmueble"]').value.trim()) throw new Error("Agrega el enlace del video de YouTube del inmueble para publicarlo.");
-      if (root._media.galeria.length > root._media.max_gallery) throw new Error("La galería admite hasta " + root._media.max_gallery + " fotografías para este tipo de inmueble.");
+      if (root._media.galeria.length > root._media.max_gallery) throw new Error("La galería admite hasta " + root._media.max_gallery + " fotografías.");
     },
     save: async function (root, code) {
       this.validate(root); root._media.id_inmueble = code;

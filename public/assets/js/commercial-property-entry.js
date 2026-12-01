@@ -210,8 +210,11 @@
     var media = root.querySelector("[data-media-embedded]");
     if (media && media._media) {
       var label = control(form,"tipo_inmueble").selectedOptions[0];
-      var limit = Math.max(label && /^(local|lote|bodega)s?$/i.test(label.textContent.trim()) ? 6 : 12, media._media.baseline_gallery || 0);
-      if (media._media.max_gallery !== limit) window.commercialPropertyMedia.setLimit(media,limit);
+      // Mínimo de fotos de galería: locales, lotes y bodegas 6, los demás 12 (CommercialPropertyMediaService::galleryLimits);
+      // un inmueble que ya tenía menos se puede guardar con las que tiene.
+      var minimum = label && /^(local|lote|bodega)s?$/i.test(label.textContent.trim()) ? 6 : 12, existing = media._media.baseline_gallery || 0;
+      if (existing > 0) minimum = Math.min(minimum, existing);
+      if (media._media.min_gallery !== minimum) window.commercialPropertyMedia.setMinimum(media,minimum);
     }
     smartKnown(root);
   }

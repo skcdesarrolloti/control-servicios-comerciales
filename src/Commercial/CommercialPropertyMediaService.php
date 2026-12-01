@@ -10,6 +10,22 @@ use SCM\Core\Database;
 /** WordPress attachments and JetEngine media, without the retired portal synchronization. */
 final class CommercialPropertyMediaService
 {
+  /** Fotos mínimas de galería: locales, lotes y bodegas 6; los demás 12. Se pueden subir más, hasta MAX_GALLERY. */
+  public const MIN_GALLERY_SHORT = 6;
+  public const MIN_GALLERY = 12;
+  public const MAX_GALLERY = 30;
+
+  /**
+   * Mínimo y máximo de la galería. Un inmueble que ya tenía menos fotos que el mínimo puede guardarse con las que tiene
+   * (no se obliga a completar las antiguas para editarlo); uno que ya tenía más del máximo las conserva.
+   * @return array{min:int,max:int}
+   */
+  public static function galleryLimits(bool $short, int $existing = 0): array
+  {
+    $min = $short ? self::MIN_GALLERY_SHORT : self::MIN_GALLERY;
+    return ['min'=>$existing > 0 ? min($min, $existing) : $min, 'max'=>max(self::MAX_GALLERY, $existing)];
+  }
+
   public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = []) {}
 
   private function property(int $taskId, int $code = 0): array
@@ -157,7 +173,8 @@ final class CommercialPropertyMediaService
     $gallery = self::ids($this->meta($code, 'galeria-del-inmueble') ?: $this->meta($code, 'galeria') ?: (string) ($property['galeria'] ?? ''));
     $types = $this->db->getCol('SELECT t.name FROM `' . $this->db->table('terms') . '` t JOIN `' . $this->db->table('term_taxonomy') . '` tt ON t.term_id=tt.term_id JOIN `' . $this->db->table('term_relationships') . '` tr ON tr.term_taxonomy_id=tt.term_taxonomy_id WHERE tr.object_id=? AND tt.taxonomy=?', [$code,'tipo-de-inmueble']);
     $short = array_intersect(array_map(static fn($type): string => mb_strtolower(trim((string) $type)), $types), ['local','locales','lote','lotes','bodega','bodegas']);
-    return ['ticket_pk'=>$taskId,'id_inmueble'=>$code,'portada'=>$this->attachment((int) ($this->meta($code, '_thumbnail_id') ?: ($property['foto_portada'] ?? 0))), 'galeria'=>array_values(array_filter(array_map(fn(int $id): ?array => $this->attachment($id), $gallery))), 'video_del_inmueble'=>$this->meta($code, 'video_del_inmueble') ?: (string) ($property['video'] ?? ''), 'max_gallery'=>max($short ? 6 : 12, count($gallery)), 'baseline_gallery'=>count($gallery)];
+    $limits = self::galleryLimits($short !== [], count($gallery));
+    return ['ticket_pk'=>$taskId,'id_inmueble'=>$code,'portada'=>$this->attachment((int) ($this->meta($code, '_thumbnail_id') ?: ($property['foto_portada'] ?? 0))), 'galeria'=>array_values(array_filter(array_map(fn(int $id): ?array => $this->attachment($id), $gallery))), 'video_del_inmueble'=>$this->meta($code, 'video_del_inmueble') ?: (string) ($property['video'] ?? ''), 'min_gallery'=>$limits['min'], 'max_gallery'=>$limits['max'], 'baseline_gallery'=>count($gallery)];
   }
 
   public static function validateImage(string $path): array
@@ -225,7 +242,7 @@ final class CommercialPropertyMediaService
       $context = $this->context($taskId, $code);
       $cover = filter_var($input['portada_id'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
       $gallery = $input['galeria_ids'] ?? [];
-      if (!$cover || !is_array($gallery) || count($gallery) < 1 || count($gallery) > $context['max_gallery']) throw new \InvalidArgumentException('Selecciona una portada y entre 1 y ' . $context['max_gallery'] . ' imágenes de galería.');
+      if (!$cover || !is_array($gallery) || count($gallery) < $context['min_gallery'] || count($gallery) > $context['max_gallery']) throw new \InvalidArgumentException('Selecciona una portada y entre ' . $context['min_gallery'] . ' y ' . $context['max_gallery'] . ' imágenes de galería.');
       foreach ($gallery as $id) if (!is_scalar($id) || !ctype_digit((string) $id) || (int) $id < 1) throw new \InvalidArgumentException('La galería contiene una imagen inválida.');
       $gallery = array_values(array_unique(array_map('intval', $gallery)));
       $existing = array_merge(array_column($context['galeria'], 'id'), [$context['portada']['id'] ?? 0]);
