@@ -775,8 +775,10 @@
         field("Tipo de reporte", '<select class="scm-select" name="tipo_reporte">' + (report.tipos_permitidos || []).map(function (type) {
           return '<option value="' + esc(type) + '"' + (type === report.tipo_predeterminado ? " selected" : "") + ">" + esc(type) + "</option>";
         }).join("") + "</select>") +
-        field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
-        '<small class="scm-cal-hint" data-report-status>Primero aparecen los inmuebles cotizados en la tarea.</small>' +
+        (report.solo_tarea
+          ? '<small class="scm-cal-hint">Solo los inmuebles de la tarea (cotizados o ingresados).</small>'
+          : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
+            '<small class="scm-cal-hint" data-report-status>Primero aparecen los inmuebles cotizados en la tarea.</small>') +
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
         transportQuestionHtml(Number(report.valor_transporte || 0)) +
         field("Resultado de la actividad <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" required>Realizado</textarea>') +
@@ -787,6 +789,7 @@
         var status = popup.querySelector("[data-report-status]");
         var select = popup.querySelector('[name="id_inmueble"]');
         var timer = 0;
+        if (!search) return;
         search.addEventListener("input", function () {
           window.clearTimeout(timer);
           var term = search.value.trim();

@@ -487,6 +487,16 @@ final class CommercialCalendarApiTest extends TestCase
     $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $event])['data'];
     self::assertTrue($prepared['inmueble_obligatorio']);
     self::assertSame(['4601'], array_column($prepared['inmuebles'], 'id'), 'Al cerrar se ofrece el inmueble ingresado de la tarea.');
+    // Solo los inmuebles de la tarea: sin buscador y el servidor rechaza cualquier otro.
+    self::assertTrue($prepared['solo_tarea']);
+    self::assertFalse($api->handle('buscar_inmuebles_reporte', ['id_evento' => $event, 'termino' => 'Manga'])['success']);
+    $this->db->insert('wp_posts', ['ID' => 4999, 'post_title' => 'Otro inmueble', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    $other = $api->handle('cambiar_estado', ['id_evento' => $event, 'observacion' => 'Hecho', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'no', 'id_inmueble' => '4999']]);
+    self::assertFalse($other['success']);
+    self::assertStringContainsString('no está relacionado con la tarea', $other['message']);
+    self::assertTrue($api->handle('cambiar_estado', ['id_evento' => $event, 'observacion' => 'Hecho', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'no', 'id_inmueble' => '4601']])['success']);
+    $cita = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 3 AND id_ticket = 5');
+    self::assertTrue($api->handle('preparar_reporte_comercial', ['id_evento' => $cita])['data']['solo_tarea'], 'La cita de la tarea tampoco admite otros inmuebles.');
 
     // Precaptación en campo: se agenda sin cotización ni inmueble y se cobra transporte sin inmueble.
     self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 40]))['success']);

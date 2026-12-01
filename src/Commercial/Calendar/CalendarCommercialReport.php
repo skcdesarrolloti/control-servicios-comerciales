@@ -99,6 +99,8 @@ final class CalendarCommercialReport
       'valor_transporte' => $transport,
       'valor_maximo' => $transport * 2,
       'inmuebles' => $this->taskProperties($ticketId),
+      // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
+      'solo_tarea' => $this->taskOnlyIds($event) !== null,
     ];
   }
 
@@ -111,6 +113,9 @@ final class CalendarCommercialReport
     }
     if (!$this->requires($event)) {
       throw new \RuntimeException('El reporte comercial no está habilitado para este evento.');
+    }
+    if ($this->taskOnlyIds($event) !== null) {
+      throw new \RuntimeException('Esta actividad solo se reporta sobre los inmuebles de la tarea.');
     }
     $term = trim($term);
     if (mb_strlen($term) < 2) {
@@ -163,6 +168,10 @@ final class CalendarCommercialReport
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
       if (($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
+      }
+      $allowed = $this->taskOnlyIds($event);
+      if ($allowed !== null && $propertyId !== '' && !in_array($propertyId, $allowed, true)) {
+        throw new \InvalidArgumentException('El inmueble no está relacionado con la tarea: elige uno de los cotizados o ingresados en ella.');
       }
       $property = null;
       $quoteId = '';
@@ -303,6 +312,20 @@ final class CalendarCommercialReport
       [$key]
     );
     return $value === null ? null : (string) $value;
+  }
+
+  /**
+   * Cita con cliente y captación de una tarea: los únicos inmuebles admitidos son los de la tarea (cotizados o ingresados).
+   * null = cualquier inmueble (eventos sin tarea u otras categorías).
+   * @param array<string,mixed> $event @return array<int,string>|null
+   */
+  private function taskOnlyIds(array $event): ?array
+  {
+    $ticketId = (int) ($event['id_ticket'] ?? 0);
+    if ($ticketId <= 0 || !in_array(self::taskKind((string) ($event['categoria'] ?? '')), ['cita', 'captacion'], true)) {
+      return null;
+    }
+    return array_values(array_unique(array_merge($this->taskPropertyIds($ticketId), array_map('strval', array_keys($this->quoteMap($ticketId))))));
   }
 
   /**
