@@ -118,18 +118,16 @@ final class CommercialPropertyEntryView
 
   /**
    * Encabezado de editar, actualizar y publicar: el código (como un código adelantado), el consultor/a asignado (solo se
-   * cambia con el permiso de transferir) y, al actualizar, qué se actualizó con su información y evidencia.
+   * muestra: se cambia con Transferir) y, al actualizar, qué se actualizó con su información y evidencia.
    */
   private static function operationBlock(string $operation, int $code, ?CommercialPropertyOperationService $operations, \Closure $e): string
   {
-    $consultants = $operations ? $operations->consultants() : [];
     $current = $operations ? $operations->assignedConsultant($code) : ['id'=>'', 'name'=>''];
     ob_start(); ?>
     <input type="hidden" name="modo_ingreso" value="adelantado"><div data-property-reserved hidden><input type="hidden" name="codigo_adelantado" value="<?php echo $e($code); ?>" data-property-linked-code></div>
     <div class="cpe-mode csg-grid" data-property-operation-block>
       <div><label for="cpe-consultant">Consultor/a asignado</label>
-        <?php if ($consultants !== []): $found = false; ?><select id="cpe-consultant" name="id_empleado_asignado"><?php foreach ($consultants as $person): $found = $found || $person['id'] === $current['id']; ?><option value="<?php echo $e($person['id']); ?>"<?php echo $person['id'] === $current['id'] ? ' selected' : ''; ?>><?php echo $e($person['name']); ?></option><?php endforeach; ?><?php if (!$found && $current['id'] !== ''): ?><option value="<?php echo $e($current['id']); ?>" selected><?php echo $e($current['name'] ?: '#' . $current['id']); ?></option><?php endif; ?></select><p class="csg-help">Al cambiarlo, el inmueble queda trasladado a esa persona (con su historial).</p>
-        <?php else: ?><input id="cpe-consultant" type="text" value="<?php echo $e($current['name'] ?: ($current['id'] !== '' ? '#' . $current['id'] : 'Sin asignar')); ?>" readonly><p class="csg-help">Para cambiarlo se necesita el permiso de transferir inmuebles.</p><?php endif; ?>
+        <input id="cpe-consultant" type="text" value="<?php echo $e($current['name'] ?: ($current['id'] !== '' ? '#' . $current['id'] : 'Sin asignar')); ?>" readonly aria-readonly="true"><p class="csg-help">No se cambia aquí. Para pasar el inmueble a otra persona, usa <b>Transferir</b> en la tarjeta del inmueble.</p>
       </div>
       <?php if ($operation === 'actualizar'): $reasons = $operations ? $operations->updateReasons() : []; ?>
       <div><label for="cpe-update-reason">¿Qué se actualizó? *</label><select id="cpe-update-reason" name="observacion_actualizacion" data-operation-required><option value="">Selecciona una opción</option><?php foreach ($reasons as $reason): ?><option value="<?php echo $e($reason['value']); ?>"><?php echo $e($reason['label']); ?></option><?php endforeach; ?></select></div>

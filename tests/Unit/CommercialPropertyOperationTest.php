@@ -78,7 +78,7 @@ final class CommercialPropertyOperationTest extends TestCase
 
   private function operations(CommercialPropertyEntryService $entry): CommercialPropertyOperationService
   {
-    return new CommercialPropertyOperationService($this->db, $this->policy(), new Settings($this->db, false, 'control_servicios_comerciales_config'), $entry, ['11'],
+    return new CommercialPropertyOperationService($this->db, new Settings($this->db, false, 'control_servicios_comerciales_config'), $entry,
       function ($to, string $subject, string $html, array $options = []): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); },
       function (string $phone, string $template, array $components): void { $this->whatsapps[] = compact('phone', 'template', 'components'); },
       fn(): ?string => __FILE__);
@@ -136,11 +136,15 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertStringContainsString('name="observacion_actualizacion"', $html);
     self::assertStringContainsString('data-commercial-close-property-form', $html);
     self::assertStringContainsString('&quot;operacion&quot;:&quot;actualizar&quot;', $html, 'Las fotos se guardan con el inmueble del listado.');
+    // El consultor/a solo se muestra, aun con permiso de transferir: se cambia con Transferir en la tarjeta.
+    self::assertMatchesRegularExpression('#<input id="cpe-consultant" type="text" value="[^"]*" readonly#', $html);
+    self::assertStringNotContainsString('name="id_empleado_asignado"', $html);
 
     try { $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('e',32)])); self::fail('Se actualizó sin decir qué.'); }
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('qué se actualizó', $exception->getMessage()); }
 
-    $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'precio_arriendo'=>'1700000','observacion_actualizacion'=>'Precio','evidencia_texto'=>'El propietario bajó el canon.']));
+    $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'precio_arriendo'=>'1700000','observacion_actualizacion'=>'Precio','evidencia_texto'=>'El propietario bajó el canon.','id_empleado_asignado'=>'202']));
+    self::assertSame(['101','101'], [$this->meta('id_empleado'), $this->db->getVar('SELECT id_funcionario FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code])], 'Actualizar no cambia el consultor/a aunque llegue otro.');
     self::assertSame(['Publico','1','Precio','101','1700000'], [$this->meta('estado'), $this->meta('actualizaciones'), $this->meta('observacion_actualizacion'), $this->meta('actualizado_por'), $this->meta('valor-arriendo')]);
     $record = $this->db->getRow('SELECT * FROM wp_jet_cct_actualizaciones WHERE id_inmueble=?', [(string) $this->code]);
     self::assertSame(['1','Precio','El propietario bajó el canon.','101','Casa'], [$record['actualizaciones'],$record['observacion_actualizacion'],$record['evidencia_texto'],$record['cct_author_id'],$record['tipo_publicacion']]);
@@ -255,11 +259,6 @@ final class CommercialPropertyOperationTest extends TestCase
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'202'], ['codigo'=>(string) $this->code]);
     $this->db->update('wp_postmeta', ['meta_value'=>'202'], ['post_id'=>$this->code,'meta_key'=>'id_empleado']);
     try { $this->entry('editar')->task(0); self::fail('Editó un inmueble de otro consultor/a.'); } catch (CommercialSignAccessDenied $exception) { self::assertStringContainsString('tus inmuebles', $exception->getMessage()); }
-    // Sin el permiso de transferir no se cambia el consultor/a.
-    $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'101'], ['codigo'=>(string) $this->code]);
-    $this->db->update('wp_postmeta', ['meta_value'=>'101'], ['post_id'=>$this->code,'meta_key'=>'id_empleado']);
-    $this->expectException(CommercialSignAccessDenied::class);
-    $this->operations($this->entry('editar'))->save(0, 'editar', $this->code, $this->input(['request_id'=>str_repeat('a',32),'id_empleado_asignado'=>'202']));
   }
 
   public function testCardsShowEditAndPublishForDraftsAndUpdateForPublicOnes(): void

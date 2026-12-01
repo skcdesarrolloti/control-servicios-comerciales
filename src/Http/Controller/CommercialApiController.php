@@ -1355,7 +1355,7 @@ final class CommercialApiController
 
   private function propertyOperations(\SCM\Commercial\CommercialPropertyEntryService $service): \SCM\Commercial\CommercialPropertyOperationService
   {
-    return new \SCM\Commercial\CommercialPropertyOperationService($this->db, $this->policy, $this->settings, $service, $this->commercialCargos);
+    return new \SCM\Commercial\CommercialPropertyOperationService($this->db, $this->settings, $service);
   }
 
   /** Publicar inmueble (listado de Inmuebles): después de guardar los datos y las fotos, exige la portada y publica. */

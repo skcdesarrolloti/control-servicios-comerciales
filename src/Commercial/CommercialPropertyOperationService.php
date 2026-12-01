@@ -26,7 +26,7 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  * Avisos (shared-notifications, siempre activos, plantillas fijas en docs/plantillas-whatsapp-inmuebles.md): al propietario
  * por correo y WhatsApp (al publicar, con el PDF de términos y condiciones, PromotionTermsPdf), y por correo y WhatsApp
  * al consultor/a asignado, a quien ingresó el inmueble y a Notificaciones internas; quien lo hace no recibe su WhatsApp.
- * El consultor/a del inmueble solo se cambia con el permiso de transferir (CommercialPropertyTransfer).
+ * El consultor/a del inmueble no se cambia aquí: solo con Transferir, desde la tarjeta (CommercialPropertyTransfer).
  * Los portales leen el estado del inmueble en sus sincronizaciones (portales-sucasa): no se llama al hook portales.
  */
 final class CommercialPropertyOperationService
@@ -56,12 +56,11 @@ final class CommercialPropertyOperationService
   private $terms;
 
   /**
-   * @param list<string> $cargoIds Cargos comerciales (a quién se puede asignar el inmueble).
    * @param (callable(string|list<string>,string,string,array<string,mixed>):void)|null $enqueue Correo; por defecto, shared-notifications.
    * @param (callable(string,string,list<array<string,mixed>>,array<string,mixed>):void)|null $whatsapp Por defecto, shared-notifications.
    * @param (callable():?string)|null $terms Ruta del PDF de términos (PromotionTermsPdf::ensure) para adjuntarlo al correo.
    */
-  public function __construct(private Database $db, private CommercialAccessPolicy $policy, private Settings $settings, private CommercialPropertyEntryService $entry, private array $cargoIds = [], ?callable $enqueue = null, ?callable $whatsapp = null, ?callable $terms = null)
+  public function __construct(private Database $db, private Settings $settings, private CommercialPropertyEntryService $entry, ?callable $enqueue = null, ?callable $whatsapp = null, ?callable $terms = null)
   {
     $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
     $this->whatsapp = $whatsapp ?? static function (string $phone, string $template, array $components, array $options) use ($db): void {
@@ -82,12 +81,6 @@ final class CommercialPropertyOperationService
       if (is_array($item) && is_scalar($item['value'] ?? null) && trim((string) $item['value']) !== '') $reasons[] = ['value'=>(string) $item['value'], 'label'=>(string) (is_scalar($item['label'] ?? null) ? $item['label'] : $item['value'])];
     }
     return $reasons;
-  }
-
-  /** @return list<array{id:string,name:string}> A quién se puede asignar el inmueble (solo con permiso de transferir). */
-  public function consultants(): array
-  {
-    return $this->policy->canAct('inmueble_transferir') ? (new CommercialPropertyTransfer($this->db, $this->cargoIds))->employees() : [];
   }
 
   /** @return array{id:string,name:string} Consultor/a asignado al inmueble. */
@@ -132,14 +125,8 @@ final class CommercialPropertyOperationService
       }
       $actor = $this->actor();
       $actorId = (string) $actor['id_empleado'];
+      // El consultor/a no se cambia al editar, publicar ni actualizar: solo con Transferir (CommercialPropertyTransfer).
       $assignedId = $context['assigned'];
-      $requested = $v('id_empleado_asignado');
-      if ($requested !== '' && $requested !== $assignedId) {
-        if (!$this->policy->canAct('inmueble_transferir')) throw new CommercialSignAccessDenied('No tienes permiso para cambiar el consultor/a del inmueble.');
-        $moved = (new CommercialPropertyTransfer($this->db, $this->cargoIds))->transfer((string) $code, $requested, $actorId, $this->policy->canSeeAll('inmuebles') ? null : $actorId);
-        if (!$moved['ok']) throw new \InvalidArgumentException($moved['message']);
-        $assignedId = $requested;
-      }
       $assigned = $this->employee($assignedId) ?? ['id_empleado'=>$assignedId, 'nombre'=>(string) ($context['cct']['funcionario'] ?? ''), 'correo'=>'', 'celular'=>''];
       $owner = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID`=?', [(int) $data['id_propietario']]);
       if (!$owner) throw new \InvalidArgumentException('No se encontró el propietario.');
