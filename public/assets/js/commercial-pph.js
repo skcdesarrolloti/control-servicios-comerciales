@@ -1,7 +1,8 @@
 (function () {
   "use strict";
-  // Club PPH: Registros › Club PPH y Mis Club PPH (aliados, historial de puntos, premios y fondo: filtros, estados y páginas) y la ventana del formulario para registrar
-  // o editar un aliado. Registrar › Club PPH abre la pestaña con ?abrir=registrar y el formulario sale solo.
+  // Club PPH: Registros › Club PPH y Mis Club PPH (aliados, historial de puntos, premios y fondo: filtros, estados y páginas), la
+  // página Registrar aliado (Registrar › Club PPH, ?subtab=registrar: el formulario en su tarjeta y, al guardar, el aviso con
+  // la tarjeta de bienvenida) y la ventana para editar un aliado desde el listado.
   // El panel reemplaza su contenido al navegar: todo va por delegación.
   var app = document.getElementById("scm-app");
   if (!app) return;
@@ -89,11 +90,16 @@
     box.hidden = !message;
     if (message) box.scrollIntoView({ block: "nearest" });
   }
+  // Un campo obligatorio vacío: en las burbujas (radios), ninguna elegida.
+  function isEmpty(form, field) {
+    if (field.type === "radio") return !form.querySelector('input[type=radio][name="' + field.name + '"]:checked');
+    return !String(field.value || "").trim();
+  }
   function submitForm(form) {
-    var required = Array.prototype.find.call(form.querySelectorAll("[required]"), function (field) { return !field.closest("[hidden]") && !String(field.value || "").trim(); });
+    var required = Array.prototype.find.call(form.querySelectorAll("[required]"), function (field) { return !field.closest("[hidden]") && isEmpty(form, field); });
     if (required) {
-      var label = required.closest("label");
-      showError(form, "Completa: " + (label ? label.querySelector("span").textContent.replace("*", "").trim() : "los campos obligatorios") + ".");
+      var holder = required.closest("[data-cpph-label]");
+      showError(form, "Completa: " + (holder ? holder.getAttribute("data-cpph-label") : "los campos obligatorios") + ".");
       required.focus();
       return;
     }
@@ -102,10 +108,44 @@
     button.disabled = true;
     showError(form, "");
     request("commercial_pph_save", new FormData(form)).then(function (result) {
+      if (form.matches("[data-cpph-page-form]")) { showSuccess(form, result); return; }
       closeDialog();
       notify("success", result.message || "Aliado guardado.");
       refreshList(form.elements.id ? listPage : 1);
     }).catch(function (error) { showError(form, error.message); }).finally(function () { button.disabled = false; });
+  }
+  // Página Registrar aliado: el aviso con la tarjeta asignada reemplaza el formulario hasta "Registrar otro aliado".
+  function showSuccess(form, result) {
+    var page = form.closest("[data-cpph-register]");
+    var box = page && page.querySelector("[data-cpph-success]");
+    if (!box) { notify("success", result.message || "Aliado registrado."); resetForm(form); return; }
+    box.querySelector("[data-cpph-success-text]").textContent = result.message || "Aliado registrado.";
+    box.querySelector("[data-cpph-success-card]").textContent = result.tarjeta ? "#" + result.tarjeta : "";
+    form.hidden = true;
+    box.hidden = false;
+    var title = box.querySelector("[data-cpph-success-title]");
+    if (title) { title.focus(); title.scrollIntoView({ block: "center" }); }
+  }
+  function resetForm(form) {
+    form.reset();
+    showError(form, "");
+    var note = form.querySelector("[data-cpph-phone-error]");
+    if (note) note.hidden = true;
+    var cargo = form.querySelector("[data-cpph-cargo]");
+    if (cargo) syncBuilding(cargo);
+    var referrer = form.querySelector("[data-cpph-referrer]");
+    if (referrer) { referrer.hidden = true; referrer.querySelector("input").required = false; }
+  }
+  function registerAgain(button) {
+    var page = button.closest("[data-cpph-register]");
+    var form = page && page.querySelector("[data-cpph-page-form]");
+    if (!form) return;
+    resetForm(form);
+    page.querySelector("[data-cpph-success]").hidden = true;
+    form.hidden = false;
+    page.scrollIntoView({ block: "start" });
+    var first = form.querySelector("input:not([type=hidden])");
+    if (first) first.focus();
   }
   var phoneTimer = null;
   function checkPhone(input) {
@@ -138,8 +178,8 @@
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
-    var newButton = target.closest("[data-cpph-new]");
-    if (newButton) { openForm("", newButton); return; }
+    var again = target.closest("[data-cpph-again]");
+    if (again) { registerAgain(again); return; }
     var edit = target.closest("[data-cpph-edit]");
     if (edit) { openForm(edit.getAttribute("data-cpph-edit"), edit); return; }
     var fund = target.closest("[data-cpph-fund]");
@@ -190,26 +230,21 @@
   }
   document.addEventListener("change", function (event) {
     var target = event.target;
+    // El aviso de "Completa: …" se va en cuanto la persona corrige algo.
+    var changed = target instanceof Element && target.closest("[data-cpph-form]");
+    if (changed) { var errorBox = changed.querySelector("[data-cpph-error]"); if (errorBox && !errorBox.hidden) showError(changed, ""); }
     if (target instanceof Element && target.matches("[data-cpph-cargo]")) { syncBuilding(target); return; }
+    // ¿Lo refirió otro aliado? (burbujas Sí/No): con Sí se pide la tarjeta de quien lo refirió.
     if (!(target instanceof Element) || !target.matches("[data-cpph-referred]")) return;
     var box = target.closest("form").querySelector("[data-cpph-referrer]");
     if (!box) return;
-    box.hidden = target.value !== "Si";
+    var yes = target.value === "Si" && target.checked;
+    box.hidden = !yes;
     var input = box.querySelector("input");
-    input.required = target.value === "Si";
-    if (target.value !== "Si") input.value = "";
+    input.required = yes;
+    if (!yes) input.value = "";
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && document.getElementById("cpph-dialog")) closeDialog();
   });
-
-  // Registrar › Club PPH: la pestaña llega con el formulario pedido (también al navegar dentro del panel).
-  function autoOpen() {
-    var page = document.querySelector("[data-cpph-autoopen]");
-    if (!page) return;
-    page.removeAttribute("data-cpph-autoopen");
-    openForm("", null);
-  }
-  autoOpen();
-  new MutationObserver(autoOpen).observe(document.body, { childList: true, subtree: true });
 })();

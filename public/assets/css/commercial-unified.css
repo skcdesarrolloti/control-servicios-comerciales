@@ -394,6 +394,60 @@
 .cpph-form [hidden] { display: none !important; }
 .cqt-table td.cpph-nowrap, .cpph-row-actions .cqt-small { white-space: nowrap; }
 @media (max-width: 640px) { .cpph-dialog-box { max-height: 100dvh; border-radius: 0; } }
+/* Club PPH: página Registrar aliado (Registrar › Club PPH) y el formulario, también al editar, con el diseño de Añadir aviso
+   (csg-* de commercial-signs.css): secciones numeradas, grilla de dos columnas y opciones cortas como burbujas. */
+.cpph-register { box-sizing: border-box; max-width: 1100px; margin: 0 auto; padding: 24px 24px 64px; }
+.cpph-register-head h1 { margin: 0; line-height: 1.3; }
+.cpph-register-head p { margin: 4px 0 0; line-height: 1.5; }
+.cpph-register-head a { text-decoration: none; }
+.cpph-register .csg.cpph-register-body { max-width: none; margin: 0; padding: 0; font-size: 14px; }
+.csg.cpph-form--dialog { max-width: none; margin: 0; padding: 0; font-size: 14px; }
+.cpph-form .csg-section { margin: 18px 0; padding: 18px 22px 22px; }
+.cpph-form-body .csg-section { margin: 0; }
+.cpph-form .csg-section legend { display: flex; align-items: center; gap: 2px; }
+.cpph-form .csg-section > .csg-help { margin: 2px 0 0; }
+.cpph-form .csg-grid { gap: 16px 20px; margin-top: 14px; }
+.cpph-field { min-width: 0; }
+.csg .cpph-field > label, .cpph-group-label { display: block; font-size: 13px; font-weight: 600; color: var(--scm-ink); margin: 0 0 7px; }
+.cpph-form .cpph-note { margin: 0; align-self: center; }
+/* País, cargo y consultor/a: el mismo alto, borde, fondo, radio y letra que Barrio y Municipio de residencia. */
+.csg.cpph-form select, .cpph-form select { -webkit-appearance: none; appearance: none; height: 46px; line-height: 22px; padding-right: 38px; background: var(--scm-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23001944' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center / 12px 8px; cursor: pointer; }
+.csg .cpph-form select:focus, .csg.cpph-form select:focus { background-color: #fff; }
+.csg .cpph-form input:not([type=hidden]):not([type=radio]), .csg.cpph-form input:not([type=hidden]):not([type=radio]) { height: 46px; }
+.cpph-form textarea { min-height: 88px; resize: vertical; }
+.cpph-form .cpph-field-error { display: block; margin-top: 6px; }
+.cpph-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.csg .cpph-chip { position: relative; display: inline-flex; margin: 0; cursor: pointer; font-weight: 500; }
+.csg .cpph-chip input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; border: 0; pointer-events: none; }
+.cpph-chip span { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 18px; border-radius: 999px; background: var(--scm-soft); border: 1px solid var(--scm-field-line); color: var(--scm-ink); font-size: 13px; font-weight: 500; line-height: 1.2; transition: background .15s, border-color .15s; }
+.cpph-chip:hover span { background: var(--scm-soft-hover); }
+.cpph-chip input:checked + span { background: var(--scm-active); border-color: var(--scm-active); color: #fff; font-weight: 600; }
+.cpph-chip input:focus-visible + span { outline: 3px solid var(--scm-primary); outline-offset: 2px; }
+.cpph-form .csg-error { margin: 0 0 12px; }
+.cpph-form--page .csg-footer { margin-top: 14px; }
+.cpph-form .csg-primary .material-symbols-outlined, .cpph-success .material-symbols-outlined { font-size: 20px; }
+.cpph-form-foot { align-items: center; }
+.cpph-form-foot p { margin: 0 auto 0 0; font-size: 12px; color: var(--scm-muted); }
+.cpph-success { display: flex; gap: 16px; align-items: flex-start; margin: 18px 0 0; padding: 22px 24px; background: #fff; border: 1px solid var(--scm-line); border-radius: 18px; }
+.cpph-success h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--scm-ink); }
+.cpph-success h2:focus { outline: none; }
+.cpph-success p { margin: 6px 0 0; color: var(--scm-muted); font-size: 13px; line-height: 1.6; }
+.cpph-success .cpph-success-card { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 16px; padding: 8px 14px; border-radius: 12px; background: var(--scm-soft); color: var(--scm-ink); }
+.cpph-success .cpph-success-card strong { font-size: 16px; }
+.cpph-success-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cpph-success-actions a { text-decoration: none; }
+.cpph-register-empty { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; }
+.cpph-register-empty p { margin: 4px 0 0; color: var(--scm-muted); font-size: 13px; }
+@media (max-width: 640px) {
+  .cpph-register { padding: 16px 16px 48px; }
+  .cpph-register-head { padding: 18px; }
+  .cpph-form .csg-section { padding: 16px 14px 18px; }
+  .cpph-form .csg-grid { grid-template-columns: 1fr; gap: 16px; }
+  .cpph-success { flex-direction: column; padding: 18px; }
+  .cpph-success-actions > * { width: 100%; }
+  .cpph-form-foot { flex-wrap: wrap; }
+  .cpph-form-foot p { flex-basis: 100%; }
+}
 
 /* Menú del usuario › Mis políticas: texto de la política (HTML con lista blanca de StaffHtmlSanitizer). */
 .scm-me-policy-text ul { list-style: disc; padding-left: 1.25rem; }

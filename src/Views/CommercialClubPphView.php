@@ -8,7 +8,8 @@ use SCM\Commercial\Pph\ClubPphRecordsService;
 use SCM\Commercial\Pph\ClubPphService;
 
 /**
- * Registros › Club PPH, Mi portafolio › Mis Club PPH y el formulario de registro y edición (Registrar › Club PPH).
+ * Registros › Club PPH, Mi portafolio › Mis Club PPH, la página Registrar aliado (Registrar › Club PPH, subpestaña
+ * registrar) y la ventana para editar un aliado.
  * Mismo diseño que Hojas de cierre y Mandatos (clases cqt/cst de commercial-unified.css). Copia del listado de la página
  * mi-cuenta/club-pph de WordPress (filtros, columnas y "Agregar al fondo") y del formulario actores/club-pph/registro.php.
  */
@@ -53,6 +54,10 @@ final class CommercialClubPphView
   {
     $sections = $service->sections();
     $section = (string) ($input['subtab'] ?? '');
+    // Registrar › Club PPH: el formulario es su propia página, sin el listado (como Añadir precaptación).
+    if ($section === 'registrar' || ($sections === [] && $service->canRegister())) {
+      return self::registerPage($service);
+    }
     if (!in_array($section, $sections, true)) $section = $sections[0] ?? 'aliados';
     $portfolio = (string) ($input['portafolio'] ?? '') === '1';
     $nav = '';
@@ -69,11 +74,11 @@ final class CommercialClubPphView
     }
     $listing = $service->listing($input);
     $f = $listing['filters'];
-    $html = '<section class="cqt cqt-page cst" data-cpph-page' . ((string) ($input['abrir'] ?? '') === 'registrar' && $listing['can_register'] ? ' data-cpph-autoopen' : '') . '>'
+    // Sin botón de registrar: se registra desde el menú (Registrar › Club PPH).
+    $html = '<section class="cqt cqt-page cst" data-cpph-page>'
       . '<header class="cqt-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">diversity_3</span></span><div><p class="cqt-eyebrow">' . ($listing['mine'] ? 'Mi portafolio' : 'Actividades comerciales · Registros') . '</p><h1>' . ($listing['mine'] ? 'Mis Club PPH' : 'Club PPH') . '</h1><p>'
       . ($listing['mine'] ? 'Los aliados del Club PPH que tienes a cargo.' : 'Los aliados del Club PPH de todo el equipo.')
       . ' ' . self::SECTIONS['aliados'][2] . '</p></div>'
-      . ($listing['can_register'] ? '<button type="button" class="cqt-primary" data-cpph-new>' . self::icon('person_add') . 'Registrar aliado</button>' : '')
       . '</header>' . $nav
       . '<form class="cqt-filters cqt-list-filters" data-cpph-list-filters aria-label="Filtros del Club PPH">'
       . '<input type="hidden" name="subtab" value="aliados">'
@@ -214,63 +219,157 @@ final class CommercialClubPphView
     return $html;
   }
 
+  /** Burbujas de una sola opción (Sí/No, sexo), como las opciones cortas de Añadir precaptación. @param array<string,string> $values valor => texto */
+  private static function chips(string $name, string $label, array $values, string $current, bool $required = true, string $extra = ''): string
+  {
+    $id = 'cpph-label-' . $name;
+    $html = '<div class="cpph-field" data-cpph-label="' . self::e($label) . '"><span class="cpph-group-label" id="' . $id . '">' . self::e($label) . ($required ? ' *' : '') . '</span><div class="cpph-chips" role="radiogroup" aria-labelledby="' . $id . '">';
+    foreach ($values as $value => $text) {
+      $html .= '<label class="cpph-chip"><input type="radio" name="' . $name . '" value="' . self::e($value) . '"' . ((string) $value === $current ? ' checked' : '') . ($required ? ' required' : '') . $extra . '><span>' . self::e($text) . '</span></label>';
+    }
+    return $html . '</div></div>';
+  }
+
+  /** Campo con su etiqueta encima (diseño de Añadir aviso). $control ya trae el id cpph-<name>. */
+  private static function field(string $name, string $label, string $control, bool $required = false, string $attrs = ' class="cpph-field"'): string
+  {
+    return '<div' . $attrs . ' data-cpph-label="' . self::e($label) . '"><label for="cpph-' . $name . '">' . self::e($label) . ($required ? ' *' : '') . '</label>' . $control . '</div>';
+  }
+
+  /** @param array<int|string,string> $values valor => texto */
+  private static function dropdown(string $name, array $values, string $current, string $empty, bool $required, string $extra = ''): string
+  {
+    $html = '<select id="cpph-' . $name . '" name="' . $name . '"' . ($required ? ' required' : '') . $extra . '>' . ($empty !== '' ? '<option value="">' . self::e($empty) . '</option>' : '');
+    foreach ($values as $value => $text) {
+      $html .= '<option value="' . self::e($value) . '"' . ((string) $value === $current ? ' selected' : '') . '>' . self::e($text) . '</option>';
+    }
+    return $html . '</select>';
+  }
+
   /**
-   * Formulario de registro (sin $row) o de edición del aliado, para la ventana del panel.
+   * País del aliado: la lista de la tabla de países con Colombia de primera (ClubPphService::options) y, si no hay uno
+   * guardado, Colombia elegida. El valor es el indicativo tal como está en la tabla.
+   * @param list<array{value:string,label:string}> $countries
+   * @return array{0:array<string,string>,1:string} opciones y la elegida
+   */
+  public static function countryChoices(array $countries, string $stored): array
+  {
+    $options = [];
+    foreach ($countries as $item) $options[$item['value']] = $item['label'];
+    if ($options === []) $options = ['57' => 'Colombia (57)'];
+    $digits = ClubPphService::digits($stored);
+    foreach (array_keys($options) as $code) {
+      if ($digits !== '' ? ClubPphService::digits((string) $code) === $digits : ClubPphService::isColombia((string) $code)) return [$options, (string) $code];
+    }
+    if ($digits === '') return [$options, ''];
+    return [$options + [$stored => $stored], $stored];
+  }
+
+  /**
+   * Las tres secciones numeradas del formulario (registro y edición), con el diseño de Añadir aviso: grilla compacta de
+   * dos columnas (una en el celular) y las opciones cortas como burbujas.
+   * @param array<string,mixed> $options ClubPphService::options()
+   * @param array<string,mixed>|null $row
+   */
+  private static function sections(array $options, ?array $row): string
+  {
+    $editing = $row !== null;
+    $value = static fn(string $key): string => $editing ? trim((string) ($row[$key] ?? '')) : '';
+    $birthday = $editing && (int) ($row['cumpleanos'] ?? 0) > 0 ? date('Y-m-d', (int) $row['cumpleanos']) : '';
+    [$countries, $country] = self::countryChoices($options['paises'], $value('indicativo'));
+    $yesNo = ['Si' => 'Sí', 'No' => 'No'];
+    $input = static fn(string $name, string $attrs): string => '<input id="cpph-' . $name . '" name="' . $name . '" value="' . self::e($value($name)) . '"' . $attrs . ' autocomplete="off">';
+    // Familiar, Amistad y Funcionario no trabajan en una propiedad horizontal: sus campos se ocultan y no se piden.
+    $building = ClubPphService::worksInBuilding($value('cargo'));
+    $buildingInput = ' data-cpph-building' . ($building ? ' required' : '');
+    $buildingField = ' data-cpph-building-field' . ($building ? '' : ' hidden');
+    $html = '<fieldset class="csg-section"><legend><span>1</span> Datos personales</legend><p class="csg-help">' . ($editing ? 'Los datos con los que el aliado quedó registrado.' : 'Quién es el aliado y dónde vive.') . '</p><div class="csg-grid">'
+      . self::field('nombre', 'Nombre completo', $input('nombre', ' maxlength="150" required'), true, ' class="cpph-field csg-full"')
+      . self::field('cargo', 'Cargo', self::dropdown('cargo', self::pairs(ClubPphService::CARGOS), $value('cargo'), 'Elige el cargo', true, ' data-cpph-cargo'), true)
+      . self::chips('sexo', 'Sexo', self::pairs(ClubPphService::SEXOS), $value('sexo'))
+      . self::field('cumpleanos', 'Fecha de cumpleaños', '<input type="date" id="cpph-cumpleanos" name="cumpleanos" value="' . self::e($birthday) . '" max="' . date('Y-m-d') . '" required>', true)
+      . self::field('documento', 'Documento', $input('documento', ' inputmode="numeric" maxlength="20"'))
+      . self::field('barrio_residencia', 'Barrio de residencia', $input('barrio_residencia', ' list="cpph-barrios" required'), true)
+      . self::field('municipio', 'Municipio de residencia', $input('municipio', ' list="cpph-municipios" required'), true)
+      . '</div></fieldset>'
+      . '<fieldset class="csg-section"><legend><span>2</span> Contacto y propiedad horizontal</legend><p class="csg-help">Cómo contactarlo y la propiedad horizontal donde trabaja (no aplica a familiares, amistades ni funcionarios).</p><div class="csg-grid">'
+      . self::field('indicativo', 'País', self::dropdown('indicativo', $countries, $country, 'Elige el país', true), true)
+      . self::field('telefono', 'Número telefónico', '<input type="tel" id="cpph-telefono" name="telefono" value="' . self::e($value('telefono')) . '" inputmode="numeric" maxlength="15" required autocomplete="off" placeholder="Ej. 3001234567" data-cpph-phone' . ($editing ? ' data-cpph-except="' . (int) $row['_ID'] . '"' : '') . '><small class="cpph-field-error" data-cpph-phone-error hidden>Este número ya está registrado en el Club PPH.</small>', true)
+      . self::field('correo', 'Correo', '<input type="email" id="cpph-correo" name="correo" value="' . self::e($value('correo')) . '" maxlength="120" autocomplete="off">', false, ' class="cpph-field csg-full"')
+      . self::field('nombre_copropiedad', 'Propiedad horizontal donde trabaja', $input('nombre_copropiedad', ' maxlength="150"' . $buildingInput), true, ' class="cpph-field"' . $buildingField)
+      . self::field('barrio_copropiedad', 'Barrio de la propiedad horizontal', $input('barrio_copropiedad', ' list="cpph-barrios"' . $buildingInput), true, ' class="cpph-field"' . $buildingField)
+      . '</div></fieldset>'
+      . '<fieldset class="csg-section"><legend><span>3</span> Vinculación</legend><p class="csg-help">' . ($editing ? 'Su consultor/a, su tarjeta y el fondo PPH.' : 'Al guardar se le asigna la siguiente tarjeta de bienvenida y queda como aliado Bronce activo. Si lo refirió otro aliado, ese aliado recibe sus puntos por referido.') . '</p><div class="csg-grid">'
+      . ($options['choose_consultant']
+        ? self::field('id_empleado', 'Consultor/a', self::dropdown('id_empleado', $options['consultores'], $value('id_empleado'), $editing ? 'Sin cambiar' : 'Yo (quien registra)', false))
+        : '<p class="csg-help csg-full cpph-note">' . ($editing ? 'Consultor/a: ' . self::e($value('empleado') ?: 'sin asignar') . '.' : 'Quedará a tu cargo como consultor/a.') . '</p>');
+    if ($editing) {
+      $html .= self::chips('activo', '¿Activo?', $yesNo, $value('activo') === 'Si' ? 'Si' : 'No')
+        . self::chips('tiene_tarjeta', '¿Tiene la tarjeta física?', $yesNo, $value('tiene_tarjeta') === 'Si' ? 'Si' : 'No')
+        . self::chips('interesado_fondo', '¿Interesado en el fondo?', $yesNo, $value('interesado_fondo') === 'Si' ? 'Si' : 'No')
+        . self::field('observaciones', 'Observaciones', '<textarea id="cpph-observaciones" name="observaciones" rows="3" maxlength="1000">' . self::e($value('observaciones')) . '</textarea>', false, ' class="cpph-field csg-full"');
+    } else {
+      $html .= self::chips('fue_referido', '¿Lo refirió otro aliado?', $yesNo, '', true, ' data-cpph-referred')
+        . self::field('tarjeta_referido', 'Tarjeta del aliado que lo refirió', '<input id="cpph-tarjeta_referido" name="tarjeta_referido" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="Ej. 12863">', true, ' class="cpph-field" data-cpph-referrer hidden')
+        . self::chips('desea_fondo', '¿Desea pertenecer al fondo?', $yesNo, '');
+    }
+    $list = static fn(string $id, array $values): string => '<datalist id="' . $id . '">' . implode('', array_map(static fn(string $item): string => '<option value="' . self::e($item) . '"></option>', $values)) . '</datalist>';
+    return $html . '</div></fieldset>' . $list('cpph-barrios', $options['barrios']) . $list('cpph-municipios', $options['municipios']);
+  }
+
+  /** Atributos comunes del formulario (cargos sin propiedad horizontal). */
+  private static function formAttrs(): string
+  {
+    return ' data-cpph-form data-cpph-sin-copropiedad="' . self::e((string) json_encode(ClubPphService::CARGOS_SIN_COPROPIEDAD, JSON_UNESCAPED_UNICODE)) . '" novalidate';
+  }
+
+  /**
+   * Formulario del aliado en la ventana del panel: editar desde el listado (con $row). El registro de un aliado nuevo es
+   * su propia página (registerPage); sin $row se devuelve el mismo formulario en ventana por compatibilidad.
    * @param array<string,mixed> $options ClubPphService::options()
    * @param array<string,mixed>|null $row
    */
   public static function form(array $options, ?array $row = null): string
   {
     $editing = $row !== null;
-    $value = static fn(string $key): string => $editing ? trim((string) ($row[$key] ?? '')) : '';
-    $birthday = $editing && (int) ($row['cumpleanos'] ?? 0) > 0 ? date('Y-m-d', (int) $row['cumpleanos']) : '';
-    $country = $value('indicativo') ?: '57';
-    $countries = [];
-    foreach ($options['paises'] as $item) $countries[$item['value']] = $item['label'];
-    $yesNo = ['Si' => 'Sí', 'No' => 'No'];
-    $list = static fn(string $id, array $values): string => '<datalist id="' . $id . '">' . implode('', array_map(static fn(string $item): string => '<option value="' . self::e($item) . '"></option>', $values)) . '</datalist>';
-    // Familiar, Amistad y Funcionario no trabajan en una propiedad horizontal: sus campos se ocultan y no se piden.
-    $building = ClubPphService::worksInBuilding($value('cargo'));
-    $buildingAttrs = ' data-cpph-building' . ($building ? ' required' : '');
-    $buildingHidden = $building ? '' : ' hidden';
-    $html = '<form class="cpph-form" data-cpph-form data-cpph-sin-copropiedad="' . self::e((string) json_encode(ClubPphService::CARGOS_SIN_COPROPIEDAD, JSON_UNESCAPED_UNICODE)) . '" novalidate>'
+    return '<form class="csg cpph-form cpph-form--dialog"' . self::formAttrs() . '>'
       . ($editing ? '<input type="hidden" name="id" value="' . (int) $row['_ID'] . '">' : '')
-      . '<header class="cqt-viewer-head"><div><p class="cqt-eyebrow">Club PPH</p><h2 id="cpph-form-title">' . ($editing ? 'Editar aliado · tarjeta #' . self::e($value('tarjeta_bienvenida')) : 'Registrar aliado') . '</h2></div>'
+      . '<header class="cqt-viewer-head"><div><p class="cqt-eyebrow">Club PPH</p><h2 id="cpph-form-title">' . ($editing ? 'Editar aliado · tarjeta #' . self::e(trim((string) ($row['tarjeta_bienvenida'] ?? ''))) : 'Registrar aliado') . '</h2></div>'
       . '<button type="button" class="cqt-icon" data-cpph-close aria-label="Cerrar">' . self::icon('close') . '</button></header>'
-      . '<div class="cpph-form-body">'
-      . ($editing ? '' : '<p class="cqt-hint">Al guardar se le asigna la siguiente tarjeta de bienvenida y queda como aliado Bronce activo. Si lo refirió otro aliado, ese aliado recibe sus puntos por referido.</p>')
-      . '<section class="cqt-panel"><h2>' . self::icon('badge') . 'Datos personales</h2><div class="cqt-grid">'
-      . '<label class="cqt-field cqt-span"><span>Nombre completo <em aria-hidden="true">*</em></span><input name="nombre" value="' . self::e($value('nombre')) . '" maxlength="150" required autocomplete="off"></label>'
-      . self::select('cargo', 'Cargo', self::pairs(ClubPphService::CARGOS), $value('cargo'), 'Elige el cargo', true, ' data-cpph-cargo')
-      . self::select('sexo', 'Sexo', self::pairs(ClubPphService::SEXOS), $value('sexo'), 'Elige una opción', true)
-      . '<label class="cqt-field"><span>Fecha de cumpleaños <em aria-hidden="true">*</em></span><input type="date" name="cumpleanos" value="' . self::e($birthday) . '" max="' . date('Y-m-d') . '" required></label>'
-      . '<label class="cqt-field"><span>Documento</span><input name="documento" value="' . self::e($value('documento')) . '" inputmode="numeric" maxlength="20" autocomplete="off"></label>'
-      . '<label class="cqt-field"><span>Barrio de residencia <em aria-hidden="true">*</em></span><input name="barrio_residencia" list="cpph-barrios" value="' . self::e($value('barrio_residencia')) . '" required autocomplete="off"></label>'
-      . '<label class="cqt-field"><span>Municipio de residencia <em aria-hidden="true">*</em></span><input name="municipio" list="cpph-municipios" value="' . self::e($value('municipio')) . '" required autocomplete="off"></label>'
-      . '</div></section>'
-      . '<section class="cqt-panel"><h2>' . self::icon('apartment') . 'Contacto y propiedad horizontal</h2><div class="cqt-grid">'
-      . self::select('indicativo', 'País', $countries ?: ['57' => 'Colombia (57)'], $country, 'Elige el país', true)
-      . '<label class="cqt-field"><span>Número telefónico <em aria-hidden="true">*</em></span><input type="tel" name="telefono" value="' . self::e($value('telefono')) . '" inputmode="numeric" maxlength="15" required autocomplete="off" data-cpph-phone' . ($editing ? ' data-cpph-except="' . (int) $row['_ID'] . '"' : '') . '><small class="cpph-field-error" data-cpph-phone-error hidden>Este número ya está registrado en el Club PPH.</small></label>'
-      . '<label class="cqt-field"><span>Correo</span><input type="email" name="correo" value="' . self::e($value('correo')) . '" maxlength="120" autocomplete="off"></label>'
-      . '<label class="cqt-field cqt-span" data-cpph-building-field' . $buildingHidden . '><span>Propiedad horizontal donde trabaja <em aria-hidden="true">*</em></span><input name="nombre_copropiedad" value="' . self::e($value('nombre_copropiedad')) . '" maxlength="150"' . $buildingAttrs . ' autocomplete="off"></label>'
-      . '<label class="cqt-field cqt-span" data-cpph-building-field' . $buildingHidden . '><span>Barrio de la propiedad horizontal <em aria-hidden="true">*</em></span><input name="barrio_copropiedad" list="cpph-barrios" value="' . self::e($value('barrio_copropiedad')) . '"' . $buildingAttrs . ' autocomplete="off"></label>'
-      . '</div></section>'
-      . '<section class="cqt-panel"><h2>' . self::icon('handshake') . 'Vinculación</h2><div class="cqt-grid">'
-      . ($options['choose_consultant'] ? self::select('id_empleado', 'Consultor/a', $options['consultores'], $value('id_empleado'), $editing ? 'Sin cambiar' : 'Yo (quien registra)') : '<p class="cqt-hint cqt-span">' . ($editing ? 'Consultor/a: ' . self::e($value('empleado') ?: 'sin asignar') . '.' : 'Quedará a tu cargo como consultor/a.') . '</p>');
-    if ($editing) {
-      $html .= self::select('activo', '¿Activo?', $yesNo, $value('activo') === 'Si' ? 'Si' : 'No', 'Elige una opción', true)
-        . self::select('tiene_tarjeta', '¿Tiene la tarjeta física?', $yesNo, $value('tiene_tarjeta') === 'Si' ? 'Si' : 'No', 'Elige una opción', true)
-        . self::select('interesado_fondo', '¿Interesado en el fondo?', $yesNo, $value('interesado_fondo') === 'Si' ? 'Si' : 'No', 'Elige una opción', true)
-        . '<label class="cqt-field cqt-span"><span>Observaciones</span><textarea name="observaciones" rows="3" maxlength="1000">' . self::e($value('observaciones')) . '</textarea></label>';
-    } else {
-      $html .= self::select('fue_referido', '¿Lo refirió otro aliado?', $yesNo, '', 'Elige una opción', true, ' data-cpph-referred')
-        . '<label class="cqt-field" data-cpph-referrer hidden><span>Tarjeta del aliado que lo refirió <em aria-hidden="true">*</em></span><input name="tarjeta_referido" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="Ej.: 12863"></label>'
-        . self::select('desea_fondo', '¿Desea pertenecer al fondo?', $yesNo, '', 'Elige una opción', true);
-    }
-    return $html . '</div></section>'
-      . $list('cpph-barrios', $options['barrios']) . $list('cpph-municipios', $options['municipios'])
-      . '<p class="cqt-error" data-cpph-error role="alert" hidden></p></div>'
-      . '<footer class="cpph-form-foot"><button type="button" class="cqt-secondary" data-cpph-close>Cancelar</button><button type="submit" class="cqt-primary" data-cpph-submit>' . self::icon($editing ? 'save' : 'person_add') . ($editing ? 'Guardar cambios' : 'Registrar aliado') . '</button></footer>'
+      . '<div class="cpph-form-body">' . self::sections($options, $row)
+      . '<p class="csg-error" data-cpph-error role="alert" hidden></p></div>'
+      . '<footer class="cpph-form-foot"><p>Los campos con * son obligatorios.</p><button type="button" class="csg-secondary" data-cpph-close>Cancelar</button><button type="submit" class="csg-primary" data-cpph-submit>' . self::icon($editing ? 'save' : 'person_add') . ($editing ? 'Guardar cambios' : 'Registrar aliado') . '</button></footer>'
       . '</form>';
+  }
+
+  /**
+   * Registrar › Club PPH: su propia página (subpestaña registrar), como Añadir precaptación y Añadir aviso. Encabezado
+   * de Inmuebles y el formulario en una tarjeta centrada; al guardar, el aviso con la tarjeta de bienvenida asignada.
+   */
+  public static function registerPage(ClubPphService $service): string
+  {
+    $listUrl = $service->canListAllies() ? '?' . http_build_query(['tab' => ClubPphService::VIEW, 'subtab' => 'aliados']) : '';
+    $mine = $service->mineCount();
+    $html = '<section class="cpph-register" data-cpph-register aria-labelledby="cpph-register-title">'
+      . '<header class="cpph-register-head flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container">'
+      . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">person_add</span></div>'
+      . '<div><div class="flex items-center gap-2.5 flex-wrap"><h1 id="cpph-register-title" class="text-xl sm:text-2xl font-bold text-on-surface">Registrar aliado</h1>'
+      . '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-cpph-mine-count>' . number_format($mine, 0, ',', '.') . ($mine === 1 ? ' aliado' : ' aliados') . ' a tu cargo</span></div>'
+      . '<p class="text-sm text-secondary mt-1 max-w-3xl">Registra en el Club PPH a un portero, conserje o demás personal de propiedad horizontal (o a un familiar, amistad o funcionario) que refiere inmuebles y clientes y acumula puntos.</p></div></div>'
+      . ($listUrl !== '' ? '<a href="' . self::e($listUrl) . '" data-commercial-tab="club_pph" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold self-start lg:self-center shrink-0">' . self::icon('diversity_3') . 'Ver aliados</a>' : '')
+      . '</header>';
+    if (!$service->canRegister()) {
+      return $html . '<div class="cpph-register-empty bg-surface-container-lowest p-6 rounded-3xl border border-surface-container">' . self::icon('lock') . '<div><strong>Tu cargo no puede registrar aliados.</strong><p>Pide en Permisos la acción «Club PPH: registrar aliados nuevos».</p></div></div></section>';
+    }
+    return $html . '<div class="csg cpph-register-body">'
+      . '<div class="cpph-success" data-cpph-success role="status" hidden><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">task_alt</span></span>'
+      . '<div><h2 tabindex="-1" data-cpph-success-title>Aliado registrado</h2><p data-cpph-success-text></p>'
+      . '<p class="cpph-success-card">' . self::icon('badge') . '<span>Tarjeta de bienvenida <strong data-cpph-success-card></strong></span></p>'
+      . '<div class="cpph-success-actions">' . ($listUrl !== '' ? '<a class="csg-primary" href="' . self::e($listUrl) . '" data-commercial-tab="club_pph" data-cpph-success-list>' . self::icon('diversity_3') . 'Ver aliados</a>' : '')
+      . '<button type="button" class="csg-secondary" data-cpph-again>' . self::icon('person_add') . 'Registrar otro aliado</button></div></div></div>'
+      . '<form class="cpph-form cpph-form--page" data-cpph-page-form' . self::formAttrs() . '>' . self::sections($service->options(), null)
+      . '<p class="csg-error" data-cpph-error role="alert" hidden></p>'
+      . '<div class="csg-footer"><p>Los campos con * son obligatorios.</p><button type="submit" class="csg-primary" data-cpph-submit>' . self::icon('person_add') . 'Registrar aliado</button></div>'
+      . '</form></div></section>';
   }
 }

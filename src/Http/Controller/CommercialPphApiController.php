@@ -15,7 +15,8 @@ use SCM\Views\CommercialClubPphView;
 
 /**
  * Club PPH (Registrar › Club PPH, Registros › Club PPH y Mis Club PPH): listados (aliados, historial de puntos, premios y fondo), formulario, registro, edición, teléfono
- * repetido y agregar al fondo. El servicio valida la vista, su alcance y las acciones pph_registrar y pph_editar.
+ * repetido y agregar al fondo. El servicio valida la vista, su alcance, la subpestaña registrar (Registrar aliado) y las
+ * acciones pph_registrar y pph_editar.
  */
 final class CommercialPphApiController
 {
@@ -68,7 +69,7 @@ final class CommercialPphApiController
         if (!$this->service->canEdit($row)) throw new \RuntimeException('No tienes permiso para editar este aliado.');
         return ['html' => CommercialClubPphView::form($this->service->options(), $row)];
       }
-      if (!$this->policy->canAct('pph_registrar')) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
+      if (!$this->service->canRegister()) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
       return ['html' => CommercialClubPphView::form($this->service->options())];
     });
   }

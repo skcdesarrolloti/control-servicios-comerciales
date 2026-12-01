@@ -144,8 +144,10 @@ final class CommercialAccessPolicy
       'listado' => 'Precaptaciones',
       'mias' => 'Mis precaptaciones',
     ],
-    // Club PPH: aliados y las páginas que antes estaban en el menú menu-pph de WordPress.
+    // Club PPH: el formulario de registro es su propia página (como Añadir precaptación); aliados y las páginas que antes
+    // estaban en el menú menu-pph de WordPress.
     'club_pph' => [
+      'registrar' => 'Registrar aliado',
       'aliados' => 'Aliados',
       'historial' => 'Historial de puntos',
       'premios' => 'Premios otorgados',
@@ -238,6 +240,7 @@ final class CommercialAccessPolicy
     'inmuebles.mis_inmuebles' => 'Solo sus inmuebles',
     'precaptacion.registrar' => 'Formulario de registro',
     'precaptacion.mias' => 'Siempre sus precaptaciones, también para administradores',
+    'club_pph.registrar' => 'Formulario de registro',
   ];
 
   /** Pestañas de tareas: ver todo el equipo en alguna permite abrir cualquier tarea comercial. */
@@ -257,6 +260,14 @@ final class CommercialAccessPolicy
     'inmueble_multimedia' => ['ingresar_inmueble'],
     'inmueble_editar' => ['ingresar_inmueble'],
     'destacados_gestionar' => ['view:inmuebles'],
+  ];
+
+  /**
+   * Subpestañas separadas después de guardar permisos: un cargo cuyas subpestañas se guardaron antes de que existieran
+   * la recibe si tenía la acción de la que salió, hasta que se vuelvan a guardar sus permisos (`subviews_known`).
+   */
+  private const INHERITED_SUBVIEWS = [
+    'club_pph.registrar' => 'pph_registrar',
   ];
 
   /** Claves anteriores de las herramientas: los permisos guardados y los enlaces viejos siguen funcionando. */
@@ -422,6 +433,11 @@ final class CommercialAccessPolicy
         $preferred = (string) ($input['abrir'] ?? '') === 'registrar' ? 'registrar'
           : ((string) ($input['portafolio'] ?? '') !== '1' && $this->canSeeAll('precaptacion') ? 'listado' : 'mias');
       }
+      if ($view === 'club_pph') {
+        // Registrar › Club PPH de antes (?abrir=registrar) abre el formulario; si no, la primera sección de consulta.
+        $sections = array_values(array_diff($allowed, ['registrar']));
+        $preferred = (string) ($input['abrir'] ?? '') === 'registrar' || $sections === [] ? 'registrar' : $sections[0];
+      }
       $requested = in_array($preferred, $allowed, true) ? $preferred : ($allowed[0] ?? '');
     }
     if (!$this->canSubview($view, $requested)) {
@@ -454,7 +470,7 @@ final class CommercialAccessPolicy
     return in_array($action, $this->allowed('actions', array_values(array_diff(array_keys(self::ACTIONS), self::OPT_IN_ACTIONS))), true);
   }
 
-  /** @return array<string,array{views:array<int,string>,actions:array<int,string>,subviews:array<string,array<int,string>>,scope_all:array<int,string>,actions_known:array<int,string>}> */
+  /** @return array<string,array{views:array<int,string>,actions:array<int,string>,subviews:array<string,array<int,string>>,scope_all:array<int,string>,actions_known:array<int,string>,subviews_known:array<int,string>}> */
   public function permissions(): array
   {
     $raw = $this->settings->get('commercial_permissions', []);
@@ -488,6 +504,7 @@ final class CommercialAccessPolicy
     foreach ($raw as $cargo => $definition) {
       if (is_array($definition)) {
         $raw[$cargo]['actions_known'] = array_keys(self::ACTIONS);
+        $raw[$cargo]['subviews_known'] = array_keys(self::INHERITED_SUBVIEWS);
       }
     }
     $this->settings->set('commercial_permissions', $this->sanitize($raw), Auth::userId());
@@ -530,7 +547,7 @@ final class CommercialAccessPolicy
     return array_values($values);
   }
 
-  /** @param array<string,mixed> $raw @return array<string,array{views:array<int,string>,actions:array<int,string>,subviews:array<string,array<int,string>>,scope_all:array<int,string>,actions_known:array<int,string>}> */
+  /** @param array<string,mixed> $raw @return array<string,array{views:array<int,string>,actions:array<int,string>,subviews:array<string,array<int,string>>,scope_all:array<int,string>,actions_known:array<int,string>,subviews_known:array<int,string>}> */
   private function sanitize(array $raw): array
   {
     $out = [];
@@ -545,6 +562,7 @@ final class CommercialAccessPolicy
         'subviews' => [],
         'scope_all' => [],
         'actions_known' => [],
+        'subviews_known' => [],
       ];
       $known = array_values(array_intersect(array_keys(self::ACTIONS), array_map('strval', (array) ($definition['actions_known'] ?? []))));
       $out[$cargo]['actions_known'] = $known;
@@ -574,6 +592,14 @@ final class CommercialAccessPolicy
           ? array_values(array_intersect(array_keys($subviews), array_map(static fn($key): string => self::LEGACY_TOOLS[(string) $key] ?? (string) $key, (array) $definition['subviews'][$view])))
           : array_keys($subviews);
       }
+      $subviewsKnown = array_values(array_intersect(array_keys(self::INHERITED_SUBVIEWS), array_map('strval', (array) ($definition['subviews_known'] ?? []))));
+      foreach (self::INHERITED_SUBVIEWS as $key => $action) {
+        [$view, $subview] = explode('.', $key, 2);
+        if (!in_array($key, $subviewsKnown, true) && !in_array($subview, $out[$cargo]['subviews'][$view], true) && in_array($action, $out[$cargo]['actions'], true)) {
+          array_unshift($out[$cargo]['subviews'][$view], $subview);
+        }
+      }
+      $out[$cargo]['subviews_known'] = $subviewsKnown;
     }
     return $out;
   }

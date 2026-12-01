@@ -956,8 +956,9 @@ final class CommercialDashboardView
                 <span>Añadir precaptación</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('club_pph', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canAct('pph_registrar'))): ?>
-              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'abrir' => 'registrar'])); ?>">
+              <?php // Registrar aliado es su propia página (subpestaña registrar), no una ventana sobre el listado. ?>
+              <?php if (in_array('club_pph', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('club_pph', 'registrar') && $policy->canAct('pph_registrar')))): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="club_pph" data-commercial-pph-link="registrar" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => 'registrar'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">person_add</span><span>Club PPH</span>
               </a>
               <?php endif; ?>
@@ -1395,6 +1396,18 @@ final class CommercialDashboardView
         <?php endif; ?>
         <?php foreach ($views as $mobileView): ?>
           <?php if ($mobileView === 'mis_tickets') continue; ?>
+          <?php if ($mobileView === 'club_pph'): ?>
+            <?php // Como en escritorio: Registrar aliado (su propia página) y Club PPH (aliados y demás secciones). ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('club_pph', 'registrar') && $policy->canAct('pph_registrar'))): ?>
+              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => 'registrar'])); ?>"><?php echo esc_html(CommercialAccessPolicy::SUBVIEWS['club_pph']['registrar']); ?></a>
+            <?php endif; ?>
+            <?php foreach (array_keys(\SCM\Views\CommercialClubPphView::SECTIONS) as $pphMobileKey): ?>
+              <?php if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('club_pph', $pphMobileKey)) continue; ?>
+              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphMobileKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::VIEWS['club_pph']); ?></a>
+              <?php break; ?>
+            <?php endforeach; ?>
+            <?php continue; ?>
+          <?php endif; ?>
           <?php if ($mobileView === 'precaptacion'): ?>
             <?php // Las mismas páginas del menú de escritorio (SUBVIEWS['precaptacion']); Mis precaptaciones va en Mi portafolio. ?>
             <?php foreach (CommercialAccessPolicy::SUBVIEWS['precaptacion'] as $precapKey => $precapLabel): ?>

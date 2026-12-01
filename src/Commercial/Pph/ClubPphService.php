@@ -67,10 +67,33 @@ final class ClubPphService
     return $this->db->table($name);
   }
 
-  /** Secciones del Club PPH que el cargo puede abrir (SUBVIEWS['club_pph'], en su orden). @return list<string> */
+  /**
+   * Secciones de consulta del Club PPH que el cargo puede abrir (SUBVIEWS['club_pph'], en su orden). Registrar aliado no
+   * es una sección: es su propia página, desde el menú Registrar.
+   * @return list<string>
+   */
   public function sections(): array
   {
-    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $this->policy->canSubview(self::VIEW, $key)));
+    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $key !== 'registrar' && $this->policy->canSubview(self::VIEW, $key)));
+  }
+
+  /** Registrar › Club PPH: la página del formulario (subpestaña registrar) y la acción pph_registrar. */
+  public function canRegister(): bool
+  {
+    return $this->policy->canSubview(self::VIEW, 'registrar') && $this->policy->canAct('pph_registrar');
+  }
+
+  /** ¿Puede abrir el listado de aliados (para el enlace "Ver aliados" de la página de registro)? */
+  public function canListAllies(): bool
+  {
+    return $this->policy->canSubview(self::VIEW, 'aliados');
+  }
+
+  /** Aliados a cargo de la persona (id_empleado exacto), para la píldora de la página de registro. */
+  public function mineCount(): int
+  {
+    $me = trim(Auth::employeeId());
+    return $me === '' ? 0 : (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->table() . '` WHERE TRIM(COALESCE(`id_empleado`, \'\')) = ?', [$me]);
   }
 
   public function seesTeam(): bool
@@ -119,7 +142,7 @@ final class ClubPphService
     $rows = $this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE ' . $where . ' ORDER BY `_ID` DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args);
     return [
       'rows' => array_map(fn(array $row): array => $this->summary($row), $rows), 'total' => $total, 'puntos' => $points, 'page' => $page, 'per_page' => self::PER_PAGE,
-      'filters' => $filters, 'estados' => $counts, 'mine' => $mine, 'team' => $team, 'can_register' => $this->policy->canAct('pph_registrar'),
+      'filters' => $filters, 'estados' => $counts, 'mine' => $mine, 'team' => $team, 'can_register' => $this->canRegister(),
     ];
   }
 
@@ -233,8 +256,16 @@ final class ClubPphService
       }
     } catch (\PDOException) {
     }
+    // Colombia de primera (casi todos los aliados son de aquí); el valor guardado sigue siendo el indicativo de la tabla.
+    usort($countries, static fn(array $a, array $b): int => (int) self::isColombia($b['value']) <=> (int) self::isColombia($a['value']));
     $choose = $this->policy->canSeeAll(self::VIEW);
     return ['barrios' => $column('jet_cct_barrios', 'barrio'), 'municipios' => $column('jet_cct_ciudades', 'ciudad'), 'paises' => $countries, 'consultores' => $choose ? $this->employees() : [], 'choose_consultant' => $choose];
+  }
+
+  /** ¿Es el indicativo de Colombia (57, +57)? Lo que el formulario elige por defecto. */
+  public static function isColombia(string $code): bool
+  {
+    return self::digits($code) === '57';
   }
 
   /** @return array<string,string> Funcionarios activos: id_empleado => nombre. */
@@ -338,7 +369,7 @@ final class ClubPphService
    */
   public function register(array $input): array
   {
-    if (!$this->policy->canView(self::VIEW) || !$this->policy->canAct('pph_registrar')) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
+    if (!$this->canRegister()) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
     $data = $this->validated($input);
     $referred = (string) ($input['fue_referido'] ?? '') === 'Si';
     $referrer = $referred ? $this->allyByCard((string) ($input['tarjeta_referido'] ?? '')) : null;

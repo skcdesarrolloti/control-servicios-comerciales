@@ -67,6 +67,12 @@ final class ClubPphTest extends TestCase
     return [$db, $policy, new Settings($db, false, 'control_servicios_comerciales_config')];
   }
 
+  /** Política nueva que lee los permisos recién guardados. */
+  private function policyFor(Database $db): CommercialAccessPolicy
+  {
+    return new CommercialAccessPolicy(new Settings($db, false, 'control_servicios_comerciales_config'), $db, ['11']);
+  }
+
   private function service(Database $db, CommercialAccessPolicy $policy, Settings $settings): ClubPphService
   {
     return new ClubPphService($db, $policy, $settings,
@@ -137,7 +143,7 @@ final class ClubPphTest extends TestCase
     $form = CommercialClubPphView::form($service->options());
     self::assertStringContainsString('data-cpph-sin-copropiedad="[&quot;Familiar&quot;,&quot;Amistad&quot;,&quot;Funcionario&quot;]"', $form);
     self::assertStringContainsString('name="cargo" required data-cpph-cargo', $form);
-    self::assertMatchesRegularExpression('/<label class="cqt-field cqt-span" data-cpph-building-field><span>Propiedad horizontal donde trabaja.*?name="nombre_copropiedad"[^>]*data-cpph-building required/', $form, 'En el registro se pide hasta elegir el cargo.');
+    self::assertMatchesRegularExpression('/<div class="cpph-field" data-cpph-building-field data-cpph-label="Propiedad horizontal donde trabaja">.*?name="nombre_copropiedad"[^>]*data-cpph-building required/', $form, 'En el registro se pide hasta elegir el cargo.');
     $edit = CommercialClubPphView::form($service->options(), $service->find($result['id']));
     self::assertSame(2, substr_count($edit, 'data-cpph-building-field hidden'), 'Al editar un familiar los campos salen ocultos.');
     self::assertStringNotContainsString('data-cpph-building required', $edit);
@@ -293,10 +299,11 @@ final class ClubPphTest extends TestCase
   {
     [$db, $policy, $settings] = $this->boot(false);
     $service = $this->service($db, $policy, $settings);
-    $page = CommercialClubPphView::page(['portafolio' => '1', 'abrir' => 'registrar'], $service);
+    $page = CommercialClubPphView::page(['portafolio' => '1', 'subtab' => 'aliados'], $service);
     self::assertStringContainsString('<h1>Mis Club PPH</h1>', $page);
-    self::assertStringContainsString('data-cpph-autoopen', $page);
-    self::assertStringContainsString('data-cpph-new', $page);
+    self::assertStringNotContainsString('data-cpph-new', $page, 'Se registra desde el menú, no con un botón del listado.');
+    self::assertStringNotContainsString('Registrar aliado', $page);
+    self::assertStringNotContainsString('data-cpph-form', $page);
     self::assertStringContainsString('data-cpph-edit="100"', $page);
     self::assertStringNotContainsString('pp_empleado', $page, 'Sin ver el equipo no hay filtro de consultor/a.');
     $form = CommercialClubPphView::form($service->options());
@@ -314,8 +321,104 @@ final class ClubPphTest extends TestCase
     self::assertContains('Mis Club PPH', array_column($links, 'label'));
     $groups = (new \ReflectionClassConstant(CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
     self::assertSame(['pph_registrar', 'pph_editar'], $groups['Club PPH']);
-    self::assertSame(['aliados', 'historial', 'premios', 'fondo'], array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']));
-    self::assertSame(['aliados', 'historial', 'premios', 'fondo'], $service->sections());
-    self::assertSame(array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']), array_keys(CommercialClubPphView::SECTIONS));
+    self::assertSame(['registrar', 'aliados', 'historial', 'premios', 'fondo'], array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']));
+    self::assertSame(['aliados', 'historial', 'premios', 'fondo'], $service->sections(), 'Registrar aliado no es una píldora del listado.');
+    self::assertSame(array_values(array_diff(array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']), ['registrar'])), array_keys(CommercialClubPphView::SECTIONS));
+    self::assertSame('Formulario de registro', CommercialAccessPolicy::SCOPES['club_pph.registrar']);
+  }
+
+  public function testRegisterAllyIsItsOwnPageFromTheMenu(): void
+  {
+    [$db, $policy, $settings] = $this->boot(false);
+    $service = $this->service($db, $policy, $settings);
+    // Registrar › Club PPH (y el enlace de antes ?abrir=registrar) abre la página del formulario, sin el listado.
+    self::assertSame('registrar', $policy->resolveNavigation('club_pph', ['abrir' => 'registrar'])['subtab']);
+    self::assertSame('aliados', $policy->resolveNavigation('club_pph', [])['subtab']);
+    self::assertSame('aliados', $policy->resolveNavigation('club_pph', ['portafolio' => '1'])['subtab']);
+    $page = CommercialClubPphView::page($policy->resolveNavigation('club_pph', ['subtab' => 'registrar']), $service);
+    self::assertStringContainsString('data-cpph-register', $page);
+    self::assertStringContainsString('>Registrar aliado</h1>', $page);
+    self::assertStringContainsString('2 aliados a tu cargo', $page, 'Píldora con los aliados de la persona (id_empleado 900).');
+    self::assertStringContainsString('data-cpph-page-form', $page);
+    self::assertStringNotContainsString('data-cpph-list', $page, 'Solo el formulario: sin filtros ni tabla.');
+    self::assertStringNotContainsString('cpph-sections', $page);
+    self::assertStringNotContainsString('data-cpph-close', $page, 'No es una ventana.');
+    foreach (['<legend><span>1</span> Datos personales</legend>', '<legend><span>2</span> Contacto y propiedad horizontal</legend>', '<legend><span>3</span> Vinculación</legend>', 'Los campos con * son obligatorios.', 'data-cpph-success', 'data-cpph-again', 'Registrar otro aliado', 'data-cpph-success-list'] as $piece) {
+      self::assertStringContainsString($piece, $page);
+    }
+    // Opciones cortas como burbujas; el cargo sigue en su lista.
+    self::assertStringContainsString('<label class="cpph-chip"><input type="radio" name="sexo" value="Femenino" required><span>Femenino</span></label>', $page);
+    self::assertStringContainsString('name="fue_referido" value="Si" required data-cpph-referred', $page);
+    self::assertStringContainsString('name="desea_fondo" value="No" required', $page);
+    self::assertStringContainsString('<select id="cpph-cargo" name="cargo" required data-cpph-cargo>', $page);
+
+    // Sin la subpestaña (aunque tenga la acción) no hay página ni registro en el servidor.
+    $_SESSION['scm_user_cargo'] = '9';
+    $settings->set('commercial_permissions', ['9' => ['views' => ['club_pph'], 'actions' => ['pph_registrar'], 'subviews' => ['club_pph' => ['aliados']], 'subviews_known' => ['club_pph.registrar']]]);
+    $policy = $this->policyFor($db);
+    $service = $this->service($db, $policy, $settings);
+    self::assertFalse($service->canRegister());
+    try {
+      $policy->resolveNavigation('club_pph', ['subtab' => 'registrar']);
+      self::fail('Sin la subpestaña registrar no se abre la página.');
+    } catch (\RuntimeException) {
+    }
+    try {
+      $service->register($this->input(['telefono' => '3001112233']));
+      self::fail('El servidor también exige la subpestaña registrar.');
+    } catch (\RuntimeException $exception) {
+      self::assertStringContainsString('No tienes permiso', $exception->getMessage());
+    }
+    self::assertStringNotContainsString('data-cpph-page-form', CommercialClubPphView::registerPage($service));
+  }
+
+  public function testTheRegisterMenuEntryOpensThePage(): void
+  {
+    [$db, $policy] = $this->boot(false);
+    $html = html_entity_decode(CommercialDashboardView::renderTabs(['inicio', 'club_pph'], 'inicio', [], [], 'http://x', [], $policy));
+    self::assertStringContainsString('data-commercial-pph-link="registrar" href="http://x/index.php?tab=club_pph&subtab=registrar"', $html, 'Registrar › Club PPH.');
+    self::assertStringContainsString('tab=club_pph&subtab=aliados', $html, 'Registros › Club PPH sigue abriendo los aliados.');
+    self::assertStringNotContainsString('tab=club_pph&abrir=registrar', $html);
+    self::assertSame(2, substr_count($html, 'tab=club_pph&subtab=registrar'), 'Escritorio y móvil.');
+
+    $_SESSION['scm_user_cargo'] = '9';
+    (new Settings($db, false, 'control_servicios_comerciales_config'))->set('commercial_permissions', ['9' => ['views' => ['club_pph'], 'actions' => ['pph_registrar'], 'subviews' => ['club_pph' => ['aliados']], 'subviews_known' => ['club_pph.registrar']]]);
+    $html = html_entity_decode(CommercialDashboardView::renderTabs(['inicio', 'club_pph'], 'inicio', [], [], 'http://x', [], $this->policyFor($db)));
+    self::assertStringNotContainsString('subtab=registrar', $html, 'Sin la subpestaña no aparece en el menú.');
+  }
+
+  public function testCargosSavedBeforeRegisterPageKeepRegistering(): void
+  {
+    [$db, $policy, $settings] = $this->boot(false);
+    $_SESSION['scm_user_cargo'] = '9';
+    // Subpestañas guardadas antes de que existiera Registrar aliado: la hereda quien tenía la acción pph_registrar.
+    $settings->set('commercial_permissions', ['9' => ['views' => ['club_pph'], 'actions' => ['pph_registrar'], 'subviews' => ['club_pph' => ['aliados', 'historial']]]]);
+    $policy = $this->policyFor($db);
+    self::assertTrue($policy->canSubview('club_pph', 'registrar'));
+    self::assertTrue($this->service($db, $policy, $settings)->canRegister());
+    $settings->set('commercial_permissions', ['9' => ['views' => ['club_pph'], 'actions' => [], 'subviews' => ['club_pph' => ['aliados']]]]);
+    self::assertFalse($this->policyFor($db)->canSubview('club_pph', 'registrar'), 'Sin la acción no se hereda.');
+  }
+
+  public function testCountryListStartsWithColombiaSelected(): void
+  {
+    [$db, $policy, $settings] = $this->boot(false);
+    $db->pdo()->exec('DELETE FROM wp_jet_cct_paises');
+    $db->pdo()->exec("INSERT INTO wp_jet_cct_paises (_ID, pais, codigo) VALUES (1,'Argentina','54'),(2,'Colombia','57'),(3,'Venezuela','58')");
+    $service = $this->service($db, $policy, $settings);
+    $countries = $service->options()['paises'];
+    self::assertSame(['57', '54', '58'], array_column($countries, 'value'), 'Colombia de primera; el resto en su orden.');
+    $form = CommercialClubPphView::registerPage($service);
+    self::assertStringContainsString('<select id="cpph-indicativo" name="indicativo" required><option value="">Elige el país</option><option value="57" selected>Colombia (57)</option><option value="54">', $form);
+    // Al editar se conserva el indicativo guardado.
+    $db->update('wp_jet_cct_club_pph', ['indicativo' => '58'], ['_ID' => 100]);
+    $edit = CommercialClubPphView::form($service->options(), $service->find(100));
+    self::assertStringContainsString('<option value="58" selected>Venezuela (58)</option>', $edit);
+    self::assertStringNotContainsString('<option value="57" selected>', $edit);
+    self::assertSame([['57' => 'Colombia (57)'], '57'], CommercialClubPphView::countryChoices([], ''));
+    self::assertSame('+57', CommercialClubPphView::countryChoices([['value' => '+57', 'label' => 'Colombia (+57)']], '')[1]);
+    // El País se ve como los demás campos: mismo alto, borde, fondo y radio que Barrio y Municipio.
+    $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/css/commercial-unified.css');
+    self::assertStringContainsString('.csg.cpph-form select, .cpph-form select { -webkit-appearance: none; appearance: none; height: 46px;', $css);
   }
 }
