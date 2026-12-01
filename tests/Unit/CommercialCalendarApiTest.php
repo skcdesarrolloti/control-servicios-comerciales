@@ -55,12 +55,12 @@ final class CommercialCalendarApiTest extends TestCase
       'calendario_actividades' => "id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT, descripcion TEXT, fecha_inicio TEXT, fecha_fin TEXT, id_empleado TEXT, creado_por TEXT, id_categoria INTEGER, id_ticket INTEGER, origen_app TEXT, external_ref TEXT, google_event_id TEXT, meta_json TEXT, estado TEXT DEFAULT 'No', observacion TEXT, ubicacion TEXT, fue_trasladado TEXT DEFAULT 'No'",
       'calendario_recordatorios' => "id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT, mensaje TEXT, recordatorio_at TEXT, canal TEXT, estado TEXT, id_empleado TEXT, creado_por TEXT, id_evento INTEGER, id_tarea INTEGER, id_ticket INTEGER, id_categoria INTEGER, notification_queue_id INTEGER, origen_app TEXT, external_ref TEXT, google_event_id TEXT, meta_json TEXT",
       'registro_bloqueos' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, cantidad_pendientes INTEGER, fecha_registro TEXT',
-      'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, estado TEXT, estado_comercial TEXT, estado_administrativo TEXT, solicitante TEXT, correo_solicitante TEXT, id_empleado TEXT, nombre_empleado TEXT, tema_ayuda TEXT, fecha_actualizacion INTEGER, cct_modified TEXT',
+      'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, estado TEXT, estado_comercial TEXT, estado_administrativo TEXT, solicitante TEXT, correo_solicitante TEXT, id_empleado TEXT, nombre_empleado TEXT, tema_ayuda TEXT, id_inmueble TEXT, id_inmueble_data TEXT, fecha_actualizacion INTEGER, cct_modified TEXT',
       'wp_jet_cct_historial_del_ticket' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, id_ticket INTEGER, fecha INTEGER, nombre TEXT, correo TEXT, celular TEXT, respuesta TEXT, id_empleado TEXT, id_evento INTEGER, fue_editada TEXT',
       'wp_jet_cct_reportes_comerciales' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, id_ticket TEXT, id_cotizacion TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, sucursal TEXT, fecha_realizado INTEGER, fue_pagado TEXT, id_contrato TEXT, exportado TEXT, id_evento TEXT',
       'wp_jet_cct_historial_del_inmueble' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmuebles_cotizados TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT, id_ticket TEXT, id_inmueble_data TEXT',
       'wp_jet_cct_cotizacion_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_ticket INTEGER, inmuebles TEXT',
-      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT',
+      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT, id_ticket TEXT',
       'wp_jet_cct_cargos' => '_ID INTEGER PRIMARY KEY, nombre_cargo TEXT',
       'wp_options' => 'option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT',
       'wp_posts' => 'ID INTEGER PRIMARY KEY, post_title TEXT, post_type TEXT, post_status TEXT',
@@ -84,6 +84,10 @@ final class CommercialCalendarApiTest extends TestCase
     $this->db->insert('categorias_calendario', ['id' => 3, 'nombre' => 'Cita con cliente', 'color' => '#D50B8B']);
     $this->db->insert('categorias_calendario', ['id' => 8, 'nombre' => 'Mantenimiento', 'color' => '#0D4715']);
     $this->db->insert('categorias_calendario', ['id' => 50, 'nombre' => 'Sin usar', 'color' => '#000000']);
+    $this->db->insert('categorias_calendario', ['id' => 26, 'nombre' => 'Captación', 'color' => '#16a34a']);
+    $this->db->insert('categorias_calendario', ['id' => 40, 'nombre' => 'Precaptación en campo', 'color' => '#f59e0b']);
+    // La tarea 5 tiene cotización: se le puede agendar cita con el cliente.
+    $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['id_ticket' => 5, 'inmuebles' => '4501']);
     $this->db->insert('wp_jet_cct_tickets', ['_ID' => 5, 'id_ticket' => '777', 'estado' => 'Nuevo', 'estado_comercial' => 'Contactado', 'estado_administrativo' => 'Sin novedad', 'solicitante' => 'Laura', 'correo_solicitante' => 'l@test.co', 'id_empleado' => '100', 'nombre_empleado' => 'Ana', 'tema_ayuda' => 'Captacion']);
     $this->db->insert('wp_jet_cct_tickets', ['_ID' => 6, 'id_ticket' => '778', 'estado' => 'Nuevo', 'estado_comercial' => 'Contactado', 'estado_administrativo' => 'Por inspeccionar', 'solicitante' => 'Pedro', 'id_empleado' => '200', 'nombre_empleado' => 'Luis', 'tema_ayuda' => 'Avaluo']);
     $future = date('Y-m-d', strtotime('+3 days'));
@@ -459,6 +463,41 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertStringContainsString('abrir_tarea=5', $created, 'Con copias, el enlace solo abre la tarea.');
     self::assertStringContainsString('ticket_id=5.', $moved, 'A una sola persona va su enlace individual firmado.');
     self::assertStringNotContainsString('Tarea:', $withoutTask);
+  }
+
+  public function testTaskCitasNeedAQuoteAndCaptacionNeedsTheProperty(): void
+  {
+    $api = $this->api('9', '100');
+    // Cita con cliente: sin cotización no se agenda (luego no se podría reportar ni finalizar).
+    $this->db->update('wp_jet_cct_tickets', ['id_empleado' => '100'], ['_ID' => 6]);
+    $noQuote = $api->handle('crear_evento', self::event(['id_ticket' => '6']));
+    self::assertFalse($noQuote['success']);
+    self::assertStringContainsString('cotización', $noQuote['message']);
+    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '5']))['success']);
+    $bulk = $api->handle('crear_eventos', ['eventos' => [self::event(['id_ticket' => '6'])], 'empleados' => ['100']]);
+    self::assertFalse($bulk['success'], 'Tampoco por la creación de varias fechas.');
+
+    // Captación: hace falta el inmueble de la tarea, al menos ingresado.
+    $captacion = self::event(['id_ticket' => '6', 'id_categoria' => 26]);
+    self::assertStringContainsString('inmueble', $api->handle('crear_evento', $captacion)['message']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '4601', 'direccion' => 'Crespo', 'id_ticket' => '6']);
+    self::assertTrue($api->handle('crear_evento', $captacion)['success']);
+    $this->db->insert('wp_posts', ['ID' => 4601, 'post_title' => 'Casa Crespo', 'post_type' => 'inmuebles', 'post_status' => 'draft']);
+    $event = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 26');
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $event])['data'];
+    self::assertTrue($prepared['inmueble_obligatorio']);
+    self::assertSame(['4601'], array_column($prepared['inmuebles'], 'id'), 'Al cerrar se ofrece el inmueble ingresado de la tarea.');
+
+    // Precaptación en campo: se agenda sin cotización ni inmueble y se cobra transporte sin inmueble.
+    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 40]))['success']);
+    $field = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 40');
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $field])['data'];
+    self::assertTrue($prepared['habilitado']);
+    self::assertFalse($prepared['inmueble_obligatorio']);
+    self::assertSame('Otras actividades', $prepared['tipo_predeterminado']);
+    $done = $api->handle('cambiar_estado', ['id_evento' => $field, 'observacion' => 'Recorrido', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'ida', 'id_inmueble' => '']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    self::assertSame(4000, (int) $this->db->getVar('SELECT valor FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', [(string) $field]));
   }
 
   public function testEventEmailsGoToTheOwnerWithTheRestInCopy(): void

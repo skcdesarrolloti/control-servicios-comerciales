@@ -28,6 +28,40 @@ final class CalendarCommercialReport
     $this->db = $db;
   }
 
+  /**
+   * Qué exige cada categoría de cita desde una tarea (por nombre, como TASK_CATEGORY_PATTERNS de commercial-calendar-form.js):
+   * - Cita con cliente: la visita se reporta sobre un inmueble cotizado, así que la tarea debe tener cotización.
+   * - Captación: se cobra y reporta sobre el inmueble de la tarea, que debe estar al menos ingresado (o con código adelantado).
+   * - Precaptación en campo: se cobra el transporte sin inmueble.
+   */
+  public static function taskKind(string $categoryName): string
+  {
+    $text = strtr(mb_strtolower(trim($categoryName), 'UTF-8'), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+    foreach (['cita con cliente' => 'cita', 'precaptacion' => 'precaptacion', 'captacion' => 'captacion'] as $prefix => $kind) {
+      if (strpos($text, $prefix) === 0) {
+        return $kind;
+      }
+    }
+    return '';
+  }
+
+  /** Motivo por el que no se puede agendar esta categoría en la tarea; null si se puede. */
+  public function scheduleBlock(int $ticketId, int $categoryId): ?string
+  {
+    if ($ticketId <= 0) {
+      return null;
+    }
+    $name = (string) $this->db->getVar('SELECT `nombre` FROM `' . CalendarStore::CATEGORIES . '` WHERE `id` = ?', [$categoryId]);
+    $kind = self::taskKind($name);
+    if ($kind === 'cita' && $this->quoteMap($ticketId) === []) {
+      return 'La tarea no tiene cotización. Cotiza los inmuebles antes de agendar la cita con el cliente: sin cotización la visita no se puede reportar ni finalizar.';
+    }
+    if ($kind === 'captacion' && $this->taskPropertyIds($ticketId) === []) {
+      return 'La tarea no tiene inmueble ingresado. Ingresa el inmueble (o su código adelantado) antes de agendar la captación: sin él no se puede cobrar ni reportar.';
+    }
+    return null;
+  }
+
   /** Si el cargo del responsable y la categoría del evento obligan a llenar el reporte. */
   public function isRequired(int $eventId): bool
   {
@@ -59,12 +93,12 @@ final class CalendarCommercialReport
         'id_categoria' => (int) $event['id_categoria'],
         'id_ticket' => $ticketId > 0 ? (string) $ticketId : '',
       ],
-      'tipo_predeterminado' => in_array((int) $event['id_categoria'], self::VISIT_CATEGORIES, true) ? 'Visita' : 'Otras actividades',
+      'tipo_predeterminado' => in_array((int) $event['id_categoria'], self::VISIT_CATEGORIES, true) && self::taskKind((string) $event['categoria']) !== 'precaptacion' ? 'Visita' : 'Otras actividades',
       'tipos_permitidos' => self::TYPES,
-      'inmueble_obligatorio' => $this->propertyRequired((int) $event['id_categoria']),
+      'inmueble_obligatorio' => $this->propertyRequired($event),
       'valor_transporte' => $transport,
       'valor_maximo' => $transport * 2,
-      'inmuebles' => $this->quotedProperties($ticketId),
+      'inmuebles' => $this->taskProperties($ticketId),
     ];
   }
 
@@ -127,7 +161,7 @@ final class CalendarCommercialReport
       }
       $value = self::transportCharge((string) ($report['transporte'] ?? ''), $this->transportValue());
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
-      if (($type === 'Visita' || $this->propertyRequired((int) $event['id_categoria'])) && $propertyId === '') {
+      if (($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
       }
       $property = null;
@@ -237,9 +271,13 @@ final class CalendarCommercialReport
     return false;
   }
 
-  private function propertyRequired(int $categoryId): bool
+  /** Precaptación en campo se cobra sin inmueble, aunque su categoría esté entre las que lo piden. @param array<string,mixed> $event */
+  private function propertyRequired(array $event): bool
   {
-    return in_array($categoryId, self::PROPERTY_REQUIRED_CATEGORIES, true);
+    if (self::taskKind((string) ($event['categoria'] ?? '')) === 'precaptacion') {
+      return false;
+    }
+    return in_array((int) $event['id_categoria'], self::PROPERTY_REQUIRED_CATEGORIES, true);
   }
 
   private function cargoEnabled(int $cargo): bool
@@ -267,16 +305,44 @@ final class CalendarCommercialReport
     return $value === null ? null : (string) $value;
   }
 
-  /** @return array<int,array<string,string>> */
-  private function quotedProperties(int $ticketId): array
+  /**
+   * Inmuebles que se ofrecen al cerrar: los de la tarea (ingresados o con código adelantado) y los cotizados en ella.
+   * @return array<int,array<string,string>>
+   */
+  private function taskProperties(int $ticketId): array
   {
     $map = $this->quoteMap($ticketId);
-    $ids = array_values(array_filter(array_map('strval', array_keys($map)), 'ctype_digit'));
+    $ids = array_values(array_filter(array_unique(array_merge($this->taskPropertyIds($ticketId), array_map('strval', array_keys($map)))), 'ctype_digit'));
     if ($ids === []) {
       return [];
     }
     $rows = $this->properties('p.`ID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', array_map('intval', $ids), 'p.`post_title` ASC', [], 200);
     return array_map(static fn(array $row): array => self::normalizeProperty($row, $map[(string) $row['id']] ?? ''), $rows);
+  }
+
+  /**
+   * Códigos de los inmuebles de la tarea: el vinculado en la tarea (id_inmueble o su fila id_inmueble_data, como
+   * CommercialPropertyEntryService::linkedCode) y los ingresados desde ella (jet_cct_inmuebles.id_ticket).
+   * @return array<int,string>
+   */
+  private function taskPropertyIds(int $ticketId): array
+  {
+    if ($ticketId <= 0) {
+      return [];
+    }
+    $properties = $this->db->table('jet_cct_inmuebles');
+    $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ?', [$ticketId]) ?? [];
+    $codes = [];
+    $linked = trim((string) ($task['id_inmueble'] ?? ''), " \t\n\r\0\x0B\"[]");
+    if (ctype_digit($linked) && (int) $linked > 0) {
+      $codes[] = $linked;
+    } elseif ((int) ($task['id_inmueble_data'] ?? 0) > 0) {
+      $codes[] = trim((string) $this->db->getVar('SELECT `codigo` FROM `' . $properties . '` WHERE `_ID` = ?', [(int) $task['id_inmueble_data']]));
+    }
+    foreach ($this->db->getResults('SELECT `codigo` FROM `' . $properties . '` WHERE `id_ticket` = ?', [(string) $ticketId]) as $row) {
+      $codes[] = trim((string) ($row['codigo'] ?? ''));
+    }
+    return array_values(array_unique(array_filter($codes, static fn(string $code): bool => ctype_digit($code) && (int) $code > 0)));
   }
 
   /** @return array<string,string> inmueble => cotización más reciente */

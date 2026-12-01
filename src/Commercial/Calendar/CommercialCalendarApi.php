@@ -220,6 +220,10 @@ final class CommercialCalendarApi
     $ticket = (int) ($input['id_ticket'] ?? 0);
     $this->assertCategory((int) $input['id_categoria']);
     $this->assertCanAssign([$employee], $ticket);
+    $missing = $this->reports->scheduleBlock($ticket, (int) $input['id_categoria']);
+    if ($missing !== null) {
+      return self::fail($missing, ['requisito_tarea' => true]);
+    }
     $blocked = $this->blockResponse($employee, $input);
     if ($blocked !== null) {
       return $blocked;
@@ -256,6 +260,10 @@ final class CommercialCalendarApi
       $this->assertWithinCreateLimit($start);
       $this->assertCategory((int) $event['id_categoria']);
       $tickets[(int) ($event['id_ticket'] ?? 0)] = true;
+      $missing = $this->reports->scheduleBlock((int) ($event['id_ticket'] ?? 0), (int) $event['id_categoria']);
+      if ($missing !== null) {
+        return self::fail($missing, ['requisito_tarea' => true]);
+      }
       foreach ($employees as $employee) {
         $rows[] = [$event, $employee, $start, $end];
       }
