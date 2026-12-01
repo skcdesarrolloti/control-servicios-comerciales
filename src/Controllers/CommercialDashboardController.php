@@ -168,6 +168,7 @@ final class CommercialDashboardController
       'destacado' => $clean('destacado'),
       'estado' => $clean('estado'),
       'id_funcionario' => $clean('id_funcionario'),
+      'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),
       'per_page' => 24,
     ] + \SCM\Commercial\PropertySearchFilters::clean($input);

@@ -22,6 +22,9 @@
   var currentCasePk = "";
   var lastFocused = null;
   var listRequest = null;
+  // El loader de la marca lo abrió una carga del listado (filtrar inmuebles): solo esa lo cierra.
+  var listLoaderShown = false;
+  var PROPERTIES_LOADER = { title: "Buscando inmuebles", detail: "Estamos aplicando los filtros. Puede tardar unos segundos." };
   var detailRequest = null;
   var actionMap = {
     reply: "commercial_ticket_reply",
@@ -836,6 +839,12 @@
     if (!ticketsPanel) return Promise.resolve();
     if (listRequest) listRequest.abort();
     listRequest = new AbortController();
+    var thisRequest = listRequest;
+    // options.loader: {title, detail} muestra el loader de la marca (filtrar inmuebles puede tardar).
+    if (options.loader && window.SCMLoader) {
+      window.SCMLoader.show(Object.assign({ icon: "search" }, options.loader));
+      listLoaderShown = true;
+    }
     ticketsPanel.classList.add("is-loading");
     ticketsPanel.setAttribute("aria-busy", "true");
     setVisiblePanel(tab);
@@ -928,8 +937,12 @@
         } else if (error.name !== "AbortError") notify("error", error.message);
       })
       .finally(function () {
+        // Si otra búsqueda reemplazó a esta, el loader y el estado de carga son de la nueva.
+        if (thisRequest !== listRequest) return;
         ticketsPanel.classList.remove("is-loading");
         ticketsPanel.removeAttribute("aria-busy");
+        if (listLoaderShown && window.SCMLoader) window.SCMLoader.hide();
+        listLoaderShown = false;
       });
   }
 
@@ -2226,7 +2239,8 @@
       root.querySelectorAll("[data-commercial-dropdown-trigger]").forEach(function (btn) {
         btn.setAttribute("aria-expanded", "false");
       });
-      loadTickets(tab.href, { focus: true });
+      // Paginación y limpiar filtros dentro del listado de inmuebles: también con loader.
+      loadTickets(tab.href, { focus: true, loader: tab.closest("[data-commercial-properties-panel]") ? PROPERTIES_LOADER : null });
       return;
     }
     if (filterLink) {
@@ -2246,7 +2260,7 @@
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
-      loadTickets(filterLink.href, { focus: false });
+      loadTickets(filterLink.href, { focus: false, loader: filterLink.closest("[data-commercial-properties-panel]") ? PROPERTIES_LOADER : null });
       return;
     }
     if (globalClear) {
@@ -2365,7 +2379,7 @@
         else propUrl.searchParams.set(key, String(value));
       });
       propUrl.searchParams.delete("page");
-      loadTickets(propUrl.href, { focus: false });
+      loadTickets(propUrl.href, { focus: false, loader: PROPERTIES_LOADER });
       return;
     }
     var filterForm = event.target.closest("[data-commercial-filter-form]");

@@ -142,4 +142,24 @@ final class PropertySearchFiltersTest extends TestCase
     }
     self::assertStringContainsString('name="tipo_permuta"', CommercialDashboardView::renderPropertyFeatureFilters(['tipo_negocio' => 'Arriendo/Venta'], $options));
   }
+
+  public function testSortingByEachOption(): void
+  {
+    $order = static fn(array $filters): string => \SCM\Commercial\CommercialPropertiesRepository::orderSql($filters);
+    self::assertStringStartsWith('(CASE WHEN (i.`destacado`', $order([]));
+    self::assertSame($order([]), $order(['orden' => 'inventado']));
+    self::assertStringContainsString('fecha_publicacion', $order(['orden' => 'recientes']));
+    self::assertStringContainsString('cct_created', $order(['orden' => 'recientes']));
+    self::assertSame('CAST(i.`codigo` AS UNSIGNED) DESC, i.`_ID` DESC', $order(['orden' => 'codigo_desc']));
+    self::assertSame('CAST(i.`codigo` AS UNSIGNED) ASC, i.`_ID` ASC', $order(['orden' => 'codigo_asc']));
+
+    $rent = $order(['orden' => 'precio_asc', 'tipo_negocio' => 'Arriendo']);
+    self::assertStringContainsString('precio_arriendo', $rent);
+    self::assertStringNotContainsString('precio_venta', $rent);
+    self::assertStringNotContainsString('precio_arriendo', $order(['orden' => 'precio_desc', 'tipo_negocio' => 'Venta']));
+    $any = $order(['orden' => 'precio_desc']);
+    self::assertStringContainsString('precio_arriendo', $any);
+    self::assertStringContainsString('precio_venta', $any);
+    self::assertMatchesRegularExpression('/^\(.+ <= 0\) ASC, .+ DESC, i\.`_ID` DESC$/s', $any, 'Sin precio va al final.');
+  }
 }

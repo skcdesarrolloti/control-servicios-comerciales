@@ -242,4 +242,18 @@ final class CommercialPropertyViewsTest extends TestCase
     preg_match_all('/property_subtab=([a-z_]+)/', $html, $links);
     self::assertSame([], array_values(array_diff(array_unique($links[1]), array_keys(CommercialAccessPolicy::SUBVIEWS['inmuebles']))));
   }
+
+  public function testEveryViewOffersSortingAndKeepsTheChosenOne(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    foreach (['publicos', 'mis_inmuebles'] as $subtab) {
+      $html = $this->page($subtab, $policy);
+      self::assertStringContainsString('name="orden"', $html);
+      foreach (\SCM\Commercial\CommercialPropertiesRepository::SORTS as $label) {
+        self::assertStringContainsString(esc_html('Ordenar: ' . $label), $html);
+      }
+    }
+    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 2, 'pagination' => []], ['property_subtab' => 'publicos', 'orden' => 'precio_asc'], [], $policy, 'http://x');
+    self::assertMatchesRegularExpression('/<option value="precio_asc" selected>/', $html);
+  }
 }

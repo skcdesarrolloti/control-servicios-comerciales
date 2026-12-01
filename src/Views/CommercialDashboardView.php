@@ -3774,6 +3774,7 @@ final class CommercialDashboardView
     $selectedBarrio = trim((string) ($filters['barrio'] ?? ''));
     $selectedEstado = trim((string) ($filters['estado'] ?? ''));
     $selectedFuncionario = trim((string) ($filters['id_funcionario'] ?? ''));
+    $selectedOrden = trim((string) ($filters['orden'] ?? ''));
     $searchQuery = trim((string) ($filters['busqueda'] ?? ''));
 
     $tiposInmueble = is_array($options['tipos_inmueble'] ?? null) ? $options['tipos_inmueble'] : [];
@@ -3951,6 +3952,17 @@ final class CommercialDashboardView
                 </select>
               </div>
             <?php endif; ?>
+
+            <!-- Ordenar por: sin elegir, destacados primero -->
+            <div>
+              <select name="orden" aria-label="Ordenar por" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
+                <?php foreach (\SCM\Commercial\CommercialPropertiesRepository::SORTS as $sortKey => $sortLabel): ?>
+                  <option value="<?php echo esc_attr($sortKey); ?>" <?php echo $selectedOrden === $sortKey ? 'selected' : ''; ?>>
+                    <?php echo esc_html('Ordenar: ' . $sortLabel); ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
 
             <!-- Botones de Acción de Filtro -->
             <div class="flex items-center gap-2">

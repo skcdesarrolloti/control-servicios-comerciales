@@ -74,6 +74,16 @@ final class CommercialPropertiesRepository
     ],
   ];
 
+  /** Opciones de "Ordenar por" en los listados de inmuebles; '' es el orden de siempre (destacados primero). */
+  public const SORTS = [
+    '' => 'Destacados primero',
+    'recientes' => 'Más recientes',
+    'codigo_desc' => 'Código: mayor a menor',
+    'codigo_asc' => 'Código: menor a mayor',
+    'precio_asc' => 'Precio: menor a mayor',
+    'precio_desc' => 'Precio: mayor a menor',
+  ];
+
   private Database $db;
   /** @var array<string,string>|null */
   private ?array $amenitiesMapCache = null;
@@ -142,9 +152,7 @@ final class CommercialPropertiesRepository
          LEFT JOIN `{$funcionarios}` f 
                 ON (TRIM(COALESCE(i.`id_funcionario`, '')) <> '' AND TRIM(f.`id_empleado`) = TRIM(i.`id_funcionario`))
              {$whereSql}
-          ORDER BY (CASE WHEN (i.`destacado` = 'Si' OR i.`marcado_destacado` = 'Si' OR i.`promocion_premium` = 'Si') THEN 1 ELSE 0 END) DESC,
-                   COALESCE(i.`fecha_destacado`, 0) DESC,
-                   i.`_ID` DESC
+          ORDER BY " . self::orderSql($filters) . "
              LIMIT {$perPage} OFFSET {$offset}";
 
     $rows = $this->db->getResults($sql, $args);
@@ -679,6 +687,42 @@ final class CommercialPropertiesRepository
     }
 
     return [$where, $args];
+  }
+
+  /**
+   * ORDER BY del listado según "Ordenar por" (filtro `orden`). Cada orden termina en `_ID` para que la paginación sea
+   * estable. El precio es el del negocio filtrado; sin negocio, el de arriendo si el inmueble se arrienda y si no el de
+   * venta. Los inmuebles sin precio van al final en los dos sentidos.
+   *
+   * @param array<string,mixed> $filters
+   */
+  public static function orderSql(array $filters): string
+  {
+    $sort = trim((string) ($filters['orden'] ?? ''));
+    switch ($sort) {
+      case 'recientes':
+        $published = "TRIM(COALESCE(i.`fecha_publicacion`, ''))";
+        $date = "(CASE WHEN {$published} REGEXP '^[0-9]{9,}$' THEN {$published} + 0"
+          . " WHEN {$published} REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN COALESCE(UNIX_TIMESTAMP({$published}), 0)"
+          . " ELSE COALESCE(UNIX_TIMESTAMP(i.`cct_created`), 0) END)";
+        return "{$date} DESC, i.`_ID` DESC";
+      case 'codigo_desc':
+        return 'CAST(i.`codigo` AS UNSIGNED) DESC, i.`_ID` DESC';
+      case 'codigo_asc':
+        return 'CAST(i.`codigo` AS UNSIGNED) ASC, i.`_ID` ASC';
+      case 'precio_asc':
+      case 'precio_desc':
+        $rent = PropertySearchFilters::number('i.`precio_arriendo`');
+        $sale = PropertySearchFilters::number('i.`precio_venta`');
+        $business = trim((string) ($filters['tipo_negocio'] ?? ''));
+        $price = $business === 'Arriendo' ? $rent
+          : ($business === 'Venta' ? $sale : "(CASE WHEN i.`tipo_negocio` LIKE '%Arriendo%' AND {$rent} > 0 THEN {$rent} ELSE {$sale} END)");
+        $direction = $sort === 'precio_asc' ? 'ASC' : 'DESC';
+        return "({$price} <= 0) ASC, {$price} {$direction}, i.`_ID` DESC";
+      default:
+        return "(CASE WHEN (i.`destacado` = 'Si' OR i.`marcado_destacado` = 'Si' OR i.`promocion_premium` = 'Si') THEN 1 ELSE 0 END) DESC,"
+          . ' COALESCE(i.`fecha_destacado`, 0) DESC, i.`_ID` DESC';
+    }
   }
 
   /**
