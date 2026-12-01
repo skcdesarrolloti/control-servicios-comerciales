@@ -68,7 +68,7 @@ final class CommercialPropertyUnpublishTest extends TestCase
 
     $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
     self::assertContains('owner@example.test', $to, 'El propietario recibe el aviso.');
-    self::assertContains('consultor@example.test', $to, 'El consultor/a del inmueble recibe el aviso.');
+    self::assertContains(['consultor@example.test'], $to, 'El consultor/a del inmueble recibe el aviso (con los marcados en copia, si hay).');
     $ownerMail = $this->mails[array_search('owner@example.test', $to, true)]['html'];
     self::assertStringContainsString('Su consultor/a asignado es', $ownerMail);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $ownerMail);

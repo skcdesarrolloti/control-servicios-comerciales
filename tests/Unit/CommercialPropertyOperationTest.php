@@ -34,6 +34,8 @@ final class CommercialPropertyOperationTest extends TestCase
   protected function setUp(): void
   {
     $this->previous = $_SESSION ?? [];
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $_SESSION = ['scm_user_id'=>1,'scm_employee_id'=>'101','scm_user_cargo'=>'9','scm_user'=>'Funcionario de prueba'];
     $this->db = CommercialPropertyEntryDatabase::create();
     $this->db->update('wp_jet_cct_funcionarios', ['correo'=>'consultor@example.test','nombre'=>'Funcionario de prueba'], ['_ID'=>1]);
@@ -56,6 +58,12 @@ final class CommercialPropertyOperationTest extends TestCase
   private function input(array $changes = []): array
   {
     return $changes + ['request_id'=>str_repeat('b',32),'modo_ingreso'=>'nuevo','tipo_captacion'=>'Nueva','id_propietario'=>'10','titulo'=>'Casa de prueba','descripcion'=>'Descripción del inmueble','tipo_oferta'=>'117','tipo_inmueble'=>'106','destinacion'=>'121','pertenece_regimen'=>'No','area_construida'=>'100','area_terreno'=>'120','tiene_parqueadero'=>'No','tiene_deposito'=>'No','tiene_vigilancia'=>'No','habitaciones'=>'2','banos'=>'1','precio_arriendo'=>'1500000','antiguedad_inmueble'=>'1 a 8 años','ano_construccion'=>'2020','avaluo_catastral'=>'100000000','referencia_catastral'=>'CAT123','estrato'=>'3','procedencia'=>'Internet','amoblado'=>'No','desea_aviso'=>'Si','pais'=>'Colombia','departamento'=>'Antioquia','ciudad'=>'Medellín','barrio'=>'El Poblado','ruta'=>'1','direccion_completa'=>'Calle 10 #20-30','punto_referencia'=>'Frente al parque','direccion_fisica'=>'Calle 10 #20-30','tiene_rnt'=>'No','interiores'=>['Sala','Cocina Integral']];
+  }
+
+  /** @return list<string> Todas las direcciones de los correos enviados (un correo puede ir a varias, con copia). */
+  private function recipients(): array
+  {
+    return array_merge(...array_map(static fn(array $mail): array => (array) $mail['to'], $this->mails ?: [['to'=>[]]]));
   }
 
   private function policy(): CommercialAccessPolicy
@@ -139,12 +147,13 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertSame('Actualizado', $this->db->getVar("SELECT tipo_reporte FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? ORDER BY _ID DESC", [(string) $this->code]));
     $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
     self::assertContains('owner@example.test', $to);
-    self::assertContains('consultor@example.test', $to);
+    self::assertContains('consultor@example.test', $this->recipients());
     $owner = $this->mails[array_search('owner@example.test', $to, true)]['html'];
     self::assertStringContainsString('Su consultor/a asignado es', $owner);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $owner);
     self::assertStringContainsString('inmuebles/inmueble-' . $this->code, $owner);
-    self::assertContains('ingreso@example.test', $to, 'Quien ingresó el inmueble recibe el aviso.');
+    self::assertContains('ingreso@example.test', $this->recipients(), 'Quien ingresó el inmueble recibe el aviso.');
+    self::assertContains(['consultor@example.test','ingreso@example.test'], array_column($this->mails, 'to'), 'Al equipo va un solo correo.');
 
     $owner = $this->whatsapp('+573000000000');
     self::assertSame(CommercialPropertyOperationService::TEMPLATE_OWNER['actualizar'], $owner['template']);
@@ -170,14 +179,14 @@ final class CommercialPropertyOperationTest extends TestCase
 
     $update = fn(string $request) => $this->operations($this->entry('actualizar'))->save(0, 'actualizar', $this->code, $this->input(['request_id'=>$request,'observacion_actualizacion'=>'Precio','evidencia_texto'=>'Cambio.']));
     $update(str_repeat('a', 32));
-    self::assertContains(['copia@example.test'], array_column($this->mails, 'to'), 'Los marcados reciben el correo.');
+    self::assertContains('copia@example.test', $this->recipients(), 'Los marcados reciben el correo.');
     self::assertNotContains('+573004040404', array_column($this->whatsapps, 'phone'), 'Sin WhatsApp para los marcados.');
     self::assertContains('+573003030303', array_column($this->whatsapps, 'phone'), 'Quien ingresó el inmueble lo recibe siempre.');
 
     $internal->save(['inmueble_actualizado'=>['404']], ['inmueble_actualizado'=>['correo'=>false, 'whatsapp'=>true]]);
     $this->mails = $this->whatsapps = [];
     $update(str_repeat('d', 32));
-    self::assertNotContains(['copia@example.test'], array_column($this->mails, 'to'));
+    self::assertNotContains('copia@example.test', $this->recipients());
     self::assertContains('+573004040404', array_column($this->whatsapps, 'phone'));
   }
 
@@ -226,7 +235,7 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertStringContainsString('publicado', $mail['subject']);
     self::assertStringContainsString('href="' . PromotionTermsPdf::url() . '"', $mail['html']);
     self::assertSame('terminos-y-condiciones-skc-sucasa-inmobiliaria.pdf', $mail['options']['payload']['attachments'][0]['name'], 'El correo lleva el PDF de términos adjunto.');
-    self::assertContains('ingreso@example.test', $to);
+    self::assertContains('ingreso@example.test', $this->recipients());
     $owner = $this->whatsapp('+573000000000');
     self::assertSame(CommercialPropertyOperationService::TEMPLATE_OWNER['publicar'], $owner['template']);
     self::assertSame('document', $owner['components'][0]['parameters'][0]['type'], 'El WhatsApp lleva el PDF de términos.');

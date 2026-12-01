@@ -88,7 +88,7 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame('Si', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE meta_key = 'presenta-aviso'"));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_aviso = ?', [$result['id_aviso']]));
-    self::assertSame(2, (int) $this->db->getVar("SELECT COUNT(*) FROM skc_notification_queue WHERE status='pending' AND source_module='commercial_signs' AND project_code='control-servicios-comerciales'"));
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM skc_notification_queue WHERE status='pending' AND source_module='commercial_signs' AND project_code='control-servicios-comerciales'"), 'Un solo correo con copias.');
     self::assertSame('101', $this->db->getVar('SELECT created_by FROM wp_skc_ubicacion_inmuebles_mapa'));
     self::assertEquals(6.2, $this->db->getVar('SELECT latitud FROM wp_skc_ubicacion_inmuebles_mapa'));
     self::assertArrayNotHasKey('warning', $result);
@@ -124,7 +124,8 @@ final class CommercialSignServiceTest extends TestCase
     $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
     foreach (['nombre', 'correo', 'activo'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE `wp_jet_cct_funcionarios` ADD COLUMN `' . $column . '` TEXT');
     $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado'=>'555', 'nombre'=>'Coordinación', 'correo'=>'coordinacion@example.test', 'activo'=>'Si']);
-    $destinations = function () { return $this->db->getCol('SELECT destination FROM skc_notification_queue ORDER BY destination'); };
+    // Un solo correo: el destinatario y sus copias (CC).
+    $destinations = function (): array { $all = []; foreach ($this->db->getResults('SELECT destination, payload_json FROM skc_notification_queue') as $row) { $all[] = $row['destination']; foreach ((array) (json_decode((string) $row['payload_json'], true)['cc'] ?? []) as $cc) $all[] = $cc; } sort($all); return $all; };
     // Sin nadie marcado: los correos de siempre y quien registró el aviso.
     $service->save($this->input(), static fn(): array => ['https://example.test/evidence.jpg']);
     $own = array_values(array_diff($destinations(), ['admin@example.test']));
@@ -163,7 +164,7 @@ final class CommercialSignServiceTest extends TestCase
     $second = $this->service->save($this->input(['tipo_aviso'=>'Retoque']), static function (): array { throw new \LogicException('No debe guardar archivos otra vez.'); });
     self::assertSame($first['id_aviso'], $second['id_aviso']);
     foreach (['retoques','historial_del_inmueble','historial_del_ticket','reportes_avisos'] as $table) self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_' . $table));
-    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
     self::assertSame('1', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE meta_key = 'avisos'"));
   }
 
@@ -199,7 +200,7 @@ final class CommercialSignServiceTest extends TestCase
     self::assertArrayNotHasKey('warning', $retry);
     self::assertArrayNotHasKey('portal_pending', $retry);
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
-    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
   }
 
   public function testInvalidCatalogChoicesAndMissingReasonAreRejected(): void

@@ -542,7 +542,9 @@ final class CommercialCallsTest extends TestCase
     $this->service($notifier)->createTask($this->taskInput($this->create(['celular' => '3007770000'])));
     self::assertSame(['scm_tarea_comercial_asignada_v1', 'scm_tarea_comercial_registrada_v1'], array_column($log->whatsapp, 1));
     self::assertContains('101@example.test', array_column($log->mail, 0));
-    $client = array_values(array_filter($log->mail, static fn(array $mail): bool => $mail[0] === 'laura@example.test'))[0];
+    $assigned = array_values(array_filter($log->mail, static fn(array $mail): bool => $mail[0] === '101@example.test'))[0];
+    self::assertStringContainsString('tarea.php?t=', $assigned[2], 'El aviso de tarea nueva lleva el botón a la vista pública.');
+    $client =array_values(array_filter($log->mail, static fn(array $mail): bool => $mail[0] === 'laura@example.test'))[0];
     self::assertStringContainsString('tarea.php?t=', $client[2]);
 
     [$notifier, $log] = $this->recorder();

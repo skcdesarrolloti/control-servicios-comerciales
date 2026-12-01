@@ -391,19 +391,25 @@ final class CommercialSignService
   {
     // Los marcados en Notificaciones internas (aviso_registrado); mientras no haya nadie marcado, los correos de siempre
     // (SIGN_NOTIFICATION_EMAILS). Si las copias del evento no van por correo, solo quien registró el aviso.
-    $recipients = $this->internalEmails();
-    $recipients[] = (string) ($employee['correo'] ?? '');
+    // Un solo correo: quien registró el aviso como destinatario y los marcados (o los de siempre) en copia.
+    $recipients = array_merge([(string) ($employee['correo'] ?? '')], $this->internalEmails());
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
     // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
     $url = \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']);
     $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a> · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a></p>');
-    foreach (array_unique(array_map(static fn(string $email): string => strtolower(trim($email)), $recipients)) as $email) {
-      if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
+    $unique = [];
+    foreach ($recipients as $email) {
+      $email = trim((string) $email);
+      if (filter_var($email, FILTER_VALIDATE_EMAIL) && !isset($unique[strtolower($email)])) $unique[strtolower($email)] = $email;
+    }
+    $list = array_values($unique);
+    $cc = array_slice($list, 1);
+    foreach (array_slice($list, 0, 1) as $email) {
       $now = gmdate('Y-m-d H:i:s');
       $this->db->insert('skc_notification_queue', [
         'project_code'=>'control-servicios-comerciales','source_module'=>'commercial_signs','channel'=>'email','provider'=>'email_smtp',
         'destination'=>$email,'destination_name'=>'','subject'=>$subject,'message_html'=>$html,'message_text'=>strip_tags($html),
-        'payload_json'=>json_encode(['reply_to'=>(string) ($employee['correo'] ?? '')], JSON_THROW_ON_ERROR),'meta_json'=>json_encode(['commercial_signs'=>['id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'user_id'=>Auth::userId(),'employee_id'=>$employee['id_empleado']]], JSON_THROW_ON_ERROR),
+        'payload_json'=>json_encode(['reply_to'=>(string) ($employee['correo'] ?? ''),'cc'=>$cc], JSON_THROW_ON_ERROR),'meta_json'=>json_encode(['cc'=>$cc,'commercial_signs'=>['id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'user_id'=>Auth::userId(),'employee_id'=>$employee['id_empleado']]], JSON_THROW_ON_ERROR),
         'status'=>'pending','priority'=>100,'max_attempts'=>3,'scheduled_at'=>$now,'created_at'=>$now,'updated_at'=>$now,
         'created_by'=>'control-servicios-comerciales','dedupe_key'=>'commercial_sign:' . $id . ':' . $email,
       ]);

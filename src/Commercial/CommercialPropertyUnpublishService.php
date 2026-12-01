@@ -139,9 +139,9 @@ final class CommercialPropertyUnpublishService
         $key . ':propietario', [['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]);
     }
     $staffBody = $p('El inmueble <b>#' . $e($code) . '</b> fue despublicado por <b>' . $e($by) . '</b>.') . $detail . $closing;
-    if (filter_var((string) ($consultant['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) $send((string) $consultant['correo'], 'Inmueble #' . $code . ' despublicado', 'Apreciado/a ' . trim((string) ($consultant['nombre'] ?? '')), $staffBody, $key . ':consultor');
-    $admins = array_values(array_diff((new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT), [strtolower((string) ($consultant['correo'] ?? ''))]));
-    if ($admins !== []) $send($admins, 'Inmueble #' . $code . ' despublicado', 'Inmueble despublicado', $staffBody, $key . ':internos');
+    // Un solo correo: el consultor/a como destinatario y los marcados en Notificaciones internas en copia.
+    $staff = array_values(array_filter(array_merge([(string) ($consultant['correo'] ?? '')], (new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT)), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+    if ($staff !== []) $send($staff, 'Inmueble #' . $code . ' despublicado', 'Inmueble despublicado', $staffBody, $key . ':funcionarios');
   }
 
   private function meta(int $post, string $key): string

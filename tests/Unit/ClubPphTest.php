@@ -113,7 +113,7 @@ final class ClubPphTest extends TestCase
     $service = $this->service($db, $policy, $settings);
     $result = $service->register($this->input(['id_empleado' => '900']));
     self::assertSame('900', $service->find($result['id'])['id_empleado'], 'Quien ve todo el equipo elige el consultor/a.');
-    self::assertEqualsCanonicalizing(['ana@example.test', 'otro@example.test'], array_column($this->mails, 'to'));
+    self::assertSame([['ana@example.test', 'otro@example.test']], array_column($this->mails, 'to'), 'Un solo correo: el consultor/a y el marcado en copia.');
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $this->mails[0]['html']);
     self::assertStringContainsString('Deivis Puello', $this->mails[0]['html']);
     self::assertSame(['+573001234567'], array_column($this->whatsapps, 'phone'), 'WhatsApp al consultor/a; a los marcados solo si se enciende en su canal.');

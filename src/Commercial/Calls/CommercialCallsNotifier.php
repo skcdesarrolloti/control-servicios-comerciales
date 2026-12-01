@@ -106,7 +106,7 @@ final class CommercialCallsNotifier
     $staff = $this->staff($task, $event);
     $this->send($task['correo_empleado'] ?? '', 'Nueva tarea #' . $id . ' asignada', 'Nueva tarea comercial',
       '<p>Estimado/a <strong>' . $employee . '</strong>, se te asignó una nueva tarea comercial de <strong>' . $topic . '</strong> sobre <strong>' . $e($task['asunto'] ?? '') . '</strong>.</p>',
-      $this->buttons(StaffTaskLink::url($id, (string) ($task['id_empleado'] ?? '')), 'Ver tarea'), 'llamadas:tarea:' . $id . ':asignado');
+      $this->withPublicView($this->buttons(StaffTaskLink::url($id, (string) ($task['id_empleado'] ?? '')), 'Ver tarea'), $id), 'llamadas:tarea:' . $id . ':asignado');
     $copies = $this->copies($staff);
     if ($copies === [] && $event === 'llamada_tarea_creada') {
       // Lista anterior de Configuración › Llamadas: sigue funcionando hasta que se marquen funcionarios en Notificaciones internas.
@@ -115,7 +115,7 @@ final class CommercialCallsNotifier
     if ($copies !== []) {
       $this->send($copies, 'Tarea comercial #' . $id . ' creada', 'Nueva tarea comercial',
         '<p>Se creó una tarea comercial de <strong>' . $topic . '</strong> desde el medio <strong>' . $e($task['medio'] ?? '') . '</strong>, asignada a <strong>' . $employee . '</strong>.</p>',
-        $this->buttons(self::panelUrl($id), 'Ver tarea'), 'llamadas:tarea:' . $id . ':admin');
+        $this->withPublicView($this->buttons(self::panelUrl($id), 'Ver tarea'), $id), 'llamadas:tarea:' . $id . ':admin');
     }
     foreach (self::byWhatsApp($staff) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_ASSIGNED,
@@ -534,6 +534,16 @@ final class CommercialCallsNotifier
   }
 
   /** @return list<array{url:string,label:string}> */
+  /**
+   * Avisos de creación: además del panel, el botón a la vista pública de la tarea (la que recibe el cliente).
+   * @param list<array{url:string,label:string}> $buttons @return list<array{url:string,label:string}>
+   */
+  private function withPublicView(array $buttons, int $id): array
+  {
+    array_splice($buttons, 1, 0, [['url' => PublicTaskAccess::url($id), 'label' => 'Vista del cliente']]);
+    return $buttons;
+  }
+
   private function buttons(string $url, string $label): array
   {
     return [

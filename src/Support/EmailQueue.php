@@ -48,12 +48,30 @@ final class EmailQueue
       'dedupe_key',
     ]);
 
+    // Varias direcciones = un solo correo: la primera como destinatario y las demás en copia (CC), sin repetir. Así lo pide
+    // el panel comercial para las copias de Notificaciones internas. 'individual' => true conserva un correo por persona.
+    $valid = [];
     foreach ($recipients as $email) {
       $email = trim((string) $email);
-      if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        continue;
+      if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) && !isset($valid[strtolower($email)])) {
+        $valid[strtolower($email)] = $email;
       }
+    }
+    $recipients = array_values($valid);
+    if (count($recipients) > 1 && empty($options['individual'])) {
+      $first = $recipients[0];
+      $cc = is_array($payload['cc'] ?? null) ? $payload['cc'] : [];
+      foreach (array_slice($recipients, 1) as $email) {
+        $cc[] = $email;
+      }
+      $cc = array_values(array_filter(array_unique(array_map('trim', array_map('strval', $cc))), static fn(string $email): bool => strcasecmp($email, $first) !== 0 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+      $payload['cc'] = $cc;
+      $meta['cc'] = $cc;
+      $recipients = [$first];
+    }
+    unset($meta['individual']);
 
+    foreach ($recipients as $email) {
       try {
         $queue->enqueue([
           'project_code' => $this->bridge->projectCode(),

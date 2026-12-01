@@ -318,13 +318,12 @@ final class CommercialPropertyOperationService
     $staff = $p('El inmueble <b>#' . $e((string) $code) . '</b>' . ($ownerName !== '' ? ' del propietario <b>' . $e($ownerName) . '</b>' : '') . ' fue ' . ($published ? 'publicado' : 'actualizado') . ' por <b>' . $e($by) . '</b>.')
       . ($detail !== '' ? $p(($published ? '' : 'Se actualizó: ') . '<b>' . $e($detail) . '</b>.') : '') . $closing;
     $staffButtons = [$view, ['url'=>(defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/?tab=inmuebles', 'label'=>'Ver el portafolio']];
-    $copies = [];
+    // Un solo correo: el consultor/a y quien lo ingresó como destinatarios principales y los marcados en copia.
+    $mails = [];
     foreach ($people as $person) {
-      if (!filter_var($person['correo'], FILTER_VALIDATE_EMAIL)) continue;
-      if ($person['directo']) $this->mail($person['correo'], $subject, 'Apreciado/a ' . $person['nombre'], $staff, $key . ':funcionario:' . $person['id'], $staffButtons);
-      elseif ($copyMail) $copies[strtolower($person['correo'])] = $person['correo'];
+      if (filter_var($person['correo'], FILTER_VALIDATE_EMAIL) && ($person['directo'] || $copyMail)) $mails[strtolower($person['correo'])] = $person['correo'];
     }
-    if ($copies !== []) $this->mail(array_values($copies), $subject, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':internos', $staffButtons);
+    if ($mails !== []) $this->mail(array_values($mails), $subject, $published ? 'Inmueble publicado' : 'Inmueble actualizado', $staff, $key . ':funcionarios', $staffButtons);
     $actorId = trim((string) ($actor['id_empleado'] ?? ''));
     foreach ($people as $person) {
       if ($person['id'] === $actorId || (!$person['directo'] && !$copyWhatsApp)) continue;

@@ -443,11 +443,13 @@ final class ClubPphService
       . '<p style="margin:14px 0 0;"><strong>Construimos confianza, protegemos su patrimonio.</strong></p>';
     $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Nuevo aliado del Club PPH', $body . '<div style="text-align:center;">' . EmailTemplate::buttons([['url' => $url, 'label' => 'Ver en el Club PPH']]) . '</div>'));
     $subject = 'Nuevo aliado del Club PPH · tarjeta #' . $card;
+    // Un solo correo: el consultor/a (si va) como destinatario y los marcados en copia.
+    $mails = array_values(array_filter(array_map(static fn(array $person): string => $person['mail'] ? $person['correo'] : '', $people), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+    if ($mails !== []) {
+      try { ($this->enqueue)($mails, $subject, $html, ['source_module' => 'club-pph', 'provider' => 'email_smtp', 'dedupe_key' => 'club-pph:registro:' . $id]); }
+      catch (\Throwable $exception) { error_log('[club-pph:correo] ' . $exception->getMessage()); }
+    }
     foreach ($people as $person) {
-      if ($person['mail'] && filter_var($person['correo'], FILTER_VALIDATE_EMAIL) !== false) {
-        try { ($this->enqueue)($person['correo'], $subject, $html, ['source_module' => 'club-pph', 'provider' => 'email_smtp', 'dedupe_key' => 'club-pph:registro:' . $id . ':' . $person['id']]); }
-        catch (\Throwable $exception) { error_log('[club-pph:correo] ' . $exception->getMessage()); }
-      }
       $phone = $person['whatsapp'] ? CommercialCallsNotifier::phone($person['celular'], '57') : '';
       if ($phone === '') continue;
       $values = [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $data['nombre'], (string) $card, (string) $data['nombre_copropiedad'], $actor];

@@ -175,7 +175,8 @@ final class CommercialMandatesNotifier
       }
     }
     if ($to !== []) {
-      $this->send(array_values($to), $subject, $title, $body, [['url' => PublicMandateAccess::staffUrl($id), 'label' => 'Ver mandato']], $dedupe);
+      // Un solo correo (el primero como destinatario y los demás en copia) con el mandato en el panel y su vista pública.
+      $this->send(array_values($to), $subject, $title, $body, [['url' => PublicMandateAccess::staffUrl($id), 'label' => 'Ver mandato'], ['url' => PublicMandateAccess::url($id), 'label' => 'Vista del propietario']], $dedupe);
     }
   }
 
