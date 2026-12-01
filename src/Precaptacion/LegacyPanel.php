@@ -31,6 +31,8 @@ final class LegacyPanel
                 'por_pagina' => 10,
                 'url_formulario' => '',
                 'clase' => '',
+                // Filtros de la dirección (precaptaciones_estado_contacto, precaptaciones_agenda…): los enlaces de Inicio abren ya filtrado.
+                'filtros' => [],
             ],
             $atts,
             'precaptaciones'
@@ -91,24 +93,37 @@ final class LegacyPanel
         }
 
         $per_page = max(1, min(200, absint($atts['por_pagina'])));
-        $filters = self::read_filters([]);
+        $filters = self::read_filters(is_array($atts['filtros'] ?? null) ? $atts['filtros'] : []);
 
         ob_start();
         self::print_assets();
         ?>
         <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/precaptacion.css?v=' . filemtime(dirname(__DIR__, 2) . '/public/assets/css/precaptacion.css')); ?>">
         <section
-            class="precaptaciones w-full text-slate-950 <?php echo esc_attr((string) $atts['clase']); ?>"
+            class="precaptaciones w-full text-on-surface <?php echo esc_attr((string) $atts['clase']); ?>"
             data-precaptaciones-panel
             data-mode="<?php echo esc_attr($is_control ? 'control' : 'mis'); ?>"
             data-per-page="<?php echo esc_attr((string) $per_page); ?>"
             data-nonce="<?php echo esc_attr(wp_create_nonce('precaptaciones_filtrar')); ?>"
         >
-            <header class="precap-heading">
-                <div class="precap-heading-copy">
-                    <nav class="precap-breadcrumb" aria-label="Ruta de navegación">Gestión Inmobiliaria <span>›</span> Captaciones &amp; Oportunidades <span>›</span> <strong><?php echo $is_control ? 'Precaptaciones' : 'Mis precaptaciones'; ?></strong></nav>
-                    <h1><?php echo $is_control ? 'Precaptaciones' : 'Mis precaptaciones'; ?></h1>
-                    <p><?php if (!$is_control) : ?>Solo las precaptaciones que tienes a cargo. <?php endif; ?>Registra oportunidades de prospección en campo, valida avisos exteriores, depura duplicados y gestiona resultados para asignación de tareas comerciales.</p>
+            <?php
+            // Encabezado como Inmuebles (CommercialDashboardView::renderPropertiesPage): ícono, título, conteo y descripción.
+            ob_start();
+            $filtered_total = self::render_state_pills($table, $filters, $is_control);
+            $state_pills = (string) ob_get_clean();
+            ?>
+            <header class="precap-head flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs">
+                <div class="precap-head-copy flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true"><?php echo $is_control ? 'list_alt' : 'add_home_work'; ?></span></div>
+                    <div>
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <h1 class="text-xl sm:text-2xl font-bold text-on-surface"><?php echo $is_control ? 'Precaptaciones' : 'Mis precaptaciones'; ?></h1>
+                            <span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-precap-total><?php echo esc_html(self::total_label($filtered_total)); ?></span>
+                        </div>
+                        <p class="text-sm text-secondary mt-1 max-w-3xl"><?php echo $is_control
+                            ? 'Las oportunidades de captación de todo el equipo: llama, registra el resultado, depura duplicadas y crea la tarea cuando la oportunidad lo merece.'
+                            : 'Solo las precaptaciones a tu cargo: llámalas, registra el resultado y crea la tarea cuando la oportunidad lo merece.'; ?></p>
+                    </div>
                 </div>
                 <div class="precap-heading-actions">
                     <button type="button" class="precap-export" data-precap-export>↓ Exportar CSV</button>
@@ -116,13 +131,14 @@ final class LegacyPanel
                         <?php self::render_bulk_promocionado_por_button(self::count_promocionado_por_por_normalizar($table)); ?>
                         <?php self::render_bulk_competencia_button(self::count_competencia_por_normalizar($table)); ?>
                     <?php endif; ?>
-                    <?php if (Module::policy()->canAct('precaptacion_crear')) : ?>
-                        <button type="button" class="precap-register" data-precap-open="precap-create"><span aria-hidden="true">＋</span> Registrar precaptación</button>
+                    <?php if ((string) $atts['url_formulario'] !== '' && Module::policy()->canAct('precaptacion_crear')) : ?>
+                        <?php // El formulario es su propia página (Añadir precaptación): se abre en el panel, no encima del listado. ?>
+                        <a class="precap-register inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold" href="<?php echo esc_url((string) $atts['url_formulario']); ?>" target="_top"><span class="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>Añadir precaptación</a>
                     <?php endif; ?>
                 </div>
             </header>
             <div class="precap-metrics" data-precap-metrics><?php self::render_metrics($table, $filters, $is_control); ?></div>
-            <nav class="precap-contact-tabs" aria-label="Filtrar por contacto"><?php foreach (([''=>'Todos'] + Workflow::LABELS) as $value => $label): ?><button type="button" data-precap-contact-filter="<?php echo esc_attr($value); ?>"<?php echo $value === '' ? ' class="is-active" aria-pressed="true"' : ' aria-pressed="false"'; ?>><?php echo esc_html($label); ?></button><?php endforeach; ?></nav>
+            <nav class="precap-contact-tabs" aria-label="Filtrar por estado del contacto" data-precap-states><?php echo $state_pills; ?></nav>
             <?php self::render_filters($table, $filters, $is_control); ?>
             <details class="precap-state-help"><summary>¿Qué significa cada estado?</summary><dl><div><dt>Todos</dt><dd>Muestra todos los registros, sin filtrar por contacto.</dd></div><div><dt>Por llamar / Sin llamada registrada</dt><dd>Todavía no tiene una llamada registrada. Las ediciones administrativas no cuentan como llamadas.</dd></div><div><dt>No contestó</dt><dd>La última gestión confirmó que se intentó contactar y no contestaron. Requiere otra llamada con fecha programada. Se cierra automáticamente después de tres llamadas consecutivas sin respuesta; las gestiones históricas no consumen intentos.</dd></div><div><dt>Contactados</dt><dd>La última gestión confirmó que la persona contestó y no se seleccionó Seguir llamando.</dd></div><div><dt>En seguimiento</dt><dd>La persona contestó, pero requiere otra llamada programada. Si no contestó, aparece en No contestó con su próxima llamada. Puedes ver detalles y editar si aún no tiene tarea y tu cargo tiene permiso.</dd></div><div><dt>Pendiente de crear tarea</dt><dd>La persona contestó y la oportunidad fue aprobada. Falta completar la creación de la tarea.</dd></div><div><dt>Cerrada</dt><dd>Se archivó con un motivo o se agotaron los tres intentos. Conserva los detalles y el historial; un administrador puede reabrirla con un motivo.</dd></div><div><dt>Convertida a tarea</dt><dd>Ya tiene una tarea vinculada. Su gestión continúa desde esa tarea y su estado aparece en los detalles.</dd></div></dl></details>
 
@@ -156,7 +172,7 @@ final class LegacyPanel
                     <?php if (!$rows) : ?>
                         <tr>
                             <td colspan="<?php echo esc_attr((string) self::table_colspan($is_control)); ?>" class="precaptaciones__vacio">
-                                No hay precaptaciones para los filtros seleccionados.
+                                <div class="precap-empty"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><strong>No hay precaptaciones para los filtros seleccionados.</strong><p>Prueba con otro estado u otros filtros, o límpialos para ver todas.</p></div>
                             </td>
                         </tr>
                     <?php else : ?>
@@ -249,6 +265,48 @@ final class LegacyPanel
         }
     }
 
+    /** Cuántas precaptaciones tiene a cargo la persona (por su id_empleado exacto; si no se sabe quién es, cero). */
+    public static function mine_count(): int
+    {
+        $table = self::table_name('jet_cct_precaptaciones');
+        return self::table_exists($table) ? array_sum(self::state_counts($table, self::read_filters([]), false)) : 0;
+    }
+
+    /**
+     * Precaptaciones por estado del contacto con los demás filtros (las píldoras muestran cuántas hay en cada uno).
+     * @return array<string,int>
+     */
+    private static function state_counts(string $table, array $filters, bool $is_control): array
+    {
+        global $wpdb;
+        [$where, $values] = self::build_where($table, ['estado_contacto' => ''] + $filters, $is_control);
+        $sql = 'SELECT (' . self::contact_state_expression($table) . ") AS estado, COUNT(*) AS total FROM {$table} {$where} GROUP BY estado";
+        $counts = [];
+        foreach ($wpdb->get_results($values ? $wpdb->prepare($sql, $values) : $sql, ARRAY_A) ?: [] as $row) {
+            $counts[(string) ($row['estado'] ?? '')] = (int) ($row['total'] ?? 0);
+        }
+        return $counts;
+    }
+
+    /** Píldoras de estado con su conteo (activa como en Inmuebles). Devuelve cuántas quedan con el filtro actual. */
+    private static function render_state_pills(string $table, array $filters, bool $is_control): int
+    {
+        $counts = self::state_counts($table, $filters, $is_control);
+        $all = array_sum($counts);
+        $current = array_key_exists($filters['estado_contacto'] ?? '', Workflow::LABELS) ? (string) $filters['estado_contacto'] : '';
+        foreach (([''=>'Todos'] + Workflow::LABELS) as $value => $label) {
+            $active = $current === (string) $value;
+            echo '<button type="button" data-precap-contact-filter="' . esc_attr((string) $value) . '"' . ($active ? ' class="is-active"' : '') . ' aria-pressed="' . ($active ? 'true' : 'false') . '">'
+                . '<span>' . esc_html($label) . '</span><span class="precap-pill-count">' . esc_html(number_format_i18n($value === '' ? $all : ($counts[$value] ?? 0))) . '</span></button>';
+        }
+        return $current === '' ? $all : ($counts[$current] ?? 0);
+    }
+
+    private static function total_label(int $total): string
+    {
+        return number_format_i18n($total) . ($total === 1 ? ' precaptación' : ' precaptaciones');
+    }
+
     /** Derive historical contact states from the recorded response, without inventing a call. */
     private static function contact_state_expression(string $table): string
     {
@@ -310,10 +368,10 @@ final class LegacyPanel
     {
         $active_filters = self::active_filter_count($filters);
         ?>
-        <form class="precaptaciones__filtros rounded-lg border border-slate-200 bg-white shadow-sm" method="post" data-precaptaciones-filters>
+        <form class="precaptaciones__filtros rounded-lg border border-surface-container bg-white shadow-sm" method="post" data-precaptaciones-filters>
             <input type="hidden" name="precaptaciones_id" value="<?php echo esc_attr($filters['id']); ?>"><input type="hidden" name="precaptaciones_pendientes" value="<?php echo esc_attr($filters['pendientes']); ?>"><div class="precap-primary-filters">
                 <label class="precaptaciones__campo precap-search min-w-0">
-                    <span class="mb-2 block text-sm font-bold text-slate-800">Buscar</span>
+                    <span class="mb-2 block text-sm font-bold text-on-surface">Buscar</span>
                     <input class="precaptaciones__control" type="search" name="precaptaciones_buscar" value="<?php echo esc_attr($filters['buscar']); ?>" placeholder="Contacto, direccion, barrio, referencia o tarea">
                 </label>
 
@@ -329,7 +387,7 @@ final class LegacyPanel
             </div>
             <div id="precap-filter-fields" class="precaptaciones__filtros-grid" hidden>
                 <fieldset class="precaptaciones__grupo min-w-0">
-                    <legend class="mb-2 text-sm font-bold text-slate-800">Fecha (Desde / Hasta)</legend>
+                    <legend class="mb-2 text-sm font-bold text-on-surface">Fecha (Desde / Hasta)</legend>
                     <div class="precaptaciones__fecha grid grid-cols-2 gap-2">
                         <input class="precaptaciones__control" type="date" name="precaptaciones_fecha_desde" value="<?php echo esc_attr($filters['fecha_desde']); ?>" aria-label="Fecha desde">
                         <input class="precaptaciones__control" type="date" name="precaptaciones_fecha_hasta" value="<?php echo esc_attr($filters['fecha_hasta']); ?>" aria-label="Fecha hasta">
@@ -337,12 +395,12 @@ final class LegacyPanel
                 </fieldset>
 
                 <label class="precaptaciones__campo min-w-0">
-                    <span class="mb-2 block text-sm font-bold text-slate-800">Celular</span>
+                    <span class="mb-2 block text-sm font-bold text-on-surface">Celular</span>
                     <input class="precaptaciones__control" type="search" name="precaptaciones_celular" value="<?php echo esc_attr($filters['celular']); ?>" placeholder="Escribe un celular">
                 </label>
 
                 <label class="precaptaciones__campo min-w-0">
-                    <span class="mb-2 block text-sm font-bold text-slate-800">Tarea</span>
+                    <span class="mb-2 block text-sm font-bold text-on-surface">Tarea</span>
                     <input class="precaptaciones__control" type="search" name="precaptaciones_ticket" value="<?php echo esc_attr($filters['ticket']); ?>" placeholder="Escribe un numero">
                 </label>
 
@@ -362,12 +420,12 @@ final class LegacyPanel
                 <?php endif; ?>
             </div>
 
-            <div class="precaptaciones__acciones-filtro flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4">
-                <button class="precaptaciones__boton-filtrar inline-flex min-h-11 items-center justify-center rounded-lg bg-[#061d49] px-5 py-2 text-sm font-black text-white shadow-sm transition hover:bg-[#0a2b6f] focus:outline-none focus:ring-4 focus:ring-[#061d49]/20" type="submit">
-                    Filtrar Resultados
+            <div class="precaptaciones__acciones-filtro flex flex-wrap items-center gap-3 border-t border-surface-container bg-surface-container-low px-5 py-4">
+                <button class="precaptaciones__boton-filtrar inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 focus:outline-none focus:ring-4 focus:ring-primary/20" type="submit">
+                    Filtrar
                 </button>
-                <button class="precaptaciones__boton-limpiar inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 py-2 text-sm font-bold text-slate-700 no-underline transition hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-slate-300/50" type="button" data-precaptaciones-clear-filters>
-                    Limpiar Filtros
+                <button class="precaptaciones__boton-limpiar inline-flex min-h-11 items-center justify-center rounded-lg border border-outline-variant/40 bg-white px-5 py-2 text-sm font-bold text-on-surface no-underline transition hover:bg-surface-container focus:outline-none focus:ring-4 focus:ring-primary/20" type="button" data-precaptaciones-clear-filters>
+                    Limpiar filtros
                 </button>
                 <button type="button" class="precap-collapse" data-precap-collapse aria-expanded="false" aria-controls="precap-filter-fields">Más filtros ⌄</button>
                 <span class="precaptaciones__filtros-activos" data-precaptaciones-active-filters><?php echo esc_html(number_format_i18n($active_filters)); ?> activos</span>
@@ -1664,7 +1722,7 @@ final class LegacyPanel
             }, $options);
         ?>
         <label class="precaptaciones__campo min-w-0">
-            <span class="mb-2 block text-sm font-bold text-slate-800"><?php echo esc_html($label); ?></span>
+            <span class="mb-2 block text-sm font-bold text-on-surface"><?php echo esc_html($label); ?></span>
             <select class="precaptaciones__control" name="<?php echo esc_attr($name); ?>">
                 <option value=""><?php echo esc_html($placeholder); ?></option>
                 <?php foreach ($options as $option) : ?>
@@ -2295,11 +2353,16 @@ final class LegacyPanel
         ob_start();
         self::render_metrics($table, $filters, $is_control);
         $metrics = (string) ob_get_clean();
+        ob_start();
+        $total = self::render_state_pills($table, $filters, $is_control);
+        $states = (string) ob_get_clean();
 
         wp_send_json_success([
             'active_filters' => self::active_filter_count($filters),
             'html' => $html,
             'metrics' => $metrics,
+            'states' => $states,
+            'total' => self::total_label($total),
             'normalization' => $is_control ? [
                 'promocionado'=>self::count_promocionado_por_por_normalizar($table),
                 'competencia'=>self::count_competencia_por_normalizar($table),
@@ -4015,6 +4078,10 @@ final class LegacyPanel
                         results.innerHTML = payload.data.html || "";
                         const metrics = panel.querySelector("[data-precap-metrics]");
                         if (metrics && payload.data.metrics) metrics.innerHTML = payload.data.metrics;
+                        const states = panel.querySelector("[data-precap-states]");
+                        if (states && payload.data.states) states.innerHTML = payload.data.states;
+                        const total = panel.querySelector("[data-precap-total]");
+                        if (total && payload.data.total) total.textContent = payload.data.total;
                         Object.entries(payload.data.normalization || {}).forEach(([kind, count]) => {
                             const button = panel.querySelector('[data-precaptaciones-normalizar-' + kind + ']');
                             if (!button) return;

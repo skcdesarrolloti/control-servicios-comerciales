@@ -221,3 +221,43 @@ body{background:#faf8ff}
 .precap-history-entry strong{color:#061d49;font-weight:600}.precap-history-entry p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.precap-history-entry small{color:#56709b}
 .precap-contact-badge--cerrada{background:#fee2e2;color:#991b1b}.precap-contact-badge--pendiente_tarea{background:#fff5cb;color:#735c00}.precap-contact-badge--convertida{background:#d1fae5;color:#065f46}
 .precap-process-form{display:grid;gap:12px;padding:16px;border:1px solid #e3e5f4;border-radius:12px;margin-top:12px;background:#faf9ff;font-size:12px}.precap-process-form label{display:grid;gap:5px}.precap-process-form select,.precap-process-form input{width:100%;min-width:0;border:1px solid #dedee5;border-radius:10px;padding:10px;background:#fff}
+
+/* Páginas de Precaptación (PageView) con el estilo de Inmuebles: encabezado en tarjeta, píldoras de estado con conteo,
+   filtros y tabla en tarjeta y vacío con ícono. Colores: tokens del panel (tailwind.config.cjs, commercial-unified.css). */
+.precap-page{--scm-primary:#735c00;--scm-gold:#f8cf4a;--scm-ink:#001944;--scm-muted:#4b5d8c;--scm-line:#e9edff;--scm-soft:#f2f3ff;--scm-soft-hover:#e1e8ff;--scm-active:#0b2e67;--scm-field-line:rgba(208,198,174,.4);color:var(--scm-ink)}
+.precap-head{margin:0 0 20px}
+.precap-head h1{margin:0;letter-spacing:normal;line-height:1.3}
+.precap-head p{margin:4px 0 0;line-height:1.5}
+.precap-head a{text-decoration:none}
+.precap-head a.precap-register{min-height:34px;color:#fff;background:var(--scm-primary)}
+.precap-head a.precap-register:hover{background:#5c4a00}
+@media(max-width:1023px){.precap-head .precap-heading-actions{justify-content:flex-start}}
+.precap-page .precap-contact-tabs{background:#fff;border:1px solid var(--scm-line);border-radius:16px;padding:8px;gap:8px;margin:0 0 20px}
+.precap-page .precap-contact-tabs button{display:inline-flex;align-items:center;gap:8px;background:var(--scm-line);border:0;color:var(--scm-ink);border-radius:12px;font-weight:500;min-height:36px;padding:7px 14px}
+.precap-page .precap-contact-tabs button:hover{background:var(--scm-soft-hover)}
+.precap-page .precap-contact-tabs button.is-active{background:var(--scm-active);border-color:var(--scm-active);color:#fff}
+.precap-pill-count{padding:1px 8px;border-radius:999px;background:#fff;color:var(--scm-muted);font-size:11px;font-weight:600}
+.precap-contact-tabs button.is-active .precap-pill-count{background:var(--scm-gold);color:var(--scm-ink)}
+.precap-page .precap-metric{border-color:var(--scm-line);border-radius:16px}
+.precap-page .precaptaciones .precaptaciones__filtros{border:1px solid var(--scm-line);border-radius:16px;background:#fff}
+.precap-page .precaptaciones .precaptaciones__filtros input,.precap-page .precaptaciones .precaptaciones__filtros select{background:var(--scm-soft);border-color:var(--scm-field-line);border-radius:12px;color:var(--scm-ink)}
+.precap-page .precaptaciones .precaptaciones__boton-filtrar{background:var(--scm-primary);color:#fff;border-radius:12px}
+.precap-page .precaptaciones .precaptaciones__boton-limpiar{background:var(--scm-soft);border-color:var(--scm-field-line);color:var(--scm-ink);border-radius:12px}
+.precap-page .precap-results-card{border-color:var(--scm-line);border-radius:16px;background:#fff}
+.precap-page .precap-results-toolbar{background:#fff}
+.precap-empty,.precap-empty-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:36px 16px;text-align:center;color:var(--scm-muted)}
+.precap-empty .material-symbols-outlined,.precap-empty-card .material-symbols-outlined{font-size:40px;color:var(--scm-muted);background:var(--scm-soft);border-radius:16px;padding:8px}
+.precap-empty strong,.precap-empty-card strong{color:var(--scm-ink);font-size:14px;font-weight:600}
+.precap-empty p,.precap-empty-card p{margin:0;font-size:12px}
+section#precap-create{width:auto;max-height:none;padding:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.precap-create-card{background:#fff;border:1px solid var(--scm-line);border-radius:24px}
+.precap-create-card .precap-steps{border-radius:24px 24px 0 0}
+.precap-create-card .precap-wizard-footer{border-radius:0 0 24px 24px}
+.precap-success{display:flex;gap:16px;align-items:flex-start;margin:0 0 20px}
+.precap-success h2{margin:0;font-size:18px;font-weight:700;color:var(--scm-ink)}
+.precap-success h2:focus{outline:none}
+.precap-success p{margin:6px 0 14px;color:var(--scm-muted);font-size:13px;line-height:1.6}
+.precap-success-actions{display:flex;flex-wrap:wrap;gap:8px}
+.precap-success-actions a{text-decoration:none;min-height:40px}
+.precap-success-actions button{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-size:12px}
+.precap-create-card .precap-wizard-footer{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap}

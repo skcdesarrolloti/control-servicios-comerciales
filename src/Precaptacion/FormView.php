@@ -6,8 +6,16 @@ namespace SCM\Precaptacion;
 
 final class FormView
 {
-  public static function render(Repository $repository): string
+  /**
+   * Añadir precaptación es su propia página (como Añadir aviso): el formulario va en una tarjeta, no en un popup sobre el
+   * listado. Con $mode 'list' solo quedan los avisos de confirmación que usan los listados.
+   * @param array{mias?:string} $links Enlace a Mis precaptaciones para el aviso de guardado (si el cargo puede abrirla).
+   */
+  public static function render(Repository $repository, string $mode = 'page', array $links = []): string
   {
+    if ($mode === 'list') {
+      return self::notice();
+    }
     $config = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/resources/precaptacion-form.json'), true);
     $options = $repository->options();
     $userCountry = (string) get_user_meta(get_current_user_id(), 'pais-user', true);
@@ -21,9 +29,19 @@ final class FormView
     ob_start();
     ?>
     <?php if (Module::policy()->canAct('precaptacion_crear')): ?>
-    <dialog id="precap-create" class="rounded-3xl border border-brand-border bg-white shadow-modal" aria-labelledby="precap-create-title">
-      <form id="precap-create-form" enctype="multipart/form-data" novalidate>
-        <header class="precap-wizard-header"><div><span class="precap-eyebrow">ACTIVIDADES COMERCIALES</span><h2 id="precap-create-title">Registrar precaptación</h2><p>Una nueva oportunidad, paso a paso.</p></div><button type="button" data-precap-close aria-label="Cerrar formulario">×</button></header>
+    <section id="precap-create" class="precap-create-page" aria-labelledby="precap-create-title">
+      <div class="precap-success bg-surface-container-lowest p-6 rounded-3xl border border-surface-container" data-precap-success role="status" hidden>
+        <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">task_alt</span></div>
+        <div>
+          <h2 tabindex="-1" data-precap-success-title>Precaptación registrada</h2>
+          <p data-precap-success-text>Quedó a tu cargo para llamar al contacto y registrar el resultado.</p>
+          <div class="precap-success-actions">
+            <?php if (($links['mias'] ?? '') !== ''): ?><a class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold" href="<?php echo esc_url($links['mias']); ?>" target="_top" data-precap-success-mine><span class="material-symbols-outlined text-[17px]" aria-hidden="true">add_home_work</span>Ver mis precaptaciones</a><?php endif; ?>
+            <button type="button" class="precap-secondary" data-precap-again><span class="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>Registrar otra precaptación</button>
+          </div>
+        </div>
+      </div>
+      <form id="precap-create-form" class="precap-create-card" enctype="multipart/form-data" novalidate>
         <nav class="precap-steps" aria-label="Pasos del registro"><?php foreach ($steps as $index => $step): ?><button type="button" data-precap-step-go="<?php echo $index; ?>"<?php echo $index === 0 ? ' aria-current="step"' : ''; ?>><span><?php echo $index + 1; ?></span><?php echo esc_html($step['title']); ?></button><?php endforeach; ?></nav>
         <div class="precap-wizard-body">
         <?php foreach ($steps as $index => $step): ?>
@@ -68,11 +86,11 @@ final class FormView
         <?php endforeach; ?>
         <p data-precap-message role="status" aria-live="polite"></p>
         </div>
-        <footer class="precap-wizard-footer"><span data-precap-step-count>Paso 1 de 4</span><div><button type="button" class="precap-secondary" data-precap-back hidden>Anterior</button><button type="button" data-precap-next>Continuar →</button><button type="submit" hidden>Registrar precaptación</button></div></footer>
+        <footer class="precap-wizard-footer"><span data-precap-step-count>Paso 1 de 4</span><div><button type="button" class="precap-secondary" data-precap-back hidden>Anterior</button><button type="button" data-precap-next>Continuar →</button><button type="submit" hidden>Guardar precaptación</button></div></footer>
       </form>
-    </dialog>
+    </section>
     <?php endif; ?>
-    <dialog id="precap-notice" class="rounded-3xl border border-brand-border bg-white shadow-modal" aria-labelledby="precap-notice-title"><form method="dialog"><header><h2 id="precap-notice-title"></h2><button value="cancel" aria-label="Cerrar">×</button></header><p data-precap-notice-text></p><footer><button class="precap-secondary" value="cancel" data-precap-notice-cancel>Cancelar</button><button value="confirm" data-precap-notice-confirm>Continuar</button></footer></form></dialog>
+    <?php echo self::notice(); ?>
     <?php if (Module::policy()->canAct('precaptacion_catalogos')): ?>
       <?php foreach (['barrio'=>'Barrio','inmobiliaria'=>'Inmobiliaria'] as $kind => $label): ?>
       <dialog id="precap-add-<?php echo $kind; ?>" aria-labelledby="precap-add-<?php echo $kind; ?>-title">
@@ -130,5 +148,11 @@ final class FormView
     <?php endif; ?>
     <?php
     return (string) ob_get_clean();
+  }
+
+  /** Aviso de confirmación propio (PrecapUI): lo usan el formulario y los listados en lugar de los del navegador. */
+  private static function notice(): string
+  {
+    return '<dialog id="precap-notice" class="rounded-3xl border border-brand-border bg-white shadow-modal" aria-labelledby="precap-notice-title"><form method="dialog"><header><h2 id="precap-notice-title"></h2><button value="cancel" aria-label="Cerrar">×</button></header><p data-precap-notice-text></p><footer><button class="precap-secondary" value="cancel" data-precap-notice-cancel>Cancelar</button><button value="confirm" data-precap-notice-confirm>Continuar</button></footer></form></dialog>';
   }
 }

@@ -709,7 +709,7 @@ final class CommercialDashboardView
           } elseif ($bucket === 'club_pph') {
             echo (string) ($data['pph_html'] ?? '');
           } elseif ($bucket === 'precaptacion') {
-            echo self::renderPrecaptacion($baseUrl, $_GET);
+            echo self::renderPrecaptacion($baseUrl, $policy instanceof CommercialAccessPolicy ? $policy->resolveNavigation('precaptacion', $_GET) : $_GET);
           } elseif ($bucket === 'anadir_aviso') {
             echo CommercialSignView::render($data['sign_service'], $policy);
           } elseif ($bucket === 'herramientas') {
@@ -949,9 +949,11 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">call</span><span>Llamadas</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('precaptacion', $views, true)): ?>
-              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" href="<?php echo esc_url(self::url($baseUrl, ['tab'=>'precaptacion', 'abrir'=>'registrar'])); ?>">
-                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">add_home_work</span><span>Precaptación</span>
+              <?php // Precaptación como Avisos en fachada: el formulario es su propia página (subpestaña registrar), no un popup sobre el listado. ?>
+              <?php if (in_array('precaptacion', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('precaptacion', 'registrar') && $policy->canAct('precaptacion_crear')))): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" data-commercial-precaptacion-link="registrar" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => 'registrar'])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">add_location_alt</span>
+                <span><span class="block">Añadir precaptación</span><span class="block text-[11px] text-secondary">Una oportunidad encontrada en campo</span></span>
               </a>
               <?php endif; ?>
               <?php if (in_array('club_pph', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canAct('pph_registrar'))): ?>
@@ -967,9 +969,11 @@ final class CommercialDashboardView
             <?php endif; ?>
             <?php if (array_intersect(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], $views) !== []): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">folder_open</span><span>Registros</span></div>
-              <?php if (in_array('precaptacion', $views, true)): ?>
-              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion'])); ?>">
-                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">list_alt</span><span>Precaptaciones</span>
+              <?php // El listado del equipo, solo para quien lo ve; las de la persona están en Mi portafolio › Mis precaptaciones. ?>
+              <?php if (in_array('precaptacion', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('precaptacion', 'listado') && $policy->canSeeAll('precaptacion')))): ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="precaptacion" data-commercial-precaptacion-link="listado" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => 'listado'])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">list_alt</span>
+                <span><span class="block">Precaptaciones</span><span class="block text-[11px] text-secondary">Las del equipo: llamar, depurar y crear tareas</span></span>
               </a>
               <?php endif; ?>
               <?php if (in_array('cotizaciones', $views, true)): ?>
@@ -1391,6 +1395,14 @@ final class CommercialDashboardView
         <?php endif; ?>
         <?php foreach ($views as $mobileView): ?>
           <?php if ($mobileView === 'mis_tickets') continue; ?>
+          <?php if ($mobileView === 'precaptacion'): ?>
+            <?php // Las mismas páginas del menú de escritorio (SUBVIEWS['precaptacion']); Mis precaptaciones va en Mi portafolio. ?>
+            <?php foreach (CommercialAccessPolicy::SUBVIEWS['precaptacion'] as $precapKey => $precapLabel): ?>
+              <?php if ($precapKey === 'mias' || ($policy instanceof CommercialAccessPolicy && (!$policy->canSubview('precaptacion', $precapKey) || ($precapKey === 'registrar' && !$policy->canAct('precaptacion_crear')) || ($precapKey === 'listado' && !$policy->canSeeAll('precaptacion'))))) continue; ?>
+              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="precaptacion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => $precapKey])); ?>"><?php echo esc_html($precapLabel); ?></a>
+            <?php endforeach; ?>
+            <?php continue; ?>
+          <?php endif; ?>
           <?php if ($mobileView === 'inmuebles'): ?>
             <?php foreach (self::propertyViews($policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles')) as $propertyKey => $propertyView): ?>
               <?php if ($propertyKey === 'mis_inmuebles' || ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('inmuebles', $propertyKey))) continue; ?>
@@ -1477,7 +1489,7 @@ final class CommercialDashboardView
     $links = [
       ['tab' => 'mis_tickets', 'label' => 'Mis tareas', 'icon' => 'assignment_ind', 'params' => []],
       ['tab' => 'inmuebles', 'label' => 'Mis inmuebles', 'icon' => 'person_pin', 'params' => ['property_subtab' => 'mis_inmuebles']],
-      ['tab' => 'precaptacion', 'label' => 'Mis precaptaciones', 'icon' => 'add_home_work', 'params' => ['portafolio' => '1']],
+      ['tab' => 'precaptacion', 'label' => 'Mis precaptaciones', 'icon' => 'add_home_work', 'params' => ['subtab' => 'mias']],
       ['tab' => 'cotizaciones', 'label' => 'Mis cotizaciones', 'icon' => 'request_quote', 'params' => ['portafolio' => '1']],
       ['tab' => 'estudios', 'label' => 'Mis estudios', 'icon' => 'verified_user', 'params' => ['portafolio' => '1']],
       ['tab' => 'mandatos', 'label' => 'Mis mandatos', 'icon' => 'contract_edit', 'params' => ['portafolio' => '1']],
@@ -1490,6 +1502,9 @@ final class CommercialDashboardView
     $links = array_values(array_filter($links, static function (array $link) use ($views, $policy): bool {
       if (!in_array($link['tab'], $views, true)) {
         return false;
+      }
+      if ($link['tab'] === 'precaptacion') {
+        return !$policy instanceof CommercialAccessPolicy || $policy->canSubview('precaptacion', 'mias');
       }
       return $link['tab'] !== 'inmuebles' || !$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles');
     }));
@@ -5568,9 +5583,12 @@ final class CommercialDashboardView
 
   public static function renderPrecaptacion(string $baseUrl, array $input = []): string
   {
-    $query = array_intersect_key($input, array_flip(['precaptaciones_estado_contacto','precaptaciones_agenda','precaptaciones_pendientes','precaptaciones_id','abrir','portafolio']));
-    $query = array_filter($query, 'is_scalar');
-    return '<section class="w-full"><iframe src="' . esc_url(rtrim($baseUrl, '/') . '/precaptaciones.php' . ($query ? '?' . http_build_query($query) : '')) . '" title="Precaptación" class="w-full border-0" style="height:calc(100vh - 145px);min-height:600px" loading="lazy"></iframe></section>';
+    // Cada subpestaña (Añadir precaptación, Precaptaciones, Mis precaptaciones) es su propia página: ?vista=…
+    $vista = (string) ($input['subtab'] ?? '');
+    $query = ['vista' => isset(CommercialAccessPolicy::SUBVIEWS['precaptacion'][$vista]) ? $vista : ''] + array_intersect_key($input, array_flip(['precaptaciones_estado_contacto','precaptaciones_agenda','precaptaciones_pendientes','precaptaciones_id','abrir','portafolio']));
+    $query = array_filter($query, static fn($value): bool => is_scalar($value) && (string) $value !== '');
+    $title = CommercialAccessPolicy::SUBVIEWS['precaptacion'][$vista] ?? 'Precaptación';
+    return '<section class="w-full" data-commercial-precaptacion="' . esc_attr($vista) . '"><iframe src="' . esc_url(rtrim($baseUrl, '/') . '/precaptaciones.php' . ($query ? '?' . http_build_query($query) : '')) . '" title="' . esc_attr($title) . '" class="w-full border-0" style="height:calc(100vh - 145px);min-height:600px" loading="lazy"></iframe></section>';
   }
 
   private static function currentDateFormatted(): string

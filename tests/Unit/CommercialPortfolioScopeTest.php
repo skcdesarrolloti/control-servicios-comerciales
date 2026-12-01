@@ -208,7 +208,7 @@ final class CommercialPortfolioScopeTest extends TestCase
     foreach (['Mis tareas', 'Mis inmuebles', 'Inmuebles por vencer', 'Avisos pendientes', 'Mis precaptaciones'] as $label) {
       self::assertStringContainsString($label, $html);
     }
-    foreach (['tab=actualizaciones&amp;portafolio=1', 'tab=avisos&amp;portafolio=1', 'tab=precaptacion&amp;portafolio=1', 'tab=inmuebles&amp;property_subtab=mis_inmuebles'] as $url) {
+    foreach (['tab=actualizaciones&amp;portafolio=1', 'tab=avisos&amp;portafolio=1', 'tab=precaptacion&amp;subtab=mias', 'tab=inmuebles&amp;property_subtab=mis_inmuebles'] as $url) {
       self::assertStringContainsString($url, htmlspecialchars(html_entity_decode($html)));
     }
     self::assertStringNotContainsString('<span>Mis Tareas</span>', $html, 'Mis tareas ya no se repite en Gestión de tareas.');

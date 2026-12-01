@@ -140,6 +140,7 @@ final class Module
   {
     if (!self::policy()->canView('precaptacion')) JsonResponse::error('No tienes permiso para acceder a Precaptación.', 403);
     self::verify((string) ($input['nonce'] ?? ''));
+    self::authorizeSubview($action, $input);
     if ($action === 'precaptaciones_marcar_antiguas_no_contactadas') {
       JsonResponse::error('Los registros antiguos deben verificarse individualmente. No se pueden confirmar llamadas ni mensajes de forma automática.', 409);
     }
@@ -266,6 +267,36 @@ final class Module
     $_POST = $input;
     LegacyPanel::{$method}();
     JsonResponse::error('No se pudo completar la operación.', 500);
+  }
+
+  /**
+   * Cada acción pide la subpestaña donde se hace (SUBVIEWS['precaptacion']): registrar y sus catálogos, en Añadir
+   * precaptación; el resto, en un listado. El listado de todo el equipo (mode=control) además pide Precaptaciones.
+   */
+  private static function authorizeSubview(string $action, array $input): void
+  {
+    if (!self::subviewAllows($action, $input)) {
+      JsonResponse::error(self::isFormAction($action) ? 'No tienes permiso para entrar a Añadir precaptación.' : 'No tienes permiso para entrar a este listado de precaptaciones.', 403);
+    }
+  }
+
+  /** @param array<string,mixed> $input */
+  public static function subviewAllows(string $action, array $input): bool
+  {
+    $policy = self::policy();
+    if (self::isFormAction($action)) {
+      return $policy->canSubview(PageView::VIEW, 'registrar');
+    }
+    $team = in_array((string) ($input['mode'] ?? ''), ['control', 'admin', 'administrador'], true)
+      && in_array($action, ['precaptaciones_filtrar', 'precaptaciones_exportar'], true);
+    return $team
+      ? $policy->canSubview(PageView::VIEW, 'listado')
+      : $policy->canSubview(PageView::VIEW, 'listado') || $policy->canSubview(PageView::VIEW, 'mias');
+  }
+
+  private static function isFormAction(string $action): bool
+  {
+    return in_array($action, ['precaptacion_create', 'precaptacion_catalog_create', 'precaptacion_catalog_lookup'], true);
   }
 
   private static function notifyCreated(int $id, array $data): void

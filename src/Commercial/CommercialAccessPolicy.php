@@ -138,6 +138,12 @@ final class CommercialAccessPolicy
       'generador_utm' => 'Generador UTM',
       'plan_estrategico' => 'Plan estratégico',
     ],
+    // Precaptación: el formulario, el listado del equipo y las de la persona son páginas propias (como Avisos en fachada).
+    'precaptacion' => [
+      'registrar' => 'Añadir precaptación',
+      'listado' => 'Precaptaciones',
+      'mias' => 'Mis precaptaciones',
+    ],
     // Club PPH: aliados y las páginas que antes estaban en el menú menu-pph de WordPress.
     'club_pph' => [
       'aliados' => 'Aliados',
@@ -230,6 +236,8 @@ final class CommercialAccessPolicy
     'inmuebles.no_publicos' => 'Todo el inventario',
     'inmuebles.mis_solicitudes' => 'Sus solicitudes',
     'inmuebles.mis_inmuebles' => 'Solo sus inmuebles',
+    'precaptacion.registrar' => 'Formulario de registro',
+    'precaptacion.mias' => 'Siempre sus precaptaciones, también para administradores',
   ];
 
   /** Pestañas de tareas: ver todo el equipo en alguna permite abrir cualquier tarea comercial. */
@@ -409,6 +417,11 @@ final class CommercialAccessPolicy
     $allowed = $this->allowedSubviews($view);
     if ($requested === '') {
       $preferred = $view === 'inmuebles' ? ($this->canManage() ? 'publicos' : 'mis_inmuebles') : 'mine';
+      if ($view === 'precaptacion') {
+        // Enlaces de antes: ?abrir=registrar abría el formulario y ?portafolio=1 era Mis precaptaciones.
+        $preferred = (string) ($input['abrir'] ?? '') === 'registrar' ? 'registrar'
+          : ((string) ($input['portafolio'] ?? '') !== '1' && $this->canSeeAll('precaptacion') ? 'listado' : 'mias');
+      }
       $requested = in_array($preferred, $allowed, true) ? $preferred : ($allowed[0] ?? '');
     }
     if (!$this->canSubview($view, $requested)) {

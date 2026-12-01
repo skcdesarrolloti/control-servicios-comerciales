@@ -32,7 +32,11 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     const csv = fs.readFileSync(await (await download).path(), 'utf8');
     assert.ok(csv.includes('El Poblado'));
     assert.ok(!csv.includes('Registro de otro funcionario'));
-    await page.getByRole('button', { name: 'Registrar precaptación', exact: true }).click();
+    // Añadir precaptación es su propia página, sin el listado debajo.
+    assert.equal(await page.locator('#precap-create').count(), 0, 'El listado no trae el formulario encima');
+    assert.ok(await page.locator('[data-precap-states] .precap-pill-count').count() > 0, 'Estados como píldoras con conteo');
+    await page.goto(endpoint + '?vista=registrar');
+    assert.equal(await page.locator('[data-precaptaciones-panel]').count(), 0, 'La página del formulario no carga el listado');
     await page.locator('[data-precap-next]').click();
     assert.ok(await page.locator('[data-precap-step="0"]').isVisible(), 'No debe avanzar con campos obligatorios vacíos');
     await page.locator('#precap-origen').selectOption('Club PPH');
@@ -101,7 +105,12 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     const dimensions = await page.evaluate(async data => { const image = new Image(); image.src = 'data:image/jpeg;base64,' + data; await image.decode(); return [image.naturalWidth,image.naturalHeight]; }, uploaded.subarray(jpegStart, jpegEnd).toString('base64'));
     assert.deepEqual(dimensions, [1920,1200], 'Debe conservar la proporción y limitar el lado mayor');
     assert.equal(created.status(), 200, await created.text());
-    await page.locator('#precap-create').waitFor({state:'hidden'});
+    await page.locator('[data-precap-success]').waitFor({state:'visible'});
+    assert.ok(await page.locator('#precap-create-form').isHidden(), 'Al guardar queda el aviso, no el listado completo');
+    assert.ok(await page.locator('[data-precap-success-mine]').count(), 'El aviso lleva a Mis precaptaciones');
+    await page.locator('[data-precap-again]').click();
+    assert.ok(await page.locator('#precap-create-form').isVisible());
+    await page.goto(endpoint);
     await page.getByText('Nueva oportunidad de prueba', {exact:true}).first().waitFor({state:'attached'});
     const nonce = await page.locator('body').getAttribute('data-precap-nonce');
     const nextContact = new Date(Date.now() + 86400000).toISOString().slice(0,16);
@@ -183,10 +192,10 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     response = await page.request.post(endpoint, {form:{action:'precaptaciones_crear_ticket',nonce,id_precaptacion:'1',asignado:'101'}});
     assert.equal((await response.json()).data.ticket_id.toString(), ticket.data.ticket_id.toString());
     await page.setViewportSize({width:390,height:844});
-    await page.getByRole('button', {name:'Registrar precaptación',exact:true}).click();
+    await page.goto(endpoint + '?vista=registrar');
     await page.screenshot({path:'output/precaptacion-form-mobile.png',fullPage:true});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'Desbordamiento en móvil');
-    await page.locator('#precap-create [data-precap-close]').first().click();
+    await page.goto(endpoint);
     await page.screenshot({path:'output/precaptacion-list-mobile.png',fullPage:true});
     const admin = await browser.newPage({viewport:{width:1440,height:1000}});
     await admin.route('**/public/precaptacion-api.php', route => route.continue({url:endpoint}));
@@ -235,7 +244,7 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     await direct.route('**/public/precaptacion-api.php', route => route.continue({ url: endpoint }));
     await direct.goto(endpoint + '?abrir=registrar');
     await direct.locator('#precap-create').waitFor({state:'visible'});
-    assert.ok(await direct.locator('[data-precaptaciones-panel]').count(), 'Al cerrar el formulario queda el listado');
+    assert.equal(await direct.locator('[data-precaptaciones-panel]').count(), 0, 'El enlace de antes abre solo el formulario');
     await direct.close();
     assert.deepEqual(errors, []);
     console.log('Precaptación UI: diseño responsive, filtros, exportación, formulario, catálogos, permisos y tarea OK.');

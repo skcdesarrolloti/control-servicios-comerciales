@@ -112,7 +112,7 @@ final class PrecaptacionTest extends TestCase
     $this->db->insert(Module::workflow()->table(), ['precaptacion_id'=>31,'responsible_id'=>'','status'=>'por_llamar','cycle'=>1,'attempts'=>0,'unanswered'=>0,'updated_at'=>date('Y-m-d H:i:s')]);
     $_SESSION['scm_employee_id'] = '0303';
     $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
-    self::assertStringContainsString('<h1>Mis precaptaciones</h1>', $html);
+    self::assertStringContainsString('text-on-surface">Mis precaptaciones</h1>', $html);
     self::assertStringContainsString('Precaptación con cero', $html);
     self::assertStringContainsString('Registrada sin funcionario', $html);
     self::assertStringNotContainsString('Contacto de prueba', $html);

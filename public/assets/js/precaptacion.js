@@ -107,7 +107,9 @@
     if (index === 3) {
       ["tipo_inmueble", "categoria", "barrio", "contacto", "celular"].forEach(function (name) { var field = createForm.elements[name]; if (!field?.value) return; var item = document.createElement("div"); var label = document.createElement("small"); label.textContent = createForm.querySelector('label[for="' + field.id + '"]').textContent; var value = document.createElement("strong"); value.textContent = field.value; item.append(label, value); review.appendChild(item); });
     }
-    document.getElementById("precap-create").scrollTop = 0;
+    // En la página del formulario, cada paso empieza arriba (los pasos quedan a la vista).
+    var steps = createForm.querySelector(".precap-steps");
+    if (steps && steps.getBoundingClientRect().top < 0) steps.scrollIntoView({block:"start"});
   }
   function conditionalFields() {
     if (!createForm) return;
@@ -360,12 +362,29 @@
         conditionalFields();
         createForm.querySelectorAll("[data-precap-picker]").forEach(function (select) { select.dispatchEvent(new Event("change")); });
         showStep(0);
-        document.getElementById("precap-create").close();
-        // Refresh the original panel through its existing filter handler.
-        var filters = document.querySelector("[data-precaptaciones-filters]");
-        if (filters) filters.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true}));
-        else window.location.reload();
+        createForm.querySelector("[data-precap-message]").textContent = "";
+        // Añadir precaptación es su propia página: al guardar se muestra el aviso con Mis precaptaciones y Registrar otra.
+        var success = document.querySelector("[data-precap-success]");
+        if (success) {
+          success.querySelector("[data-precap-success-title]").textContent = "Precaptación #" + result.id + " registrada";
+          success.querySelector("[data-precap-success-text]").textContent = (result.message || "Precaptación registrada correctamente.") + " Quedó a tu cargo para llamar al contacto y registrar el resultado.";
+          createForm.hidden = true;
+          success.hidden = false;
+          success.scrollIntoView({block:"start"});
+          success.querySelector("[data-precap-success-title]").focus();
+          var count = document.querySelector("[data-precap-mine-count]");
+          var current = count ? parseInt(count.textContent.replace(/\D/g, ""), 10) : NaN;
+          if (count && !isNaN(current)) count.textContent = (current + 1).toLocaleString("es-CO") + " a tu cargo";
+        }
       }
+    });
+    document.addEventListener("click", function (event) {
+      if (!event.target.closest("[data-precap-again]")) return;
+      document.querySelector("[data-precap-success]").hidden = true;
+      createForm.hidden = false;
+      createForm.scrollIntoView({block:"start"});
+      var first = createForm.querySelector('[data-precap-step="0"] .precap-picker-trigger, [data-precap-step="0"] input, [data-precap-step="0"] select');
+      if (first) first.focus();
     });
     conditionalFields();
     createForm.elements["fotos[]"].addEventListener("change", function () {
@@ -392,8 +411,6 @@
       form.closest("dialog").close();
     });
   });
-  // Actividades comerciales › Registrar › Precaptación abre directo el formulario; Registros › Precaptaciones, el listado.
-  if (new URLSearchParams(window.location.search).get('abrir') === 'registrar') openCatalogDialog('precap-create');
   document.addEventListener('submit', async function (event) {
     var form = event.target.closest('[data-precap-process-form]');
     if (!form) return;
