@@ -184,6 +184,7 @@ final class CommercialPropertiesRepository
 
     // Batch resolve cover photos
     $rows = $this->attachPhotoUrls($rows);
+    $rows = $this->attachAdminIncluded($rows);
 
     $from = $offset + 1;
     $to = min($total, $offset + count($rows));
@@ -439,6 +440,7 @@ final class CommercialPropertiesRepository
     }
 
     $propertyCode = (string) ($property['codigo'] ?: $property['_ID']);
+    $property = $this->attachAdminIncluded([$property])[0];
     $property['foto_portada_url'] = $coverUrl;
     $property['galeria_urls'] = $galleryUrls;
     $property['amenities_map'] = $this->amenitiesIconMap();
@@ -562,6 +564,46 @@ final class CommercialPropertiesRepository
     }
     unset($row);
 
+    return $rows;
+  }
+
+  /**
+   * "Administración incluida" está en el post del inmueble (meta administracion-incluida, post_id = código), no en
+   * jet_cct_inmuebles: se trae en una sola consulta para todas las filas (texto de WhatsApp de la tarjeta y la ficha).
+   * Si no se puede leer, las filas quedan como estaban.
+   * @param array<int,array<string,mixed>> $rows
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachAdminIncluded(array $rows): array
+  {
+    $codes = [];
+    foreach ($rows as $row) {
+      $code = trim((string) ($row['codigo'] ?? ''));
+      if ($code !== '' && ctype_digit($code)) {
+        $codes[$code] = (int) $code;
+      }
+    }
+    if ($codes === []) {
+      return $rows;
+    }
+    try {
+      $postmeta = $this->db->table('postmeta');
+      $in = implode(',', array_fill(0, count($codes), '?'));
+      $meta = [];
+      foreach ($this->db->getResults("SELECT `post_id`, `meta_value` FROM `{$postmeta}` WHERE `meta_key` = 'administracion-incluida' AND `post_id` IN ({$in})", array_values($codes)) as $item) {
+        $meta[(string) (int) ($item['post_id'] ?? 0)] = (string) ($item['meta_value'] ?? '');
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudo leer administración incluida: ' . $error->getMessage());
+      return $rows;
+    }
+    foreach ($rows as &$row) {
+      $code = trim((string) ($row['codigo'] ?? ''));
+      if (isset($meta[$code])) {
+        $row['administracion_incluida'] = $meta[$code];
+      }
+    }
+    unset($row);
     return $rows;
   }
 

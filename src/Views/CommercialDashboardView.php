@@ -784,6 +784,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-my-space.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-my-space.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-tooltip.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-tooltip.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-whatsapp.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-whatsapp.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-paste-images.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-paste-images.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-requests.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-requests.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
@@ -4659,6 +4660,7 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
               </button>
             <?php endif; ?>
+            <?php echo self::renderPropertyWhatsAppButton($row, $secondaryButton); ?>
             <button type="button" class="px-3 py-1.5 rounded-lg bg-primary text-white hover:bg-primary/90 text-xs font-semibold transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-95" data-commercial-property-detail="<?php echo esc_attr($codigo); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">
               <span class="material-symbols-outlined text-[14px]">visibility</span>
               <span>Ficha</span>
@@ -4670,6 +4672,43 @@ final class CommercialDashboardView
 <?php
     }
     return (string) ob_get_clean();
+  }
+
+  /**
+   * Botón "Texto para WhatsApp" de la tarjeta y la ficha: lleva los textos de arriendo y venta (PropertyWhatsAppText)
+   * para copiarlos al portapapeles (commercial-property-whatsapp.js). Si al negocio le falta el precio, el botón queda
+   * sin acción y dice qué falta; si no aplica ninguna variante, no hay botón.
+   * @param array<string,mixed> $row
+   */
+  public static function renderPropertyWhatsAppButton(array $row, string $classes): string
+  {
+    $variants = \SCM\Commercial\PropertyWhatsAppText::variants($row);
+    if ($variants === []) {
+      return '';
+    }
+    $items = [];
+    $ready = [];
+    $missing = [];
+    foreach ($variants as $kind => $variant) {
+      $items[] = ['kind' => $kind] + $variant;
+      if ($variant['text'] !== '') {
+        $ready[] = $kind;
+      } else {
+        $missing[] = $variant['missing'];
+      }
+    }
+    $code = trim((string) ($row['codigo'] ?? $row['_ID'] ?? ''));
+    $disabled = $ready === [];
+    $detail = $disabled
+      ? implode('. ', $missing) . ' del inmueble.'
+      : 'Copiar los datos del inmueble en ' . implode(' y ', $ready) . ' para responder al cliente.' . ($missing !== [] ? ' ' . implode('. ', $missing) . '.' : '');
+    return '<button type="button" class="' . esc_attr($classes . ($disabled ? ' opacity-50 cursor-not-allowed' : '')) . '"'
+      . ' data-commercial-property-whatsapp="' . esc_attr($code) . '"'
+      . ' data-whatsapp-texts="' . esc_attr((string) json_encode($items, JSON_UNESCAPED_UNICODE)) . '"'
+      . ($disabled ? ' aria-disabled="true"' : '')
+      . ' data-scm-tip="Texto para WhatsApp" data-scm-tip-detail="' . esc_attr($detail) . '"'
+      . ' aria-label="' . esc_attr('Texto para WhatsApp del inmueble #' . $code) . '">'
+      . '<span class="material-symbols-outlined text-[16px]">chat</span></button>';
   }
 
   /**
@@ -4764,6 +4803,7 @@ final class CommercialDashboardView
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
+        <?php echo self::renderPropertyWhatsAppButton($property, 'w-8 h-8 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface transition-all cursor-pointer flex items-center justify-center active:scale-95'); ?>
         <a href="<?php echo esc_url($portalUrl); ?>" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold transition-all cursor-pointer">
           <span class="material-symbols-outlined text-[16px]">open_in_new</span>
           <span class="hidden sm:inline">Ver en la página web</span>
