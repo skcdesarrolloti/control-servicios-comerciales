@@ -470,6 +470,7 @@ final class CommercialDashboardView
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-property-video.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-property-video.css')); ?>">
   <!-- Estilo único (el de Inmuebles) para Actividades comerciales y sus popups: va después de las hojas de cada módulo. -->
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-unified.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-unified.css')); ?>">
+  <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/scm-tooltip.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/scm-tooltip.css')); ?>">
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
 </head>
 <body class="bg-background font-body-md text-on-surface antialiased">
@@ -783,6 +784,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-my-space.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-my-space.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-tooltip.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-tooltip.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-paste-images.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-paste-images.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-multiselect.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-multiselect.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-form-drafts.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-form-drafts.js')); ?>"></script>

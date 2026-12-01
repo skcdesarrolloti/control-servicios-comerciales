@@ -1,0 +1,18 @@
+/* Tooltips de toda la app (scm-tooltip.js) y aviso de captura pegada (scm-paste-images.js). Colores de la marca. */
+.scm-tooltip {
+  position: fixed; z-index: 2147483000; max-width: 260px; padding: 8px 12px; border-radius: 12px;
+  background: #001944; color: #fff; box-shadow: 0 8px 24px rgba(0, 25, 68, .25);
+  font: 500 13px/1.35 Poppins, system-ui, sans-serif; pointer-events: none; text-align: left;
+}
+.scm-tooltip[hidden] { display: none; }
+.scm-tooltip-title { display: block; font-weight: 700; }
+.scm-tooltip-detail { display: block; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, .82); }
+.scm-tooltip-detail[hidden] { display: none; }
+.scm-tooltip::after {
+  content: ""; position: absolute; top: 100%; left: var(--scm-tip-arrow, 50%); transform: translateX(-50%);
+  border: 6px solid transparent; border-top-color: #001944;
+}
+.scm-tooltip.is-below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #001944; }
+
+/* El campo donde quedó la captura pegada se resalta un momento. */
+.scm-paste-flash { outline: 2px solid #735c00 !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(115, 92, 0, .15) !important; transition: outline-color .2s, box-shadow .2s; }

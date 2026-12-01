@@ -22,11 +22,14 @@ $nonce = \SCM\Precaptacion\Module::nonce();
   <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/tailwind.css'); ?>">
   <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/precaptacion.css?v=' . filemtime(__DIR__ . '/assets/css/precaptacion.css')); ?>">
   <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/scm-loader.css?v=' . filemtime(__DIR__ . '/assets/css/scm-loader.css')); ?>">
+  <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/scm-tooltip.css?v=' . filemtime(__DIR__ . '/assets/css/scm-tooltip.css')); ?>">
 </head>
 <body data-precap-api="<?php echo esc_url(SCM_BASE_URL . '/precaptacion-api.php'); ?>" data-precap-nonce="<?php echo esc_attr($nonce); ?>">
   <?php echo \SCM\Precaptacion\FormView::render(new \SCM\Precaptacion\Repository($scmDb)); ?>
   <?php echo \SCM\Precaptacion\LegacyPanel::render_shortcode(['modo'=>$policy->seesTeam('precaptacion', $_GET) ? 'control' : 'mis']); ?>
   <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/scm-loader.js?v=' . filemtime(__DIR__ . '/assets/js/scm-loader.js')); ?>"></script>
+  <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/scm-tooltip.js?v=' . filemtime(__DIR__ . '/assets/js/scm-tooltip.js')); ?>"></script>
+  <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/scm-paste-images.js?v=' . filemtime(__DIR__ . '/assets/js/scm-paste-images.js')); ?>"></script>
   <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/precaptacion.js?v=' . filemtime(__DIR__ . '/assets/js/precaptacion.js')); ?>"></script>
 </body>
 </html>

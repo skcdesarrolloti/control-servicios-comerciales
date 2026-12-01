@@ -1,8 +1,13 @@
 /**
- * Tooltips del panel: cualquier elemento con data-scm-tip="Nombre" (y opcional data-scm-tip-detail="Qué hace")
- * muestra al instante una etiqueta grande al pasar el mouse, al llegar con el teclado o al tocarlo en el celular.
- * Reemplaza el title del navegador, que tarda, es pequeño y no sale en pantallas táctiles.
- * Funciona en contenido que se carga después (delegado en document).
+ * Tooltips de toda la app: aparecen al instante, grandes, al pasar el mouse, al llegar con el teclado o al tocar en el
+ * celular. Reemplazan el title del navegador, que tarda, es pequeño y no sale en pantallas táctiles.
+ *
+ * - data-scm-tip="Nombre" y opcional data-scm-tip-detail="Qué hace": tooltip con título y explicación.
+ * - title="…": se convierte solo al pasar el mouse (el title se quita para que no salgan dos).
+ * - Botón o enlace con solo ícono y aria-label: el aria-label es el tooltip.
+ * - data-no-scm-tip en un elemento o un contenedor lo deja sin tooltip.
+ * Delegado en document: sirve también para lo que se carga después.
+ * API: SCMTooltip.show(el, {title, detail, duration}) para avisos cortos junto a un elemento (p. ej. "Captura pegada").
  */
 (function () {
   "use strict";
@@ -10,7 +15,9 @@
 
   var tip = null;
   var current = null;
-  var touchTimer = 0;
+  var timer = 0;
+  var ICON_CLASSES = ".material-symbols-outlined, .material-symbols-rounded, .material-icons, svg";
+  var CLICKABLE = "button, a, [role='button'], summary";
 
   function build() {
     if (tip) return tip;
@@ -20,8 +27,52 @@
     tip.id = "scm-tooltip";
     tip.hidden = true;
     tip.innerHTML = '<strong class="scm-tooltip-title"></strong><span class="scm-tooltip-detail"></span>';
-    document.body.appendChild(tip);
     return tip;
+  }
+
+  // Dentro de una ventana nativa abierta con showModal() lo del body queda debajo: el tooltip va dentro de ella.
+  function place(el) {
+    var host = document.body;
+    var open = document.querySelectorAll("dialog[open]");
+    for (var i = open.length - 1; i >= 0; i--) {
+      var modal = false;
+      try { modal = open[i].matches(":modal"); } catch (_error) { modal = false; }
+      if (modal) { host = open[i]; break; }
+    }
+    if (el.parentNode !== host) host.appendChild(el);
+  }
+
+  /** Texto visible del elemento sin contar los íconos. */
+  function visibleText(el) {
+    var text = "";
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      var node = walker.currentNode;
+      if (node.parentElement && node.parentElement.closest(ICON_CLASSES)) continue;
+      text += node.nodeValue;
+    }
+    return text.trim();
+  }
+
+  /** El texto del tooltip de un elemento, o null si no lleva. */
+  function textOf(el) {
+    if (el.closest("[data-no-scm-tip]")) return null;
+    var title = el.getAttribute("title");
+    if (title && title.trim() !== "") {
+      el.setAttribute("data-scm-tip", title.trim());
+      el.removeAttribute("title");
+    }
+    var tipText = el.getAttribute("data-scm-tip");
+    if (tipText) return { title: tipText, detail: el.getAttribute("data-scm-tip-detail") || "" };
+    var label = el.getAttribute("aria-label");
+    if (label && el.matches(CLICKABLE) && visibleText(el) === "") return { title: label.trim(), detail: "" };
+    return null;
+  }
+
+  function targetOf(event) {
+    var el = event.target && event.target.closest ? event.target.closest("[data-scm-tip], [title], " + CLICKABLE.split(", ").map(function (s) { return s + "[aria-label]"; }).join(", ")) : null;
+    if (!el || el === document.body || el === document.documentElement || (tip && tip.contains(el))) return null;
+    return textOf(el) ? el : null;
   }
 
   function position(target) {
@@ -35,38 +86,37 @@
     left = Math.max(margin, Math.min(left, window.innerWidth - box.width - margin));
     tip.style.top = Math.round(top) + "px";
     tip.style.left = Math.round(left) + "px";
-    // La flecha apunta al centro del botón aunque la etiqueta se corra para no salirse de la pantalla.
+    // La flecha apunta al centro del elemento aunque la etiqueta se corra para no salirse de la pantalla.
     tip.style.setProperty("--scm-tip-arrow", Math.round(rect.left + rect.width / 2 - left) + "px");
     tip.classList.toggle("is-below", below);
   }
 
-  function show(target) {
-    var title = target.getAttribute("data-scm-tip") || "";
-    if (!title) return;
-    build();
+  function show(target, options) {
+    var text = options && options.title ? { title: options.title, detail: options.detail || "" } : textOf(target);
+    if (!text) return;
+    place(build());
+    window.clearTimeout(timer);
+    timer = 0;
+    if (current && current !== target) current.removeAttribute("aria-describedby");
     current = target;
-    tip.querySelector(".scm-tooltip-title").textContent = title;
-    var detail = target.getAttribute("data-scm-tip-detail") || "";
+    tip.querySelector(".scm-tooltip-title").textContent = text.title;
     var detailEl = tip.querySelector(".scm-tooltip-detail");
-    detailEl.textContent = detail;
-    detailEl.hidden = detail === "";
+    detailEl.textContent = text.detail;
+    detailEl.hidden = text.detail === "";
     tip.hidden = false;
     tip.style.top = "-9999px";
     tip.style.left = "-9999px";
     position(target);
     target.setAttribute("aria-describedby", "scm-tooltip");
+    if (options && options.duration) timer = window.setTimeout(hide, options.duration);
   }
 
   function hide() {
-    window.clearTimeout(touchTimer);
-    touchTimer = 0;
+    window.clearTimeout(timer);
+    timer = 0;
     if (current) current.removeAttribute("aria-describedby");
     current = null;
     if (tip) tip.hidden = true;
-  }
-
-  function targetOf(event) {
-    return event.target && event.target.closest ? event.target.closest("[data-scm-tip]") : null;
   }
 
   document.addEventListener("pointerover", function (event) {
@@ -75,28 +125,28 @@
     if (target && target !== current) show(target);
   });
   document.addEventListener("pointerout", function (event) {
-    if (event.pointerType === "touch" || !current) return;
+    if (event.pointerType === "touch" || !current || timer) return;
     if (event.relatedTarget && current.contains(event.relatedTarget)) return;
-    if (targetOf(event) === current) hide();
+    if (current.contains(event.target)) hide();
   });
   document.addEventListener("focusin", function (event) {
     var target = targetOf(event);
-    if (target) show(target);
+    var byKeyboard = true;
+    try { byKeyboard = !!target && target.matches(":focus-visible"); } catch (_error) { byKeyboard = !!target; }
+    if (target && byKeyboard) show(target);
   });
   document.addEventListener("focusout", function (event) {
-    if (targetOf(event) === current) hide();
+    if (current && current.contains(event.target) && !timer) hide();
   });
   // En el celular no hay "pasar el mouse": al tocar se muestra un momento.
   document.addEventListener("touchstart", function (event) {
     var target = targetOf(event);
-    if (!target) { hide(); return; }
-    show(target);
-    window.clearTimeout(touchTimer);
-    touchTimer = window.setTimeout(hide, 2200);
+    if (!target) { if (!timer) hide(); return; }
+    show(target, Object.assign({ duration: 2200 }, textOf(target)));
   }, { passive: true });
   document.addEventListener("click", function (event) {
-    // Al abrir la acción el tooltip ya no hace falta (en el celular se deja el momento de lectura).
-    if (current && targetOf(event) === current && !touchTimer) hide();
+    // Al abrir la acción el tooltip ya no hace falta (en el celular y en los avisos se deja el momento de lectura).
+    if (current && !timer && current.contains(event.target)) hide();
   });
   window.addEventListener("scroll", hide, true);
   window.addEventListener("resize", hide);

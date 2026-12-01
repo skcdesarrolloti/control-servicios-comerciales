@@ -457,18 +457,3 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 /* En el modal de permisos, las notas usan "flex" y esa clase le ganaba al atributo hidden: se veían aunque se ocultaran. */
 #commercial-permissions-modal [hidden] { display: none !important; }
 
-/* Tooltips de botones con solo ícono (scm-tooltip.js, data-scm-tip): grandes, con el color de las píldoras activas. */
-.scm-tooltip {
-  position: fixed; z-index: 2147483000; max-width: 240px; padding: 8px 12px; border-radius: 12px;
-  background: var(--scm-ink); color: #fff; box-shadow: 0 8px 24px rgba(0, 25, 68, .25);
-  font-size: 13px; line-height: 1.35; pointer-events: none; text-align: left;
-}
-.scm-tooltip[hidden] { display: none; }
-.scm-tooltip-title { display: block; font-weight: 700; }
-.scm-tooltip-detail { display: block; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, .82); }
-.scm-tooltip-detail[hidden] { display: none; }
-.scm-tooltip::after {
-  content: ""; position: absolute; top: 100%; left: var(--scm-tip-arrow, 50%); transform: translateX(-50%);
-  border: 6px solid transparent; border-top-color: var(--scm-ink);
-}
-.scm-tooltip.is-below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--scm-ink); }
