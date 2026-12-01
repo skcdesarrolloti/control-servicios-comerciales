@@ -846,5 +846,63 @@
     });
   }
 
-  window.SCMCommercialCalendarForm = { open: open, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, isBeforeCreateLimit: isBeforeCreateLimit, createLimitMessage: CREATE_LIMIT_MESSAGE };
+  /**
+   * Marcar realizado fuera del calendario (popup de la tarea). Igual que openCompleteEventPopup de admin-dashboard-runtime.js:
+   * si el evento exige reporte comercial (transporte e inmueble) se cierra con ese formulario; si no, con la observación.
+   * options: { eventId, title, onSaved, returnTo }
+   */
+  function complete(options) {
+    options = options || {};
+    var eventId = String(options.eventId || "");
+    if (!eventId || !window.Swal) return;
+    prepareReport(eventId).catch(function () { return { habilitado: false }; }).then(function (report) {
+      if (report && report.habilitado) {
+        openReport({ eventId: eventId, report: report, title: options.title || "", returnTo: options.returnTo, onSaved: options.onSaved });
+        return;
+      }
+      window.Swal.fire({
+        title: "",
+        width: 560,
+        showCloseButton: true,
+        showCancelButton: true,
+        confirmButtonText: "Marcar realizado",
+        cancelButtonText: "Cancelar",
+        focusConfirm: false,
+        customClass: { popup: "scm-calendar-swal-popup scm-calendar-create-swal scm-cal-swal" },
+        html: '<div class="scm-calendar-create-shell scm-cal-shell"><div class="scm-cal-head"><strong>Marcar realizado el evento #' + esc(eventId) + "</strong><span>" + esc(options.title || "") + "</span></div>" +
+          '<form class="scm-cal-form" data-commercial-complete-form autocomplete="off">' +
+          field("Observación de cierre <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" required>Realizado</textarea>') +
+          "</form></div>",
+        preConfirm: function () {
+          var form = window.Swal.getPopup().querySelector("[data-commercial-complete-form]");
+          var observation = String(new FormData(form).get("observacion") || "").trim();
+          if (!observation) {
+            window.Swal.showValidationMessage("La observación es obligatoria.");
+            return false;
+          }
+          window.Swal.showLoading();
+          return api("cambiar_estado", { id_evento: eventId, observacion: observation }).then(function (json) {
+            if (json && json.data && json.data.requiere_reporte) {
+              throw new Error("Este evento requiere reporte comercial. Vuelve a intentarlo.");
+            }
+            if (!json || !json.success) throw new Error((json && json.message) || "No se pudo marcar el evento como realizado.");
+            return json;
+          }).catch(function (error) {
+            window.Swal.hideLoading();
+            window.Swal.showValidationMessage(error.message);
+            return false;
+          });
+        },
+      }).then(function (result) {
+        if (!result.isConfirmed || !result.value) {
+          if (typeof options.returnTo === "function") window.setTimeout(options.returnTo, 80);
+          return;
+        }
+        notify("success", result.value.message || "Evento marcado como realizado.");
+        if (typeof options.onSaved === "function") options.onSaved();
+      });
+    });
+  }
+
+  window.SCMCommercialCalendarForm = { open: open, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, complete: complete, isBeforeCreateLimit: isBeforeCreateLimit, createLimitMessage: CREATE_LIMIT_MESSAGE };
 })();

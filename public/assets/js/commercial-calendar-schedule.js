@@ -197,6 +197,8 @@
       item("link", "Tarea relacionada", linked ? "Tarea #" + esc(ticketNumber) + " (esta tarea)" : (row.id_ticket && String(row.id_ticket) !== "0" ? "Otra tarea comercial" : "")) +
       "</div>" +
       (String(row.descripcion || "").trim() ? '<div class="scm-task-agenda-detail-desc"><small>Descripción</small><p>' + esc(String(row.descripcion).trim()) + "</p></div>" : "") +
+      // El servidor valida que la persona pueda cerrar el evento (el suyo, el que creó o con calendario del equipo).
+      (!reminder && !isDone(row) && String(row.titulo || "") !== "Ocupado" ? '<div class="scm-task-agenda-detail-actions"><button type="button" class="scm-task-done-btn" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar realizado</button></div>' : "") +
       "</article>";
   }
 
@@ -220,7 +222,7 @@
   }
 
   // Calendario semanal: el propio y, para quien ve el equipo, también el del funcionario asignado a la tarea.
-  function openAgenda(card) {
+  function openAgenda(card, startAt) {
     if (!window.Swal) return;
     var task = taskData(card);
     var owners = agendaOwners(task);
@@ -228,7 +230,7 @@
       notify("warning", "Tu usuario no tiene un funcionario vinculado en el calendario comercial.", "Agenda");
       return;
     }
-    var state = { owner: owners[0], start: weekStart(new Date()), request: 0 };
+    var state = { owner: owners[0], start: startAt || weekStart(new Date()), request: 0 };
     var tabs = owners.length > 1
       ? '<div class="scm-task-agenda-tabs" role="tablist">' + owners.map(function (owner, index) {
         return '<button type="button" role="tab" aria-selected="' + (index === 0) + '" data-agenda-owner="' + esc(owner.id) + '">' + esc(owner.label) + "</button>";
@@ -308,8 +310,15 @@
           });
         }
         popup.addEventListener("click", function (event) {
-          var target = event.target.closest("[data-agenda-owner],[data-agenda-move],[data-agenda-today],[data-agenda-event],[data-agenda-back]");
+          var target = event.target.closest("[data-agenda-owner],[data-agenda-move],[data-agenda-today],[data-agenda-event],[data-agenda-back],[data-agenda-complete]");
           if (!target) return;
+          if (target.hasAttribute("data-agenda-complete")) {
+            var done = rows.find(function (item) { return String(item.id) === target.getAttribute("data-agenda-complete"); }) || {};
+            var weekAt = state.start;
+            // El cierre usa su propio popup; al terminar o cancelar se vuelve a la misma semana de la agenda.
+            completeEvent(card, done, function () { openAgenda(card, weekAt); });
+            return;
+          }
           if (target.hasAttribute("data-agenda-event")) {
             showDetail(target.getAttribute("data-agenda-event"));
             return;
@@ -334,6 +343,21 @@
           load();
         });
         load();
+      },
+    });
+  }
+
+  /** Marca realizado un evento de la tarea; con reporte comercial pide transporte e inmueble (SCMCommercialCalendarForm.complete). */
+  function completeEvent(card, row, back) {
+    if (typeof form.complete !== "function" || !row || !row.id) return;
+    form.complete({
+      eventId: String(row.id),
+      title: row.titulo || "",
+      returnTo: back,
+      onSaved: function () {
+        refreshCard(card);
+        app.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true }));
+        if (typeof back === "function") window.setTimeout(back, 80);
       },
     });
   }
@@ -380,9 +404,11 @@
     if (task.pk && eventsWrap) {
       calendarApi("filtrar_eventos", { id_ticket: task.pk }).then(function (json) {
         var rows = rowsFrom(json).sort(function (a, b) { return String(a.fecha_inicio).localeCompare(String(b.fecha_inicio)); });
+        card.__taskEvents = rows;
         eventsWrap.innerHTML = rows.length
           ? '<p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Citas agendadas de esta tarea</p>' + rows.slice(0, 4).map(function (row) {
-            return '<div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs"><span class="font-semibold text-slate-800 truncate">' + esc(row.titulo || "Cita") + '</span><span class="shrink-0 text-slate-600">' + esc(String(row.fecha_inicio || "").slice(0, 16)) + "</span></div>";
+            return '<div class="scm-task-cita-row"><span class="scm-task-cita-title">' + esc(row.titulo || "Cita") + '</span><span class="scm-task-cita-date">' + esc(String(row.fecha_inicio || "").slice(0, 16)) + "</span>" +
+              '<button type="button" class="scm-task-done-btn is-small" data-commercial-calendar-complete="' + esc(row.id) + '" title="Marcar realizado"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Realizado</button></div>';
           }).join("")
           : '<p class="text-[11px] text-slate-400">Esta tarea no tiene citas pendientes en el calendario.</p>';
       }).catch(function () {
@@ -413,7 +439,12 @@
     if (!target) return;
     var card = target.closest("[data-commercial-calendar-task]");
     if (!card) return;
-    if (target.closest("[data-commercial-calendar-schedule]")) {
+    var completeButton = target.closest("[data-commercial-calendar-complete]");
+    if (completeButton) {
+      event.preventDefault();
+      var id = completeButton.getAttribute("data-commercial-calendar-complete");
+      completeEvent(card, (card.__taskEvents || []).find(function (row) { return String(row.id) === id; }) || { id: id });
+    } else if (target.closest("[data-commercial-calendar-schedule]")) {
       event.preventDefault();
       openSchedule(card);
     } else if (target.closest("[data-commercial-calendar-agenda]")) {

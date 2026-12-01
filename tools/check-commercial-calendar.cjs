@@ -331,6 +331,13 @@ async function closeSwal(page) {
   const detailText = await page.locator('.scm-task-agenda-detail').textContent();
   assert(detailText.includes('Manga calle 25') && detailText.includes('Esta tarea') && detailText.includes('09:00 – 10:00'), 'El detalle del evento no muestra hora, ubicación y tarea: ' + detailText);
   assert(await page.locator('[data-agenda-week]').isHidden(), 'El detalle no reemplaza la semana');
+  // Marcar realizado desde el detalle: el evento exige reporte (transporte e inmueble); al cancelar vuelve a la agenda.
+  await page.locator('.scm-task-agenda-detail [data-agenda-complete="501"]').click();
+  await page.locator('[data-commercial-report-form] [name="transporte"]').first().waitFor();
+  await page.locator('.swal2-cancel').click();
+  await page.locator('.scm-task-agenda [data-agenda-title]:has-text("Mi calendario")').waitFor();
+  await page.locator('.scm-task-agenda-chip.is-task').first().click();
+  await page.locator('.scm-task-agenda-detail h4:has-text("Visita apartamento Manga")').waitFor();
   await page.locator('[data-agenda-back]').click();
   await page.locator('[data-agenda-week] .scm-task-agenda-chip.is-task').waitFor();
   const nextWeekRequest = page.waitForRequest(request => /action=filtrar_eventos_admin/.test(request.url()));
@@ -340,6 +347,11 @@ async function closeSwal(page) {
   const nextWeek = calls.filter(call => call.action === 'filtrar_eventos_admin').pop();
   assert(nextWeek.body.fecha_inicio > agendaCall.body.fecha_inicio, 'La flecha no pasa a la semana siguiente');
   await page.locator('.swal2-close').click();
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 });
+  // Las citas de la tarea también se marcan realizadas desde la tarjeta, con el mismo reporte.
+  await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-complete="501"]').click();
+  await page.locator('[data-commercial-report-form] [name="transporte"]').first().waitFor();
+  await page.locator('.swal2-cancel').click();
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 });
   // Con Calendario del equipo, en la tarea de otro funcionario también se ve el calendario del asignado.
   await page.goto(endpoint + '?tab=tarea&ticket=2');

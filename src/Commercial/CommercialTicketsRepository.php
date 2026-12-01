@@ -1109,21 +1109,44 @@ final class CommercialTicketsRepository
       $cargoIds
     );
 
-    return array_map(static function (array $row): array {
-      $id = trim((string) ($row['id_empleado'] ?? ''));
-      if ($id === '') {
-        $id = (string) ($row['_ID'] ?? '');
-      }
-      return [
-        '_pk' => (string) ($row['_ID'] ?? ''),
-        'id' => $id,
-        'id_empleado' => $id,
-        'nombre' => (string) ($row['nombre'] ?? ''),
-        'correo' => (string) ($row['correo'] ?? ''),
-        'celular' => (string) ($row['celular'] ?? ''),
-        'id_cargo' => (string) ($row['id_cargo'] ?? ''),
-      ];
-    }, $rows);
+    return array_map([self::class, 'employeeRow'], $rows);
+  }
+
+  /** Un funcionario activo por su `id_empleado`, con la misma forma de activeEmployeesByCargos. @return array<string,string>|null */
+  public function activeEmployee(string $employeeId): ?array
+  {
+    $employeeId = trim($employeeId);
+    if ($employeeId === '') {
+      return null;
+    }
+    $table = $this->db->table('jet_cct_funcionarios');
+    $row = $this->db->getRow(
+      "SELECT `_ID`, TRIM(COALESCE(`id_empleado`, '')) AS id_empleado, TRIM(COALESCE(`nombre`, '')) AS nombre,
+              TRIM(COALESCE(`correo`, '')) AS correo, TRIM(COALESCE(`celular`, '')) AS celular, TRIM(COALESCE(`id_cargo`, '')) AS id_cargo
+         FROM `{$table}`
+        WHERE `activo` = 'Si' AND TRIM(COALESCE(`id_empleado`, '')) = ?
+        LIMIT 1",
+      [$employeeId]
+    );
+    return $row === null ? null : self::employeeRow($row);
+  }
+
+  /** @param array<string,mixed> $row @return array<string,string> */
+  private static function employeeRow(array $row): array
+  {
+    $id = trim((string) ($row['id_empleado'] ?? ''));
+    if ($id === '') {
+      $id = (string) ($row['_ID'] ?? '');
+    }
+    return [
+      '_pk' => (string) ($row['_ID'] ?? ''),
+      'id' => $id,
+      'id_empleado' => $id,
+      'nombre' => (string) ($row['nombre'] ?? ''),
+      'correo' => (string) ($row['correo'] ?? ''),
+      'celular' => (string) ($row['celular'] ?? ''),
+      'id_cargo' => (string) ($row['id_cargo'] ?? ''),
+    ];
   }
 
   /** @param array<string,mixed> $filters @return array<string,mixed> */

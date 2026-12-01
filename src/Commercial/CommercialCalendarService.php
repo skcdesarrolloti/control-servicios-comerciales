@@ -98,6 +98,14 @@ final class CommercialCalendarService
     $cargos = $this->calendarCargos();
     $employees = $this->tickets->activeEmployeesByCargos($cargos);
     $currentEmployeeId = $this->currentEmployeeId($employees, $cargos);
+    // Mi calendario siempre es de quien entra, aunque su cargo no esté entre los del calendario: el motor descarta los
+    // eventos de funcionarios que no están en la lista, y así sus propios eventos no aparecían.
+    if ($currentEmployeeId !== '' && !in_array($currentEmployeeId, array_column($employees, 'id_empleado'), true)) {
+      $self = $this->tickets->activeEmployee($currentEmployeeId);
+      if ($self !== null) {
+        $employees[] = $self;
+      }
+    }
 
     return [
       'employees' => $employees,

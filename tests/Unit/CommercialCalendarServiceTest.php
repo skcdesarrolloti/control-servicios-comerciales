@@ -43,6 +43,24 @@ final class CommercialCalendarServiceTest extends TestCase
     return new CommercialCalendarService($db, $settings, new CommercialAccessPolicy($settings, $db, ['13']), $config);
   }
 
+  public function testMyCalendarIncludesTheSignedInEmployeeEvenIfTheirCargoIsNotListed(): void
+  {
+    $_SESSION = ['scm_user_cargo' => '13', 'scm_user_id' => 7, 'scm_employee_id' => '500'];
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id INTEGER, cct_created TEXT, cct_modified TEXT, funcion TEXT, valor TEXT, departamento TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, id_cargo TEXT, activo TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_funcionarios VALUES (1, '100', 'Ana', '', '', '9', 'Si'), (2, '500', 'Royner', '', '', '13', 'Si')");
+    $statement = $pdo->prepare('INSERT INTO wp_jet_cct_confi_sistema (funcion, valor) VALUES (?, ?)');
+    $statement->execute([Settings::FUNCTION_KEY, json_encode(['commercial_admin_cargos' => ['13']], JSON_THROW_ON_ERROR)]);
+    $db = new Database($pdo);
+    $settings = new Settings($db);
+    $config = (new CommercialCalendarService($db, $settings, new CommercialAccessPolicy($settings, $db, ['13']), ['calendar_allowed_cargos' => ['9']]))->panelConfig('mine')['config'];
+
+    self::assertSame('500', $config['calendar_current_employee_id']);
+    self::assertContains('500', $config['calendar_allowed_employee_ids'], 'Si no está en la lista, el calendario descarta sus propios eventos.');
+    self::assertContains('100', $config['calendar_allowed_employee_ids']);
+  }
+
   public function testAlwaysUsesThePanelsOwnApi(): void
   {
     $url = $this->service('13', [], ['calendar_api_url' => 'https://sucasainmobiliaria.com.co/calendario-actividades/index.php?action='])->apiUrl();
