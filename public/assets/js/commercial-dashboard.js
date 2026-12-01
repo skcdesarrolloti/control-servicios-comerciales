@@ -2644,11 +2644,26 @@
       });
       cargoPanel.querySelectorAll("[data-perm-admin-note]").forEach(function (note) { note.hidden = !on; });
     }
+    // Resumen en el encabezado del cargo: cuántas pestañas y acciones tiene permitidas (o "Todo" con acceso total).
+    function updatePermissionSummary(cargoPanel) {
+      var summary = cargoPanel && cargoPanel.querySelector("[data-perm-summary]");
+      if (!summary) return;
+      var admin = cargoPanel.querySelector('input[name="admin_cargos[]"]');
+      if (admin && admin.checked) { summary.textContent = "Todo permitido · acceso total"; return; }
+      var views = cargoPanel.querySelectorAll("[data-perm-view-input]");
+      var actions = cargoPanel.querySelectorAll('input[name$="[actions][]"]:not([disabled])');
+      var count = function (list) { return Array.prototype.filter.call(list, function (input) { return input.checked; }).length; };
+      summary.textContent = count(views) + " de " + views.length + " pestañas · " + count(actions) + " de " + actions.length + " acciones";
+    }
     permissionForm.querySelectorAll('input[name="admin_cargos[]"]:checked').forEach(function (admin) {
       setAdminLook(admin.closest("[data-cargo]"), true);
     });
+    permissionForm.querySelectorAll("[data-cargo]").forEach(updatePermissionSummary);
     permissionForm.addEventListener("click", function (event) {
-      if (event.target.closest("[data-commercial-permissions-toggle]")) updateTicketWarning(event.target.closest("[data-cargo]"));
+      if (event.target.closest("[data-commercial-permissions-toggle]")) {
+        updateTicketWarning(event.target.closest("[data-cargo]"));
+        updatePermissionSummary(event.target.closest("[data-cargo]"));
+      }
     });
     permissionForm.addEventListener("change", function (event) {
       updateTicketWarning(event.target.closest("[data-cargo]"));
@@ -2664,6 +2679,7 @@
       if (master && event.target.matches('input[name="admin_cargos[]"]')) {
         master.classList.toggle("is-checked", event.target.checked);
       }
+      updatePermissionSummary(event.target.closest("[data-cargo]"));
     });
     permissionForm.addEventListener("submit", function (event) {
       event.preventDefault();

@@ -5378,7 +5378,10 @@ final class CommercialDashboardView
               ?>
               <div class="bg-surface-container-low rounded-xl p-space-md border border-surface-container space-y-space-sm" data-cargo="<?php echo esc_attr($cargoId); ?>"<?php echo $index === 0 ? '' : ' hidden'; ?>>
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-container">
-                  <span class="font-label-md font-semibold text-on-surface"><?php echo esc_html($cargo['name']); ?></span>
+                  <span class="flex flex-wrap items-center gap-2">
+                    <span class="font-label-md font-semibold text-on-surface"><?php echo esc_html($cargo['name']); ?></span>
+                    <span class="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-semibold" data-perm-summary aria-live="polite"></span>
+                  </span>
                   <span class="font-label-sm text-secondary"><?php echo esc_html($cargo['total'] === 1 ? '1 funcionario activo con este cargo' : $cargo['total'] . ' funcionarios activos con este cargo'); ?> · ID <?php echo esc_html($cargoId); ?></span>
                 </div>
                 <label class="flex items-start gap-2 p-2 rounded-lg bg-surface-container-lowest cursor-pointer">
