@@ -118,7 +118,7 @@ body{padding:18px 16px 24px;font-size:12px}
 @media(max-width:600px){.precap-heading h1{font-size:24px}.precap-heading-actions{width:100%}.precap-heading-actions button{min-height:44px}.precap-heading-actions .precaptaciones__bulk-count{top:14px}.precap-metrics{gap:9px;margin-bottom:16px}.precap-metric{padding:12px;min-height:110px}.precap-metric p{font-size:9px;min-height:27px}.precap-metric div{gap:4px;flex-wrap:wrap}.precap-metric strong{font-size:22px}.precaptaciones .precaptaciones__filtros{padding:0 12px}.precaptaciones .precaptaciones__filtros-titulo{align-items:flex-start;flex-wrap:wrap}.precaptaciones__filtros-titulo>div{gap:7px}.precaptaciones .precaptaciones__filtros-heading{font-size:13px}.precaptaciones .precaptaciones__filtros-grid{grid-template-columns:1fr}.precaptaciones .precaptaciones__filtros input,.precaptaciones .precaptaciones__filtros select,.precaptaciones .precaptaciones__acciones-filtro button{min-height:44px;height:auto;font-size:12px}.precap-results-toolbar{padding:14px 12px;flex-wrap:wrap}.precaptaciones__contador span{display:block;margin:4px 0 0}.precap-results-footer{padding:14px 12px}.precaptaciones .precaptaciones__paginacion button{min-height:40px}}
 
 /* Reuse the commercial panel's lavender surfaces and compact inline filters. */
-body{background:#faf8ff}
+html,body{background:#faf8ff}
 .precap-metric,.precap-results-footer{background:#fff}
 .precap-contact-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 15px}
 .precap-contact-tabs button{background:#fff;border:1px solid #e2e8f0;color:#514b3b;font-size:12px;min-height:34px;padding:7px 16px;border-radius:10px;font-weight:500}
@@ -149,48 +149,6 @@ body{background:#faf8ff}
 .precap-contact-badge--no_contesto{background:#fff5e5;border-color:#ffdda0;color:#a35b00}
 .precap-contact-badge--contactado{background:#effdf7;border-color:#a3e8d1;color:#00866c}
 .precap-contact-badge--seguimiento{background:#f3f0ff;border-color:#ddd5ff;color:#684da8}
-#precap-create{width:min(900px,calc(100vw - 48px));padding:0;max-height:90vh;border-radius:22px;background:#fff;font-size:13px;box-shadow:0 25px 60px -15px #061d4959}
-.precap-wizard-header{padding:22px 28px;background:#f3f2ff;border-bottom:1px solid #e7e6f9;position:sticky;top:0;z-index:5}
-.precap-eyebrow{color:#56709b;font-size:10px;letter-spacing:1px;font-weight:600}
-.precap-wizard-header h2{font-size:22px;letter-spacing:-.5px;margin:5px 0;font-weight:600}
-.precap-wizard-header p{font-size:12px;color:#56709b;margin:0}
-.precap-wizard-header button{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;background:#fff;border:1px solid #dedee5;font-size:22px}
-.precap-steps{display:grid;grid-template-columns:repeat(4,1fr);padding:18px 28px;background:#fff;border-bottom:1px solid #edf0f8;gap:8px}
-.precap-steps button{display:flex;gap:8px;align-items:center;padding:6px;background:transparent;color:#7182a0;font-size:12px;font-weight:500;min-height:36px;text-align:left}
-.precap-steps button span{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#f1f3f8;font-weight:600;flex-shrink:0}
-.precap-steps [aria-current]{color:#061d49}
-.precap-steps [aria-current] span{background:#f8cf4a;color:#061d49;box-shadow:0 0 0 4px #fef9e7}
-.precap-steps .is-complete span{background:#061d49;color:#fff}
-.precap-wizard-body{padding:22px 28px}
-.precap-step-heading h3{font-size:18px;margin:0 0 4px;font-weight:600}
-.precap-step-heading p{font-size:12px;color:#56709b;margin:0}.precap-step-heading p span{font-size:10px}
-#precap-create .precap-fields{gap:18px 20px;margin:22px 0 12px}
-#precap-create .precap-field>label:first-child{font-size:12px;font-weight:500;gap:5px}
-#precap-create input,#precap-create textarea{border-color:#dedee5;background:#f8f7ff;border-radius:11px;min-height:44px;font-size:13px}
-#precap-create .precap-other-contact{margin-top:8px}
-#precap-create .precap-field-help{display:block;margin-top:6px;line-height:1.45}
-#precap-create .precap-secondary{background:#f3f2ff;border:1px solid #e5e3f6;font-size:12px;min-height:34px;padding:7px 12px;text-align:left}
-.precap-wizard-footer{background:#faf9ff;border-top:1px solid #e7e6f9;padding:16px 28px;position:sticky;bottom:0;z-index:4;margin:0!important}
-.precap-wizard-footer>span{font-size:12px;color:#56709b;margin-right:auto}
-.precap-wizard-footer>div{display:flex;gap:8px}
-.precap-wizard-footer button{min-height:40px}
-.precap-picker{position:relative;min-width:0}
-.precap-native-select{position:absolute!important;opacity:0;pointer-events:none;width:1px!important;height:1px!important;min-height:0!important;padding:0!important}
-.precap-picker-trigger{display:block;width:100%;border:1px solid #dedee5;background:#f8f7ff;color:#56709b;text-align:left;min-height:44px;border-radius:11px;font-size:13px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.precap-picker-trigger.has-selection{color:#061d49}
-.precap-picker-popup{position:relative;margin-top:6px;width:100%;padding:10px;border:1px solid #dce1ef;border-radius:12px;background:#fff;box-shadow:0 6px 20px #061d4912;z-index:3}
-.precap-picker-popup input{background:#f3f2ff!important;margin-bottom:6px}
-.precap-picker-list{max-height:180px;overflow:auto}
-.precap-picker-list button{display:block;width:100%;text-align:left;background:#fff;border-radius:8px;font-size:12px;font-weight:400;min-height:36px;padding:7px 10px;color:#061d49}
-.precap-picker-list button:hover,.precap-picker-list button:focus-visible{background:#f3f2ff}.precap-picker-list [aria-pressed=true]{background:#fef9e7}
-.precap-picker-list p{padding:6px;color:#56709b;font-size:12px}
-.precap-picker-list .precap-picker-add{margin-top:6px;background:#fef9e7;border:1px solid #f8cf4a;color:#061d49;font-weight:600;text-align:center}
-.precap-upload{display:flex!important;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px dashed #bfc8df;border-radius:14px;background:#f8f7ff;min-height:155px;cursor:pointer;padding:18px;text-align:center}
-.precap-upload>span{font-size:25px;color:#735c00;border-radius:12px;background:#fef9e7;width:40px}.precap-upload strong{font-size:12px;font-weight:500}
-.precap-upload input{position:absolute;inset:0;opacity:0;cursor:pointer}
-.precap-photo-preview{display:flex;flex-wrap:wrap;gap:10px}.precap-photo-preview div{max-width:140px}.precap-photo-preview img{width:100px;height:70px;object-fit:cover;border-radius:10px}.precap-photo-preview span{display:block;overflow-wrap:anywhere;font-size:10px;color:#56709b}
-.precap-review{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px;background:#faf9ff;border:1px solid #e7e6f9;border-radius:14px;margin-top:15px}
-.precap-review small,.precap-review strong{display:block}.precap-review strong{font-size:12px;font-weight:500;margin-top:5px;overflow-wrap:anywhere}
 #precap-notice{width:min(450px,calc(100vw - 32px));border-radius:20px;padding:24px;box-shadow:0 25px 60px -15px #061d4959}#precap-notice h2{font-size:20px}#precap-notice p{margin:18px 0;color:#56709b;line-height:1.7;font-size:13px}
 .precap-location-field{gap:8px}
 .precap-location-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
@@ -215,7 +173,7 @@ body{background:#faf8ff}
 .precap-detail-section .precaptaciones-detalle__item{background:#fff;border:0;border-radius:0;padding:0 0 8px}
 .precap-detail-section .precaptaciones-detalle__item dt{font-size:11px;font-weight:400;color:#56709b;text-transform:none;margin-bottom:4px}.precap-detail-section .precaptaciones-detalle__item dd{font-size:13px;font-weight:500;color:#061d49}
 @media(max-width:1000px){.precap-primary-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.precap-primary-filters .precap-search{grid-column:1/-1}}
-@media(max-width:600px){.precap-primary-filters{grid-template-columns:1fr}.precap-wizard-header,.precap-wizard-body{padding:18px}.precap-steps{padding:14px 18px;gap:4px}.precap-steps button{flex-direction:column;font-size:10px;padding:0;gap:5px}.precap-wizard-header h2{font-size:20px}.precap-wizard-footer{padding:12px 18px;gap:10px;flex-wrap:wrap}.precap-review{grid-template-columns:repeat(2,minmax(0,1fr))}.precap-detail-body{padding:16px}.precap-detail-summary{padding:12px}.precap-contact-tabs button{min-height:40px}.precaptaciones .precaptaciones__filtros{padding:16px}}
+@media(max-width:600px){.precap-primary-filters{grid-template-columns:1fr}.precap-detail-body{padding:16px}.precap-detail-summary{padding:12px}.precap-contact-tabs button{min-height:40px}.precaptaciones .precaptaciones__filtros{padding:16px}}
 .precap-history-note{display:block;font-size:11px;color:#56709b;margin-top:7px;line-height:1.5}
 .precap-history-entry{padding:14px 16px;margin:10px 0;border:1px solid #e3e5f4;border-radius:12px;background:#faf9ff;font-size:12px}
 .precap-history-entry strong{color:#061d49;font-weight:600}.precap-history-entry p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.precap-history-entry small{color:#56709b}
@@ -249,15 +207,66 @@ body{background:#faf8ff}
 .precap-empty .material-symbols-outlined,.precap-empty-card .material-symbols-outlined{font-size:40px;color:var(--scm-muted);background:var(--scm-soft);border-radius:16px;padding:8px}
 .precap-empty strong,.precap-empty-card strong{color:var(--scm-ink);font-size:14px;font-weight:600}
 .precap-empty p,.precap-empty-card p{margin:0;font-size:12px}
-section#precap-create{width:auto;max-height:none;padding:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
-.precap-create-card{background:#fff;border:1px solid var(--scm-line);border-radius:24px}
-.precap-create-card .precap-steps{border-radius:24px 24px 0 0}
-.precap-create-card .precap-wizard-footer{border-radius:0 0 24px 24px}
-.precap-success{display:flex;gap:16px;align-items:flex-start;margin:0 0 20px}
-.precap-success h2{margin:0;font-size:18px;font-weight:700;color:var(--scm-ink)}
+
+/* Añadir precaptación con el diseño de Añadir aviso (CommercialSignView: commercial-signs.css + commercial-unified.css,
+   que public/precaptaciones.php carga en esta página): tarjeta centrada con el ancho del aviso, secciones numeradas,
+   grilla de dos columnas, opciones cortas como burbujas y selección múltiple con burbujas (scm-multiselect.js). */
+.precap-form-page{max-width:1052px;margin:0 auto;padding:0 0 32px}
+.precap-form-page .precap-head{margin:0 0 4px}
+section#precap-create.csg{max-width:none;margin:0;padding:0;font-size:14px}
+#precap-create .csg-section{margin:18px 0;padding:18px 22px 22px}
+#precap-create .csg-section legend{display:flex;align-items:center;gap:2px}
+#precap-create .csg-section>.csg-help{margin:2px 0 0}
+#precap-create .csg-grid{gap:16px 20px;margin-top:14px}
+#precap-create .precap-field{display:block;min-width:0}
+#precap-create .precap-field>label,#precap-create .precap-group-label{display:block;font-size:13px;font-weight:600;color:var(--scm-ink);margin:0 0 7px}
+#precap-create .csg-help{margin:6px 0 0}
+#precap-create .precap-other-contact{margin-top:8px}
+#precap-create textarea{min-height:88px;resize:vertical}
+#precap-create .precap-add{min-height:36px;padding:7px 12px;margin-top:8px;font-size:12px}
+#precap-create .precap-add .material-symbols-outlined{font-size:18px}
+/* Opciones cortas (categoría, origen, tipo de contacto): burbujas como las píldoras de Inmuebles. */
+.precap-chips{display:flex;flex-wrap:wrap;gap:8px}
+#precap-create .precap-chip{position:relative;display:inline-flex;margin:0;font-weight:500;cursor:pointer}
+.precap-chip input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.precap-chip span{display:inline-flex;align-items:center;min-height:40px;padding:8px 16px;border-radius:999px;background:var(--scm-soft);border:1px solid var(--scm-field-line);color:var(--scm-ink);font-size:13px;line-height:1.2;transition:background .15s,border-color .15s}
+.precap-chip:hover span{background:var(--scm-soft-hover)}
+.precap-chip input:checked+span{background:var(--scm-active);border-color:var(--scm-active);color:#fff;font-weight:600}
+.precap-chip input:focus-visible+span{outline:3px solid var(--scm-primary);outline-offset:2px}
+/* Listas largas de una sola opción (barrio, aliado, tipo de inmueble, país): botón con buscador. */
+.precap-picker{position:relative;min-width:0}
+.precap-native-select{position:absolute!important;opacity:0;pointer-events:none;width:1px!important;height:1px!important;min-height:0!important;padding:0!important}
+#precap-create .precap-picker-trigger{position:relative;display:block;width:100%;min-height:46px;padding:12px 40px 12px 12px;border:1px solid var(--scm-field-line);border-radius:12px;background:var(--scm-soft);color:var(--scm-muted);font-size:14px;font-weight:400;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#precap-create .precap-picker-trigger.has-selection{color:var(--scm-ink)}
+#precap-create .precap-picker-trigger::after{content:"";position:absolute;right:16px;top:50%;width:7px;height:7px;margin-top:-6px;border-right:2px solid var(--scm-ink);border-bottom:2px solid var(--scm-ink);transform:rotate(45deg)}
+#precap-create .precap-picker-trigger[aria-expanded=true]::after{margin-top:-2px;transform:rotate(225deg)}
+#precap-create .precap-picker-trigger[aria-expanded=true]{background:#fff;border-color:var(--scm-primary);box-shadow:0 0 0 1px var(--scm-primary)}
+.precap-picker-popup{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:60;padding:8px;border:1px solid var(--scm-line);border-radius:14px;background:#fff;box-shadow:0 14px 34px rgba(7,24,42,.16)}
+#precap-create .precap-picker-popup input{min-height:40px;margin-bottom:6px}
+.precap-picker-list{max-height:220px;overflow:auto}
+#precap-create .precap-picker-list button{display:block;width:100%;min-height:38px;padding:8px 12px;border:0;border-radius:10px;background:#fff;color:var(--scm-ink);font-size:14px;font-weight:400;text-align:left}
+#precap-create .precap-picker-list button:hover,#precap-create .precap-picker-list button:focus-visible{background:var(--scm-soft);color:var(--scm-active);font-weight:600}
+#precap-create .precap-picker-list [aria-pressed=true]{background:#fff8e1}
+.precap-picker-list p{margin:0;padding:8px 12px;color:var(--scm-muted);font-size:13px}
+#precap-create .precap-picker-list .precap-picker-add{margin-top:4px;border-top:1px dashed var(--scm-line);border-radius:0 0 10px 10px;color:var(--scm-primary);font-weight:600}
+.csg-preview span{display:block;max-width:110px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--scm-muted)}
+.precap-form-message{margin:0;font-size:13px;line-height:1.6;color:var(--scm-muted)}
+.precap-form-message:empty{display:none}
+.precap-form-message.error{padding:14px 16px;border-radius:12px;background:#fff0ed;border:1px solid #f7c5bb;color:#9c2b1b}
+#precap-create .csg-footer{margin-top:14px}
+#precap-create .csg-footer .material-symbols-outlined{font-size:20px}
+/* Aviso al guardar, como el de Añadir aviso. */
+.precap-success{display:flex;gap:16px;align-items:flex-start;margin:18px 0 0;padding:22px 24px;background:#fff;border:1px solid var(--scm-line);border-radius:18px}
+#precap-create .precap-success h2{margin:0;font-size:18px;font-weight:700;color:var(--scm-ink)}
 .precap-success h2:focus{outline:none}
 .precap-success p{margin:6px 0 14px;color:var(--scm-muted);font-size:13px;line-height:1.6}
 .precap-success-actions{display:flex;flex-wrap:wrap;gap:8px}
-.precap-success-actions a{text-decoration:none;min-height:40px}
-.precap-success-actions button{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-size:12px}
-.precap-create-card .precap-wizard-footer{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.precap-success-actions a{text-decoration:none}
+@media(max-width:640px){
+  .precap-form-page{padding-bottom:20px}
+  #precap-create .csg-section{padding:16px 14px 18px}
+  #precap-create .csg-grid{grid-template-columns:1fr;gap:16px}
+  #precap-create .precap-picker-trigger{font-size:16px}
+  .precap-success{flex-direction:column;padding:18px}
+  .precap-success-actions>*{width:100%}
+}

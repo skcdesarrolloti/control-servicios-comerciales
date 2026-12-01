@@ -75,10 +75,25 @@ final class PrecaptacionTest extends TestCase
     self::assertSame('Ruta 1', $row['ruta']);
   }
 
-  public function testAgencyConditionRequiresAnExistingAgency(): void
+  public function testAgencyConditionRequiresAtLeastOneAgency(): void
   {
     $this->expectException(\InvalidArgumentException::class);
-    $this->repository->validate(['origen'=>'Recorrido','tipo_inmueble'=>'Casa','categoria'=>'Venta','celular'=>'3001234567','promocionado_por'=>['Inmmobiliaria'],'competencia'=>['No existe']]);
+    $this->repository->validate(['origen'=>'Recorrido','tipo_inmueble'=>'Casa','categoria'=>'Venta','celular'=>'3001234567','promocionado_por'=>['Inmmobiliaria'],'competencia'=>['  ']]);
+  }
+
+  public function testTypedAgenciesReuseTheCatalogOrAreCreatedOnSaveLikeTheSignForm(): void
+  {
+    $data = $this->repository->validate(['origen'=>'Recorrido','tipo_inmueble'=>'Casa','categoria'=>'Venta','celular'=>'3001234567','barrio'=>'El Poblado','punto_referencia'=>'Frente al parque',
+      'promocionado_por'=>['Inmmobiliaria'],'competencia'=>['  inmobiliaria DE prueba ','Águila Inmobiliaria','AGUILA   inmobiliaria']]);
+    self::assertSame(serialize(['Inmobiliaria de prueba','Águila Inmobiliaria']), $data['competencia'], 'Mismo formato guardado y sin repetir.');
+    self::assertSame(['Águila Inmobiliaria'], $data['nuevas_inmobiliarias']);
+    $id = $this->repository->create($data, ['https://example.test/evidence.png']);
+    self::assertSame(serialize(['Inmobiliaria de prueba','Águila Inmobiliaria']), $this->db->getVar('SELECT competencia FROM wp_jet_cct_precaptaciones WHERE _ID = ?', [$id]));
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias WHERE inmobiliaria = ?', ['Águila Inmobiliaria']));
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'));
+    $data = $this->repository->validate(['origen'=>'Recorrido','tipo_inmueble'=>'Casa','categoria'=>'Venta','celular'=>'3007654321','promocionado_por'=>['Directo'],'competencia'=>['Otra']]);
+    self::assertSame(serialize([]), $data['competencia'], 'Sin inmobiliaria en Promocionado por no se guarda competencia.');
+    self::assertSame([], $data['nuevas_inmobiliarias']);
   }
 
   public function testRecaptacionCannotBeSubmittedAsOrigin(): void
@@ -127,7 +142,11 @@ final class PrecaptacionTest extends TestCase
     self::assertStringContainsString('value="Club PPH"', $html);
     self::assertStringNotContainsString('value="Recaptación"', $html);
     self::assertStringContainsString('data-precap-conditional="id_pph" hidden', $html);
-    self::assertStringContainsString('data-precap-catalog="inmobiliaria"', $html);
+    self::assertStringNotContainsString('data-precap-catalog="inmobiliaria"', $html, 'La inmobiliaria nueva se escribe en el campo, como en Añadir aviso.');
+    self::assertMatchesRegularExpression('/<select id="precap-competencia" name="competencia\[\]" multiple size="4" data-allow-create required>/', $html);
+    self::assertMatchesRegularExpression('/<select id="precap-promocionado_por" name="promocionado_por\[\]" multiple/', $html);
+    self::assertStringContainsString('<legend><span>1</span> Inmueble</legend>', $html, 'Secciones numeradas como Añadir aviso.');
+    self::assertStringContainsString('class="precap-chip"><input type="radio" name="categoria" value="Arriendo"', $html, 'Opciones cortas como burbujas.');
     self::assertStringContainsString('name="codigo_postal"', $html);
     self::assertStringContainsString('data-precap-location-add="pais"', $html);
     self::assertStringContainsString('data-precap-location-add="ciudad"', $html);

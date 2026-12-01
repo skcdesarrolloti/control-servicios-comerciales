@@ -2,7 +2,6 @@
   "use strict";
   var body = document.body;
   var createForm = document.getElementById("precap-create-form");
-  var currentStep = 0;
   var normalize = function (text) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); };
   window.PrecapUI = {
     fire: function (options) {
@@ -32,7 +31,7 @@
     popup.append(search, list); wrapper.append(trigger, popup);
     function render() {
       var selected = Array.from(select.selectedOptions).filter(function (option) { return option.value; });
-      trigger.textContent = selected.length ? selected.map(function (option) { return option.text; }).join(", ") + " ▾" : "Selecciona una opción ▾";
+      trigger.textContent = selected.length ? selected.map(function (option) { return option.text; }).join(", ") : "Selecciona una opción";
       trigger.classList.toggle("has-selection", selected.length > 0);
       list.replaceChildren();
       var options = Array.from(select.options).filter(function (option) { return option.value && normalize(option.text).includes(normalize(search.value)); });
@@ -85,31 +84,25 @@
     dialog.showModal();
   }
   document.querySelectorAll("[data-precap-picker]").forEach(picker);
-  function validateStep(index) {
-    var section = createForm.querySelector('[data-precap-step="' + index + '"]');
-    var invalid = Array.from(section.querySelectorAll("input,select,textarea")).find(function (field) { return !field.disabled && !field.checkValidity(); });
-    if (!invalid) return true;
-    createForm.querySelector("[data-precap-message]").textContent = "Revisa el campo: " + (createForm.querySelector('label[for="' + invalid.id + '"]')?.textContent || "dato obligatorio");
-    createForm.querySelector("[data-precap-message]").classList.add("error");
-    var target = invalid.matches("[data-precap-picker]") ? invalid.parentElement.querySelector("button") : invalid;
-    target.focus(); return false;
+  // Añadir precaptación tiene el diseño de Añadir aviso: todas las secciones a la vista, y al guardar se señala el primer
+  // campo que falta (en el orden del formulario), con su nombre.
+  function fieldLabel(field) {
+    var container = field.closest(".precap-field");
+    var label = container && container.querySelector(".precap-group-label, label:not(.precap-chip)");
+    return label ? label.textContent.replace(/\s*\*\s*$/, "").trim() : "dato obligatorio";
   }
-  function showStep(index) {
-    currentStep = index;
-    createForm.querySelectorAll("[data-precap-step]").forEach(function (step) { step.hidden = Number(step.dataset.precapStep) !== index; });
-    createForm.querySelectorAll("[data-precap-step-go]").forEach(function (button) { button.toggleAttribute("aria-current", Number(button.dataset.precapStepGo) === index); if (Number(button.dataset.precapStepGo) === index) button.setAttribute("aria-current", "step"); button.classList.toggle("is-complete", Number(button.dataset.precapStepGo) < index); });
-    createForm.querySelector("[data-precap-back]").hidden = index === 0;
-    createForm.querySelector("[data-precap-next]").hidden = index === 3;
-    createForm.querySelector('button[type="submit"]').hidden = index !== 3;
-    createForm.querySelector("[data-precap-step-count]").textContent = "Paso " + (index + 1) + " de 4";
-    createForm.querySelector("[data-precap-message]").textContent = "";
-    var review = createForm.querySelector("[data-precap-review]"); review.replaceChildren();
-    if (index === 3) {
-      ["tipo_inmueble", "categoria", "barrio", "contacto", "celular"].forEach(function (name) { var field = createForm.elements[name]; if (!field?.value) return; var item = document.createElement("div"); var label = document.createElement("small"); label.textContent = createForm.querySelector('label[for="' + field.id + '"]').textContent; var value = document.createElement("strong"); value.textContent = field.value; item.append(label, value); review.appendChild(item); });
-    }
-    // En la página del formulario, cada paso empieza arriba (los pasos quedan a la vista).
-    var steps = createForm.querySelector(".precap-steps");
-    if (steps && steps.getBoundingClientRect().top < 0) steps.scrollIntoView({block:"start"});
+  function validateForm() {
+    var message = createForm.querySelector("[data-precap-message]");
+    var invalid = Array.from(createForm.querySelectorAll("input[name],select[name],textarea[name]")).find(function (field) { return !field.disabled && !field.checkValidity(); });
+    if (!invalid) { message.classList.remove("error"); return true; }
+    message.textContent = "Revisa el campo: " + fieldLabel(invalid);
+    message.classList.add("error");
+    var target = invalid;
+    if (invalid.matches("[data-precap-picker]")) target = invalid.parentElement.querySelector(".precap-picker-trigger");
+    else if (invalid.classList.contains("scm-ms-native") && invalid.nextElementSibling) target = invalid.nextElementSibling.querySelector(".scm-ms-input") || invalid;
+    (invalid.closest(".precap-field") || target).scrollIntoView({block:"center"});
+    target.focus({preventScroll:true});
+    return false;
   }
   function conditionalFields() {
     if (!createForm) return;
@@ -130,9 +123,11 @@
       var container = createForm.querySelector('[data-precap-conditional="' + entry[0] + '"]');
       if (!container) return;
       container.hidden = !entry[1];
-      container.querySelectorAll("input,select").forEach(function (field) {
+      // Solo los campos que se envían: el buscador del selector y el de las burbujas no son obligatorios.
+      container.querySelectorAll("input[name],select[name]").forEach(function (field) {
         field.disabled = !entry[1];
-        field.required = entry[1] && !field.matches('[type="search"]');
+        field.required = entry[1];
+        if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(field);
       });
     });
   }
@@ -272,10 +267,6 @@
   }
   document.addEventListener("click", function (event) {
     if (!event.target.closest(".precap-picker")) document.querySelectorAll(".precap-picker-popup").forEach(function (item) { item.hidden = true; item.previousElementSibling.setAttribute("aria-expanded", "false"); });
-    if (event.target.closest("[data-precap-next]") && validateStep(currentStep)) showStep(currentStep + 1);
-    if (event.target.closest("[data-precap-back]")) showStep(currentStep - 1);
-    var stepButton = event.target.closest("[data-precap-step-go]");
-    if (stepButton) { var targetStep = Number(stepButton.dataset.precapStepGo); if (targetStep <= currentStep) showStep(targetStep); else { var valid = true; for (var stepIndex = currentStep; stepIndex < targetStep; stepIndex++) { if (!validateStep(stepIndex)) { showStep(stepIndex); validateStep(stepIndex); valid = false; break; } } if (valid) showStep(targetStep); } }
     var collapse = event.target.closest("[data-precap-collapse]");
     if (collapse) {
       var filterForm = collapse.closest("form");
@@ -346,8 +337,7 @@
     createForm.addEventListener("change", conditionalFields);
     createForm.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (currentStep < 3) { if (validateStep(currentStep)) showStep(currentStep + 1); return; }
-      for (var index = 0; index < 4; index++) { if (!validateStep(index)) { showStep(index); validateStep(index); return; } }
+      if (!validateForm()) return;
       var photos = createForm.elements["fotos[]"].files;
       if (photos.length > 2 || Array.from(photos).some(function (photo) { return photo.size > 30 * 1024 * 1024; })) {
         var message = createForm.querySelector("[data-precap-message]");
@@ -361,7 +351,6 @@
         createForm.elements["fotos[]"].dispatchEvent(new Event("change"));
         conditionalFields();
         createForm.querySelectorAll("[data-precap-picker]").forEach(function (select) { select.dispatchEvent(new Event("change")); });
-        showStep(0);
         createForm.querySelector("[data-precap-message]").textContent = "";
         // Añadir precaptación es su propia página: al guardar se muestra el aviso con Mis precaptaciones y Registrar otra.
         var success = document.querySelector("[data-precap-success]");
@@ -383,14 +372,14 @@
       document.querySelector("[data-precap-success]").hidden = true;
       createForm.hidden = false;
       createForm.scrollIntoView({block:"start"});
-      var first = createForm.querySelector('[data-precap-step="0"] .precap-picker-trigger, [data-precap-step="0"] input, [data-precap-step="0"] select');
+      var first = createForm.querySelector('[data-precap-section="0"] .precap-picker-trigger, [data-precap-section="0"] input');
       if (first) first.focus();
     });
     conditionalFields();
     createForm.elements["fotos[]"].addEventListener("change", function () {
       var preview = createForm.querySelector("[data-precap-photo-preview]");
       preview.querySelectorAll("img").forEach(function (img) { URL.revokeObjectURL(img.src); }); preview.replaceChildren();
-      Array.from(this.files).slice(0, 2).forEach(function (file) { var item = document.createElement("div"); var image = document.createElement("img"); image.src = URL.createObjectURL(file); image.alt = file.name; var name = document.createElement("span"); name.textContent = file.name; item.append(image, name); preview.appendChild(item); });
+      Array.from(this.files).slice(0, 2).forEach(function (file) { var item = document.createElement("div"); item.className = "csg-preview"; var image = document.createElement("img"); image.src = URL.createObjectURL(file); image.alt = file.name; var name = document.createElement("span"); name.textContent = file.name; item.append(image, name); preview.appendChild(item); });
     });
   }
   document.querySelectorAll("[data-precap-catalog]").forEach(function (form) {
@@ -406,7 +395,9 @@
         if (!option) { option = new Option(result.option.label, result.option.value); target.appendChild(option); }
         if (kind === "barrio") target.value = result.option.value; else option.selected = true;
         target.dispatchEvent(new Event("change", {bubbles:true}));
+        if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(target);
       }
+      createForm.querySelector("[data-precap-message]").classList.remove("error");
       createForm.querySelector("[data-precap-message]").textContent = result.message;
       form.closest("dialog").close();
     });

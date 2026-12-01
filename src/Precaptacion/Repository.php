@@ -203,8 +203,23 @@ final class Repository
     $data['competencia'] = serialize($competition);
     $barrios = array_column($this->rows('jet_cct_barrios'), null, 'barrio');
     if ($data['barrio'] !== '' && !isset($barrios[$data['barrio']])) throw new \InvalidArgumentException('Selecciona un barrio existente o créalo desde el formulario.');
-    $agencies = array_column($this->rows('jet_cct_inmobiliarias'), null, 'inmobiliaria');
-    foreach ($competition as $name) if (!isset($agencies[$name])) throw new \InvalidArgumentException('Selecciona una inmobiliaria existente o créala desde el formulario.');
+    // Como en Añadir aviso (CommercialSignService::validate): una inmobiliaria escrita a mano se guarda con el nombre del
+    // catálogo si ya existe (sin importar tildes, mayúsculas ni espacios); si no, queda en nuevas_inmobiliarias y create()
+    // la agrega al catálogo compartido jet_cct_inmobiliarias. Nunca se repite.
+    $catalog = [];
+    foreach ($this->rows('jet_cct_inmobiliarias') as $row) $catalog[self::normalizeName((string) ($row['inmobiliaria'] ?? ''))] ??= (string) $row['inmobiliaria'];
+    $agencies = [];
+    $data['nuevas_inmobiliarias'] = [];
+    foreach ($competition as $value) {
+      $name = trim((string) preg_replace('/\s+/u', ' ', $value));
+      if ($name === '') continue;
+      if (mb_strlen($name) > 180) throw new \InvalidArgumentException('El nombre de la inmobiliaria admite hasta 180 caracteres.');
+      $key = self::normalizeName($name);
+      if (isset($agencies[$key])) continue;
+      if (!isset($catalog[$key])) $data['nuevas_inmobiliarias'][] = $name;
+      $agencies[$key] = $catalog[$key] ?? $name;
+    }
+    $data['competencia'] = serialize(array_values($agencies));
     $data['ruta'] = (string) ($barrios[$data['barrio']]['ruta_asignada'] ?? $barrios[$data['barrio']]['ruta'] ?? '');
     return $data;
   }
@@ -220,6 +235,11 @@ final class Repository
     foreach (['origen','tipo_inmueble','categoria','fotos','celular','id_empleado','contactado'] as $field) {
       if (!in_array($field, $this->columns('jet_cct_precaptaciones'), true)) throw new \RuntimeException('La tabla de precaptaciones no contiene el campo requerido: ' . $field);
     }
+    // Las inmobiliarias nuevas quedan en el catálogo compartido (el mismo de Añadir aviso) para la próxima vez.
+    foreach ((array) ($data['nuevas_inmobiliarias'] ?? []) as $agency) {
+      if ($this->catalogLookup('inmobiliaria', ['inmobiliaria'=>$agency])['exists'] === false) $this->insert('jet_cct_inmobiliarias', ['inmobiliaria'=>$agency]);
+    }
+    unset($data['nuevas_inmobiliarias']);
     return $this->insert('jet_cct_precaptaciones', $data);
   }
 

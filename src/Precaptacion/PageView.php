@@ -37,7 +37,7 @@ final class PageView
   {
     $policy = Module::policy();
     if ($vista === 'registrar') {
-      return '<div class="precap-page" data-precap-view="registrar">' . self::formPage($policy, $repository) . '</div>';
+      return '<div class="precap-page precap-form-page" data-precap-view="registrar">' . self::formPage($policy, $repository) . '</div>';
     }
     // Precaptaciones del equipo solo para quien ve todo el equipo; si no, el listado son las suyas.
     $team = $vista === 'listado' && $policy->canSeeAll(self::VIEW);
@@ -66,7 +66,7 @@ final class PageView
             <h1 id="precap-create-title" class="text-xl sm:text-2xl font-bold text-on-surface">Añadir precaptación</h1>
             <?php if ($mine !== ''): ?><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-precap-mine-count><?php echo esc_html(number_format($count) . ' a tu cargo'); ?></span><?php endif; ?>
           </div>
-          <p class="text-sm text-secondary mt-1 max-w-3xl">Registra una oportunidad de captación encontrada en campo, paso a paso: el inmueble, su ubicación, el contacto y las fotografías. Queda a tu cargo para llamar y registrar el resultado.</p>
+          <p class="text-sm text-secondary mt-1 max-w-3xl">Registra una oportunidad de captación encontrada en campo: el inmueble, su ubicación, el contacto y las fotografías. Queda a tu cargo para llamar y registrar el resultado.</p>
         </div>
       </div>
       <?php if ($mine !== ''): ?>

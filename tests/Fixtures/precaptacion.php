@@ -44,8 +44,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
   catch (\Throwable $exception) { \SCM\Precaptacion\Module::rollback(); \SCM\Http\Response\JsonResponse::error($exception->getMessage(), 500); }
 }
 ?>
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Precaptación: prueba local</title><link rel="stylesheet" href="../../public/assets/css/tailwind.css"><link rel="stylesheet" href="../../public/assets/css/precaptacion.css"></head>
+<?php $vista = \SCM\Precaptacion\PageView::resolve(\SCM\Precaptacion\Module::policy(), $_GET); ?>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Precaptación: prueba local</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"><link rel="stylesheet" href="../../public/assets/css/tailwind.css"><?php if ($vista === 'registrar'): ?><link rel="stylesheet" href="../../public/assets/css/commercial-signs.css"><link rel="stylesheet" href="../../public/assets/css/commercial-unified.css"><?php endif; ?><link rel="stylesheet" href="../../public/assets/css/precaptacion.css"></head>
 <body data-precap-api="../../public/precaptacion-api.php" data-precap-nonce="<?php echo esc_attr(\SCM\Precaptacion\Module::nonce()); ?>">
 <?php // Igual que public/precaptaciones.php: cada subpestaña (?vista=registrar|listado|mias) es su propia página. ?>
-<?php echo \SCM\Precaptacion\PageView::render(\SCM\Precaptacion\PageView::resolve(\SCM\Precaptacion\Module::policy(), $_GET), new \SCM\Precaptacion\Repository($db), $_GET); ?>
-<script src="../../public/assets/js/precaptacion.js"></script></body></html>
+<?php echo \SCM\Precaptacion\PageView::render($vista, new \SCM\Precaptacion\Repository($db), $_GET); ?>
+<script src="../../public/assets/js/scm-paste-images.js"></script><?php if ($vista === 'registrar'): ?><script src="../../public/assets/js/scm-multiselect.js"></script><?php endif; ?><script src="../../public/assets/js/precaptacion.js"></script></body></html>
