@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialInternalNotifications;
+use SCM\Commercial\CommercialPropertyOperationService;
 use SCM\Commercial\CommercialSettingsService;
 use SCM\Commercial\CommercialTaskTools;
 use SCM\Commercial\Studies\CommercialStudiesNotifier;
@@ -420,12 +421,51 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame(['Cerrado', 'Desistido'], [$delivery['estado'], $delivery['estado_administrativo']]);
     $task = $this->row('jet_cct_tickets', 700);
     self::assertSame(['Desistido', 'Cerrado', 'Pendiente'], [$task['estado_comercial'], $task['estado'], $task['estado_administrativo']]);
-    self::assertSame(['101@example.test', '404@example.test', '303@example.test'], $this->emails[0]['to'], 'Quien hizo el estudio, el responsable de la entrega y Notificaciones internas.');
+    self::assertSame(['101@example.test', '404@example.test', '202@example.test', '303@example.test'], $this->emails[0]['to'], 'Quien hizo el estudio, el responsable de la entrega, el consultor/a del inmueble y Notificaciones internas, en un solo correo.');
+    $consultant = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialPropertyOperationService::TEMPLATE_STAFF));
+    self::assertCount(1, $consultant, 'El consultor/a del inmueble recibe su WhatsApp.');
+    self::assertSame('+573000000202', $consultant[0]['phone']);
+    $values = array_column($consultant[0]['components'][0]['parameters'], 'text');
+    self::assertSame(['Consultor', '9001', 'Ana Propietaria', 'devuelto a borrador por negocio desistido'], array_slice($values, 0, 4));
+    self::assertStringContainsString('Motivo: Arrendatario desistio (Se fue del país)', $values[5]);
     self::assertSame('Negocio desistido', CommercialStudiesService::listState($study['estado'], $study['estado_contrato']));
 
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('ya está desistido');
     $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'confirmar' => '1']);
+  }
+
+  public function testDesistedBusinessListsThePropertyUntilItIsPublishedAgain(): void
+  {
+    $repository = new \SCM\Commercial\CommercialPropertiesRepository($this->db);
+    $codes = static fn(array $result): array => array_map(static fn(array $row): string => (string) $row['codigo'], $result['rows']);
+    self::assertSame([], $codes($repository->search(['property_subtab' => 'negocio_desistido'], true)), 'Sin negocios desistidos la lista está vacía.');
+
+    $id = $this->create()['id'];
+    $this->approve($id);
+    $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'observacion' => 'Se fue del país', 'confirmar' => '1']);
+
+    $result = $repository->search(['property_subtab' => 'negocio_desistido'], true);
+    self::assertSame(['9001'], $codes($result), 'El inmueble 9002 también está en borrador, pero no viene de un negocio desistido.');
+    self::assertSame('Arrendatario desistio · Se fue del país', $result['rows'][0]['negocio_desistido_motivo']);
+    self::assertSame($id, (int) $result['rows'][0]['negocio_desistido_estudio']);
+    self::assertSame(1, $repository->menuCounts(true)['inmuebles.negocio_desistido']);
+
+    // Sin alcance de equipo: solo su consultor/a (202) lo ve.
+    $_SESSION['scm_employee_id'] = '202';
+    self::assertSame(['9001'], $codes($repository->search(['property_subtab' => 'negocio_desistido'], false)));
+    self::assertSame(1, $repository->menuCounts(false)['inmuebles.negocio_desistido']);
+    $_SESSION['scm_employee_id'] = '101';
+    self::assertSame([], $codes($repository->search(['property_subtab' => 'negocio_desistido'], false)));
+    self::assertSame(0, $repository->menuCounts(false)['inmuebles.negocio_desistido']);
+
+    $cards = CommercialDashboardView::renderPropertyCards($result['rows']);
+    self::assertStringContainsString('Negocio desistido', $cards);
+    self::assertStringContainsString('Motivo: Arrendatario desistio · Se fue del país', $cards);
+
+    // Publicado de nuevo, sale de la lista.
+    $this->db->update('wp_jet_cct_inmuebles', ['estado' => 'Publico'], ['codigo' => '9001']);
+    self::assertSame([], $codes($repository->search(['property_subtab' => 'negocio_desistido'], true)));
   }
 
   public function testChangeOfPropertyReopensStudyAndContractWithNumberBlocksDesist(): void

@@ -1169,6 +1169,15 @@ final class CommercialDashboardView
               <span class="font-label-sm text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('pendientes', 'Borrador')); ?></span>
             </a>
             <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'negocio_desistido')): ?>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'negocio_desistido'])); ?>">
+              <span class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] text-error">undo</span>
+                <span><?php echo $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido'; ?></span>
+              </span>
+              <span class="font-label-sm text-[11px] bg-error-container text-error px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('negocio_desistido', 'Por publicar')); ?></span>
+            </a>
+            <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'no_publicos')): ?>
             <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'no_publicos'])); ?>">
               <span class="flex items-center gap-2">
@@ -3759,7 +3768,7 @@ final class CommercialDashboardView
     $total = (int) ($result['total'] ?? 0);
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $currentSubtab = trim((string) ($filters['property_subtab'] ?? 'publicos'));
-    $validSubtabs = ['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
+    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
     if (!in_array($currentSubtab, $validSubtabs, true)) {
       $currentSubtab = 'publicos';
     }
@@ -4029,6 +4038,7 @@ final class CommercialDashboardView
     return [
       'publicos' => ['label' => 'Inmuebles públicos', 'icon' => 'public', 'desc' => 'Los inmuebles activos en el portal web.'],
       'pendientes' => ['label' => 'Pendientes por publicar', 'icon' => 'pending_actions', 'desc' => 'Inmuebles en borrador o en revisión, antes de salir al portal.'],
+      'negocio_desistido' => ['label' => $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido', 'icon' => 'undo', 'desc' => 'Inmuebles que volvieron a borrador porque se desistió el negocio de su estudio. Revísalos y publícalos de nuevo.'],
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
       'destacados' => ['label' => $canSeeAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados', 'icon' => 'star', 'desc' => $canSeeAll ? 'Inmuebles destacados y promocionados en los portales.' : 'Tus inmuebles destacados y promocionados en los portales.'],
       'mis_solicitudes' => ['label' => $canSeeAll ? 'Solicitudes por destacar' : 'Mis solicitudes por destacar', 'icon' => 'assignment_turned_in', 'desc' => 'Cupos de destacados por portal y seguimiento de las solicitudes.'],
@@ -4553,6 +4563,17 @@ final class CommercialDashboardView
                 </button>
               <?php endforeach; ?>
             </div>
+          </div>
+        <?php endif; ?>
+
+        <?php if (trim((string) ($row['negocio_desistido_motivo'] ?? '')) !== ''): ?>
+          <!-- Negocio desistido: por qué volvió a borrador -->
+          <div class="mx-4 mb-2.5 p-2.5 rounded-xl bg-error-container/60 border border-error/20 text-xs text-on-surface flex items-start gap-2">
+            <span class="material-symbols-outlined text-[16px] shrink-0 text-error" aria-hidden="true">undo</span>
+            <span>
+              <b>Negocio desistido<?php $desistedAt = trim((string) ($row['negocio_desistido_fecha'] ?? '')); echo $desistedAt !== '' && strtotime($desistedAt) ? ' el ' . esc_html(date('Y-m-d', (int) strtotime($desistedAt))) : ''; ?></b><?php echo (int) ($row['negocio_desistido_estudio'] ?? 0) > 0 ? ' · estudio #' . esc_html((string) (int) $row['negocio_desistido_estudio']) : ''; ?>.
+              Motivo: <?php echo esc_html(trim((string) $row['negocio_desistido_motivo'])); ?>
+            </span>
           </div>
         <?php endif; ?>
 

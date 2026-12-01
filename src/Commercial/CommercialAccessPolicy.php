@@ -118,6 +118,7 @@ final class CommercialAccessPolicy
     'inmuebles' => [
       'publicos' => 'Inmuebles públicos',
       'pendientes' => 'Pendientes por publicar',
+      'negocio_desistido' => 'Negocio desistido',
       'no_publicos' => 'Inmuebles no públicos',
       'destacados' => 'Inmuebles destacados',
       'mis_solicitudes' => 'Solicitudes por destacar',

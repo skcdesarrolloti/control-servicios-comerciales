@@ -74,6 +74,14 @@ final class CommercialPropertiesRepository
     ],
   ];
 
+  /**
+   * Estudio de aseguradora cuyo negocio se desistió con este inmueble (CommercialStudiesService::desist, igual que el
+   * ClosingSheetDesist del panel inmobiliario): contrato desistido o, si fue cambio de inmueble, estudio que volvió a
+   * esperar respuesta con su razón. Un estudio desistido antes de aprobarse no cuenta: ese inmueble no cambió.
+   */
+  private const DESISTED_STUDY_SQL = "LOWER(TRIM(COALESCE(e.`estado_contrato`, ''))) = 'desistido'"
+    . " OR (TRIM(COALESCE(e.`estado`, '')) <> 'Desistido' AND TRIM(COALESCE(e.`razon_desistido`, '')) <> '')";
+
   /** Opciones de "Ordenar por" en los listados de inmuebles; '' es el orden de siempre (destacados primero). */
   public const SORTS = [
     '' => 'Destacados primero',
@@ -83,6 +91,17 @@ final class CommercialPropertiesRepository
     'precio_asc' => 'Precio: menor a mayor',
     'precio_desc' => 'Precio: mayor a menor',
   ];
+
+  /**
+   * Negocio desistido: inmuebles que volvieron a borrador porque se desistió el negocio de su estudio y siguen sin
+   * publicarse (al publicarlos salen de la lista).
+   */
+  private function desistedSql(): string
+  {
+    $studies = $this->db->table('jet_cct_estudios_aseguradoras');
+    $pending = implode(',', array_map(static fn(string $state): string => "'" . str_replace("'", "''", $state) . "'", self::STATUSES_PENDING));
+    return "(TRIM(i.`estado`) IN ({$pending}) AND EXISTS (SELECT 1 FROM `{$studies}` e WHERE TRIM(CAST(e.`id_inmueble` AS CHAR)) = TRIM(CAST(i.`codigo` AS CHAR)) AND (" . self::DESISTED_STUDY_SQL . ')))';
+  }
 
   private Database $db;
   /** @var array<string,string>|null */
@@ -144,7 +163,13 @@ final class CommercialPropertiesRepository
       $offset = ($page - 1) * $perPage;
     }
 
-    $sql = "SELECT i.*,
+    // Negocio desistido: el motivo y la fecha del último negocio desistido de cada inmueble.
+    $desisted = '';
+    if (($filters['property_subtab'] ?? '') === 'negocio_desistido') {
+      $last = 'FROM `' . $this->db->table('jet_cct_estudios_aseguradoras') . '` e WHERE TRIM(CAST(e.`id_inmueble` AS CHAR)) = TRIM(CAST(i.`codigo` AS CHAR)) AND (' . self::DESISTED_STUDY_SQL . ') ORDER BY e.`_ID` DESC LIMIT 1';
+      $desisted = "(SELECT e.`razon_desistido` {$last}) AS negocio_desistido_motivo, (SELECT e.`_ID` {$last}) AS negocio_desistido_estudio, (SELECT e.`cct_modified` {$last}) AS negocio_desistido_fecha,";
+    }
+    $sql = "SELECT i.*, {$desisted}
                    COALESCE(NULLIF(TRIM(f.`nombre`), ''), i.`funcionario`) AS funcionario_nombre,
                    f.`celular` AS funcionario_celular,
                    f.`correo` AS funcionario_correo
@@ -231,7 +256,7 @@ final class CommercialPropertiesRepository
       );
     } catch (\Throwable $error) {
       error_log('[commercial-properties] No se pudieron contar los inmuebles del menú: ' . $error->getMessage());
-      return [];
+      return $this->desistedCount($canSeeAll);
     }
 
     return [
@@ -241,7 +266,22 @@ final class CommercialPropertiesRepository
       'inmuebles.destacados' => (int) ($row['destacados'] ?? 0),
       'inmuebles.mis_solicitudes' => $this->countUserPendingRequests(trim(Auth::employeeId())),
       'inmuebles.mis_inmuebles' => (int) ($row['mis_inmuebles'] ?? 0),
-    ];
+    ] + $this->desistedCount($canSeeAll);
+  }
+
+  /**
+   * Conteo de Negocio desistido, aparte: sin la tabla de estudios no debe dejar el menú sin los demás conteos.
+   * @return array<string,int>
+   */
+  private function desistedCount(bool $canSeeAll): array
+  {
+    [$where, $args] = $this->buildWhereClauses(['property_subtab' => 'negocio_desistido'], $canSeeAll);
+    try {
+      return ['inmuebles.negocio_desistido' => (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . implode(' AND ', $where), $args)];
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudo contar Negocio desistido: ' . $error->getMessage());
+      return [];
+    }
   }
 
   /**
@@ -574,6 +614,14 @@ final class CommercialPropertiesRepository
         $in = implode(',', array_fill(0, count(self::STATUSES_NON_PUBLIC), '?'));
         $where[] = "TRIM(i.`estado`) IN ({$in})";
         $args = array_merge($args, self::STATUSES_NON_PUBLIC);
+      } elseif ($subtab === 'negocio_desistido') {
+        $where[] = $this->desistedSql();
+        // Sin alcance de equipo, solo los suyos (por su id_empleado); si no se sabe quién es, nada.
+        if (!$canSeeAll) {
+          [$myWhere, $myArgs] = $this->buildMyScopeClauses();
+          $where[] = $myWhere !== '' ? "({$myWhere})" : '1 = 0';
+          $args = array_merge($args, $myWhere !== '' ? $myArgs : []);
+        }
       } elseif ($subtab === 'destacados') {
         $where[] = self::FEATURED_SQL;
         if (!$canSeeAll) {

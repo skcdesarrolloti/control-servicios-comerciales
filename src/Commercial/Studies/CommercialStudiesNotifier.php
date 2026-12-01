@@ -7,6 +7,7 @@ namespace SCM\Commercial\Studies;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\Calls\CommercialCallsRepository;
 use SCM\Commercial\CommercialInternalNotifications;
+use SCM\Commercial\CommercialPropertyOperationService;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
@@ -32,6 +33,7 @@ final class CommercialStudiesNotifier
   public const EVENT_APPROVED = 'estudio_aprobado';
   public const EVENT_DESISTED = 'estudio_negocio_desistido';
 
+  private Database $db;
   private CommercialInternalNotifications $internal;
   private CommercialCallsRepository $clients;
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
@@ -53,6 +55,7 @@ final class CommercialStudiesNotifier
         $queue->enqueueWhatsAppOfficialTemplate($phone, $template, $components, $options + ['project_code' => $bridge->projectCode(), 'created_by' => 'control-servicios-comerciales']);
       }
     };
+    $this->db = $db;
     $this->internal = new CommercialInternalNotifications($db, $settings);
     $this->clients = new CommercialCallsRepository($db);
   }
@@ -173,7 +176,9 @@ final class CommercialStudiesNotifier
   {
     $e = static fn($value): string => EmailTemplate::e((string) $value);
     $code = trim((string) ($study['id_inmueble'] ?? ''));
-    $this->toStaff(array_merge([trim((string) ($study['email_creador'] ?? '')), trim((string) ($delivery['correo_empleado'] ?? ''))], $this->internal->emails(self::EVENT_DESISTED)),
+    // El consultor/a del inmueble lo recibe siempre (correo y WhatsApp): el inmueble suyo volvió a borrador.
+    $consultant = $this->propertyConsultant($code);
+    $this->toStaff(array_merge([trim((string) ($study['email_creador'] ?? '')), trim((string) ($delivery['correo_empleado'] ?? '')), trim((string) ($consultant['correo'] ?? ''))], $this->internal->emails(self::EVENT_DESISTED)),
       'Negocio desistido · estudio de aseguradora #' . $id . ($code !== '' ? ' · inmueble #' . $code : ''), 'Negocio desistido',
       '<p><strong>' . $e($actor['nombre']) . '</strong> desistió el negocio del estudio <strong>#' . $id . '</strong> de <strong>' . $e($study['cliente'] ?? '') . '</strong> con <strong>' . $e($study['aseguradora'] ?? '') . '</strong>.</p>'
       . '<p>Motivo: <strong>' . $e($reason) . '</strong>.' . ($note !== '' ? '<br>Observación: ' . nl2br($e($note)) : '') . '</p>'
@@ -181,6 +186,39 @@ final class CommercialStudiesNotifier
       . ($delivery !== null ? ' El caso de entrega <strong>#' . (int) $delivery['_ID'] . '</strong> se cerró como desistido.' : '')
       . ($changeProperty ? ' Como es un cambio de inmueble, el estudio volvió a <strong>Esperando respuesta</strong> para aprobarlo con el otro inmueble.' : '') . '</p>',
       $id, (int) ($study['id_ticket'] ?? 0), 'estudios:' . $id . ':desistido:' . date('YmdHi'));
+    // WhatsApp al consultor/a (scm_inmueble_movimiento_funcionario_v1), salvo que haya sido él quien desistió.
+    $consultantId = trim((string) ($consultant['id_empleado'] ?? ''));
+    if ($code !== '' && $consultantId !== '' && $consultantId !== trim((string) $actor['id'])) {
+      $this->whatsappTo((string) ($consultant['celular'] ?? ''), '57', CommercialPropertyOperationService::TEMPLATE_STAFF, [
+        trim((string) strtok(trim((string) ($consultant['nombre'] ?? '')), ' ')) ?: 'equipo', $code, $this->ownerName($code) ?: 'sin nombre',
+        'devuelto a borrador por negocio desistido', trim((string) $actor['nombre']) ?: 'el equipo comercial',
+        'Motivo: ' . $reason . ($note !== '' ? ' (' . $note . ')' : '') . '. Revísalo y publícalo de nuevo si requiere promoción',
+      ], $code, 'estudios:' . $id . ':desistido:consultor:' . $consultantId . ':whatsapp');
+    }
+  }
+
+  /** @return array<string,mixed> Consultor/a asignado al inmueble (id_funcionario del CCT), o [] si no tiene. */
+  private function propertyConsultant(string $code): array
+  {
+    if ($code === '') return [];
+    // Sin el consultor/a el aviso sigue para los demás.
+    try {
+      $id = trim((string) $this->db->getVar('SELECT id_funcionario FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE TRIM(CAST(codigo AS CHAR)) = ? ORDER BY `_ID` DESC LIMIT 1', [$code]));
+      return $id === '' ? [] : ($this->db->getRow('SELECT id_empleado, nombre, correo, celular FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado) = ? LIMIT 1', [$id]) ?? []);
+    } catch (\Throwable $exception) {
+      error_log('[estudios:desistido] Consultor/a del inmueble #' . $code . ': ' . $exception->getMessage());
+      return [];
+    }
+  }
+
+  private function ownerName(string $code): string
+  {
+    try {
+      $owner = trim((string) $this->db->getVar('SELECT id_propietario FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE TRIM(CAST(codigo AS CHAR)) = ? ORDER BY `_ID` DESC LIMIT 1', [$code]));
+      return ctype_digit($owner) ? trim((string) $this->db->getVar('SELECT nombre FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `_ID` = ?', [(int) $owner])) : '';
+    } catch (\Throwable) {
+      return '';
+    }
   }
 
   /**
