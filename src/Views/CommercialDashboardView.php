@@ -5392,7 +5392,7 @@ final class CommercialDashboardView
                 <?php $ticketWarning = !$isAdmin && array_intersect(CommercialAccessPolicy::TASK_LIST_VIEWS, $current['views']) !== [] && !in_array('ver_ticket', $current['actions'], true); ?>
                 <div class="flex items-start gap-2 p-2 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed text-[11px]" role="status" data-perm-ticket-warning data-task-views="<?php echo esc_attr(implode(',', CommercialAccessPolicy::TASK_LIST_VIEWS)); ?>"<?php echo $ticketWarning ? '' : ' hidden'; ?>>
                   <span class="material-symbols-outlined text-[16px]" aria-hidden="true">warning</span>
-                  <span>Este cargo ve listas de tareas pero no tiene <strong>Ver detalle de la tarea</strong> (pestaña Acciones): verá las tareas sin poder abrirlas ni gestionarlas.</span>
+                  <span>Este cargo puede ver listas de tareas, pero no podrá abrirlas: falta marcar <strong>Ver detalle de la tarea</strong> en la pestaña Acciones.</span>
                 </div>
 
                 <div class="flex flex-wrap gap-1 p-1 bg-surface-container rounded-xl w-fit" role="tablist" aria-label="Permisos de <?php echo esc_attr($cargo['name']); ?>">
