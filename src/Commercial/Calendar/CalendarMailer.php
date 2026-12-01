@@ -7,6 +7,7 @@ namespace SCM\Commercial\Calendar;
 use SCM\Support\EmailTemplate;
 use SCM\Support\PublicTaskAccess;
 use SCM\Support\SharedNotificationsBridge;
+use SCM\Support\StaffTaskLink;
 
 /**
  * Correos y recordatorios del calendario, siempre por shared-notifications. Lógica traída de
@@ -39,7 +40,7 @@ class CalendarMailer
       return;
     }
     $this->sendEmail($this->withExtras((string) ($employee['correo'] ?? ''), $event), 'Nuevo evento #' . $eventId . ' de ' . $this->categoryName($event) . ' agregado', 'Nuevo evento agendado',
-      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, se te agendó el siguiente evento:') . $this->eventDetails($event),
+      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, se te agendó el siguiente evento:') . $this->staffDetails($event, $eventId, null),
       'nuevo-evento-email', 'calendario:nuevo-evento:' . $eventId, ['id_evento' => $eventId, 'id_empleado' => $event['id_empleado'], 'creado_por' => $event['creado_por'] ?? null]);
   }
 
@@ -52,12 +53,13 @@ class CalendarMailer
     }
     $list = '<ul style="padding-left:20px;color:#404041;">';
     foreach ($events as $event) {
-      $list .= '<li style="margin-bottom:5px;"><strong>' . self::e(self::humanDate((string) $event['fecha_inicio'])) . '</strong> a ' . self::e(self::humanTime((string) $event['fecha_fin'])) . '</li>';
+      $list .= '<li style="margin-bottom:5px;">' . (isset($event['id']) ? 'Evento #' . self::e((string) $event['id']) . ': ' : '') . '<strong>' . self::e(self::humanDate((string) $event['fecha_inicio'])) . '</strong> a ' . self::e(self::humanTime((string) $event['fecha_fin'])) . '</li>';
     }
     $list .= '</ul>';
     $ids = array_values(array_filter(array_column($events, 'id')));
     $this->sendEmail($this->withExtras((string) ($employee['correo'] ?? ''), $events[0]), 'Se han creado ' . count($events) . ' eventos de ' . $this->categoryName($events[0]), 'Eventos agendados',
-      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, se agendaron ' . count($events) . ' fechas de <strong>' . self::e((string) $events[0]['titulo']) . '</strong>:') . $list,
+      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, se agendaron ' . count($events) . ' fechas de <strong>' . self::e((string) $events[0]['titulo']) . '</strong>:') . $list
+        . $this->staffDetails($events[0], 0, null, false),
       'eventos-masivos-email', 'calendario:eventos-masivos:' . $employeeId . ':' . md5(implode(',', $ids)), ['id_empleado' => $employeeId, 'id_eventos' => $ids, 'cantidad' => count($events)]);
   }
 
@@ -69,7 +71,8 @@ class CalendarMailer
       return;
     }
     $this->sendEmail([(string) ($employee['correo'] ?? '')], 'Evento #' . $eventId . ' de ' . $this->categoryName($event) . ' finalizado', 'Evento finalizado',
-      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, el evento <strong>#' . $eventId . '</strong> quedó marcado como realizado.'),
+      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, el evento <strong>#' . $eventId . '</strong> quedó marcado como realizado.')
+        . $this->staffDetails($event, $eventId, (string) $event['id_empleado']),
       'evento-realizado-email', 'calendario:evento-realizado:' . $eventId, ['id_evento' => $eventId, 'id_empleado' => $event['id_empleado']]);
   }
 
@@ -81,7 +84,7 @@ class CalendarMailer
       return;
     }
     $this->sendEmail([(string) ($employee['correo'] ?? '')], 'Evento #' . $eventId . ' de ' . $this->categoryName($event) . ' trasladado', 'Evento trasladado',
-      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, el evento quedó con esta nueva fecha:') . $this->eventDetails($event),
+      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, el evento quedó con esta nueva fecha:') . $this->staffDetails($event, $eventId, (string) $event['id_empleado']),
       'evento-trasladado-email', 'calendario:evento-trasladado:' . $eventId, ['id_evento' => $eventId, 'id_empleado' => $event['id_empleado']]);
   }
 
@@ -276,6 +279,38 @@ class CalendarMailer
       . $this->row('Inicio', self::humanDate((string) $event['fecha_inicio']))
       . $this->row('Fin', self::humanDate((string) $event['fecha_fin']))
       . ($location !== '' ? $this->row('Lugar', $location) : '');
+  }
+
+  /**
+   * Detalle del evento para el funcionario: número, categoría, fechas, lugar, descripción y, si el evento es de una tarea,
+   * de qué tarea se trata con su enlace. Con $employeeId (correo a una sola persona) el enlace es el individual firmado que
+   * inicia su sesión; sin él (correo con copias), el que solo abre la tarea en el panel (AGENTS.md).
+   * @param array<string,mixed> $event
+   */
+  private function staffDetails(array $event, int $eventId, ?string $employeeId, bool $withSchedule = true): string
+  {
+    $html = ($eventId > 0 ? $this->row('Número', '#' . $eventId) : '') . $this->row('Categoría', $this->categoryName($event))
+      . ($withSchedule ? $this->eventDetails($event) : $this->row('Evento', (string) ($event['titulo'] ?? '')));
+    $description = trim((string) ($event['descripcion'] ?? ''));
+    if ($description !== '') {
+      $html .= '<p style="margin:10px 0;"><strong>Descripción:</strong><br>' . nl2br(self::e($description)) . '</p>';
+    }
+    $pk = (int) ($event['id_ticket'] ?? 0);
+    $ticket = $pk > 0 ? $this->store->ticket($pk) : null;
+    if ($ticket === null) {
+      return $html;
+    }
+    $topic = trim((string) ($ticket['tema_ayuda'] ?? ''));
+    $html .= '<div style="margin:16px 0 0;padding:12px 14px;border-radius:12px;background:#F2F5FA;">'
+      . $this->row('Tarea', '#' . $pk . ($topic !== '' ? ' · ' . $topic : ''));
+    foreach (['Asunto' => 'asunto', 'Cliente' => 'solicitante', 'Inmueble' => 'inmueble', 'Dirección' => 'direccion'] as $label => $field) {
+      $value = trim((string) ($ticket[$field] ?? ''));
+      if ($value !== '') {
+        $html .= $this->row($label, $value);
+      }
+    }
+    $url = $employeeId !== null && trim($employeeId) !== '' ? StaffTaskLink::url($pk, $employeeId) : StaffTaskLink::openUrl($pk);
+    return $html . $this->paragraph('<a style="' . self::ORANGE_LINK . '" href="' . self::e($url) . '">Ver la tarea</a>') . '</div>';
   }
 
   private function row(string $label, string $value): string

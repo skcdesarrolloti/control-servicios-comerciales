@@ -224,8 +224,9 @@ final class CommercialCalendarApi
     if ($blocked !== null) {
       return $blocked;
     }
-    $id = $this->store->insertEvent($this->eventData($input, $employee, $start, $end));
-    $this->mailer->newEvent(['id_empleado' => $employee, 'titulo' => (string) $input['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'ubicacion' => $input['ubicacion'] ?? '', 'id_categoria' => (int) $input['id_categoria'], 'creado_por' => $this->me(), 'notificar_funcionarios' => $input['notificar_funcionarios'] ?? []], $id);
+    $data = $this->eventData($input, $employee, $start, $end);
+    $id = $this->store->insertEvent($data);
+    $this->mailer->newEvent($data + ['notificar_funcionarios' => $input['notificar_funcionarios'] ?? []], $id);
     if ($ticket > 0) {
       $this->linkTicket($ticket, $id, $employee, $input, $start, $end);
     }
@@ -270,8 +271,8 @@ final class CommercialCalendarApi
     }
     $byEmployee = [];
     foreach ($rows as [$event, $employee, $start, $end]) {
-      $id = $this->store->insertEvent($this->eventData($event, $employee, $start, $end));
-      $byEmployee[$employee][] = ['id' => $id, 'id_empleado' => $employee, 'titulo' => (string) $event['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'id_categoria' => (int) $event['id_categoria']];
+      $data = $this->eventData($event, $employee, $start, $end);
+      $byEmployee[$employee][] = ['id' => $this->store->insertEvent($data)] + $data;
     }
     foreach ($byEmployee as $employee => $list) {
       $this->mailer->bulkEvents((string) $employee, $list);
@@ -306,8 +307,9 @@ final class CommercialCalendarApi
     if ($blocked !== null) {
       return $blocked;
     }
-    $id = $this->store->insertEvent($this->eventData($input, $employee, $start, $end));
-    $this->mailer->newEvent(['id_empleado' => $employee, 'titulo' => (string) $input['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'ubicacion' => $input['ubicacion'] ?? '', 'id_categoria' => (int) $input['id_categoria']], $id);
+    $data = $this->eventData($input, $employee, $start, $end);
+    $id = $this->store->insertEvent($data);
+    $this->mailer->newEvent($data, $id);
     return self::ok('Evento creado.', ['item' => $this->store->event($id)]);
   }
 

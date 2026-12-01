@@ -39,6 +39,8 @@ final class CommercialCalendarApiTest extends TestCase
   private function api(string $cargo, string $employee, array $permissions = [], array $saved = []): CommercialCalendarApi
   {
     $_SESSION = ['scm_user_cargo' => $cargo, 'scm_user_id' => 7, 'scm_employee_id' => $employee, 'scm_user' => 'Prueba'];
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'fixture');
@@ -431,6 +433,32 @@ final class CommercialCalendarApiTest extends TestCase
     $to = $mailer->sent[0];
     sort($to);
     self::assertSame(['ana@skc.test', 'g@skc.test', 'luis@skc.test'], $to);
+  }
+
+  public function testStaffEventEmailsSayWhichEventAndWhichTask(): void
+  {
+    $this->api('13', '300');
+    $mailer = new class(new CalendarStore($this->db), [], new SharedNotificationsBridge($this->db, 'C:/no-existe')) extends CalendarMailer {
+      /** @var array<int,string> */
+      public array $bodies = [];
+      protected function sendEmail(array $destinations, string $subject, string $title, string $body, string $module, string $dedupe, array $meta): void
+      {
+        $this->bodies[] = $body;
+      }
+    };
+    $event = ['id_empleado' => '100', 'titulo' => 'Visita', 'descripcion' => 'Llevar llaves', 'fecha_inicio' => '2030-01-02 09:00:00', 'fecha_fin' => '2030-01-02 10:00:00', 'id_categoria' => 3, 'id_ticket' => 5];
+    $mailer->newEvent($event, 99);
+    $mailer->eventMoved($event, 99);
+    $mailer->newEvent(['id_ticket' => 0] + $event, 100);
+
+    [$created, $moved, $withoutTask] = $mailer->bodies;
+    self::assertStringContainsString('#99', $created);
+    self::assertStringContainsString('Llevar llaves', $created);
+    self::assertStringContainsString('#5 · Captacion', $created, 'Dice de qué tarea es el evento.');
+    self::assertStringContainsString('Laura', $created);
+    self::assertStringContainsString('abrir_tarea=5', $created, 'Con copias, el enlace solo abre la tarea.');
+    self::assertStringContainsString('ticket_id=5.', $moved, 'A una sola persona va su enlace individual firmado.');
+    self::assertStringNotContainsString('Tarea:', $withoutTask);
   }
 
   public function testEventEmailsGoToTheOwnerWithTheRestInCopy(): void
