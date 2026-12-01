@@ -132,7 +132,7 @@
       ["type_id", "city"].forEach(function (key) { if (values[key]) ensureOption(q('[data-option="' + key + '"]'), values[key], key === "type_id" ? values.type || values[key] : values[key]); });
       Object.keys(values).forEach(function (key) { var node = q('[data-option="' + key + '"]'); if (node && values[key] !== undefined && values[key] !== "") node.value = typeof values[key] === "boolean" ? (values[key] ? "1" : "0") : values[key]; });
       fillBarrios();
-      if (!draft.options) q('[data-option="music"]').value = info.music.length ? info.music[0].url : "none";
+      if (!draft.options) q('[data-option="music"]').value = info.music.length ? (info.music.find(function (item) { return item.default; }) || info.music[0]).url : "none";
       musicChanged();
     }
     // Canciones de public/assets/audio/musica agrupadas por estilo, con su reproductor para escucharlas antes.
@@ -246,7 +246,21 @@
       return current;
     }
     var timer = null;
-    function changed() { clearTimeout(timer); timer = setTimeout(rebuild, 180); updateControls(); }
+    // Cualquier cambio (fotos, estilo, música, cierre…) vuelve la vista previa al inicio para ver cómo queda; si se estaba
+    // reproduciendo, arranca de nuevo desde el principio con el cambio aplicado.
+    function changed() {
+      var wasPlaying = !!playing;
+      stopPreview(); clearTimeout(timer);
+      cursor = 0; q("[data-seek]").value = 0;
+      timer = setTimeout(function () {
+        rebuild().then(function (built) {
+          if (!built || recording) return;
+          seekTo(0);
+          if (wasPlaying && !playing) q("[data-play]").click();
+        });
+      }, 180);
+      updateControls();
+    }
 
     function renderPicker() {
       var picker = q("[data-picker]"); picker.replaceChildren();
@@ -401,14 +415,14 @@
     q("[data-cancel]").addEventListener("click", function () { if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); } });
 
     q('[data-option="music"]').addEventListener("change", musicChanged);
-    q("[data-audio]").addEventListener("change", musicChanged);
+    q("[data-audio]").addEventListener("change", function () { musicChanged(); changed(); });
     q("[data-clip]").addEventListener("change", changed);
     q('[data-option="city"]').addEventListener("change", function () { fillBarrios(); if (!knownBarrio()) q('[data-option="barrio"]').value = ""; });
     q("[data-music-random]").addEventListener("click", function () {
       var current = song(); if (!current) return;
       var others = info.music.filter(function (item) { return item.style === current.style && item.url !== current.url; });
       if (!others.length) return;
-      q('[data-option="music"]').value = others[Math.floor(Math.random() * others.length)].url; musicChanged();
+      q('[data-option="music"]').value = others[Math.floor(Math.random() * others.length)].url; musicChanged(); changed();
       q("[data-music-preview]").play().catch(function () {});
     });
     dialog.querySelectorAll("[data-option]").forEach(function (node) { node.addEventListener(node.tagName === "SELECT" ? "change" : "input", changed); });

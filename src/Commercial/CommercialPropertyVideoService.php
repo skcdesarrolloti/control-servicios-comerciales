@@ -25,6 +25,8 @@ final class CommercialPropertyVideoService
   public const COVER_DEFAULTS = ['marco' => '', 'color_tipo' => '#0b2a5b', 'color_franja' => '#f47c20', 'color_texto_franja' => '#ffffff', 'aclarado' => 72, 'altura' => 50];
   /** Nombres visibles de las carpetas de música (las carpetas van sin tildes para que las direcciones no fallen). */
   private const STYLE_LABELS = ['Romantico' => 'Romántico', 'SuCasa' => 'SuCasa'];
+  /** Canción que viene elegida al abrir el creador de videos (carpeta/archivo sin .mp3); si no existe, va la primera. */
+  public const DEFAULT_SONG = 'Alegre/kornevmusic-upbeat-happy-corporate-487426';
 
   /** @param (\Closure(string):bool)|null $ownFile Las pruebas reemplazan la comprobación del enlace firmado. */
   public function __construct(private Database $db, private Settings $settings, private ?\Closure $ownFile = null) {}
@@ -134,7 +136,7 @@ final class CommercialPropertyVideoService
   /**
    * Canciones de public/assets/audio/musica/<estilo>/*.mp3: para agregar una, se sube el archivo a la carpeta de su
    * estilo. El nombre visible sale del archivo (sin el autor ni el número de Pixabay).
-   * @return list<array{style:string,name:string,url:string}>
+   * @return list<array{style:string,name:string,url:string,default:bool}>
    */
   public static function music(string $publicPath, string $baseUrl): array
   {
@@ -145,9 +147,9 @@ final class CommercialPropertyVideoService
       $words = explode('-', preg_replace('/-\d{5,}$/', '', $name) ?? $name);
       if (count($words) > 2) array_shift($words);
       $title = ucfirst(str_replace('_', ' ', implode(' ', $words)));
-      $songs[] = ['style' => self::STYLE_LABELS[$folder] ?? $folder, 'name' => $title, 'url' => rtrim($baseUrl, '/') . '/assets/audio/musica/' . $folder . '/' . $name . '.mp3'];
+      $songs[] = ['style' => self::STYLE_LABELS[$folder] ?? $folder, 'name' => $title, 'url' => rtrim($baseUrl, '/') . '/assets/audio/musica/' . $folder . '/' . $name . '.mp3', 'default' => $folder . '/' . $name === self::DEFAULT_SONG];
     }
-    usort($songs, static fn(array $a, array $b): int => [$a['style'] === 'SuCasa' ? 0 : 1, $a['style'], $a['name']] <=> [$b['style'] === 'SuCasa' ? 0 : 1, $b['style'], $b['name']]);
+    usort($songs, static fn(array $a, array $b): int => [$a['style'], $a['name']] <=> [$b['style'], $b['name']]);
     return $songs;
   }
 

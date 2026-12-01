@@ -113,14 +113,16 @@ final class CommercialPropertyVideoTest extends TestCase
   public function testMusicListsSongsByStyleWithReadableNames(): void
   {
     $public = sys_get_temp_dir() . '/scm-music-' . bin2hex(random_bytes(4));
-    foreach (['Romantico/atlasaudio-romantic-piano-625734.mp3', 'SuCasa/real-estate.mp3', 'Alegre/bad name!.mp3'] as $file) {
+    foreach (['Romantico/atlasaudio-romantic-piano-625734.mp3', 'SuCasa/real-estate.mp3', 'Alegre/bad name!.mp3', CommercialPropertyVideoService::DEFAULT_SONG . '.mp3'] as $file) {
       @mkdir(dirname($public . '/assets/audio/musica/' . $file), 0777, true);
       file_put_contents($public . '/assets/audio/musica/' . $file, 'x');
     }
     try {
+      // Real estate ya no va primero ni por defecto: viene elegida la canción de DEFAULT_SONG.
       self::assertSame([
-        ['style'=>'SuCasa','name'=>'Real estate','url'=>'https://panel.test/assets/audio/musica/SuCasa/real-estate.mp3'],
-        ['style'=>'Romántico','name'=>'Romantic piano','url'=>'https://panel.test/assets/audio/musica/Romantico/atlasaudio-romantic-piano-625734.mp3'],
+        ['style'=>'Alegre','name'=>'Upbeat happy corporate','url'=>'https://panel.test/assets/audio/musica/Alegre/kornevmusic-upbeat-happy-corporate-487426.mp3','default'=>true],
+        ['style'=>'Romántico','name'=>'Romantic piano','url'=>'https://panel.test/assets/audio/musica/Romantico/atlasaudio-romantic-piano-625734.mp3','default'=>false],
+        ['style'=>'SuCasa','name'=>'Real estate','url'=>'https://panel.test/assets/audio/musica/SuCasa/real-estate.mp3','default'=>false],
       ], CommercialPropertyVideoService::music($public, 'https://panel.test/'));
     } finally {
       foreach (glob($public . '/assets/audio/musica/*/*') ?: [] as $file) @unlink($file);
