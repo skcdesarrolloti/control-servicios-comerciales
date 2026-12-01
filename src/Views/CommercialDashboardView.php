@@ -5364,7 +5364,7 @@ final class CommercialDashboardView
               <span class="block font-label-sm text-secondary font-semibold pb-1">Cargo a configurar</span>
               <select class="w-full md:w-96 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface" data-commercial-permissions-cargo>
                 <?php foreach ($cargos as $cargo): ?>
-                  <option value="<?php echo esc_attr($cargo['id']); ?>"><?php echo esc_html($cargo['name'] . ' · ' . $cargo['total'] . ' activos' . (isset($adminCargoIds[$cargo['id']]) ? ' · Acceso total' : '')); ?></option>
+                  <option value="<?php echo esc_attr($cargo['id']); ?>"><?php echo esc_html($cargo['name'] . ' · ' . $cargo['total'] . ($cargo['total'] === 1 ? ' persona' : ' personas') . (isset($adminCargoIds[$cargo['id']]) ? ' · Acceso total' : '')); ?></option>
                 <?php endforeach; ?>
               </select>
             </label>
@@ -5379,7 +5379,7 @@ final class CommercialDashboardView
               <div class="bg-surface-container-low rounded-xl p-space-md border border-surface-container space-y-space-sm" data-cargo="<?php echo esc_attr($cargoId); ?>"<?php echo $index === 0 ? '' : ' hidden'; ?>>
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-container">
                   <span class="font-label-md font-semibold text-on-surface"><?php echo esc_html($cargo['name']); ?></span>
-                  <span class="font-label-sm text-secondary">ID <?php echo esc_html($cargoId); ?> · <?php echo esc_html((string) $cargo['total']); ?> activos</span>
+                  <span class="font-label-sm text-secondary"><?php echo esc_html($cargo['total'] === 1 ? '1 funcionario activo con este cargo' : $cargo['total'] . ' funcionarios activos con este cargo'); ?> · ID <?php echo esc_html($cargoId); ?></span>
                 </div>
                 <label class="flex items-start gap-2 p-2 rounded-lg bg-surface-container-lowest cursor-pointer">
                   <input type="checkbox" name="admin_cargos[]" value="<?php echo esc_attr($cargoId); ?>"<?php checked($isAdmin); ?> class="rounded text-primary focus:ring-primary mt-0.5">
