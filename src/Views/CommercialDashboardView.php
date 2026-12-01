@@ -5403,7 +5403,7 @@ final class CommercialDashboardView
                 <div class="space-y-2" data-perm-section="vistas">
                   <div class="flex items-start gap-2 p-2 rounded-lg bg-primary-container/40 text-[11px] text-on-surface" data-perm-admin-note<?php echo $isAdmin ? '' : ' hidden'; ?>>
                     <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">admin_panel_settings</span>
-                    <span>Este cargo tiene acceso total: ve todas las pestañas con la información de todo el equipo. Lo que se marque abajo solo aplica si se quita el acceso total.</span>
+                    <span>Este cargo tiene acceso total: ve todas las pestañas con la información de todo el equipo. Lo que tenía marcado se conserva y vuelve a aplicar si se quita el acceso total.</span>
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="text-[11px] text-secondary">Mismo orden del menú. En cada pestaña elige si el cargo ve solo lo suyo o la información de todo el equipo. Las subpestañas solo se ven si su pestaña principal está habilitada.</span>
@@ -5458,6 +5458,10 @@ final class CommercialDashboardView
                 </div>
 
                 <div class="space-y-2" data-perm-section="acciones" hidden>
+                  <div class="flex items-start gap-2 p-2 rounded-lg bg-primary-container/40 text-[11px] text-on-surface" data-perm-admin-note<?php echo $isAdmin ? '' : ' hidden'; ?>>
+                    <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">admin_panel_settings</span>
+                    <span>Este cargo tiene acceso total: puede hacer todas las acciones. Lo que tenía marcado se conserva y vuelve a aplicar si se quita el acceso total.</span>
+                  </div>
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="text-[11px] text-secondary">Eliminar notificaciones va con el acceso total administrativo; no se delega por separado.</span>
                     <span class="flex gap-2">
@@ -5465,7 +5469,7 @@ final class CommercialDashboardView
                       <button type="button" class="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer" data-commercial-permissions-toggle="section" data-checked="false">Desmarcar todas</button>
                     </span>
                   </div>
-                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2 items-start" data-perm-action-groups>
                     <?php foreach (self::PERMISSION_ACTION_GROUPS as $groupLabel => $groupActions): ?>
                       <div class="p-2 rounded-lg bg-surface-container-lowest space-y-1">
                         <span class="block font-label-sm text-secondary font-semibold"><?php echo esc_html($groupLabel); ?></span>

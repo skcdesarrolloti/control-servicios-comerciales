@@ -265,5 +265,12 @@ final class CommercialAccessPolicyTest extends TestCase
     };
     self::assertMatchesRegularExpression('/data-perm-ticket-warning data-task-views="[^"]*"(?! hidden)>/', $render([]));
     self::assertMatchesRegularExpression('/data-perm-ticket-warning data-task-views="[^"]*" hidden>/', $render(['ver_ticket']));
+    // Con acceso total las pestañas y las acciones llevan la nota y el JS las muestra todas marcadas y bloqueadas.
+    $html = $render([]);
+    self::assertStringContainsString('data-perm-action-groups', $html);
+    self::assertSame(2, substr_count($html, 'data-perm-admin-note'));
+    $script = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js');
+    self::assertStringContainsString('function setAdminLook(cargoPanel, on)', $script);
+    self::assertStringContainsString('data-perm-saved', $script);
   }
 }

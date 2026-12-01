@@ -2613,6 +2613,40 @@
       var detail = cargoPanel.querySelector('input[name$="[actions][]"][value="ver_ticket"]');
       warning.hidden = !!(admin && admin.checked) || !seesTasks || !!(detail && detail.checked);
     }
+    // Acceso total: el cargo puede todo, así que se ven todas las pestañas y acciones marcadas (y bloqueadas).
+    // Lo que tenía guardado queda en data-perm-saved: es lo que se guarda y lo que vuelve si se quita el acceso total.
+    function permissionInputs(cargoPanel) {
+      return cargoPanel.querySelectorAll('[data-perm-section] input[name^="permissions["]:not([type="hidden"])');
+    }
+    function setAdminLook(cargoPanel, on) {
+      if (!cargoPanel) return;
+      permissionInputs(cargoPanel).forEach(function (input) {
+        if (input.value === "eliminar_notificacion") { input.checked = on; return; }
+        if (on) {
+          if (!input.hasAttribute("data-perm-saved")) input.setAttribute("data-perm-saved", input.checked ? "1" : "0");
+          input.checked = input.type === "radio" ? input.value === "all" : true;
+        } else if (input.hasAttribute("data-perm-saved")) {
+          input.checked = input.getAttribute("data-perm-saved") === "1";
+          input.removeAttribute("data-perm-saved");
+        }
+      });
+      cargoPanel.querySelectorAll("[data-perm-section]").forEach(function (section) {
+        section.querySelectorAll("[data-perm-view-groups], [data-perm-action-groups]").forEach(function (list) {
+          list.classList.toggle("opacity-60", on);
+          list.classList.toggle("pointer-events-none", on);
+          list.setAttribute("aria-disabled", on ? "true" : "false");
+        });
+        section.querySelectorAll("[data-commercial-permissions-toggle]").forEach(function (button) { button.disabled = on; button.classList.toggle("opacity-50", on); });
+      });
+      cargoPanel.querySelectorAll("[data-perm-subviews]").forEach(function (list) {
+        var view = list.closest("[data-perm-view]").querySelector("[data-perm-view-input]");
+        list.classList.toggle("opacity-50", !(view && view.checked));
+      });
+      cargoPanel.querySelectorAll("[data-perm-admin-note]").forEach(function (note) { note.hidden = !on; });
+    }
+    permissionForm.querySelectorAll('input[name="admin_cargos[]"]:checked').forEach(function (admin) {
+      setAdminLook(admin.closest("[data-cargo]"), true);
+    });
     permissionForm.addEventListener("click", function (event) {
       if (event.target.closest("[data-commercial-permissions-toggle]")) updateTicketWarning(event.target.closest("[data-cargo]"));
     });
@@ -2623,14 +2657,8 @@
         if (subviews) subviews.classList.toggle("opacity-50", !event.target.checked);
       }
       if (event.target.matches('input[name="admin_cargos[]"]')) {
-        var cargoPanel = event.target.closest('[data-cargo]');
-        var deletePermission = cargoPanel && cargoPanel.querySelector('input[value="eliminar_notificacion"]');
-        if (deletePermission) deletePermission.checked = event.target.checked;
-        // Con acceso total las pestañas marcadas no aplican: se avisa y se atenúa la lista.
-        var adminNote = cargoPanel && cargoPanel.querySelector("[data-perm-admin-note]");
-        if (adminNote) adminNote.hidden = !event.target.checked;
-        var viewGroups = cargoPanel && cargoPanel.querySelector("[data-perm-view-groups]");
-        if (viewGroups) viewGroups.classList.toggle("opacity-60", event.target.checked);
+        setAdminLook(event.target.closest('[data-cargo]'), event.target.checked);
+        updateTicketWarning(event.target.closest("[data-cargo]"));
       }
       var master = event.target.closest(".commercial-permission-master");
       if (master && event.target.matches('input[name="admin_cargos[]"]')) {
@@ -2643,7 +2671,12 @@
       var message = permissionForm.querySelector("[data-commercial-permissions-message]");
       if (submit) submit.disabled = true;
       if (message) message.textContent = "Guardando configuración…";
-      request("commercial_permissions_save", new FormData(permissionForm))
+      // Con acceso total se guarda lo que el cargo tenía debajo, no las casillas marcadas solo para mostrarlo.
+      var adminPanels = Array.prototype.map.call(permissionForm.querySelectorAll('input[name="admin_cargos[]"]:checked'), function (admin) { return admin.closest("[data-cargo]"); });
+      adminPanels.forEach(function (panel) { setAdminLook(panel, false); });
+      var formData = new FormData(permissionForm);
+      adminPanels.forEach(function (panel) { setAdminLook(panel, true); });
+      request("commercial_permissions_save", formData)
         .then(function (response) {
           if (message) message.textContent = response.message || "Configuración guardada.";
           notify("success", "Permisos y cargos visibles actualizados.");
