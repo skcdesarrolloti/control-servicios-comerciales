@@ -302,13 +302,11 @@ final class Module
   private static function notifyCreated(int $id, array $data): void
   {
     $config = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/resources/precaptacion-form.json'), true)['notification'];
-    $context = $data + ['creador'=>Auth::user(),'inserted_cct_precaptaciones'=>(string) $id,'banner'=>system_image('banner', system_image('portal_logo_url', SCM_DEFAULT_PORTAL_LOGO_URL))];
+    $context = $data + ['creador'=>Auth::user(),'inserted_cct_precaptaciones'=>(string) $id,'panel_url'=>rtrim(SCM_BASE_URL, '/') . '/?tab=precaptacion','banner'=>system_image('banner', system_image('portal_logo_url', SCM_DEFAULT_PORTAL_LOGO_URL))];
     $replace = static function (string $text) use ($context): string {
       return preg_replace_callback('/%([\w]+)%/', static fn(array $match): string => esc_html((string) ($context[$match[1]] ?? '')), $text);
     };
     $html = $replace((string) $config['content']);
-    $old = home_url('/mi-cuenta/precaptacion/?id_precaptacion=' . $id);
-    $html = str_replace($old, esc_url(rtrim(SCM_BASE_URL, '/') . '/?tab=precaptacion'), $html);
     $recipients = preg_split('/[,;]/', (string) $config['custom_email']);
     if (!empty($config['cc_email'])) $recipients = array_merge($recipients, preg_split('/[,;]/', (string) $config['cc_email']));
     self::deferEmail(self::internalEmails('precaptacion_creada', $recipients), $replace((string) $config['subject']), $html);

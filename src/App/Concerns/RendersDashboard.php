@@ -1883,10 +1883,8 @@ trait RendersDashboard
     $id = trim((string) ($row['_ID'] ?? ''));
     $ticket = trim((string) ($row['id_ticket'] ?? ''));
     $inmueble = trim((string) ($row['inmueble'] ?? $row['id_inmueble'] ?? ''));
-    $idInmueble = trim((string) ($row['id_inmueble'] ?? $inmueble));
     $contrato = trim((string) ($row['contrato'] ?? $row['id_contrato'] ?? ''));
     $idContrato = trim((string) ($row['id_contrato'] ?? $contrato));
-    $sucursal = trim((string) ($row['sucursal'] ?? '1'));
     $estado = trim((string) ($row['estado'] ?? 'Inicial'));
     $seEnvio = strtolower(trim((string) ($row['se_envio'] ?? '')));
     $enviada = in_array($seEnvio, ['si', 'sí', '1', 'true', 'enviada', 'enviado'], true);
@@ -1901,9 +1899,6 @@ trait RendersDashboard
     $direccion = trim((string) ($row['direccion'] ?? '-'));
     $ticketUrl = $ticket !== '' ? \SCM\Support\StaffTaskLink::openBase() . rawurlencode($ticket) : '';
     $cotUrl = $id !== '' ? self::DEFAULT_COTIZACION_URL . rawurlencode($id) : '';
-    $noteUrl = 'https://sucasainmobiliaria.com.co/mi-cuenta/anadir-nota-a-cotizacion-de-mantenimiento/?id_cotizacion=' . rawurlencode($id) . '&id_inmueble=' . rawurlencode($idInmueble) . '&id_sucursal=' . rawurlencode($sucursal) . '&id_contrato=' . rawurlencode($idContrato);
-    $orderUrl = 'https://sucasainmobiliaria.com.co/mi-cuenta/anadir-orden-de-mantenimiento/?id_cotizacion=' . rawurlencode($id) . '&id_inmueble=' . rawurlencode($idInmueble);
-    $actaUrl = 'https://sucasainmobiliaria.com.co/mi-cuenta/anadir-acta-de-satisfaccion/?id_cotizacion=' . rawurlencode($id) . '&id_rev_correctiva=' . rawurlencode(trim((string) ($row['id_revision'] ?? ''))) . '&id_propietario=' . rawurlencode(trim((string) ($row['id_propietario'] ?? ''))) . '&id_arrendatario=' . rawurlencode(trim((string) ($row['id_arrendatario'] ?? ''))) . '&id_inmueble=' . rawurlencode($idInmueble) . '&id_sucursal=' . rawurlencode($sucursal);
     $orders = is_array($row['_scm_ordenes'] ?? null) ? $row['_scm_ordenes'] : [];
     $ordersHtml = empty($orders) ? '<p class="scm-case-history-empty">Sin ordenes registradas para esta cotizacion.</p>' : '';
     foreach ($orders as $order) {
@@ -1919,9 +1914,6 @@ trait RendersDashboard
       . '<button type="button" class="scm-case-work-btn" data-scm-view-cotizacion-orders>Ver ordenes</button>'
       . '<button type="button" class="scm-case-work-btn" data-scm-cotizacion-response-standalone data-ticket-pk="' . esc_attr($ticket) . '" data-ticket="' . esc_attr($ticket) . '" data-cotizacion-id="' . esc_attr($id) . '">Responder cotizacion</button>'
       . '<button type="button" class="scm-case-work-btn scm-danger-action" data-scm-delete-cotizacion data-cotizacion-id="' . esc_attr($id) . '">Eliminar cotizacion</button>'
-      . '<button type="button" class="scm-case-work-btn" data-scm-open-iframe data-iframe-url="' . esc_attr($noteUrl) . '" data-iframe-title="Anadir nota a cotizacion">Anadir nota</button>'
-      . '<button type="button" class="scm-case-work-btn" data-scm-open-iframe data-iframe-url="' . esc_attr($orderUrl) . '" data-iframe-title="Anadir orden de mantenimiento">Anadir orden</button>'
-      . '<button type="button" class="scm-case-work-btn" data-scm-open-iframe data-iframe-url="' . esc_attr($actaUrl) . '" data-iframe-title="Anadir acta de satisfaccion">Anadir acta</button>'
       . '</div><div class="scm-cotizacion-orders-source" style="display:none;">' . $ordersHtml . '</div></article>';
   }
 

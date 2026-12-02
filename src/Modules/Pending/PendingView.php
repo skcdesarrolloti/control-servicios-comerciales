@@ -401,7 +401,6 @@ final class PendingView
 
     foreach ($items as $item) {
       $row  = (array) ($item['row']  ?? []);
-      $link = (string) ($item['link'] ?? '#');
       $estadoContrato = trim((string) ($row['estado'] ?? ''));
       $estadoNorm = strtolower($estadoContrato);
       $estadoClass = $estadoNorm === 'entregado'
@@ -535,7 +534,6 @@ final class PendingView
 
     foreach ($items as $item) {
       $row  = (array) ($item['row']  ?? []);
-      $link = (string) ($item['link'] ?? '#');
       $estado = strtolower(trim((string) ($row['estado'] ?? '')));
       $contractPk = trim((string) ($row['_ID'] ?? ''));
       $contractCode = trim((string) ($row['contrato'] ?? $contractPk));
@@ -558,9 +556,7 @@ final class PendingView
           . ' data-contract-code="' . esc_attr($contractCode !== '' ? $contractCode : $contractPk) . '">'
           . 'Contrato recibido</button>';
       }
-      $html .= '<button type="button" class="scm-pending-action-btn scm-pending-action-btn--blue" style="color:#fff;"'
-        . ' data-scm-open-iframe data-iframe-url="' . esc_attr($link) . '" data-iframe-title="Agregar revision">'
-        . 'Agregar revision</button></td>';
+      $html .= '</td>';
       $html .= '</tr>';
     }
 

@@ -47,7 +47,7 @@ final class LegacyPanel
             [
                 'modo' => 'mis',
                 'por_pagina' => 50,
-                'url_formulario' => '/mi-cuenta/precaptacion/',
+                'url_formulario' => '',
                 'clase' => '',
             ],
             $atts,
@@ -63,7 +63,7 @@ final class LegacyPanel
             [
                 'modo' => 'control',
                 'por_pagina' => 50,
-                'url_formulario' => '/mi-cuenta/precaptacion/',
+                'url_formulario' => '',
                 'clase' => '',
             ],
             $atts,

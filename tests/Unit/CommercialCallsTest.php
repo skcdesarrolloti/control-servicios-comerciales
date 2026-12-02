@@ -718,13 +718,13 @@ final class CommercialCallsTest extends TestCase
     $legacy = [];
     foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
       $content = $file->getExtension() === 'php' ? (string) file_get_contents($file->getPathname()) : '';
-      // Tampoco los formularios de WordPress para actualizar o despublicar inmuebles: van por el panel.
-      if (str_contains($content, 'sucasainmobiliaria.com.co/ticket/') || str_contains($content, 'mi-cuenta/actualizar-inmueble') || str_contains($content, 'mi-cuenta/despublicar-inmueble')) {
+      // Tampoco los formularios de WordPress (mi-cuenta/…: actualizar, despublicar, órdenes, precaptación…): van por el panel.
+      if (str_contains($content, 'sucasainmobiliaria.com.co/ticket/') || preg_match('#(com\.co|[\'"])/mi-cuenta/#', $content) === 1) {
         $legacy[] = $file->getFilename();
       }
     }
-    foreach (array_merge(glob($root . '/public/*.php') ?: [], glob($root . '/public/assets/js/*.js') ?: [], [$root . '/config/app.php', $root . '/.env.example']) as $file) {
-      if (is_file($file) && str_contains((string) file_get_contents($file), 'sucasainmobiliaria.com.co/ticket/')) {
+    foreach (array_merge(glob($root . '/public/*.php') ?: [], glob($root . '/public/assets/js/*.js') ?: [], glob($root . '/resources/*.json') ?: [], [$root . '/config/app.php', $root . '/.env.example']) as $file) {
+      if (is_file($file) && (str_contains((string) file_get_contents($file), 'sucasainmobiliaria.com.co/ticket/') || str_contains((string) file_get_contents($file), 'sucasainmobiliaria.com.co/mi-cuenta/'))) {
         $legacy[] = basename($file);
       }
     }
