@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Calendar;
 
+use SCM\Commercial\CommercialTaskTools;
 use SCM\Core\Database;
 use SCM\Support\ColombiaBusinessCalendar;
 
@@ -51,6 +52,10 @@ final class CalendarCommercialReport
     if ($ticketId <= 0) {
       return null;
     }
+    // Arriendo y venta: nada se agenda desde la tarea hasta que tenga cotización (la cita se reporta sobre lo cotizado).
+    if ($this->needsQuote($ticketId)) {
+      return 'La tarea no tiene cotización. Cotiza los inmuebles antes de agendar la cita con el cliente: sin cotización la visita no se puede reportar ni finalizar.';
+    }
     $name = (string) $this->db->getVar('SELECT `nombre` FROM `' . CalendarStore::CATEGORIES . '` WHERE `id` = ?', [$categoryId]);
     $kind = self::taskKind($name);
     if ($kind === 'cita' && $this->quoteMap($ticketId) === []) {
@@ -60,6 +65,16 @@ final class CalendarCommercialReport
       return 'La tarea no tiene inmueble ingresado. Ingresa el inmueble (o su código adelantado) antes de agendar la captación: sin él no se puede cobrar ni reportar.';
     }
     return null;
+  }
+
+  /** Tarea de un tema que se cotiza (arriendo, venta; no captación) y aún no tiene cotización. */
+  public function needsQuote(int $ticketId): bool
+  {
+    if ($ticketId <= 0) {
+      return false;
+    }
+    $task = $this->db->getRow('SELECT `tema_ayuda` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ?', [$ticketId]);
+    return $task !== null && CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $task) && $this->quoteMap($ticketId) === [];
   }
 
   /** Si el cargo del responsable y la categoría del evento obligan a llenar el reporte. */

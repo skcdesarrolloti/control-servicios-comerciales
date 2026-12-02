@@ -155,7 +155,7 @@
       holder.innerHTML = result.html || "";
       var heading = holder.querySelector("h1");
       if (heading) heading.focus({ preventScroll: true });
-      app.dispatchEvent(new CustomEvent("scm:task-updated"));
+      app.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: data.get("ticket_pk"), quoted: true } }));
     }).catch(function (error) {
       showError(task, error.message);
       send.disabled = false;
