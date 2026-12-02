@@ -164,6 +164,30 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertSame(3, $repository->search('mis_tickets', $mine + ['estado' => 'Ganado'])['pagination']['total'], 'Un estado de otra etapa no filtra.');
   }
 
+  public function testTasksCanBeFilteredByHelpTopicInEveryTab(): void
+  {
+    [$db] = $this->adminWithTasks();
+    $db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Arriendo', 'estado_comercial' => 'Contactado'], ['_ID' => 1]);
+    $db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Arriendo'], ['_ID' => 2]);
+    $repository = new CommercialTicketsRepository($db);
+    $mine = ['tab' => 'mis_tickets', 'id_empleado' => '999', 'tema' => 'Arriendo'];
+
+    $result = $repository->search('mis_tickets', $mine);
+    self::assertEqualsCanonicalizing([1, 2], array_map('intval', array_column($result['rows'], '_ID')));
+    self::assertSame(2, $result['bucket_total'], '«Todos» cuenta solo el tema elegido.');
+    self::assertSame(1, $result['counts']['Contactado'] ?? 0, 'Las píldoras cuentan solo el tema elegido.');
+    self::assertSame(1, $result['counts']['Nuevo'] ?? 0);
+    self::assertSame(1, $repository->search('mis_tickets', $mine + ['estado' => 'Contactado'])['pagination']['total'], 'Tema y estado se combinan.');
+    self::assertSame(2, $repository->search('abiertos', ['tema' => 'Arriendo'])['pagination']['total']);
+
+    $form = (string) (new \ReflectionMethod(CommercialDashboardView::class, 'renderFiltersSection'))
+      ->invoke(null, 'mis_tickets', ['tema' => 'Arriendo', 'estado' => 'Contactado'], [], $repository->filterOptions(), '/panel', true, 'abiertos');
+    self::assertStringContainsString('name="tema"', $form, 'Mis tareas también filtra por tema.');
+    self::assertMatchesRegularExpression('/<option value="Arriendo"\s*selected/', $form, 'Al filtrar se conserva el tema.');
+    self::assertStringContainsString('Filtros Activos: 1', $form, 'El tema cuenta como filtro activo.');
+    self::assertStringContainsString('name="estado" value="Contactado"', $form);
+  }
+
   public function testTaskListsCanBeSortedByCreationOrActivity(): void
   {
     [$db] = $this->adminWithTasks();

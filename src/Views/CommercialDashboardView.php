@@ -2335,7 +2335,7 @@ final class CommercialDashboardView
   ): string {
     $canFilterEmployees = ($policy instanceof CommercialAccessPolicy && $policy->canSeeAll($bucket) && !$isMyTasks);
     $activeFilterKeys = array_filter(
-      ['busqueda', 'ticket_id', 'id_empleado', 'medio', 'barrio', 'sla_filter', 'solicitante', 'celular', 'correo', 'fecha_desde', 'fecha_hasta'],
+      ['busqueda', 'ticket_id', 'id_empleado', 'tema', 'medio', 'barrio', 'sla_filter', 'solicitante', 'celular', 'correo', 'fecha_desde', 'fecha_hasta'],
       static fn(string $k): bool => trim((string) ($filters[$k] ?? '')) !== ''
     );
     $activeCount = count($activeFilterKeys);
@@ -2370,7 +2370,7 @@ final class CommercialDashboardView
             <input type="hidden" name="orden" value="<?php echo esc_attr(CommercialTicketsRepository::sortKey($filters)); ?>">
           <?php endif; ?>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 <?php echo $canFilterEmployees ? 'xl:grid-cols-6' : 'xl:grid-cols-5'; ?> gap-space-sm pt-space-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 <?php echo $canFilterEmployees ? 'xl:grid-cols-7' : 'xl:grid-cols-6'; ?> gap-space-sm pt-space-xs">
             <!-- Input Búsqueda Rápida -->
             <div class="space-y-1">
               <label class="block font-label-sm text-label-sm text-secondary font-medium">Búsqueda rápida</label>
@@ -2401,6 +2401,17 @@ final class CommercialDashboardView
             <?php else: ?>
               <input type="hidden" name="id_empleado" value="<?php echo esc_attr((string) ($filters['id_empleado'] ?? '')); ?>">
             <?php endif; ?>
+
+            <!-- Tema de ayuda: el mismo filtro del menú Tareas abiertas › Por tema de ayuda, en todas las pestañas de tareas -->
+            <div class="space-y-1">
+              <label class="block font-label-sm text-label-sm text-secondary font-medium">Tema de ayuda</label>
+              <select name="tema" class="w-full px-3 py-2 bg-surface-container-low focus:bg-surface-container-lowest rounded-xl font-body-sm text-body-sm text-on-surface outline-none transition-all cursor-pointer border border-transparent focus:border-outline-variant">
+                <option value="">Todos los temas</option>
+                <?php foreach (($filterOptions['temas'] ?? []) as $temaOpt): ?>
+                  <option value="<?php echo esc_attr($temaOpt); ?>"<?php selected((string) ($filters['tema'] ?? ''), $temaOpt); ?>><?php echo esc_html($temaOpt); ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
 
             <!-- Tipo Gestión / Medio -->
             <div class="space-y-1">

@@ -55,7 +55,8 @@ final class CommercialTicketsRepository
     $navigationFilters = $this->navigationCountFilters($filters);
     $topicCounts = $this->topicCounts($bucket, $filters);
     $bucketCounts = $this->bucketCounts($navigationFilters);
-    $bucketTotal = $this->countByBucket($effectiveBucket, $navigationFilters);
+    // «Todos» del embudo: la etapa completa con los filtros activos (también el tema), sin el estado elegido.
+    $bucketTotal = $this->countByBucket($effectiveBucket, array_diff_key($filters, ['estado' => true, 'page' => true]));
 
     [$where, $args] = $this->bucketWhere($effectiveBucket);
     if ($status !== '' && in_array($status, $statuses, true)) {
