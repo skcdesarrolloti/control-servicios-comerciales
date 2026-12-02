@@ -19,7 +19,7 @@ function assert(condition, message) {
   // Mis reportes: solo los propios, y crear la cuenta con confirmación.
   await page.goto(endpoint + '?sub=mis_reportes');
   await page.locator('[data-report-row="1"]').waitFor();
-  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 3, 'El menú Reportes no tiene sus tres entradas');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 5, 'El menú Reportes no tiene sus cinco entradas');
   assert(!(await page.locator('[data-report-row="3"]').count()), 'Mis reportes muestra reportes de otro funcionario');
   assert(!(await page.locator('[data-report-row="1"]').innerHTML()).includes('<b>'), 'La observación no se escapa');
   assert(await page.locator('[data-report-action="create"]').isDisabled(), 'Se puede crear una cuenta sin seleccionar reportes');
@@ -68,6 +68,17 @@ function assert(condition, message) {
   const pay = saved('commercial_reports_pay_reports');
   await page.locator('.swal2-confirm').click();
   assert((await (await pay).json()).data.updated === 1, 'No se marcó pagado');
+  await page.locator('[data-report-row="4"]').waitFor();
+  assert(await page.locator('[data-report-row="4"] [data-commercial-open-case="7"]').count() === 1, 'La tarea no se puede abrir desde el reporte');
+  assert(await page.locator('[data-report-row="4"] [data-commercial-property-detail="4501"]').count() === 1, 'El inmueble no abre su ficha desde el reporte');
+  // Marcar todos pagados: todos los pendientes con los filtros, sin seleccionar uno a uno (la base del fixture se recrea en cada petición).
+  assert(!(await page.locator('[data-report-pay-all]').isDisabled()), 'Marcar todos pagados no debe pedir selección');
+  await page.locator('[data-report-pay-all]').click();
+  await page.locator('.swal2-popup:has-text("todas las páginas"):has-text("$8.000")').waitFor();
+  const payAll = saved('commercial_reports_pay_all');
+  await page.locator('.swal2-confirm').click();
+  const paidAll = await (await payAll).json();
+  assert(paidAll.success && paidAll.data.updated === 1 && paidAll.data.total === 8000, 'No se marcaron todos pagados: ' + JSON.stringify(paidAll));
 
   // Cuentas de cobro: solo comerciales, y pagar pide confirmación.
   await page.goto(endpoint + '?sub=cuentas_cobro');

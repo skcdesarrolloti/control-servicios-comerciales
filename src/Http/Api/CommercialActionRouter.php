@@ -64,6 +64,7 @@ final class CommercialActionRouter
     'commercial_reports_account_create' => 'accountCreate',
     'commercial_reports_consolidated' => 'consolidated',
     'commercial_reports_pay_reports' => 'payReports',
+    'commercial_reports_pay_all' => 'payAll',
     'commercial_reports_value' => 'value',
     'commercial_reports_accounts' => 'accounts',
     'commercial_reports_pay_accounts' => 'payAccounts',

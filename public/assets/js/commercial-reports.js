@@ -230,13 +230,27 @@
     return '<input type="checkbox" class="' + CHECK + '" data-check-all="' + kind + '" aria-label="Seleccionar todos">';
   }
 
+  // La tarea abre en su ventana del panel (data-commercial-open-case) y el inmueble en su ficha (data-commercial-property-detail),
+  // como en Llamadas; el servidor vuelve a validar el permiso al abrir.
+  var LINK = "font-semibold text-primary hover:underline cursor-pointer";
+  function taskCell(item, options) {
+    if (!item.id_ticket) return DASH;
+    return options.can_task ? '<button type="button" class="' + LINK + '" data-commercial-open-case="' + esc(item.id_ticket) + '" title="Abrir la tarea #' + esc(item.id_ticket) + '">#' + esc(item.id_ticket) + "</button>" : "#" + esc(item.id_ticket);
+  }
+
+  function propertyCell(item, options) {
+    if (!item.id_inmueble) return DASH;
+    var label = esc(item.id_inmueble) + (item.inmueble_de_tarea ? ' <span class="text-[10px] font-medium text-secondary">(de la tarea)</span>' : "");
+    return options.can_property ? '<button type="button" class="' + LINK + '" data-commercial-property-detail="' + esc(item.id_inmueble) + '"' + (item.id_ticket ? ' data-ticket-pk="' + esc(item.id_ticket) + '"' : "") + ' title="Ver la ficha del inmueble ' + esc(item.id_inmueble) + '">' + label + "</button>" : label;
+  }
+
   function reportRow(item, options) {
     return '<tr class="hover:bg-surface-container-low/60 transition-colors" data-report-row="' + item.id + '" data-valor="' + Number(item.valor) + '" data-late="' + (item.fuera_plazo ? 1 : 0) + '">' +
       (options.select ? td('<input type="checkbox" class="' + CHECK + '" data-report-check value="' + item.id + '" aria-label="Seleccionar reporte ' + item.id + '">') : "") +
       td('<span class="font-semibold text-primary">#' + item.id + "</span>") + td(esc(date(item.fecha)) + (item.fuera_plazo ? LATE_BADGE : "")) +
       td('<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold">' + esc(item.tipo) + "</span>") +
       (options.employee ? td(esc(item.funcionario)) : "") +
-      td(item.id_ticket ? "#" + esc(item.id_ticket) : DASH) + td(item.id_inmueble ? esc(item.id_inmueble) : DASH) +
+      td(taskCell(item, options)) + td(propertyCell(item, options)) +
       td(options.edit ? '<input class="' + INPUT.replace("w-full", "w-28") + ' text-right" inputmode="numeric" data-report-value value="' + Number(item.valor) + '" aria-label="Valor del reporte ' + item.id + '">' : '<strong class="font-semibold">' + money(item.valor) + "</strong>") +
       td('<span class="text-secondary">' + esc(item.observacion) + "</span>", "min-w-[220px]") + "</tr>";
   }
@@ -325,7 +339,7 @@
         filtersHtml([{ name: "consecutivo", label: "Consecutivo" }, { name: "tipo", label: "Tipo" }, { name: "ticket", label: "Tarea" }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
         (state === "no_exportados" ? '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" data-report-deadline>' + icon("event", 20) + "<p>Envía tu cuenta a gerencia a más tardar el <strong>" + esc(deadlineLabel(data.deadline)) + "</strong>." + (data.items.some(function (item) { return item.fuera_plazo; }) ? ' <span class="text-error font-medium">Tienes reportes fuera de plazo: puedes cobrarlos, pero la cuenta quedará marcada.</span>' : "") + "</p></div>" : "") +
         (canBill && data.items.length ? actionBar("create", "Crear cuenta de cobro", "request_quote") : "") +
-        tableHtml((canBill ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tipo", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return reportRow(item, { select: canBill }); }), "No hay reportes en este estado.", "reportes");
+        tableHtml((canBill ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tipo", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return reportRow(item, { select: canBill, can_task: data.can_task, can_property: data.can_property }); }), "No hay reportes en este estado.", "reportes");
       setCount(data.summary.count, "reportes");
       restoreFilters();
     }
@@ -335,11 +349,34 @@
       var canEdit = state === "sin_exportar" && data.can_edit;
       content.innerHTML = statesHtml(["sin_exportar", "no_pagados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "consecutivo", label: "Consecutivo" }, { name: "funcionario", label: "Funcionario", options: data.employees }, { name: "tipo", label: "Tipo" }, { name: "ticket", label: "Tarea" }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
-        (canPay && data.items.length ? actionBar("pay", "Marcar como pagados", "paid") : "") +
-        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tipo", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return reportRow(item, { select: canPay, edit: canEdit, employee: true }); }), "No hay reportes en este estado.", "reportes") +
+        (canPay && data.items.length ? actionBar("pay", "Marcar como pagados", "paid", payAllButton(data.summary)) : "") +
+        tableHtml((canPay ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tipo", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación"]), data.items.map(function (item) { return reportRow(item, { select: canPay, edit: canEdit, employee: true, can_task: data.can_task, can_property: data.can_property }); }), "No hay reportes en este estado.", "reportes") +
         pagerHtml(data);
       setCount(data.summary.count, "reportes");
       restoreFilters();
+    }
+
+    // Todos los pendientes de pago con los filtros actuales, de todas las páginas (no solo los 40 visibles).
+    function payAllButton(summary) {
+      return '<button type="button" class="' + PRIMARY.replace("bg-primary text-white hover:bg-primary/90", "bg-inverse-surface text-on-secondary hover:bg-inverse-surface/90") + '" data-report-pay-all data-count="' + Number(summary.count || 0) + '" data-total="' + Number(summary.total || 0) + '">' + icon("done_all") + "<span>Marcar todos pagados (" + Number(summary.count || 0).toLocaleString("es-CO") + ")</span></button>";
+    }
+
+    function payAll(button) {
+      var count = Number(button.getAttribute("data-count"));
+      var hasFilters = Object.keys(filters).length > 0;
+      window.Swal.fire({
+        title: "Marcar todos como pagados",
+        text: "Se marcarán como pagados los " + count.toLocaleString("es-CO") + " reporte(s) pendientes de pago" + (hasFilters ? " que cumplen los filtros" : "") + ", de todas las páginas, por " + money(button.getAttribute("data-total")) + ". No se puede deshacer.",
+        icon: "warning", showCancelButton: true, confirmButtonText: "Marcar todos pagados", cancelButtonText: "Cancelar",
+      }).then(function (result) {
+        if (!result.isConfirmed) return null;
+        button.disabled = true;
+        return post("commercial_reports_pay_all", Object.assign({}, filters, { confirm: "1" })).then(function (data) {
+          notify("success", data.message);
+          page = 1;
+          return load();
+        });
+      }).catch(function (error) { button.disabled = false; notify("error", error.message); });
     }
 
     function renderAccounts(data) {
@@ -493,6 +530,8 @@
       } else if (target.hasAttribute("data-report-page")) {
         page = Number(target.getAttribute("data-report-page"));
         load();
+      } else if (target.hasAttribute("data-report-pay-all")) {
+        payAll(target);
       } else if (target.hasAttribute("data-report-action")) {
         runAction(target.getAttribute("data-report-action"));
       } else if (target.hasAttribute("data-sign-evidence")) {

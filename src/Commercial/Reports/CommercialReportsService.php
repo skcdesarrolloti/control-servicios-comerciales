@@ -152,13 +152,43 @@ final class CommercialReportsService
         $items[] = $this->withDeadline($item);
       }
     }
-    return ['items' => $items, 'summary' => self::summarize($items), 'counts' => $counts, 'deadline' => $this->deadlineFor(date('Y-m-d'))];
+    return ['items' => $this->withTaskProperty($items), 'summary' => self::summarize($items), 'counts' => $counts, 'deadline' => $this->deadlineFor(date('Y-m-d'))];
   }
 
-  /** @return array<string,mixed> */
-  public function consolidated(string $state, array $filters, int $page): array
+  /**
+   * Reportes sin inmueble escrito: se muestra el inmueble de su tarea (`inmueble_de_tarea`), sin cambiar el reporte.
+   * @param list<array<string,mixed>> $items @return list<array<string,mixed>>
+   */
+  private function withTaskProperty(array $items): array
   {
-    $state = in_array($state, self::CONSOLIDATED_STATES, true) ? $state : 'sin_exportar';
+    $tickets = self::cleanIds(array_map(static fn(array $item): int => $item['id_inmueble'] === '' ? (int) $item['id_ticket'] : 0, $items));
+    if ($tickets === []) {
+      return $items;
+    }
+    try {
+      $marks = implode(',', array_fill(0, count($tickets), '?'));
+      $properties = [];
+      foreach ($this->db->getResults('SELECT `_ID`, `id_inmueble` FROM `' . $this->db->table('jet_cct_tickets') . "` WHERE `_ID` IN ({$marks})", $tickets) as $row) {
+        $properties[(int) $row['_ID']] = trim((string) ($row['id_inmueble'] ?? ''));
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-reports:inmueble-tarea] ' . $error->getMessage());
+      return $items;
+    }
+    foreach ($items as &$item) {
+      $code = $item['id_inmueble'] === '' ? ($properties[(int) $item['id_ticket']] ?? '') : '';
+      if ($code !== '' && $code !== '0') {
+        $item['id_inmueble'] = $code;
+        $item['inmueble_de_tarea'] = true;
+      }
+    }
+    unset($item);
+    return $items;
+  }
+
+  /** Reportes del consolidado en un estado que cumplen los filtros, más los conteos y funcionarios. @return array{items:list<array<string,mixed>>,counts:array<string,int>,employees:array<string,string>} */
+  private function consolidatedItems(string $state, array $filters): array
+  {
     $counts = array_fill_keys(self::CONSOLIDATED_STATES, 0);
     $items = [];
     $employees = [];
@@ -173,11 +203,19 @@ final class CommercialReportsService
         $items[] = $this->withDeadline($item);
       }
     }
+    return ['items' => $items, 'counts' => $counts, 'employees' => $employees];
+  }
+
+  /** @return array<string,mixed> */
+  public function consolidated(string $state, array $filters, int $page): array
+  {
+    $state = in_array($state, self::CONSOLIDATED_STATES, true) ? $state : 'sin_exportar';
+    ['items' => $items, 'counts' => $counts, 'employees' => $employees] = $this->consolidatedItems($state, $filters);
     asort($employees);
     $pages = max(1, (int) ceil(count($items) / self::PER_PAGE));
     $page = min(max(1, $page), $pages);
     return [
-      'items' => array_slice($items, ($page - 1) * self::PER_PAGE, self::PER_PAGE),
+      'items' => $this->withTaskProperty(array_slice($items, ($page - 1) * self::PER_PAGE, self::PER_PAGE)),
       'summary' => self::summarize($items),
       'counts' => $counts,
       'page' => $page,
@@ -197,6 +235,19 @@ final class CommercialReportsService
     $statement = $this->db->pdo()->prepare('UPDATE `' . $this->reports() . "` SET `fue_pagado` = 'Si' WHERE `_ID` IN ({$marks}) AND `exportado` = 'Si' AND COALESCE(`fue_pagado`, '') <> 'Si'");
     $statement->execute($ids);
     return $statement->rowCount();
+  }
+
+  /**
+   * Marca pagados todos los reportes pendientes de pago que cumplen los filtros (todas las páginas, no solo la visible).
+   * @param array<string,string> $filters
+   * @return array{updated:int,total:int}
+   */
+  public function markFilteredPaid(array $filters): array
+  {
+    $items = $this->consolidatedItems('no_pagados', $filters)['items'];
+    $updated = $this->markReportsPaid(array_column($items, 'id'));
+    // El total solo si se pagaron todos: si otro pagó algunos a la vez, se informa solo la cantidad.
+    return ['updated' => $updated, 'total' => $updated === count($items) ? self::summarize($items)['total'] : 0];
   }
 
   /** Corrige el valor solo mientras el reporte no esté en una cuenta de cobro. */
@@ -305,6 +356,7 @@ final class CommercialReportsService
       foreach ($this->db->getResults('SELECT * FROM `' . $this->reports() . "` WHERE `_ID` IN ({$marks}) ORDER BY `_ID` DESC", $account['report_ids']) as $report) {
         $account['reportes'][] = self::present($report);
       }
+      $account['reportes'] = $this->withTaskProperty($account['reportes']);
     }
     return $account;
   }

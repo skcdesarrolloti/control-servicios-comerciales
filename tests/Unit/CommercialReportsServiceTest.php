@@ -111,6 +111,30 @@ final class CommercialReportsServiceTest extends TestCase
     self::assertCount(2, $result['employees']);
   }
 
+  public function testPayAllPaysEveryPendingReportThatMatchesTheFilters(): void
+  {
+    $this->db->insert('wp_jet_cct_reportes_comerciales', ['_ID' => 6, 'fecha' => strtotime('2026-10-06'), 'tipo_reporte' => 'Visita', 'valor' => 3000, 'id_empleado' => '200', 'exportado' => 'Si', 'fue_pagado' => 'No']);
+    $this->db->insert('wp_jet_cct_reportes_comerciales', ['_ID' => 7, 'fecha' => strtotime('2026-10-07'), 'tipo_reporte' => 'Visita', 'valor' => 2000, 'id_empleado' => '100', 'exportado' => 'Si', 'fue_pagado' => 'No']);
+    self::assertSame(['updated' => 2, 'total' => 10000], $this->service->markFilteredPaid(['funcionario' => '100']), 'Solo los del funcionario filtrado.');
+    self::assertSame('No', $this->db->getVar('SELECT fue_pagado FROM wp_jet_cct_reportes_comerciales WHERE _ID = 6'));
+    self::assertSame('No', $this->db->getVar('SELECT fue_pagado FROM wp_jet_cct_reportes_comerciales WHERE _ID = 1'), 'Los sin exportar no se pagan.');
+    self::assertSame(['updated' => 1, 'total' => 3000], $this->service->markFilteredPaid([]));
+    self::assertSame(['updated' => 0, 'total' => 0], $this->service->markFilteredPaid([]));
+  }
+
+  public function testReportsWithoutPropertyShowTheTaskProperty(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_tickets (_ID INTEGER PRIMARY KEY, id_inmueble TEXT)');
+    $this->db->insert('wp_jet_cct_tickets', ['_ID' => 8, 'id_inmueble' => '8737']);
+    $this->db->insert('wp_jet_cct_reportes_comerciales', ['_ID' => 6, 'fecha' => strtotime('2026-10-06'), 'tipo_reporte' => 'Otras actividades', 'valor' => 3000, 'id_empleado' => '100', 'id_ticket' => '8', 'id_inmueble' => '', 'exportado' => 'No', 'fue_pagado' => 'No']);
+    $items = array_column($this->service->ownReports('100', 'no_exportados')['items'], null, 'id');
+    self::assertSame('8737', $items[6]['id_inmueble']);
+    self::assertTrue($items[6]['inmueble_de_tarea']);
+    self::assertSame('4501', $items[1]['id_inmueble']);
+    self::assertArrayNotHasKey('inmueble_de_tarea', $items[1], 'El inmueble escrito en el reporte se respeta.');
+    self::assertSame('', (string) $this->db->getVar('SELECT id_inmueble FROM wp_jet_cct_reportes_comerciales WHERE _ID = 6'), 'No cambia el reporte.');
+  }
+
   public function testDeadlineIsTheNextConfiguredWeekday(): void
   {
     self::assertSame('2026-11-14', $this->service->deadlineFor('2026-11-09'), 'Lunes: el sábado de esa semana.');

@@ -72,7 +72,7 @@ final class CommercialReportsApiController
     $data = $this->service->ownReports($me, (string) ($input['state'] ?? ''), self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'desde', 'hasta']));
     JsonResponse::success($data + [
       'accounts' => $me !== '' ? $this->service->accounts([], $me)['items'] : [],
-    ]);
+    ] + $this->links());
   }
 
   /** @param array<string,mixed> $input */
@@ -90,7 +90,25 @@ final class CommercialReportsApiController
   {
     $this->require($input, 'reportes_consolidado');
     $data = $this->service->consolidated((string) ($input['state'] ?? ''), self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'funcionario', 'desde', 'hasta']), (int) ($input['page'] ?? 1));
-    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('reportes_pagar'), 'can_edit' => $this->policy->canAct('reportes_editar_valor')]);
+    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('reportes_pagar'), 'can_edit' => $this->policy->canAct('reportes_editar_valor')] + $this->links());
+  }
+
+  /** Si el cargo puede abrir la tarea y la ficha del inmueble desde la tabla (el servidor las vuelve a validar al abrir). @return array{can_task:bool,can_property:bool} */
+  private function links(): array
+  {
+    return ['can_task' => $this->policy->canAct('ver_ticket'), 'can_property' => $this->policy->canView('inmuebles')];
+  }
+
+  /** Marca pagados todos los pendientes de pago que cumplen los filtros, no solo la página visible. @param array<string,mixed> $input */
+  public function payAll(array $input): never
+  {
+    $this->require($input, 'reportes_consolidado', 'reportes_pagar');
+    if (($input['confirm'] ?? '') !== '1') {
+      JsonResponse::error('Confirma que quieres marcar todos los reportes como pagados.', 422);
+    }
+    $result = $this->service->markFilteredPaid(self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'funcionario', 'desde', 'hasta']));
+    $message = $result['updated'] === 0 ? 'No había reportes pendientes de pago con esos filtros.' : ($result['updated'] === 1 ? 'Reporte marcado como pagado.' : $result['updated'] . ' reportes marcados como pagados.');
+    JsonResponse::success($result + ['message' => $message . ($result['total'] > 0 ? ' Total: $' . number_format($result['total'], 0, ',', '.') . '.' : '')]);
   }
 
   /** @param array<string,mixed> $input */
@@ -130,7 +148,7 @@ final class CommercialReportsApiController
   /** @param array<string,mixed> $input */
   public function account(array $input): never
   {
-    JsonResponse::success(['account' => $this->visibleAccount($input)]);
+    JsonResponse::success(['account' => $this->visibleAccount($input)] + $this->links());
   }
 
   /** @param array<string,mixed> $input */
