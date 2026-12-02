@@ -77,6 +77,31 @@ final class CalendarCommercialReport
     return $task !== null && CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $task) && $this->quoteMap($ticketId) === [];
   }
 
+  /**
+   * Cargos que llenan el reporte al cerrar (fila compartida con el panel inmobiliario). Se marcan en Permisos › Acciones.
+   * @return array<int,string>
+   */
+  public static function cargoIds(Database $db): array
+  {
+    $raw = $db->getVar('SELECT `valor` FROM `' . $db->table('jet_cct_confi_sistema') . '` WHERE `funcion` = ? ORDER BY `_ID` DESC LIMIT 1', [self::CARGOS_SETTING]);
+    $ids = is_string($raw) ? json_decode($raw, true) : null;
+    return is_array($ids) ? array_values(array_unique(array_filter(array_map(static fn($id): string => (string) (int) $id, $ids), static fn(string $id): bool => $id !== '0'))) : [];
+  }
+
+  /** Guarda los cargos en la fila compartida (la más reciente, o una nueva). @param array<int,string|int> $ids */
+  public static function saveCargoIds(Database $db, array $ids, string $author): void
+  {
+    $table = $db->table('jet_cct_confi_sistema');
+    $value = (string) json_encode(array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0))));
+    $now = date('Y-m-d H:i:s');
+    $id = (int) ($db->getVar("SELECT `_ID` FROM `{$table}` WHERE `funcion` = ? ORDER BY `_ID` DESC LIMIT 1", [self::CARGOS_SETTING]) ?? 0);
+    if ($id > 0) {
+      $db->update($table, ['valor' => $value, 'cct_modified' => $now, 'cct_author_id' => $author], ['_ID' => $id]);
+      return;
+    }
+    $db->insert($table, ['funcion' => self::CARGOS_SETTING, 'valor' => $value, 'cct_status' => 'publish', 'cct_created' => $now, 'cct_modified' => $now, 'cct_author_id' => $author]);
+  }
+
   /** Si el cargo del responsable y la categoría del evento obligan a llenar el reporte. */
   public function isRequired(int $eventId): bool
   {

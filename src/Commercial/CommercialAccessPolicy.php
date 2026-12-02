@@ -514,6 +514,33 @@ final class CommercialAccessPolicy
     $this->settings->refresh();
   }
 
+  /** Cargos que llenan el reporte comercial al cerrar eventos (Permisos › Acciones › Calendario). @return array<int,string> */
+  public function reportCargoIds(): array
+  {
+    try {
+      return \SCM\Commercial\Calendar\CalendarCommercialReport::cargoIds($this->db);
+    } catch (\Throwable $exception) {
+      error_log('[commercial-permissions] cargos del reporte: ' . $exception->getMessage());
+      return [];
+    }
+  }
+
+  /**
+   * Guarda los cargos marcados en Permisos. Los cargos sin funcionarios activos no salen en el formulario: se conservan.
+   * @param array<int|string,mixed> $checked
+   */
+  public function saveReportCargoIds(array $checked): void
+  {
+    if (!$this->canManage()) {
+      throw new \RuntimeException('No tienes permisos para cambiar esta configuración.');
+    }
+    $shown = array_column($this->cargoOptions(), 'id');
+    $kept = array_diff($this->reportCargoIds(), $shown);
+    $marked = array_intersect($this->sanitizeCargoIds($checked), $shown);
+    $author = trim(Auth::employeeId()) !== '' ? trim(Auth::employeeId()) : (string) Auth::userId();
+    \SCM\Commercial\Calendar\CalendarCommercialReport::saveCargoIds($this->db, array_merge($kept, $marked), $author);
+  }
+
   /** @return array<int,array{id:string,name:string,total:int}> */
   public function cargoOptions(): array
   {

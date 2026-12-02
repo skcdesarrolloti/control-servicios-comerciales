@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace SCM\Commercial;
 
 use SCM\Commercial\Calendar\CalendarCategoryPanels;
-use SCM\Commercial\Calendar\CalendarCommercialReport;
 use SCM\Commercial\Calendar\CalendarStore;
 use SCM\Commercial\Medios\MedioCatalog;
 use SCM\Commercial\Medios\MedioResolver;
@@ -126,7 +125,6 @@ final class CommercialSettingsService
         'categories' => $this->calendarCategoriesWithPanel($calendar->categoryIds()),
         'employees' => $section === 'calendario' ? (new CommercialInternalNotifications($this->db, $this->settings))->employees() : [],
         'cita_category_id' => $calendar->citaCategoryId(),
-        'report_cargo_ids' => $this->ids($this->systemValue(CalendarCommercialReport::CARGOS_SETTING) ?? []),
         'cargo_ids' => $calendar->calendarCargos(),
         'cargo_options' => $this->policy->cargoOptions(),
       ],
@@ -616,9 +614,6 @@ final class CommercialSettingsService
     }
     if (array_key_exists('cita_category_id', $data)) {
       $this->settings->set(CommercialCalendarService::CITA_CATEGORY_SETTING, (int) $data['cita_category_id'], Auth::userId());
-    }
-    if (array_key_exists('report_cargo_ids', $data)) {
-      $this->saveSystemValue(CalendarCommercialReport::CARGOS_SETTING, (string) json_encode(array_map('intval', $this->ids($data['report_cargo_ids']))));
     }
     if ($categoryIds !== [] || $available !== []) {
       $calendar->saveCategoryIds($categoryIds, $available);

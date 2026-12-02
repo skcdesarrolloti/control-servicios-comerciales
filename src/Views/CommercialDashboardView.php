@@ -5452,6 +5452,7 @@ final class CommercialDashboardView
     $permissions = $policy->permissions();
     $cargos = $policy->cargoOptions();
     $adminCargoIds = array_flip($policy->adminCargoIds());
+    $reportCargoSet = array_flip($policy->reportCargoIds());
     $employeeCargoSet = array_flip(array_values(array_unique(array_filter(array_map(
       static fn($id): string => trim((string) $id),
       $employeeCargoIds
@@ -5603,9 +5604,21 @@ final class CommercialDashboardView
                       </div>
                     <?php endforeach; ?>
                   </div>
+                  <?php // Obligación del cargo, no un permiso: el acceso total no la marca. Fila compartida calendario_reportes_comerciales_cargos. ?>
+                  <div class="p-2 rounded-lg bg-surface-container-lowest space-y-1" data-perm-report-cargo>
+                    <span class="block font-label-sm text-secondary font-semibold">Calendario</span>
+                    <label class="flex items-start gap-2 text-[11px] text-on-surface cursor-pointer">
+                      <input type="checkbox" name="report_cargos[]" value="<?php echo esc_attr($cargoId); ?>"<?php checked(isset($reportCargoSet[$cargoId])); ?> class="rounded text-primary mt-0.5">
+                      <span>
+                        <span class="block">Llenar el reporte comercial al cerrar citas, captaciones y demás eventos comerciales (transporte e inmueble, para cobrar en Reportes comerciales)</span>
+                        <span class="block text-secondary">Sin marcar, el evento se cierra solo con la observación y no queda reporte. Es aparte del acceso total y se comparte con el panel inmobiliario.</span>
+                      </span>
+                    </label>
+                  </div>
                 </div>
               </div>
             <?php endforeach; ?>
+            <input type="hidden" name="report_cargos_form" value="1">
           </div>
 
           <div class="bg-surface-container-low rounded-xl p-space-md border border-surface-container space-y-space-xs" data-perm-pane="filtros" hidden>

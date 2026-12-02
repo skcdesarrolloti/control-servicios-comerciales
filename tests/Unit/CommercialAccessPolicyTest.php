@@ -211,6 +211,35 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertSame(array_keys(CommercialAccessPolicy::ACTIONS), $saved['actions_known']);
   }
 
+  public function testReportCargosAreMarkedInPermissionsAndKeepTheSharedRow(): void
+  {
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', array_map('strval', $parts)));
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, funcion TEXT, valor TEXT, departamento TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_cargos (_ID INTEGER, nombre_cargo TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_cargos VALUES (9, 'Consultor de Arriendo'), (10, 'Consultor de Venta'), (13, 'TI')");
+    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios (id_empleado TEXT, id_cargo TEXT, activo TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_funcionarios VALUES ('901', '9', 'Si'), ('902', '10', 'Si'), ('903', '13', 'Si')");
+    // 17 no tiene funcionarios activos: no sale en Permisos y se conserva.
+    $pdo->exec("INSERT INTO wp_jet_cct_confi_sistema (funcion, valor, cct_status) VALUES ('calendario_reportes_comerciales_cargos', '[13,17]', 'publish')");
+    $db = new Database($pdo);
+    $_SESSION = ['scm_user_cargo' => '13'];
+    $policy = new CommercialAccessPolicy(new Settings($db), $db, ['13']);
+    $html = (string) (new \ReflectionMethod(CommercialDashboardView::class, 'renderPermissions'))->invoke(null, $policy, []);
+    self::assertSame(3, substr_count($html, 'name="report_cargos[]"'), 'Una casilla por cargo, en Acciones.');
+    self::assertMatchesRegularExpression('/name="report_cargos\[\]" value="13" checked/', $html);
+    self::assertDoesNotMatchRegularExpression('/name="report_cargos\[\]" value="9" checked/', $html);
+    self::assertStringContainsString('name="report_cargos_form"', $html);
+
+    $policy->saveReportCargoIds(['9', '10', '99']);
+    self::assertSame(['17', '9', '10'], $policy->reportCargoIds(), 'Se marcan 9 y 10, se quita 13, se conserva 17 y se ignora un cargo que no está en el formulario.');
+    self::assertSame(1, (int) $db->getVar("SELECT COUNT(*) FROM wp_jet_cct_confi_sistema WHERE funcion = 'calendario_reportes_comerciales_cargos'"), 'Actualiza la fila compartida, no crea otra.');
+
+    $_SESSION = ['scm_user_cargo' => '9'];
+    $this->expectException(\RuntimeException::class);
+    $policy->saveReportCargoIds([]);
+  }
+
   public function testEveryActionIsInThePermissionsModal(): void
   {
     $groups = (new \ReflectionClassConstant(CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();

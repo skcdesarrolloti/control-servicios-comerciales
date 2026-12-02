@@ -401,7 +401,6 @@ final class CommercialCalendarApiTest extends TestCase
         ['id' => '8', 'nombre' => 'Mantenimiento', 'color' => '#0D4715', 'comercial' => false],
         ['id' => '', 'nombre' => 'Feria', 'color' => '#445566', 'comercial' => true],
       ],
-      'report_cargo_ids' => ['9', '13'],
       'cita_category_id' => '3',
     ]);
     self::assertSame('#112233', $this->db->getVar('SELECT color FROM categorias_calendario WHERE id = 3'));
@@ -413,7 +412,7 @@ final class CommercialCalendarApiTest extends TestCase
     $loaded = $service->load('calendario')['calendario'];
     self::assertSame(['3', $feria], $loaded['category_ids']);
     self::assertArrayNotHasKey('notifications', $loaded, 'Los avisos del calendario no se configuran: siempre salen.');
-    self::assertSame(['9', '13'], $loaded['report_cargo_ids']);
+    self::assertArrayNotHasKey('report_cargo_ids', $loaded, 'Los cargos que llenan reporte se marcan en Permisos.');
     self::assertSame('3', $loaded['cita_category_id']);
     self::assertSame(['100', '300', '200'], array_column($loaded['employees'], 'id'), 'Notificar a ofrece los funcionarios activos, por nombre.');
 

@@ -749,6 +749,9 @@ final class CommercialApiController
     }
     try {
       $this->policy->save(is_array($permissions) ? $permissions : [], is_array($adminCargos) ? $adminCargos : []);
+      if (($input['report_cargos_form'] ?? '') === '1') {
+        $this->policy->saveReportCargoIds(is_array($input['report_cargos'] ?? null) ? $input['report_cargos'] : []);
+      }
       $this->settings->set('commercial_employee_cargos', $visibleCargoIds, Auth::userId());
       $this->settings->refresh();
     } catch (\InvalidArgumentException | \RuntimeException $exception) {

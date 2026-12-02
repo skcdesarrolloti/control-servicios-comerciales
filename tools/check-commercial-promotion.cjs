@@ -213,8 +213,8 @@ function daysBetween(from, to) {
     const savedRetention = page.waitForResponse(response => response.request().method() === 'POST' && (response.request().postData() || '').includes('commercial_settings_save'));
     await page.locator('.swal2-confirm').click();
     assert.equal((await (await savedRetention).json()).data.settings.analitica.raw_retention_days, 400);
-    await page.locator('.swal2-popup', { hasText: 'Configuración de la analítica web guardada' }).waitFor();
-    await page.locator('.swal2-confirm').click().catch(() => {});
+    await page.locator('[data-config-status]', { hasText: 'Configuración de la analítica web guardada' }).waitFor();
+    await page.locator('.scm-config-popup .swal2-close').click();
     await page.locator('.swal2-popup').waitFor({ state: 'detached' }).catch(() => {});
     await page.locator('#commercial-config-trigger').click();
     await page.locator('[data-commercial-config-action="promocion"]').click();
@@ -229,8 +229,8 @@ function daysBetween(from, to) {
     const savedJson = await (await saved).json();
     assert.equal(savedJson.success, true);
     assert.deepEqual(savedJson.data.settings.analitica.internal_ips, ['10.0.0.0/8', '190.0.0.1']);
-    await page.locator('.swal2-popup', { hasText: 'Configuración de la analítica web guardada' }).waitFor();
-    await page.locator('.swal2-confirm').click().catch(() => {});
+    await page.locator('[data-config-status]', { hasText: 'Configuración de la analítica web guardada' }).waitFor();
+    await page.locator('.scm-config-popup .swal2-close').click();
     // Una IP que no es IP no se guarda.
     const invalid = await post(page, { action: 'commercial_settings_save', section: 'analitica', payload: JSON.stringify({ internal_ips: 'no-es-ip', raw_retention_days: '0' }) });
     assert.equal(invalid.status, 422);
@@ -263,8 +263,10 @@ function daysBetween(from, to) {
     assert.equal((await internalResponse.json()).success, true);
     assert.match(internalResponse.request().postData() || '', /pop_stock_bajo/);
     assert.match(decodeURIComponent(internalResponse.request().postData() || ''), /"inmueble_publicado":\{"correo":true,"whatsapp":true\}/);
-    await page.locator('.swal2-popup', { hasText: 'Notificaciones internas guardadas' }).waitFor();
-    await page.locator('.swal2-confirm').click().catch(() => {});
+    // Guardar no cierra el popup: el aviso sale dentro y se sigue editando; se cierra con la X.
+    await page.locator('[data-config-status]', { hasText: 'Notificaciones internas guardadas' }).waitFor();
+    assert.equal(await internal.locator('[data-internal-select]').isVisible(), true, 'Guardar cerró Notificaciones internas');
+    await page.locator('.scm-config-popup .swal2-close').click();
 
     // Configuración › Medios: lista única en su propia tabla. Cada acción se confirma en un panel interno del mismo popup
     // y responde con un mensaje dentro de la lista (sin abrir otro popup).

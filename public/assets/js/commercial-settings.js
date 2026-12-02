@@ -139,7 +139,6 @@
         var data = { settings: settings };
         var categories = settings.categories || [];
         calendarEmployees = settings.employees || [];
-        var reportCargos = (settings.report_cargo_ids || []).map(String);
         var citaCategory = String(settings.cita_category_id || "");
         var cargos = (data.settings.cargo_options || []).map(function (row) {
           return { id: String(row.id), label: row.name, hint: "(" + row.total + ")" };
@@ -157,9 +156,6 @@
           '<label class="block text-sm text-on-surface">Categoría que se elige sola al agendar una cita<select name="cita_category_id" class="mt-1 w-full px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm"><option value="0">Buscar la llamada "Cita con cliente"</option>' +
           categories.map(function (row) { return '<option value="' + esc(row.id) + '"' + (String(row.id) === citaCategory ? " selected" : "") + ">" + esc(row.nombre) + "</option>"; }).join("") +
           "</select></label>" +
-          "</section><section>" + '<h4 class="text-sm font-bold text-on-surface mb-1">Cargos que llenan reporte comercial al cerrar</h4>' +
-          intro("Se pide al cerrar visitas, captaciones y demás eventos comerciales de funcionarios con estos cargos.") +
-          checkboxGrid("report_cargo_ids", (settings.cargo_options || []).map(function (row) { return { id: String(row.id), label: row.name, hint: "(" + row.total + ")" }; }), function (id) { return reportCargos.indexOf(id) !== -1; }) +
           "</section><section>" + '<h4 class="text-sm font-bold text-on-surface mb-1">Cargos de los funcionarios del calendario</h4>' +
           intro("Los funcionarios activos de estos cargos aparecen en Mi calendario, Calendario equipo y al agendar desde una tarea.") +
           checkboxGrid("cargo_ids", cargos, function (id) { return selectedCargos.indexOf(id) !== -1; }) +
@@ -189,7 +185,6 @@
           cargo_ids: values("cargo_ids", true),
           categories: rows,
           deleted_category_ids: (form.getAttribute("data-deleted-categories") || "").split(",").filter(Boolean),
-          report_cargo_ids: values("report_cargo_ids", true),
           cita_category_id: form.elements.cita_category_id.value,
         };
       },
@@ -1656,7 +1651,7 @@
     loadSection(first).then(function (prepared) {
       return window.Swal.fire({
         title: configTitle(group),
-        html: '<div data-config-tabs>' + tabsHtml(group, first) + '</div><div data-config-body class="text-left"></div>',
+        html: '<div data-config-tabs>' + tabsHtml(group, first) + '</div><div data-config-status class="flex items-center gap-2 mb-space-md px-3 py-2 rounded-xl bg-primary/10 text-primary text-sm font-semibold text-left" role="status" aria-live="polite" hidden><span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span><span data-config-status-text></span></div><div data-config-body class="text-left"></div>',
         showCloseButton: true,
         reverseButtons: true,
         closeButtonHtml: '<span class="material-symbols-outlined text-[20px]">close</span>',
@@ -1670,7 +1665,8 @@
           var popup = window.Swal.getPopup();
           render(popup, first, prepared);
           var body = popup.querySelector("[data-config-body]");
-          var markDirty = function () { if (current && !current.section.manage) dirty = true; };
+          var status = popup.querySelector("[data-config-status]");
+          var markDirty = function () { if (current && !current.section.manage) { dirty = true; status.hidden = true; } };
           body.addEventListener("input", markDirty);
           body.addEventListener("change", markDirty);
           popup.querySelector("[data-config-tabs]").addEventListener("click", function (event) {
@@ -1681,6 +1677,7 @@
             if (dirty && !window.confirm("Hay cambios sin guardar en esta pestaña. ¿Descartarlos?")) return;
             loading = key;
             current = null;
+            status.hidden = true;
             window.Swal.resetValidationMessage();
             popup.querySelector("[data-config-tabs]").innerHTML = tabsHtml(group, key);
             body.innerHTML = '<p class="text-sm text-secondary py-8 text-center">Cargando configuración...</p>';
@@ -1703,20 +1700,21 @@
             window.Swal.showValidationMessage(error.message);
             return false;
           }
+          // Guardar no cierra el popup: se avisa dentro y se puede seguir cambiando esta u otra pestaña.
           return request("commercial_settings_save", { section: saving.key, payload: JSON.stringify(payload) }).then(function (data) {
-            return { key: saving.key, data: data };
+            data = data || {};
+            if (saving.section.after) saving.section.after((data.settings || {})[saving.key] || {});
+            if (current === saving) dirty = false;
+            var status = window.Swal.getPopup().querySelector("[data-config-status]");
+            status.querySelector("[data-config-status-text]").textContent = data.message || "Configuración guardada.";
+            status.hidden = false;
+            return false;
           }).catch(function (error) {
             window.Swal.showValidationMessage(error.message || "No se pudo guardar la configuración.");
             return false;
           });
         },
       });
-    }).then(function (result) {
-      if (!result || !result.isConfirmed || !result.value) return;
-      var section = sections[result.value.key];
-      var data = result.value.data || {};
-      if (section.after) section.after((data.settings || {})[result.value.key] || {});
-      notify("success", data.message || "Configuración guardada.");
     }).catch(function (error) {
       notify("error", (error && error.message) || "No se pudo cargar la configuración.");
     });

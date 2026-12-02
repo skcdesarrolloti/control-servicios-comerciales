@@ -26,6 +26,12 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+// Configuración no se cierra al guardar: se cierra con la X.
+async function closeConfig(page) {
+  await page.locator('.scm-config-popup .swal2-close').click();
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+}
+
 async function closeSwal(page) {
   await page.locator('.swal2-confirm').click().catch(() => {});
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
@@ -103,8 +109,8 @@ async function closeSwal(page) {
   const savedCategories = ((await (await categorySave).json()).data.settings || {}).calendario || {};
   assert((savedCategories.categories || []).some(row => row.nombre === 'Feria inmobiliaria'), 'La categoría nueva no quedó guardada');
   assert((savedCategories.category_ids || []).length === 3, 'La categoría nueva no quedó habilitada para comercial');
-  await page.locator('.swal2-popup:has-text("Configuración del calendario comercial guardada")').waitFor();
-  await closeSwal(page);
+  await page.locator('[data-config-status]:has-text("Configuración del calendario comercial guardada")').waitFor();
+  await closeConfig(page);
   const configSaves = calls.length;
 
   // Las demás secciones cargan y guardan desde su pestaña dentro del grupo.
@@ -114,8 +120,9 @@ async function closeSwal(page) {
     await page.locator(`[data-config-tab="${section}"]`).click();
     await page.locator(`[data-config-pane="${section}"] [data-config-form] input`).first().waitFor();
     await page.locator('.swal2-confirm').click();
-    await page.locator(`.swal2-popup:has-text("${message}")`).waitFor();
-    await closeSwal(page);
+    await page.locator(`[data-config-status]:has-text("${message}")`).waitFor();
+    assert(await page.locator(`[data-config-pane="${section}"]`).isVisible(), `Guardar cerró el popup de ${section}`);
+    await closeConfig(page);
   }
 
   // Configuración → Inmuebles → Ubicaciones: lista con píldoras, editor dentro del popup y guardado sin botón Guardar.
@@ -158,8 +165,8 @@ async function closeSwal(page) {
   await page.locator('.swal2-confirm').click();
   const utmSettings = ((await (await utmSaved).json()).data.settings || {}).utm || {};
   assert(JSON.stringify(utmSettings) === JSON.stringify({ campanas: [{ label: 'Feria Vivienda 2026', value: 'feria_vivienda_2026' }] }), 'El catálogo UTM no normalizó la campaña: ' + JSON.stringify(utmSettings));
-  await page.locator('.swal2-popup:has-text("Campañas del generador UTM guardadas")').waitFor();
-  await closeSwal(page);
+  await page.locator('[data-config-status]:has-text("Campañas del generador UTM guardadas")').waitFor();
+  await closeConfig(page);
 
   // Configuración → Medios sin la tabla instalada: muestra la lista inicial, avisa el paso de sistemas y no se edita.
   await page.locator('#commercial-config-trigger').click();
