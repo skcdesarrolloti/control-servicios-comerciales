@@ -9,6 +9,9 @@
 .cma-dialog-box { width:min(1080px,96vw); max-height:94vh; overflow-y:auto; padding:20px; background:#fff; border-radius:20px; }
 
 .cmf { display:flex; flex-direction:column; gap:16px; }
+/* En la ventana de la tarea (.cqt-task es una columna de alto fijo) el formulario es el que hace scroll. */
+.cqt-task > .cmf { flex:1 1 auto; min-height:0; overflow-y:auto; padding:0 22px; }
+@media (max-width:640px) { .cqt-task > .cmf { padding:0 16px; } }
 .cmf h2 { margin:0 0 4px; font-size:18px; }
 .cmf h3 { margin:16px 0 8px; font-size:15px; color:#061d49; }
 .cmf-steps { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; position:sticky; top:0; z-index:2; background:#fff; padding:6px 0; }
