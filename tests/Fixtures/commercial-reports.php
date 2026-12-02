@@ -35,6 +35,17 @@ $db->insert('wp_jet_cct_cuentas_cobro', ['_ID' => 31, 'numero_cuenta' => 'CCO-00
 
 $db->insert('wp_jet_cct_cuentas_cobro', ['_ID' => 32, 'numero_cuenta' => 'CCO-000032', 'id_empleado' => '999', 'fecha_creacion' => '2026-10-20 10:00:00', 'fecha_inicio' => '2026-10-04', 'fecha_fin' => '2026-10-04', 'total_general' => '4000', 'cantidad_reportes' => '1', 'reportes_incluidos' => '["5"]', 'fue_pagada' => 'Pagada']);
 
+// Comisión por primer arriendo: un contrato entregado hoy del inmueble R-500, captado por el administrador (999).
+foreach (['wp_jet_cct_contratos_arrendamiento' => ['fecha', 'fecha_entrega', 'id_inmueble', 'valor_canon', 'valor_administracion', 'arrendatario', 'direccion', 'id_ticket_cliente'], 'wp_jet_cct_inmuebles' => ['codigo', 'funcionario', 'id_ticket', 'precio_arriendo', 'precio_admin', 'tipo_inmueble', 'barrio'], 'wp_jet_cct_reportes_comerciales' => ['cct_status', 'cct_author_id', 'cct_created', 'id_contrato', 'fecha_realizado']] as $table => $columns) {
+  foreach ($columns as $column) {
+    try { $pdo->exec("ALTER TABLE {$table} ADD COLUMN `{$column}` TEXT"); } catch (\PDOException) { /* ya existe en el fixture base */ }
+  }
+}
+$db->insert('wp_jet_cct_inmuebles', ['_ID' => 60, 'codigo' => 'R-500', 'id_funcionario' => '999', 'funcionario' => 'Administrador', 'id_ticket' => '7', 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga']);
+$db->insert('wp_jet_cct_inmuebles', ['_ID' => 61, 'codigo' => 'R-501', 'id_funcionario' => '900', 'funcionario' => 'Ana Pérez', 'tipo_inmueble' => 'Casa', 'barrio' => 'Crespo']);
+$db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 50, 'estado' => 'Entregado', 'fecha' => (string) time(), 'fecha_entrega' => (string) time(), 'id_inmueble' => 'R-500', 'valor_canon' => '1.600.000', 'valor_administracion' => '400.000']);
+$db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 51, 'estado' => 'Entregado', 'fecha' => (string) time(), 'fecha_entrega' => (string) time(), 'id_inmueble' => 'R-501', 'valor_canon' => '1.000.000', 'valor_administracion' => 'No aplica']);
+
 $settings = new SCM\Core\Settings($db, false, 'control_servicios_comerciales_config');
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 $_SESSION['scm_csrf']['commercial_nonce'] = 'fixture';

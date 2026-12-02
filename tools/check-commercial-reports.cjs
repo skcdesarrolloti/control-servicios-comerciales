@@ -19,7 +19,7 @@ function assert(condition, message) {
   // Mis reportes: solo los propios, y crear la cuenta con confirmación.
   await page.goto(endpoint + '?sub=mis_reportes');
   await page.locator('[data-report-row="1"]').waitFor();
-  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 5, 'El menú Reportes no tiene sus cinco entradas');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 6, 'El menú Reportes no tiene sus seis entradas');
   assert(!(await page.locator('[data-report-row="3"]').count()), 'Mis reportes muestra reportes de otro funcionario');
   assert(!(await page.locator('[data-report-row="1"]').innerHTML()).includes('<b>'), 'La observación no se escapa');
   assert(await page.locator('[data-report-action="create"]').isDisabled(), 'Se puede crear una cuenta sin seleccionar reportes');
@@ -79,6 +79,35 @@ function assert(condition, message) {
   await page.locator('.swal2-confirm').click();
   const paidAll = await (await payAll).json();
   assert(paidAll.success && paidAll.data.updated === 1 && paidAll.data.total === 8000, 'No se marcaron todos pagados: ' + JSON.stringify(paidAll));
+
+  // Mis reportes › Arriendos por cobrar: solo los que captó, con el 2 % ya calculado, y Cobrar crea el reporte.
+  await page.goto(endpoint + '?sub=mis_reportes');
+  await page.locator('[data-report-state="arriendos"]').click();
+  await page.locator('[data-rent-charge="50"]').waitFor();
+  assert(!(await page.locator('[data-rent-charge="51"]').count()), 'Muestra el arriendo de otro captador');
+  assert((await page.locator('[data-rent-row="50"]').textContent()).includes('$40.000'), 'La comisión no es el 2 % de canon + administración');
+  await page.locator('[data-rent-charge="50"]').click();
+  await page.locator('.swal2-popup:has-text("$40.000"):has-text("R-500")').waitFor();
+  const charge = saved('commercial_rent_commission_charge');
+  await page.locator('.swal2-confirm').click();
+  const charged = await (await charge).json();
+  assert(charged.success && charged.data.valor === 40000, 'No se creó el reporte de la comisión: ' + JSON.stringify(charged));
+
+  // Comisiones de arriendo (administración): todo el equipo y marcar ya pagados.
+  await page.goto(endpoint + '?sub=comisiones_arriendo');
+  await page.locator('[data-rent-row="51"]').waitFor();
+  assert(await page.locator('[data-rent-row="50"]').count() === 1, 'No muestra los arriendos de todo el equipo');
+  await page.locator('[data-rent-mark="R-501"]').click();
+  const mark = saved('commercial_rent_commission_mark');
+  const reload = saved('commercial_rent_commissions');
+  await page.locator('.swal2-confirm').click();
+  assert((await (await mark).json()).success, 'No se marcó como ya pagado');
+  await reload;
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.locator('[data-rent-mark-form] [name="codigos"]').fill('R-777');
+  await page.locator('[data-rent-mark-form] [type="submit"]').click();
+  await page.locator('.swal2-popup:has-text("R-777")').waitFor();
+  await page.locator('.swal2-cancel').click();
 
   // Cuentas de cobro: solo comerciales, y pagar pide confirmación.
   await page.goto(endpoint + '?sub=cuentas_cobro');

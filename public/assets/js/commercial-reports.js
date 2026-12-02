@@ -22,10 +22,12 @@
   var LABELS = {
     no_exportados: "Sin exportar", en_cobro: "En cobro", pagados: "Pagados", cuentas: "Mis cuentas",
     sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago", exportados: "Exportados",
+    arriendos: "Arriendos por cobrar", por_cobrar: "Por cobrar", cobrados: "Cobrados", ya_pagados: "Ya pagados",
   };
   var STATE_ICONS = {
     no_exportados: "pending_actions", en_cobro: "hourglass_top", pagados: "paid", cuentas: "request_quote",
     sin_exportar: "pending_actions", no_pagados: "hourglass_top", exportados: "hourglass_top",
+    arriendos: "key", por_cobrar: "key", cobrados: "receipt_long", ya_pagados: "verified",
   };
 
   // Clases escritas completas para que Tailwind las incluya al compilar.
@@ -200,8 +202,8 @@
     return '<div class="' + CARD + ' p-5 flex items-center gap-4"><div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ' + (tone || "bg-primary/10 text-primary") + '">' + icon(iconName, 22) + '</div><div><span class="block text-xs font-medium text-secondary">' + label + '</span><strong class="block text-xl font-bold text-on-surface">' + value + "</strong></div></div>";
   }
 
-  function summaryHtml(summary) {
-    return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + metric("receipt_long", "Reportes", Number(summary.count || 0).toLocaleString("es-CO")) + metric("payments", "Total", money(summary.total), "bg-emerald-100 text-emerald-800") + "</div>";
+  function summaryHtml(summary, noun) {
+    return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + metric("receipt_long", noun || "Reportes", Number(summary.count || 0).toLocaleString("es-CO")) + metric("payments", "Total", money(summary.total), "bg-emerald-100 text-emerald-800") + "</div>";
   }
 
   function emptyHtml(message) {
@@ -291,6 +293,25 @@
     });
   }
 
+  // Comisión por primer arriendo (CommercialRentCommissionService): una fila por contrato.
+  function rentRow(item, options) {
+    var base = money(item.canon) + (item.administracion ? " + " + money(item.administracion) + " adm." : "");
+    var action = "";
+    if (options.charge) {
+      action = item.motivo ? '<span class="text-[11px] text-error">' + esc(item.motivo) + "</span>" : '<button type="button" class="' + PRIMARY + '" data-rent-charge="' + item.contrato + '" data-valor="' + Number(item.valor) + '" data-inmueble="' + esc(item.id_inmueble) + '">' + icon("request_quote") + "<span>Cobrar</span></button>";
+    } else if (options.mark && item.estado === "por_cobrar") {
+      action = '<button type="button" class="' + GHOST + '" data-rent-mark="' + esc(item.id_inmueble) + '" title="La comisión de este inmueble ya se pagó: dejará de ofrecerse para cobrar">' + icon("verified", 15) + "Ya pagado</button>";
+    } else if (item.motivo) {
+      action = '<span class="text-[11px] text-secondary">' + esc(item.motivo) + "</span>";
+    }
+    return '<tr class="hover:bg-surface-container-low/60 transition-colors" data-rent-row="' + item.contrato + '">' +
+      td(propertyCell(item, options) + (item.inmueble ? '<span class="block text-[11px] text-secondary">' + esc(item.inmueble) + "</span>" : "")) +
+      td("#" + item.contrato) + td(esc(item.entregado)) + (options.employee ? td(esc(item.funcionario) || DASH) : "") +
+      td(taskCell(item, options)) + td(esc(base)) + td('<strong class="font-semibold">' + money(item.valor) + "</strong>") +
+      (options.employee && item.reporte ? td('<span class="font-semibold text-primary">#' + item.reporte + "</span>") : options.employee ? td(DASH) : "") +
+      td(action, "min-w-[160px]") + "</tr>";
+  }
+
   function pagerHtml(data) {
     if (!(data.pages > 1)) return "";
     return '<div class="flex items-center justify-end gap-2"><button type="button" class="' + GHOST + '" data-report-page="' + (data.page - 1) + '"' + (data.page <= 1 ? " disabled" : "") + ">" + icon("chevron_left", 15) + 'Anterior</button><span class="text-xs text-secondary font-medium px-2">Página ' + data.page + " de " + data.pages + '</span><button type="button" class="' + GHOST + '" data-report-page="' + (data.page + 1) + '"' + (data.page >= data.pages ? " disabled" : "") + ">Siguiente" + icon("chevron_right", 15) + "</button></div>";
@@ -303,7 +324,7 @@
     root.setAttribute("data-report-ready", "1");
     var sub = root.getAttribute("data-sub");
     var content = root.querySelector("[data-report-content]");
-    var state = { mis_reportes: "no_exportados", mis_reportes_avisos: "no_exportados", reportes_avisos: "no_pagados" }[sub] || "sin_exportar";
+    var state = { mis_reportes: "no_exportados", mis_reportes_avisos: "no_exportados", reportes_avisos: "no_pagados", comisiones_arriendo: "por_cobrar" }[sub] || "sin_exportar";
     var page = 1;
     var filters = {};
 
@@ -328,14 +349,24 @@
       label.textContent = boxes.length ? boxes.length + " seleccionado(s)" + (total ? " · " + money(total) : "") : "Sin selección";
     }
 
+    var OWN_STATES = ["no_exportados", "en_cobro", "pagados", "cuentas", "arriendos"];
+
     function renderOwn(data) {
+      if (state === "arriendos") {
+        var rentTotal = data.arriendos.reduce(function (sum, item) { return sum + (item.motivo ? 0 : Number(item.valor)); }, 0);
+        content.innerHTML = statesHtml(OWN_STATES, data.counts, state) +
+          '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface">' + icon("key", 20) + "<p>Inmuebles que captaste y se arrendaron <strong>por primera vez</strong>. Te corresponde el <strong>" + Number(data.rent_percent) + " % del canon más la administración</strong>. Pulsa <strong>Cobrar</strong> y el reporte quedará en Sin exportar para tu próxima cuenta de cobro." + (rentTotal ? " Total por cobrar: <strong>" + money(rentTotal) + "</strong>." : "") + "</p></div>" +
+          tableHtml(["Inmueble", "Contrato", "Entregado", "Tarea", "Canon", "Comisión", ""], data.arriendos.map(function (item) { return rentRow(item, { charge: true, can_task: data.can_task, can_property: data.can_property }); }), "No tienes arriendos por cobrar.", "arriendos");
+        setCount(data.arriendos.length, "arriendos");
+        return;
+      }
       if (state === "cuentas") {
-        content.innerHTML = statesHtml(["no_exportados", "en_cobro", "pagados", "cuentas"], data.counts, state) + tableHtml(ACCOUNT_HEADERS, accountRows(data.accounts, false, false), "Todavía no tienes cuentas de cobro.", "cuentas");
+        content.innerHTML = statesHtml(OWN_STATES, data.counts, state) + tableHtml(ACCOUNT_HEADERS, accountRows(data.accounts, false, false), "Todavía no tienes cuentas de cobro.", "cuentas");
         setCount(data.accounts.length, "cuentas");
         return;
       }
       var canBill = state === "no_exportados";
-      content.innerHTML = statesHtml(["no_exportados", "en_cobro", "pagados", "cuentas"], data.counts, state) + summaryHtml(data.summary) +
+      content.innerHTML = statesHtml(OWN_STATES, data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "consecutivo", label: "Consecutivo" }, { name: "tipo", label: "Tipo" }, { name: "ticket", label: "Tarea" }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
         (state === "no_exportados" ? '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" data-report-deadline>' + icon("event", 20) + "<p>Envía tu cuenta a gerencia a más tardar el <strong>" + esc(deadlineLabel(data.deadline)) + "</strong>." + (data.items.some(function (item) { return item.fuera_plazo; }) ? ' <span class="text-error font-medium">Tienes reportes fuera de plazo: puedes cobrarlos, pero la cuenta quedará marcada.</span>' : "") + "</p></div>" : "") +
         (canBill && data.items.length ? actionBar("create", "Crear cuenta de cobro", "request_quote") : "") +
@@ -413,6 +444,47 @@
       restoreFilters();
     }
 
+    // Comisiones de arriendo del equipo: por cobrar, cobrados y ya pagados; marcar los ya pagados para que no se cobren dos veces.
+    function renderRent(data) {
+      var marking = data.can_mark;
+      var intro = '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface">' + icon("info", 20) + "<p>Contratos entregados desde el <strong>" + esc(deadlineLabel(data.start)) + "</strong> que son el <strong>primer arriendo</strong> del inmueble (sin contratos anteriores que no sean desistidos). El captador cobra el <strong>" + Number(data.percent) + " % del canon más la administración</strong> desde Mis reportes. No se ofrecen los inmuebles con un reporte de arriendo o entrega anterior ni los marcados como ya pagados.</p></div>";
+      var markForm = marking ? '<form data-rent-mark-form class="' + CARD + ' p-5 space-y-3"><div class="flex items-center gap-2 text-sm font-semibold text-on-surface">' + icon("verified", 18) + "Marcar inmuebles con la comisión ya pagada</div>" +
+        '<p class="text-xs text-secondary">Escribe los códigos (separados por coma o espacio). Esos inmuebles no se ofrecerán para cobrar aunque se arrienden después. Sirve para los que se pagaron por fuera del panel o antes.</p>' +
+        '<div class="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end"><label class="flex flex-col gap-1"><span class="text-[11px] font-semibold text-secondary">Códigos de inmueble</span><input class="' + INPUT + '" name="codigos" placeholder="Ej.: 51165, 7704" autocomplete="off" required></label>' +
+        '<label class="flex flex-col gap-1"><span class="text-[11px] font-semibold text-secondary">Nota (opcional)</span><input class="' + INPUT + '" name="nota" maxlength="300" placeholder="Ej.: pagado en la cuenta de octubre" autocomplete="off"></label>' +
+        '<button type="submit" class="' + PRIMARY + '">' + icon("verified") + "<span>Marcar ya pagados</span></button></div></form>" : "";
+      var table = tableHtml(["Inmueble", "Contrato", "Entregado", "Captador", "Tarea", "Canon", "Comisión", "Reporte", state === "por_cobrar" ? (marking ? "Acción" : "") : "Detalle"], data.items.map(function (item) { return rentRow(item, { employee: true, mark: marking, can_task: data.can_task, can_property: data.can_property }); }), state === "por_cobrar" ? "No hay comisiones de arriendo por cobrar." : "No hay arriendos en este estado.", "arriendos");
+      var marks = state === "ya_pagados" && data.marks.length ? '<div class="space-y-3"><div class="text-xs text-secondary font-medium px-1">Inmuebles marcados como ya pagados: <strong>' + data.marks.length + "</strong></div>" + tableHtml(["Inmueble", "Marcado", "Por", "Nota", ""], data.marks.map(function (mark) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td(propertyCell({ id_inmueble: mark.codigo }, data)) + td(esc(String(mark.fecha || "").slice(0, 10))) + td(esc(mark.por)) + td('<span class="text-secondary">' + esc(mark.nota) + "</span>", "min-w-[200px]") +
+          td(marking ? '<button type="button" class="' + GHOST + '" data-rent-unmark="' + esc(mark.codigo) + '" title="Quitar la marca: el inmueble se volverá a ofrecer si es su primer arriendo">' + icon("undo", 15) + "Quitar marca</button>" : "") + "</tr>";
+      }), "") + "</div>" : "";
+      content.innerHTML = statesHtml(["por_cobrar", "cobrados", "ya_pagados"], data.counts, state) + summaryHtml(data.summary, "Arriendos") + intro +
+        filtersHtml([{ name: "inmueble", label: "Inmueble" }, { name: "funcionario", label: "Captador", options: data.employees }]) + markForm + table + marks;
+      setCount(data.summary.count, "arriendos");
+      restoreFilters();
+    }
+
+    function chargeRent(button) {
+      confirmAction("Cobrar comisión de arriendo", "Se creará un reporte por " + money(button.getAttribute("data-valor")) + " del inmueble " + button.getAttribute("data-inmueble") + ". Quedará en Sin exportar para tu cuenta de cobro.", "Cobrar").then(function (ok) {
+        if (!ok) return null;
+        button.disabled = true;
+        return post("commercial_rent_commission_charge", { contrato: button.getAttribute("data-rent-charge") }).then(function (data) {
+          notify("success", data.message);
+          return load();
+        });
+      }).catch(function (error) { button.disabled = false; notify("error", error.message); });
+    }
+
+    function markRent(codes, note) {
+      return confirmAction("Marcar como ya pagado", "La comisión de " + codes + " quedará como ya pagada y no se ofrecerá para cobrar. Puedes quitar la marca después.", "Marcar ya pagado").then(function (ok) {
+        if (!ok) return null;
+        return post("commercial_rent_commission_mark", { codigos: codes, nota: note || "", confirm: "1" }).then(function (data) {
+          notify("success", data.message);
+          return load();
+        });
+      }).catch(function (error) { notify("error", error.message); });
+    }
+
     function restoreFilters() {
       var form = content.querySelector("[data-report-filters]");
       if (!form) return;
@@ -422,13 +494,14 @@
     function load() {
       content.setAttribute("aria-busy", "true");
       content.classList.add("opacity-60");
-      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: "commercial_sign_reports_team" }[sub] || "commercial_reports_accounts";
-      var fields = Object.assign({}, filters, { state: state === "cuentas" ? "no_exportados" : state, page: page });
+      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions" }[sub] || "commercial_reports_accounts";
+      var fields = Object.assign({}, filters, { state: state === "cuentas" || state === "arriendos" ? "no_exportados" : state, page: page });
       return post(action, fields).then(function (data) {
         if (sub === "mis_reportes") renderOwn(data);
         else if (sub === "reportes_consolidado") renderConsolidated(data);
         else if (sub === "mis_reportes_avisos") renderOwnSigns(data);
         else if (sub === "reportes_avisos") renderTeamSigns(data);
+        else if (sub === "comisiones_arriendo") renderRent(data);
         else renderAccounts(data);
       }).catch(function (error) {
         content.innerHTML = '<div class="' + CARD + ' rounded-3xl p-10 text-center space-y-2"><span class="material-symbols-outlined text-[32px] text-error" aria-hidden="true">error</span><p class="text-sm font-semibold text-on-surface">' + esc(error.message) + "</p></div>";
@@ -530,6 +603,16 @@
       } else if (target.hasAttribute("data-report-page")) {
         page = Number(target.getAttribute("data-report-page"));
         load();
+      } else if (target.hasAttribute("data-rent-charge")) {
+        chargeRent(target);
+      } else if (target.hasAttribute("data-rent-mark")) {
+        markRent(target.getAttribute("data-rent-mark"), "");
+      } else if (target.hasAttribute("data-rent-unmark")) {
+        var code = target.getAttribute("data-rent-unmark");
+        confirmAction("Quitar marca", "El inmueble " + code + " se volverá a ofrecer para cobrar si es su primer arriendo.", "Quitar marca").then(function (ok) {
+          if (!ok) return null;
+          return post("commercial_rent_commission_unmark", { codigo: code }).then(function (data) { notify("success", data.message); return load(); });
+        }).catch(function (error) { notify("error", error.message); });
       } else if (target.hasAttribute("data-report-pay-all")) {
         payAll(target);
       } else if (target.hasAttribute("data-report-action")) {
@@ -563,6 +646,11 @@
       }
     });
     root.addEventListener("submit", function (event) {
+      if (event.target.matches("[data-rent-mark-form]")) {
+        event.preventDefault();
+        markRent(event.target.elements.codigos.value.trim(), event.target.elements.nota.value.trim());
+        return;
+      }
       if (!event.target.matches("[data-report-filters]")) return;
       event.preventDefault();
       filters = {};

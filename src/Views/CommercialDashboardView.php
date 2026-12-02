@@ -5415,6 +5415,7 @@ final class CommercialDashboardView
     'cuentas_cobro' => ['request_quote', 'Cuentas de cobro de los funcionarios', 'Cuentas de cobro comerciales creadas por los funcionarios: revisa su detalle, descárgalas y márcalas como pagadas.'],
     'mis_reportes_avisos' => ['signpost', 'Tus retoques de aviso por cobrar', 'Tus reportes de retoques de aviso: exporta a Excel los que vas a cobrar y sigue los que están pendientes de pago y pagados.'],
     'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo: los exportados quedan pendientes de pago; márcalos pagados con el nombre de quien autoriza.'],
+    'comisiones_arriendo' => ['key', 'Comisión por primer arriendo', 'Inmuebles arrendados por primera vez y la comisión de su captador: los que faltan por cobrar, los cobrados y los que ya se pagaron. Marca los ya pagados para que no se cobren dos veces.'],
   ];
 
   private const NOTIFICATION_MENU = [

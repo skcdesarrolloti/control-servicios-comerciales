@@ -6,6 +6,7 @@ namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Reports\CommercialBillingDocument;
+use SCM\Commercial\Reports\CommercialRentCommissionService;
 use SCM\Commercial\Reports\CommercialReportsService;
 use SCM\Commercial\Reports\CommercialSignReportsService;
 use SCM\Core\Auth;
@@ -22,6 +23,7 @@ final class CommercialReportsApiController
   private Database $db;
   private CommercialAccessPolicy $policy;
   private CommercialReportsService $service;
+  private Settings $settings;
   private Csrf $csrf;
 
   /** @param array<string,mixed> $config */
@@ -29,6 +31,7 @@ final class CommercialReportsApiController
   {
     $this->db = $db;
     $this->csrf = $csrf;
+    $this->settings = $settings;
     $adminCargos = is_array($config['dashboard_admin_cargos'] ?? null) ? $config['dashboard_admin_cargos'] : ['11', '12', '13', '14'];
     $this->policy = new CommercialAccessPolicy($settings, $db, $adminCargos);
     $this->service = new CommercialReportsService($db);
@@ -70,9 +73,89 @@ final class CommercialReportsApiController
     $this->require($input, 'mis_reportes');
     $me = $this->me();
     $data = $this->service->ownReports($me, (string) ($input['state'] ?? ''), self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'desde', 'hasta']));
+    $rent = [];
+    try {
+      $rent = $me !== '' ? $this->rent()->listing('por_cobrar', $me)['items'] : [];
+    } catch (\Throwable $exception) {
+      error_log('[commercial-reports:arriendos] ' . $exception->getMessage());
+    }
+    $data['counts']['arriendos'] = count($rent);
     JsonResponse::success($data + [
       'accounts' => $me !== '' ? $this->service->accounts([], $me)['items'] : [],
+      'arriendos' => $rent,
+      'rent_percent' => CommercialRentCommissionService::PERCENT,
     ] + $this->links());
+  }
+
+  private function rent(): CommercialRentCommissionService
+  {
+    return new CommercialRentCommissionService($this->db, $this->settings);
+  }
+
+  /** El captador cobra la comisión de un primer arriendo: se crea su reporte con el valor del sistema. @param array<string,mixed> $input */
+  public function rentCharge(array $input): never
+  {
+    $this->require($input, 'mis_reportes');
+    $this->guard(function () use ($input): void {
+      $me = $this->me();
+      $result = $this->rent()->charge($me, (int) ($input['contrato'] ?? 0), $this->service->employee($me)['nombre']);
+      JsonResponse::success($result + ['message' => 'Reporte #' . $result['id'] . ' creado por $' . number_format($result['valor'], 0, ',', '.') . ' (inmueble ' . $result['id_inmueble'] . '). Ya puedes incluirlo en tu cuenta de cobro.']);
+    });
+  }
+
+  /** Primeros arriendos de todo el equipo: por cobrar, cobrados y ya pagados. @param array<string,mixed> $input */
+  public function rentList(array $input): never
+  {
+    $this->require($input, 'comisiones_arriendo');
+    $service = $this->rent();
+    $data = $service->listing((string) ($input['state'] ?? ''), '', self::filters($input, ['inmueble', 'funcionario']));
+    $employees = [];
+    foreach ($service->contracts() as $item) {
+      if ($item['id_empleado'] !== '') {
+        $employees[$item['id_empleado']] = $item['funcionario'] !== '' ? $item['funcionario'] : $item['id_empleado'];
+      }
+    }
+    asort($employees);
+    $marks = [];
+    foreach ($service->marks() as $code => $mark) {
+      $marks[] = ['codigo' => (string) $code] + $mark;
+    }
+    JsonResponse::success($data + [
+      'employees' => array_map(static fn($id, $name): array => ['id' => (string) $id, 'nombre' => (string) $name], array_keys($employees), $employees),
+      'marks' => array_reverse($marks),
+      'can_mark' => $this->policy->canAct('reportes_pagar'),
+      'percent' => CommercialRentCommissionService::PERCENT,
+      'start' => CommercialRentCommissionService::START,
+    ] + $this->links());
+  }
+
+  /** Marca inmuebles cuya comisión ya se pagó: dejan de ofrecerse para cobrar. @param array<string,mixed> $input */
+  public function rentMark(array $input): never
+  {
+    $this->require($input, 'comisiones_arriendo', 'reportes_pagar');
+    if (($input['confirm'] ?? '') !== '1') {
+      JsonResponse::error('Confirma que la comisión de esos inmuebles ya se pagó.', 422);
+    }
+    $this->guard(function () use ($input): void {
+      $me = $this->me();
+      $codes = CommercialRentCommissionService::parseCodes(is_string($input['codigos'] ?? null) ? $input['codigos'] : '');
+      $name = $this->service->employee($me)['nombre'];
+      $this->rent()->markPaid($codes, is_string($input['nota'] ?? null) ? $input['nota'] : '', ['id_empleado' => $me, 'nombre' => $name !== '' ? $name : Auth::user()]);
+      JsonResponse::success(['message' => count($codes) === 1 ? 'Inmueble ' . $codes[0] . ' marcado como ya pagado.' : count($codes) . ' inmuebles marcados como ya pagados.']);
+    });
+  }
+
+  /** Quita la marca de ya pagado: el inmueble vuelve a ofrecerse si cumple la regla. @param array<string,mixed> $input */
+  public function rentUnmark(array $input): never
+  {
+    $this->require($input, 'comisiones_arriendo', 'reportes_pagar');
+    $code = is_string($input['codigo'] ?? null) ? trim($input['codigo']) : '';
+    $this->guard(function () use ($code): void {
+      if (!$this->rent()->unmark($code)) {
+        throw new \DomainException('Ese inmueble no estaba marcado.');
+      }
+      JsonResponse::success(['message' => 'Se quitó la marca del inmueble ' . $code . '.']);
+    });
   }
 
   /** @param array<string,mixed> $input */

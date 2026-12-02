@@ -159,6 +159,7 @@ final class CommercialAccessPolicy
       'cuentas_cobro' => 'Cuentas de cobro',
       'mis_reportes_avisos' => 'Mis reportes de avisos',
       'reportes_avisos' => 'Reportes de avisos',
+      'comisiones_arriendo' => 'Comisiones de arriendo',
     ],
     // Promoción (traída por fases de dashboard-marketing): cada subpestaña se agrega cuando ya funciona.
     'promocion' => [
@@ -231,6 +232,7 @@ final class CommercialAccessPolicy
     'reportes_comerciales.cuentas_cobro' => 'Cuentas de todo el equipo',
     'reportes_comerciales.mis_reportes_avisos' => 'Solo sus reportes de avisos',
     'reportes_comerciales.reportes_avisos' => 'Reportes de avisos de todo el equipo',
+    'reportes_comerciales.comisiones_arriendo' => 'Primeros arriendos de todo el equipo',
     'anadir_aviso' => 'Formulario de registro',
     'mis_tickets' => 'Siempre sus tareas, también para administradores',
     'inmuebles.publicos' => 'Todo el inventario',
