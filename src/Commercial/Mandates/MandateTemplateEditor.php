@@ -136,6 +136,8 @@ final class MandateTemplateEditor
     return MandateContractText::render(str_replace(["\r\n", "\r"], "\n", $markdown), MandateSignature::values($post, null), [
       'tabla_propietarios' => MandateSignature::ownersTable($post),
       'tabla_acuerdos' => MandateSignature::agreementsTable($post),
+      // El anexo de titularidad se ve como saldría con un propietario que no es pleno.
+      MandateTitleAnnex::KEY => MandateTitleAnnex::markdown($post + ['calidad_1' => 'Nudo propietario']),
     ]);
   }
 
@@ -149,7 +151,7 @@ final class MandateTemplateEditor
   /** @return list<string> Campos que llena el panel en cualquiera de los tres tipos (MandateSignature::values y las tablas). */
   public static function knownFields(): array
   {
-    $known = ['tabla_propietarios', 'tabla_acuerdos'];
+    $known = ['tabla_propietarios', 'tabla_acuerdos', MandateTitleAnnex::KEY];
     foreach (array_keys(MandateSignature::TEMPLATES) as $type) {
       $known = array_merge($known, array_keys(MandateSignature::values(['tipo_contrato' => $type, 'cantidad_propietarios' => '1'], null)));
     }

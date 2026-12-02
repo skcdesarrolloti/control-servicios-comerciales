@@ -118,4 +118,7 @@ Entre los suscritos tal como se describe en el **ANEXO 1** Y **ANEXO 2** que hac
 | **Numero del inmueble (Simi)** | {{codigo_inmueble}} |
 | **Codigo del inmueble pagina web** | {{inmueble-pagina}} |
 | **Clasificacion del inmueble** | {{clasificacion}} |
+
+{{anexo_titularidad}}
+
 Por la presente reconozco que he leído y comprendido las condiciones del **CONTRATO DE MANDATO PARA LA ADMINISTRACIÓN DE INMUEBLES.**`{"input_type":"every_signer","line_type":"checkbox"}`

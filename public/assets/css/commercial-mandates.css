@@ -118,6 +118,8 @@
 .cmf-quality-def { margin:0; padding:10px 12px; border-radius:12px; background:#eef1f8; border:1px solid #dfe3ee; color:#24334c; font-size:13px; line-height:1.5; }
 .cmf-quality-def[hidden] { display:none; }
 .cmf-quality-def strong { color:#061d49; }
+.cmf-quality-annex { display:block; margin-top:8px; padding-top:8px; border-top:1px dashed #c9d0e0; color:#5a3b00; }
+.cmf-quality-annex[hidden] { display:none; }
 .cmf-guide { padding:0; border:0; background:transparent; max-width:none; max-height:none; }
 .cmf-guide::backdrop { background:rgba(6,29,73,.45); }
 .cmf-guide-box { display:flex; flex-direction:column; width:min(760px,96vw); max-height:calc(100dvh - 24px); background:#fff; border-radius:24px; overflow:hidden; box-shadow:0 24px 60px rgba(6,29,73,.35); }

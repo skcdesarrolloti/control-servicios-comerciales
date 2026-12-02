@@ -274,7 +274,9 @@ final class CommercialMandateFormTest extends TestCase
     $this->ready($id);
     $result = $service->sendToSign($id);
     self::assertSame(['Enviado', 'c1'], array_values($this->db->getRow('SELECT estado, id_esignatures FROM wp_jet_cct_contrato_mandato WHERE _ID = ?', [$id])));
-    $body = $this->calls[0][2];
+    $posts = array_values(array_filter($this->calls, static fn(array $call): bool => $call[0] . ' ' . $call[1] === 'POST contracts'));
+    $body = $posts[0][2];
+    self::assertNotContains('anexo_titularidad', array_column($body['placeholder_fields'], 'placeholder_key'), 'La plantilla aún no tiene el anexo: el campo no se envía.');
     self::assertSame([MandateSignature::TEMPLATES['Por defecto'], 'CONTRATO DE MANDATO #' . $id . ' PARA LA ADMINISTRACION DEL INMUEBLE #28355', 'yes', 'mandato:' . $id . ';plantilla:' . MandateSignature::TEMPLATES['Por defecto']], [$body['template_id'], $body['title'], $body['test'], $body['metadata']]);
     self::assertSame('admin@example.test', $body['assigned_user_email'], 'Quien creó el mandato queda como dueño del contrato (Contract owner).');
     self::assertSame(['Lilia Granados - C.C. 21235713', '+573006681522', 1], [$body['signers'][0]['name'], $body['signers'][0]['mobile'], $body['signers'][0]['signing_order']]);
@@ -611,6 +613,9 @@ Acepto.`{\"input_type\":\"every_signer\"}`",
   {
     $calls = [];
     $signature = new MandateSignature('token', true, function (string $method, string $path, ?array $body) use (&$calls): array {
+      if ($method === 'GET') {
+        return ['data' => ['markdown' => '{{anexo_titularidad}}']];
+      }
       $calls[] = $body;
       if (isset($body['assigned_user_email'])) {
         throw new \RuntimeException('eSignatures respondió con error 422: assigned_user_email is not a user');
@@ -623,6 +628,7 @@ Acepto.`{\"input_type\":\"every_signer\"}`",
     self::assertCount(2, $calls);
     self::assertArrayNotHasKey('assigned_user_email', $calls[1], 'Se reintenta sin dueño: la firma no se detiene por eso.');
     self::assertSame('CONTRATO DE MANDATO #7 PARA LA ADMINISTRACION DEL INMUEBLE #33593', $calls[1]['title']);
+    self::assertContains('anexo_titularidad', array_column($calls[1]['placeholder_fields'], 'placeholder_key'), 'Si la plantilla tiene el anexo, el campo va.');
     self::assertSame('CONTRATO DE MANDATO #7', MandateSignature::title(7, ''));
   }
 }

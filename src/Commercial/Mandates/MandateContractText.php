@@ -19,7 +19,7 @@ final class MandateContractText
   public const FILES = ['Por defecto' => 'por-defecto.md', 'Berkley' => 'berkley.md', 'Seguros mundial' => 'seguros-mundial.md'];
   public const CACHE_SECONDS = 3600;
   /** Campos que llegan como Markdown (tablas) y no como texto. */
-  private const MARKDOWN_FIELDS = ['tabla_propietarios', 'tabla_acuerdos'];
+  private const MARKDOWN_FIELDS = ['tabla_propietarios', 'tabla_acuerdos', MandateTitleAnnex::KEY];
 
   /**
    * El contrato del mandato en HTML, o '' si su tipo no tiene plantilla.
@@ -40,6 +40,7 @@ final class MandateContractText
     return self::render($template, MandateSignature::values($post, $credit), [
       'tabla_propietarios' => MandateSignature::ownersTable($post),
       'tabla_acuerdos' => MandateSignature::agreementsTable($post),
+      MandateTitleAnnex::KEY => MandateTitleAnnex::markdown($post),
     ]);
   }
 

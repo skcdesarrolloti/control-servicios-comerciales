@@ -80,7 +80,7 @@ final class MandateSignature
    */
   public function send(array $post, int $id, ?array $credit, string $previous): string
   {
-    $body = $this->contract($post, $id, $credit);
+    $body = $this->withoutMissingAnnex($this->contract($post, $id, $credit));
     $previousActive = false;
     if ($previous !== '') {
       $contract = ($this->http)('GET', 'contracts/' . rawurlencode($previous), null)['data']['contract'] ?? [];
@@ -123,6 +123,25 @@ final class MandateSignature
       }
     }
     return $new;
+  }
+
+  /**
+   * Si la plantilla de eSignatures todavía no tiene {{anexo_titularidad}}, el campo no se envía (así un contrato no
+   * falla por un campo que su plantilla no conoce). Si no se puede leer la plantilla, se envía igual.
+   * @param array<string,mixed> $body @return array<string,mixed>
+   */
+  private function withoutMissingAnnex(array $body): array
+  {
+    try {
+      $template = (string) (($this->http)('GET', 'templates/' . rawurlencode((string) $body['template_id']) . '/content', null)['data']['markdown'] ?? '');
+    } catch (\Throwable) {
+      return $body;
+    }
+    if ($template === '' || str_contains($template, '{{' . MandateTitleAnnex::KEY . '}}')) {
+      return $body;
+    }
+    $body['placeholder_fields'] = array_values(array_filter($body['placeholder_fields'], static fn(array $field): bool => ($field['placeholder_key'] ?? '') !== MandateTitleAnnex::KEY));
+    return $body;
   }
 
   public static function title(int $id, string $property): string
@@ -172,6 +191,8 @@ final class MandateSignature
     }
     $fields[] = ['placeholder_key' => 'tabla_propietarios', 'replace_with_markdown' => self::ownersTable($post)];
     $fields[] = ['placeholder_key' => 'tabla_acuerdos', 'replace_with_markdown' => self::agreementsTable($post)];
+    // ANEXO 3 (titularidad): vacío si todos los propietarios son plenos.
+    $fields[] = ['placeholder_key' => MandateTitleAnnex::KEY, 'replace_with_markdown' => MandateTitleAnnex::markdown($post)];
     return [
       'template_id' => $template,
       'title' => self::title($id, (string) ($post['id_inmueble'] ?? '')),
@@ -425,6 +446,11 @@ final class MandateSignature
     $content = (string) (($this->http)('GET', $path, null)['data']['markdown'] ?? '');
     $edits = [];
     foreach ($tables as $key => $markdown) {
+      // Una plantilla que todavía no tiene el anexo de titularidad no se toca por eso.
+      if ($key === MandateTitleAnnex::KEY && !in_array('{{' . $key . '}}', array_map('trim', self::split($template)), true)) {
+        unset($tables[$key]);
+        continue;
+      }
       $edit = self::tableEdit($template, $content, $key, $markdown);
       if ($edit === null) {
         throw new \RuntimeException('No se encontró {{' . $key . '}} en el texto del contrato ' . $id . '.');

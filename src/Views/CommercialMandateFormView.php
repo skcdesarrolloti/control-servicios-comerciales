@@ -296,7 +296,10 @@ final class CommercialMandateFormView
       . '<label class="cqt-field"><span>Calidad del propietario <em aria-hidden="true">*</em></span><select name="' . $name . '" required data-cmf-quality aria-describedby="cmf-quality-def-' . $i . '">' . $options . '</select></label>'
       . '<button type="button" class="cqt-secondary cmf-guide-open" data-cmf-guide-open>' . self::icon('menu_book') . 'Guías</button></div>'
       . '<p class="cmf-quality-def" id="cmf-quality-def-' . $i . '" data-cmf-quality-def aria-live="polite"' . ($definition === '' ? ' hidden' : '') . '>'
-      . '<strong data-cmf-quality-name>' . self::e($current) . '.</strong> <span data-cmf-quality-text>' . self::e($definition) . '</span></p></div>';
+      . '<strong data-cmf-quality-name>' . self::e($current) . '.</strong> <span data-cmf-quality-text>' . self::e($definition) . '</span>'
+      // Si no es propietario pleno, el contrato lleva el ANEXO 3 (MandateTitleAnnex).
+      . '<span class="cmf-quality-annex" data-cmf-quality-annex' . ($current === '' || $current === \SCM\Commercial\Mandates\MandateTitleAnnex::FULL_OWNER ? ' hidden' : '') . '>'
+      . 'El contrato llevará el <strong>Anexo 3</strong>: declaración sobre la titularidad del inmueble, legitimación, autorización, garantías e indemnidad, que este propietario firma con el mandato.</span></p></div>';
   }
 
   /**

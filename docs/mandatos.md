@@ -37,6 +37,13 @@ los de su inmueble) con su revisión y sus acciones:
    tablas (`tabla_propietarios`, `tabla_acuerdos`) quedaron escritas en el texto al crearlo. Por eso se reemplazan ahí
    (`POST contracts/{id}/content`, `MandateSignature::refreshTables`) y se comprueba que quedaron. Si no se puede, se crea
    un contrato nuevo y se anula el anterior.
+   **ANEXO 3 (titularidad)**: si algún propietario no es *Propietario pleno* (nudo propietario, poseedor, tenedor,
+   usufructuario, leasing, apoderado, herencia…), el contrato lleva el anexo «Declaración sobre la titularidad del
+   inmueble, legitimación, autorización, garantías e indemnidad» (`MandateTitleAnnex`), con una tabla de quiénes no son
+   propietarios plenos y su calidad. Va en el campo `{{anexo_titularidad}}` (Markdown, como las tablas), en su propia
+   línea antes de la casilla final «Por la presente reconozco…»; si todos son plenos, el campo queda vacío y no se ve.
+   Cada plantilla de eSignatures debe tener ese campo (Configuración › Contratos de mandato › insertar campo): mientras
+   una no lo tenga, el panel no lo envía y esa plantilla sale sin anexo. El formulario avisa del anexo al elegir la calidad.
 6. Al firmar todos, eSignatures avisa al panel: el mandato queda **Firmado** con su PDF.
 
 Lo mismo se hace desde **Registros › Mandatos** (y Nuevo mandato sin tarea, escribiendo el código del inmueble).

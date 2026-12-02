@@ -275,6 +275,9 @@
       def.querySelector("[data-cmf-quality-name]").textContent = select.value + ".";
       def.querySelector("[data-cmf-quality-text]").textContent = text;
       def.hidden = text === "";
+      // Quien no es propietario pleno firma además el Anexo 3 (MandateTitleAnnex).
+      var annex = def.querySelector("[data-cmf-quality-annex]");
+      if (annex) annex.hidden = select.value === "" || select.value === "Propietario pleno";
     }
     form.querySelectorAll("[data-cmf-quality]").forEach(function (select) {
       select.addEventListener("change", function () { showQuality(select); });
