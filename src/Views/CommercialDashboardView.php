@@ -969,7 +969,9 @@ final class CommercialDashboardView
               </a>
               <?php endif; ?>
             <?php endif; ?>
-            <?php if (array_intersect(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], $views) !== []): ?>
+            <?php $teamRecordViews = array_values(array_filter(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], static fn(string $v): bool => in_array($v, $views, true) && !self::duplicatesPortfolio($v, $policy))); ?>
+            <?php // Registros es el listado del equipo: quien solo ve lo suyo ya lo tiene en Mi portafolio (Mis cotizaciones…), sin repetirlo aquí. ?>
+            <?php if ($teamRecordViews !== []): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">folder_open</span><span>Registros</span></div>
               <?php // El listado del equipo, solo para quien lo ve; las de la persona están en Mi portafolio › Mis precaptaciones. ?>
               <?php if (in_array('precaptacion', $views, true) && (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('precaptacion', 'listado') && $policy->canSeeAll('precaptacion')))): ?>
@@ -978,27 +980,27 @@ final class CommercialDashboardView
                 <span>Precaptaciones</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('cotizaciones', $views, true)): ?>
+              <?php if (in_array('cotizaciones', $teamRecordViews, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="cotizaciones" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'cotizaciones'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">request_quote</span><span>Cotizaciones</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('estudios', $views, true)): ?>
+              <?php if (in_array('estudios', $teamRecordViews, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="estudios" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'estudios'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">verified_user</span><span>Estudios</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('mandatos', $views, true)): ?>
+              <?php if (in_array('mandatos', $teamRecordViews, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="mandatos" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'mandatos'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">contract_edit</span><span>Mandatos</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('cierres', $views, true)): ?>
+              <?php if (in_array('cierres', $teamRecordViews, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="cierres" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'cierres'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">handshake</span><span>Hojas de cierre</span>
               </a>
               <?php endif; ?>
-              <?php if (in_array('club_pph', $views, true)): ?>
+              <?php if (in_array('club_pph', $teamRecordViews, true)): ?>
               <?php // Una sola entrada: Historial de puntos, Premios otorgados y Fondo PPH son píldoras dentro de la vista (CommercialClubPphView::page). ?>
               <?php $pphSections = array_keys(\SCM\Views\CommercialClubPphView::SECTIONS); $pphFirst = null; foreach ($pphSections as $pphKey) { if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('club_pph', $pphKey)) { $pphFirst = $pphKey; break; } } ?>
               <?php if ($pphFirst !== null): ?>
@@ -1397,6 +1399,7 @@ final class CommercialDashboardView
         <?php endif; ?>
         <?php foreach ($views as $mobileView): ?>
           <?php if ($mobileView === 'mis_tickets') continue; ?>
+          <?php $mobileTeamRecord = !self::duplicatesPortfolio($mobileView, $policy); ?>
           <?php if ($mobileView === 'club_pph'): ?>
             <?php // Como en escritorio: Registrar aliado (su propia página) y Club PPH (aliados y demás secciones). ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('club_pph', 'registrar') && $policy->canAct('pph_registrar'))): ?>
@@ -1404,6 +1407,7 @@ final class CommercialDashboardView
             <?php endif; ?>
             <?php foreach (array_keys(\SCM\Views\CommercialClubPphView::SECTIONS) as $pphMobileKey): ?>
               <?php if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('club_pph', $pphMobileKey)) continue; ?>
+              <?php if (!$mobileTeamRecord) break; ?>
               <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphMobileKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::VIEWS['club_pph']); ?></a>
               <?php break; ?>
             <?php endforeach; ?>
@@ -1432,6 +1436,7 @@ final class CommercialDashboardView
             <?php endforeach; ?>
             <?php continue; ?>
           <?php endif; ?>
+          <?php if (!$mobileTeamRecord) continue; ?>
           <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low <?php echo $mobileView === $bucket ? 'bg-primary-container font-semibold' : ''; ?>" data-commercial-tab="<?php echo esc_attr($mobileView); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $mobileView])); ?>"><?php echo esc_html(in_array($mobileView, ['actualizaciones', 'avisos'], true) ? self::controlTitle($mobileView, $policy) : CommercialAccessPolicy::VIEWS[$mobileView]); ?></a>
         <?php endforeach; ?>
       </nav>
@@ -1490,6 +1495,17 @@ final class CommercialDashboardView
       $links[] = ['label' => 'Mis reportes', 'hint' => 'Tus reportes y cuentas de cobro', 'icon' => 'receipt_long', 'params' => ['tab' => 'mis_reportes']];
     }
     return $links;
+  }
+
+  /**
+   * Registros (Precaptaciones, Cotizaciones, Estudios, Mandatos, Hojas de cierre, Club PPH) es el listado del equipo. Si el cargo solo ve
+   * lo suyo, abriría lo mismo que su entrada de Mi portafolio (Mis cotizaciones…), así que no se repite en el menú.
+   * @param CommercialAccessPolicy|null $policy
+   */
+  private static function duplicatesPortfolio(string $view, $policy): bool
+  {
+    return in_array($view, ['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], true)
+      && $policy instanceof CommercialAccessPolicy && !$policy->canSeeAll($view);
   }
 
   /**

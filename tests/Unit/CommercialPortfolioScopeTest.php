@@ -331,6 +331,23 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertStringNotContainsString('del equipo', $menu);
   }
 
+  public function testRecordsAreNotRepeatedForACargoThatOnlySeesItsOwn(): void
+  {
+    [, $policy] = $this->adminWithTasks();
+    $views = ['cotizaciones', 'estudios', 'mandatos', 'cierres', 'anadir_aviso'];
+    $team = CommercialDashboardView::renderTabs($views, 'inicio', [], [], 'http://x', [], $policy);
+    self::assertStringContainsString('<span>Registros</span></div>', $team, 'Quien ve todo el equipo conserva Registros.');
+    self::assertStringContainsString('<span>Hojas de cierre</span>', $team);
+
+    $_SESSION['scm_user_cargo'] = '9';
+    $own = CommercialDashboardView::renderTabs($views, 'inicio', [], [], 'http://x', [], $policy);
+    self::assertStringContainsString('Mis cotizaciones', $own);
+    self::assertStringNotContainsString('<span>Registros</span></div>', $own, 'Registros abriría lo mismo que Mi portafolio.');
+    self::assertStringNotContainsString('<span>Hojas de cierre</span>', $own);
+    self::assertStringNotContainsString('href="http://x/index.php?tab=cotizaciones"', $own, 'Tampoco en el menú móvil.');
+    self::assertStringContainsString('Añadir aviso', $own);
+  }
+
   public function testMenuOnlyOffersThePortfolioEntriesTheCargoCanOpen(): void
   {
     [, $policy] = $this->adminWithTasks();

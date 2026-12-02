@@ -377,7 +377,8 @@ final class ClubPphTest extends TestCase
     [$db, $policy] = $this->boot(false);
     $html = html_entity_decode(CommercialDashboardView::renderTabs(['inicio', 'club_pph'], 'inicio', [], [], 'http://x', [], $policy));
     self::assertStringContainsString('data-commercial-pph-link="registrar" href="http://x/index.php?tab=club_pph&subtab=registrar"', $html, 'Registrar › Club PPH.');
-    self::assertStringContainsString('tab=club_pph&subtab=aliados', $html, 'Registros › Club PPH sigue abriendo los aliados.');
+    self::assertStringNotContainsString('tab=club_pph&subtab=aliados', $html, 'Quien solo ve sus aliados no repite Registros › Club PPH: ya tiene Mis Club PPH.');
+    self::assertStringContainsString('tab=club_pph&portafolio=1', $html);
     self::assertStringNotContainsString('tab=club_pph&abrir=registrar', $html);
     self::assertSame(2, substr_count($html, 'tab=club_pph&subtab=registrar'), 'Escritorio y móvil.');
 
