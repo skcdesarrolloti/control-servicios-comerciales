@@ -120,9 +120,16 @@ final class StoredFileService
         if (!$this->isAcceptableUpload($file)) {
           throw new \InvalidArgumentException($label . ': no se recibió "' . $original . '". Revisa que no pese más de ' . (int) floor($this->maxBytes / 1048576) . ' MB.');
         }
-        $mime = $this->detectMime((string) $file['tmp_name']);
-        if (!isset($formats[$mime]) || !$this->ensureDirectory()) {
-          throw new \InvalidArgumentException($label . ': "' . $original . '" debe ser ' . implode(', ', array_map('strtoupper', array_unique(array_values($formats)))) . '.');
+        $mime = self::contentMime((string) $file['tmp_name'], $this->detectMime((string) $file['tmp_name']));
+        if (!isset($formats[$mime])) {
+          $kinds = self::kindsText($formats);
+          throw new \InvalidArgumentException($label . ': "' . $original . '" no es un ' . $kinds . ' válido'
+            . ($original !== '' && in_array(strtolower((string) pathinfo($original, PATHINFO_EXTENSION)), array_values($formats), true)
+              ? ' aunque su nombre termine en .' . strtolower((string) pathinfo($original, PATHINFO_EXTENSION)) . ' (puede estar dañado o ser otro tipo de archivo). Ábrelo y guárdalo o imprímelo de nuevo como PDF, o súbelo como foto.'
+              : '. Sube el archivo en ' . $kinds . '.'));
+        }
+        if (!$this->ensureDirectory()) {
+          throw new \RuntimeException('No se pudo preparar la carpeta de archivos del panel. Intenta de nuevo y, si sigue, avisa a soporte.');
         }
         $name = $this->moveUpload((string) $file['tmp_name'], $formats[$mime]);
         if ($name === '') {
@@ -135,6 +142,42 @@ final class StoredFileService
       $this->removeImages(array_column($stored, 'url'));
       throw $exception;
     }
+  }
+
+  /** "PDF, JPG o PNG" a partir de mime => extensión. @param array<string,string> $formats */
+  private static function kindsText(array $formats): string
+  {
+    $kinds = array_values(array_unique(array_map('strtoupper', array_values($formats))));
+    $last = array_pop($kinds);
+    return $kinds === [] ? (string) $last : implode(', ', $kinds) . ' o ' . $last;
+  }
+
+  /**
+   * Tipo real del archivo: el de finfo y, si no lo reconoce o da un alias, el de sus primeros bytes. Muchos PDF de
+   * facturas (empresas de servicios, bancos) traen bytes antes de "%PDF-" y finfo los da como application/octet-stream,
+   * aunque cualquier visor los abre (el estándar permite el encabezado dentro del primer KB).
+   */
+  public static function contentMime(string $path, string $detected): string
+  {
+    $aliases = [
+      'application/x-pdf' => 'application/pdf', 'application/acrobat' => 'application/pdf', 'application/vnd.pdf' => 'application/pdf', 'text/pdf' => 'application/pdf',
+      'image/pjpeg' => 'image/jpeg', 'image/jpg' => 'image/jpeg', 'image/x-png' => 'image/png',
+    ];
+    $detected = strtolower(trim($detected));
+    $detected = $aliases[$detected] ?? $detected;
+    if (in_array($detected, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) {
+      return $detected;
+    }
+    $head = is_file($path) && is_readable($path) ? (string) @file_get_contents($path, false, null, 0, 1024) : '';
+    if ($head === '') {
+      return $detected;
+    }
+    if (strncmp($head, "\xFF\xD8\xFF", 3) === 0) return 'image/jpeg';
+    if (strncmp($head, "\x89PNG\r\n\x1A\n", 8) === 0) return 'image/png';
+    if (strncmp($head, 'GIF8', 4) === 0) return 'image/gif';
+    if (strncmp($head, 'RIFF', 4) === 0 && substr($head, 8, 4) === 'WEBP') return 'image/webp';
+    if (str_contains($head, '%PDF-')) return 'application/pdf';
+    return $detected;
   }
 
   public function urlFor(string $name): string

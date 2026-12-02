@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Studies;
 
+use SCM\Commercial\Quotes\CommercialQuotesRepository;
 use SCM\Core\Database;
 use SCM\Precaptacion\Repository as ColumnsReader;
 
@@ -215,13 +216,28 @@ final class CommercialStudiesRepository
 
   /**
    * Inmuebles que se pueden entregar (públicos o en borrador), por código, dirección, barrio o conjunto.
+   * Filtros: `estado` (uno de DELIVERABLE_STATES), `tipo` (tipo_inmueble) y `codigos` (solo esos, p. ej. los cotizados).
+   * @param array{estado?:string,tipo?:string,codigos?:list<string>} $filters
    * @return list<array<string,mixed>>
    */
-  public function deliverableProperties(string $q, int $limit = 15): array
+  public function deliverableProperties(string $q, int $limit = 15, array $filters = []): array
   {
-    $in = implode(',', array_fill(0, count(self::DELIVERABLE_STATES), '?'));
-    $args = self::DELIVERABLE_STATES;
+    $states = in_array($filters['estado'] ?? '', self::DELIVERABLE_STATES, true) ? [(string) $filters['estado']] : self::DELIVERABLE_STATES;
+    $in = implode(',', array_fill(0, count($states), '?'));
+    $args = $states;
     $where = "TRIM(`estado`) IN ({$in})";
+    if (isset($filters['codigos'])) {
+      $codes = array_values(array_unique(array_filter(array_map('trim', $filters['codigos']), static fn(string $code): bool => $code !== '')));
+      if ($codes === []) {
+        return [];
+      }
+      $where .= ' AND CAST(`codigo` AS CHAR) IN (' . implode(',', array_fill(0, count($codes), '?')) . ')';
+      array_push($args, ...$codes);
+    }
+    if (trim((string) ($filters['tipo'] ?? '')) !== '') {
+      $where .= ' AND TRIM(`tipo_inmueble`) = ?';
+      $args[] = trim((string) $filters['tipo']);
+    }
     $q = trim($q);
     if ($q !== '') {
       $like = '%' . $q . '%';
@@ -231,6 +247,37 @@ final class CommercialStudiesRepository
     $columns = $this->columns->columns('jet_cct_inmuebles');
     $select = array_values(array_intersect(['_ID', 'codigo', 'estado', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'ciudad', 'direccion', 'direccion_fisica', 'copropiedad', 'propietario', 'precio_arriendo', 'servicios_publicos'], $columns));
     return $this->db->getResults('SELECT `' . implode('`, `', $select) . '` FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE {$where} ORDER BY (CAST(`codigo` AS CHAR) = ?) DESC, `_ID` DESC LIMIT " . max(1, min(50, $limit)), array_merge($args, [$q]));
+  }
+
+  /** Tipos de inmueble que hay entre los entregables, para el filtro del buscador. @return list<string> */
+  public function deliverableTypes(): array
+  {
+    if (!in_array('tipo_inmueble', $this->columns->columns('jet_cct_inmuebles'), true)) {
+      return [];
+    }
+    $in = implode(',', array_fill(0, count(self::DELIVERABLE_STATES), '?'));
+    $rows = $this->db->getResults('SELECT DISTINCT TRIM(`tipo_inmueble`) AS tipo FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE TRIM(`estado`) IN ({$in}) AND TRIM(COALESCE(`tipo_inmueble`, '')) <> '' ORDER BY tipo ASC", self::DELIVERABLE_STATES);
+    return array_values(array_map(static fn(array $row): string => (string) $row['tipo'], $rows));
+  }
+
+  /**
+   * Códigos de los inmuebles cotizados en la tarea (`jet_cct_cotizacion_inmuebles`, la tabla de las cotizaciones), del
+   * más reciente al más antiguo y sin repetir.
+   * @return list<string>
+   */
+  public function quotedCodes(int $ticketId): array
+  {
+    if ($ticketId <= 0 || !in_array('inmuebles', $this->columns->columns(CommercialQuotesRepository::TABLE), true)) {
+      return [];
+    }
+    $codes = [];
+    foreach ($this->db->getResults('SELECT `inmuebles` FROM `' . $this->db->table(CommercialQuotesRepository::TABLE) . '` WHERE CAST(`id_ticket` AS CHAR) = ? ORDER BY `_ID` DESC LIMIT 30', [(string) $ticketId]) as $row) {
+      foreach (CommercialQuotesRepository::codes($row['inmuebles'] ?? '') as $code) {
+        $codes[trim((string) $code)] = true;
+      }
+    }
+    unset($codes['']);
+    return array_map('strval', array_keys($codes));
   }
 
   /** @return array<string,mixed>|null */

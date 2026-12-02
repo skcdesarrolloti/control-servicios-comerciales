@@ -18,6 +18,7 @@ use SCM\Core\Settings;
 use SCM\Http\Api\CommercialActionRouter;
 use SCM\Support\HistoryLinkMap;
 use SCM\Support\PublicStudyAccess;
+use SCM\Support\StoredFileService;
 use SCM\Views\CommercialDashboardView;
 use SCM\Views\CommercialStudiesView;
 use SCM\Views\PublicStudyView;
@@ -604,5 +605,51 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame('404', CommercialStudiesService::settingsFrom($settings)['responsable_entrega']);
     $this->expectException(\InvalidArgumentException::class);
     CommercialStudiesService::saveSettings($settings, $repository, ['responsable_entrega' => '505'], 1);
+  }
+
+  public function testPropertySearchOffersTheTaskQuotesAndFilters(): void
+  {
+    $service = $this->service();
+    $quoted = $service->searchProperties('', 700, ['origen' => 'cotizados']);
+    // Primero los cotizados que se pueden entregar; el arrendado sale al final sin poder elegirse.
+    self::assertSame(['9002', '9003'], array_column($quoted, 'codigo'));
+    self::assertSame([true, false], array_column($quoted, 'disponible'));
+    self::assertSame([true, true], array_column($quoted, 'cotizado'));
+    $html = CommercialStudiesView::propertyResults($quoted, true);
+    self::assertStringContainsString('data-cst-pick="9002"', $html);
+    self::assertStringNotContainsString('data-cst-pick="9003"', $html);
+    self::assertStringContainsString('No se puede entregar: está "Arrendado"', $html);
+    self::assertStringContainsString('Cotizado', $html);
+
+    $all = $service->searchProperties('', 700, ['origen' => 'todos']);
+    self::assertEqualsCanonicalizing(['9001', '9002', '9004'], array_column($all, 'codigo'));
+    self::assertSame(['9002'], array_column(array_filter($all, static fn(array $item): bool => $item['cotizado']), 'codigo'));
+    self::assertSame(['9002'], array_column($service->searchProperties('', 700, ['estado' => 'En borrador']), 'codigo'));
+    self::assertSame([], $service->searchProperties('', 700, ['tipo' => 'Casa']));
+    self::assertSame([], $service->searchProperties('', 701, ['origen' => 'cotizados']));
+    self::assertStringContainsString('Ningún inmueble cotizado', CommercialStudiesView::propertyResults([], true));
+
+    $data = $service->formData(700);
+    self::assertSame(2, $data['cotizados']);
+    self::assertSame(['Apartamento'], $data['tipos_inmueble']);
+  }
+
+  public function testUploadTypeIsReadFromTheFileContent(): void
+  {
+    $dir = sys_get_temp_dir() . '/scm-mime-' . bin2hex(random_bytes(4));
+    mkdir($dir);
+    try {
+      // PDF de factura con bytes antes de "%PDF-": finfo lo da como octet-stream, pero es un PDF.
+      file_put_contents($dir . '/recibo.pdf', "\r\n\x00\x00junk%PDF-1.4\n1 0 obj\n");
+      self::assertSame('application/pdf', StoredFileService::contentMime($dir . '/recibo.pdf', 'application/octet-stream'));
+      file_put_contents($dir . '/foto.jpg', "\xFF\xD8\xFF\xE0rest");
+      self::assertSame('image/jpeg', StoredFileService::contentMime($dir . '/foto.jpg', 'application/octet-stream'));
+      self::assertSame('application/pdf', StoredFileService::contentMime($dir . '/foto.jpg', 'application/x-pdf'));
+      file_put_contents($dir . '/nota.pdf', '<html>no es pdf</html>');
+      self::assertSame('text/html', StoredFileService::contentMime($dir . '/nota.pdf', 'text/html'));
+    } finally {
+      array_map('unlink', glob($dir . '/*') ?: []);
+      rmdir($dir);
+    }
   }
 }

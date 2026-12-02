@@ -84,12 +84,25 @@ const shots = process.argv[3] || '';
     await respond.locator('[type="submit"]').click();
     await respond.locator('[data-cst-error]:not([hidden])').waitFor();
     assert.ok((await respond.locator('[data-cst-error]').innerText()).includes('inmueble'), 'Sin inmueble no se aprueba');
+    // Al aprobar salen de una vez los cotizados en la tarea; el arrendado se ve pero no se puede elegir.
+    await respond.locator('[data-cst-pick="9002"]').waitFor();
+    assert.equal(await respond.locator('[data-cst-property-filter="origen"]').inputValue(), 'cotizados');
+    assert.deepEqual(await respond.locator('[data-cst-pick]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-cst-pick'))), ['9002'], 'De entrada, los cotizados');
+    assert.ok((await respond.locator('.cst-result--off').innerText()).includes('Arrendado'), 'El cotizado arrendado sale sin poder elegirse');
+    await respond.locator('[data-cst-property-filter="origen"]').selectOption('todos');
+    await respond.locator('[data-cst-pick="9001"]').waitFor();
+    await respond.locator('[data-cst-property-filter="estado_inmueble"]').selectOption('En borrador');
+    await page.waitForFunction(() => document.querySelectorAll('#cst-dialog [data-cst-pick]').length === 1);
+    await respond.locator('[data-cst-property-filter="estado_inmueble"]').selectOption('');
     await respond.locator('[data-cst-property-search]').fill('Calle 900');
+    await page.waitForFunction(() => document.querySelectorAll('#cst-dialog [data-cst-pick]').length === 3);
     await respond.locator('[data-cst-pick]').first().waitFor();
     const codes = await respond.locator('[data-cst-pick]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-cst-pick')).sort());
     assert.deepEqual(codes, ['9001', '9002', '9004'], 'Solo públicos o en borrador');
     await respond.locator('[data-cst-pick="9001"]').click();
     assert.ok((await respond.locator('[data-cst-property-picked]').innerText()).includes('#9001'));
+    await page.waitForTimeout(600);
+    assert.equal(await respond.locator('[data-cst-property-results] li').count(), 0, 'Al elegir, la lista se cierra y no vuelve a llenarse');
     assert.deepEqual(await respond.locator('[data-cst-service]:checked').evaluateAll(nodes => nodes.map(node => node.value)), ['Agua', 'Energia'], 'Los servicios salen del inmueble');
     await respond.locator('[name="ubicacion_llaves"]').fill('Portería');
     await respond.locator('[name="persona_llaves"]').fill('Recepción');
@@ -102,11 +115,23 @@ const shots = process.argv[3] || '';
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await respond.locator('[name="docs_asegurable[]"]').setInputFiles([pdf('asegurable.pdf')]);
     await respond.locator('[name="docs_servicios[]"]').setInputFiles([pdf('agua.pdf'), { name: 'energia.png', mimeType: 'image/png', buffer: png }]);
+    // Los elegidos salen en lista con Quitar; elegir otra vez suma (sin repetir) y un formato que no sirve no entra.
+    assert.equal(await respond.locator('[data-cst-doc-list="servicios"] li').count(), 2);
+    await respond.locator('[name="docs_servicios[]"]').setInputFiles([pdf('gas.pdf')]);
+    assert.equal(await respond.locator('[data-cst-doc-list="servicios"] li').count(), 3, 'Elegir otra vez agrega');
+    await respond.locator('[data-cst-doc-list="servicios"] [data-cst-file-remove="2"]').click();
+    assert.deepEqual(await respond.locator('[name="docs_servicios[]"]').evaluate(input => Array.from(input.files).map(file => file.name)), ['agua.pdf', 'energia.png'], 'Quitar saca el archivo del campo');
     await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }]);
+    await page.waitForFunction(() => ((document.querySelector('[data-cst-form="respond"] [data-cst-error]') || {}).innerText || '').includes('no es PDF, JPG, PNG'));
+    assert.equal(await respond.locator('[name="docs_arrendatario[]"]').evaluate(input => input.files.length), 0, 'El .txt no queda elegido');
+    // Un PDF con un .pdf falso lo rechaza el servidor, y el popup sigue abierto.
+    await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.pdf', mimeType: 'application/pdf', buffer: Buffer.from('<html>no</html>') }]);
     await respond.locator('[type="submit"]').click();
-    await page.waitForFunction(() => ((document.querySelector('[data-cst-form="respond"] [data-cst-error]') || {}).innerText || '').includes('debe ser PDF, JPG, PNG'));
+    await page.waitForFunction(() => ((document.querySelector('[data-cst-form="respond"] [data-cst-error]') || {}).innerText || '').includes('no es un PDF, JPG o PNG válido'));
     assert.equal(await page.locator('#cst-dialog').count(), 1, 'Un archivo inválido no aprueba nada: el popup sigue abierto');
-    await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.png', mimeType: 'image/png', buffer: png }]);
+    await respond.locator('[data-cst-doc-list="arrendatario"] [data-cst-file-remove="0"]').click();
+    // PDF de factura con bytes antes de %PDF (como los de Surtigas): se acepta.
+    await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from([0x0d, 0x0a, 0x00, 0x00]), Buffer.from('basura%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n')]) }]);
     if (shots) await page.screenshot({ path: path.join(shots, 'estudio-aprobar.png'), fullPage: false });
     await respond.locator('[type="submit"]').click();
     // Al guardar se cierra el popup y se recarga el listado, sin salir de él.
@@ -130,7 +155,7 @@ const shots = process.argv[3] || '';
     assert.equal(await page.locator('[data-cst-card="1"] .cst-state').innerText(), 'Aprobado');
     assert.equal(await page.locator('[data-cst-card="1"] .cst-actions [data-cst-toggle="respond-1"]').count(), 0, 'Un estudio respondido no se vuelve a aprobar');
     assert.equal(await page.locator('[data-cst-card="1"] .cst-actions [data-cst-toggle="desist-1"]').count(), 1);
-    assert.deepEqual(await page.locator('[data-cst-card="1"] .cst-docbtn small').allInnerTexts(), ['asegurable.pdf', 'agua.pdf', 'energia.png', 'cedula.png']);
+    assert.deepEqual(await page.locator('[data-cst-card="1"] .cst-docbtn small').allInnerTexts(), ['asegurable.pdf', 'agua.pdf', 'energia.png', 'cedula.pdf']);
 
     // Un documento se abre dentro del panel.
     await page.locator('[data-cst-card="1"] .cst-docbtn').first().click();
@@ -161,7 +186,7 @@ const shots = process.argv[3] || '';
       return error && !error.hidden ? 'Error: ' + error.innerText : false;
     });
     assert.ok((await edited.jsonValue()).includes('1 documento nuevo y 1 documento quitado'), 'Editar documentos: ' + await edited.jsonValue());
-    assert.deepEqual(await page.locator('[data-cst-card="1"] .cst-docbtn small').allInnerTexts(), ['asegurable.pdf', 'agua.pdf', 'cedula.png', 'gas.pdf']);
+    assert.deepEqual(await page.locator('[data-cst-card="1"] .cst-docbtn small').allInnerTexts(), ['asegurable.pdf', 'agua.pdf', 'cedula.pdf', 'gas.pdf']);
 
     // Visor: la vista interna del estudio dentro del panel.
     await page.locator('[data-cst-card="1"] [data-cst-view="1"]').click();

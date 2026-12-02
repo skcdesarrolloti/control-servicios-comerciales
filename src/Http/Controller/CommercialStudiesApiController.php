@@ -164,8 +164,10 @@ final class CommercialStudiesApiController
   public function properties(array $input): never
   {
     $this->guarded($input, function () use ($input): array {
-      $this->taskPk($input);
-      return ['html' => CommercialStudiesView::propertyResults($this->service->searchProperties(is_scalar($input['q'] ?? null) ? mb_substr(trim((string) $input['q']), 0, 80, 'UTF-8') : ''))];
+      $pk = $this->taskPk($input);
+      $q = is_scalar($input['q'] ?? null) ? mb_substr(trim((string) $input['q']), 0, 80, 'UTF-8') : '';
+      $filters = ['origen' => $input['origen'] ?? '', 'estado' => $input['estado_inmueble'] ?? '', 'tipo' => $input['tipo_inmueble'] ?? ''];
+      return ['html' => CommercialStudiesView::propertyResults($this->service->searchProperties($q, $pk, $filters), ($filters['origen'] ?? '') === 'cotizados')];
     });
   }
 

@@ -237,6 +237,8 @@ final class CommercialStudiesService
       'studies' => $studies,
       'motivos' => $this->repository->desistReasons(),
       'servicios' => $this->repository->utilities(),
+      'tipos_inmueble' => $this->repository->deliverableTypes(),
+      'cotizados' => count($this->repository->quotedCodes($ticketPk)),
       'can' => ['crear' => $this->canCreate(), 'responder' => $this->canRespond(), 'desistir' => $this->canDesist()],
       'responsable_entrega' => ($responsible = $this->deliveryResponsible()) !== null ? trim((string) ($responsible['nombre'] ?? '')) : '',
     ];
@@ -930,23 +932,54 @@ final class CommercialStudiesService
   }
 
   /**
-   * Inmuebles que se pueden entregar, para el buscador de la aprobación.
-   * @return list<array{codigo:string,titulo:string,detalle:string,servicios:list<string>}>
+   * Inmuebles que se pueden entregar, para el buscador de la aprobación. Con `origen=cotizados` solo los cotizados en
+   * la tarea (primero el de la cotización más reciente) y, al final y sin poder elegirse, los cotizados que ya no están
+   * públicos ni en borrador, para que se vea por qué no salen. Los cotizados se marcan también en la búsqueda general.
+   * @param array<string,mixed> $filters origen (cotizados|todos), estado, tipo
+   * @return list<array{codigo:string,titulo:string,detalle:string,servicios:list<string>,cotizado:bool,disponible:bool,estado:string}>
    */
-  public function searchProperties(string $q): array
+  public function searchProperties(string $q, int $ticketPk = 0, array $filters = []): array
   {
     $this->require($this->canRespond(), 'No tienes permiso para responder estudios de aseguradora.');
-    $out = [];
-    foreach ($this->repository->deliverableProperties($q) as $row) {
-      $services = @unserialize((string) ($row['servicios_publicos'] ?? ''), ['allowed_classes' => false]);
-      $out[] = [
-        'codigo' => trim((string) $row['codigo']),
-        'titulo' => trim((string) ($row['tipo_inmueble'] ?? 'Inmueble')) . ' · ' . (trim((string) ($row['direccion_fisica'] ?? '')) ?: trim((string) ($row['direccion'] ?? '')) ?: 'Sin dirección'),
-        'detalle' => implode(' · ', array_filter([trim((string) ($row['barrio'] ?? '')), trim((string) ($row['estado'] ?? '')), trim((string) ($row['propietario'] ?? '')) !== '' ? 'Propietario: ' . trim((string) $row['propietario']) : 'Sin propietario'])),
-        'servicios' => is_array($services) ? array_values(array_map('strval', $services)) : [],
-      ];
+    $quoted = $this->repository->quotedCodes($ticketPk);
+    $onlyQuoted = ($filters['origen'] ?? '') === 'cotizados';
+    $query = array_filter([
+      'estado' => is_scalar($filters['estado'] ?? null) ? trim((string) $filters['estado']) : '',
+      'tipo' => is_scalar($filters['tipo'] ?? null) ? mb_substr(trim((string) $filters['tipo']), 0, 80, 'UTF-8') : '',
+    ], static fn(string $value): bool => $value !== '');
+    if ($onlyQuoted) {
+      $query['codigos'] = $quoted;
+    }
+    $rows = $this->repository->deliverableProperties($q, $onlyQuoted ? 50 : 15, $query);
+    if ($onlyQuoted) {
+      $order = array_flip($quoted);
+      usort($rows, static fn(array $a, array $b): int => ($order[trim((string) $a['codigo'])] ?? PHP_INT_MAX) <=> ($order[trim((string) $b['codigo'])] ?? PHP_INT_MAX));
+    }
+    $out = array_map(fn(array $row): array => $this->propertyOption($row, in_array(trim((string) $row['codigo']), $quoted, true), true), $rows);
+    if ($onlyQuoted && trim($q) === '' && ($query['estado'] ?? '') === '' && ($query['tipo'] ?? '') === '') {
+      $shown = array_column($out, 'codigo');
+      $missing = array_values(array_diff($quoted, $shown));
+      foreach ($this->repository->propertiesByCodes($missing) as $row) {
+        $out[] = $this->propertyOption($row, true, false);
+      }
     }
     return $out;
+  }
+
+  /** @param array<string,mixed> $row @return array{codigo:string,titulo:string,detalle:string,servicios:list<string>,cotizado:bool,disponible:bool,estado:string} */
+  private function propertyOption(array $row, bool $quoted, bool $available): array
+  {
+    $services = @unserialize((string) ($row['servicios_publicos'] ?? ''), ['allowed_classes' => false]);
+    $owner = trim((string) ($row['propietario'] ?? ''));
+    return [
+      'codigo' => trim((string) $row['codigo']),
+      'titulo' => (trim((string) ($row['tipo_inmueble'] ?? '')) ?: 'Inmueble') . ' · ' . (trim((string) ($row['direccion_fisica'] ?? '')) ?: trim((string) ($row['direccion'] ?? '')) ?: 'Sin dirección'),
+      'detalle' => implode(' · ', array_filter([trim((string) ($row['barrio'] ?? '')), $available ? ($owner !== '' ? 'Propietario: ' . $owner : 'Sin propietario') : ''])),
+      'servicios' => is_array($services) ? array_values(array_map('strval', $services)) : [],
+      'cotizado' => $quoted,
+      'disponible' => $available,
+      'estado' => trim((string) ($row['estado'] ?? '')),
+    ];
   }
 
   // ── Vista ───────────────────────────────────────────

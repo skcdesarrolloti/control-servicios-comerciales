@@ -14,6 +14,7 @@ use SCM\Core\Settings;
  * 7 ve la pestaña pero no tiene las acciones. Funcionarios 101 y 202 (cargo 9), 303 (cargo 13), 404 (entregas, cargo 8),
  * 505 (inactivo) y 707 (cargo 7).
  * Inmuebles: 9001 público con propietario 1, 9002 en borrador con propietario 1, 9003 arrendado, 9004 público sin propietario.
+ * Cotizaciones: la tarea 700 cotizó 9002 y 9003.
  * Tareas: 700 (arriendo) de 101, 701 (arriendo) de 202, 702 (venta) de 101.
  */
 final class CommercialStudiesDatabase
@@ -33,6 +34,7 @@ final class CommercialStudiesDatabase
     'jet_cct_historial_contrato_arrendamiento' => ['id_inmueble', 'id_inmueble_data', 'tipo_reporte', 'observacion', 'funcionario', 'id_empleado', 'id_ticket', 'inmueble', 'contrato', 'id_contrato'],
     'jet_cct_historial_del_ticket' => ['id_ticket', 'nombre', 'correo', 'celular', 'respuesta', 'id_empleado', 'fue_editada', 'id_estudio_aseguradora'],
     'jet_cct_historial_del_inmueble' => ['id_inmueble', 'id_inmueble_data', 'funcionario', 'observacion', 'id_empleado', 'id_ticket', 'tipo_reporte'],
+    'jet_cct_cotizacion_inmuebles' => ['id_ticket', 'inmuebles'],
   ];
 
   public static function create(string $dsn = 'sqlite::memory:'): Database
@@ -72,6 +74,9 @@ final class CommercialStudiesDatabase
         'solicitante' => 'Laura Cliente', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'id_solicitante' => '55', 'indicativo' => '+57',
       ]);
     }
+    // Cotizaciones de la tarea 700: 9002 (borrador) y, después, 9003 (arrendado, no se puede entregar) y 9002 otra vez.
+    $db->insert('wp_jet_cct_cotizacion_inmuebles', ['id_ticket' => '700', 'inmuebles' => serialize(['9002'])]);
+    $db->insert('wp_jet_cct_cotizacion_inmuebles', ['id_ticket' => '700', 'inmuebles' => serialize(['9003', '9002'])]);
     $db->insert('wp_jet_cct_confi_sistema', ['funcion' => Settings::FUNCTION_KEY, 'valor' => (string) json_encode([
       'commercial_admin_cargos' => ['13'],
       'commercial_permissions' => [

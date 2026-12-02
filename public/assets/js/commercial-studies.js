@@ -61,6 +61,84 @@
     form.querySelectorAll("[data-cst-when]").forEach(function (block) {
       block.hidden = (block.getAttribute("data-cst-when") || "").split(" ").indexOf(value) < 0;
     });
+    // Al aprobar, el buscador muestra de una vez los inmuebles (de entrada, los cotizados en la tarea).
+    var search = form.querySelector("[data-cst-property-search]");
+    if (value === "Aprobado" && search && !search.closest("[hidden]") && !form.querySelector("[data-cst-property-code]").value) searchProperties(search);
+  }
+
+  // ── Archivos de cada documento: se acumulan entre elecciones y cada uno se puede quitar ──
+  var chosenFiles = new WeakMap();
+  function fileKey(file) { return file.name + "|" + file.size + "|" + file.lastModified; }
+  function extensionOf(name) { var match = /\.([a-z0-9]+)$/i.exec(name || ""); return match ? match[1].toLowerCase() : ""; }
+  function humanSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB"; }
+  function setFiles(input, files) {
+    chosenFiles.set(input, files);
+    if (typeof DataTransfer !== "undefined") {
+      var transfer = new DataTransfer();
+      files.forEach(function (file) { transfer.items.add(file); });
+      input.files = transfer.files;
+    }
+    renderFiles(input);
+  }
+  function renderFiles(input) {
+    var wrap = input.closest(".cst-doc");
+    var list = wrap ? wrap.querySelector("[data-cst-doc-list]") : null;
+    if (!list) return;
+    var files = chosenFiles.get(input) || Array.prototype.slice.call(input.files || []);
+    list.innerHTML = "";
+    files.forEach(function (file, index) {
+      var item = document.createElement("li");
+      var icon = document.createElement("span");
+      icon.className = "material-symbols-outlined";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = extensionOf(file.name) === "pdf" ? "picture_as_pdf" : "image";
+      var name = document.createElement("span");
+      name.className = "cst-file-name";
+      name.textContent = file.name;
+      name.title = file.name;
+      var size = document.createElement("span");
+      size.className = "cst-file-size";
+      size.textContent = humanSize(file.size);
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "cst-file-remove";
+      remove.setAttribute("data-cst-file-remove", String(index));
+      remove.setAttribute("aria-label", "Quitar " + file.name);
+      remove.setAttribute("data-scm-tip", "Quitar archivo");
+      remove.setAttribute("data-scm-tip-detail", "No se sube este archivo. Puedes elegir otro.");
+      remove.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
+      item.appendChild(icon); item.appendChild(name); item.appendChild(size); item.appendChild(remove);
+      list.appendChild(item);
+    });
+    list.hidden = files.length === 0;
+  }
+  // Une lo ya elegido con lo nuevo (sin repetir), descarta formatos que no sirven y respeta el máximo del campo.
+  function addFiles(input) {
+    var form = input.closest("form");
+    var previous = chosenFiles.get(input) || [];
+    var incoming = Array.prototype.slice.call(input.files || []);
+    var kinds = (input.getAttribute("data-cst-doc-kinds") || "").split(",").filter(Boolean);
+    var max = parseInt(input.getAttribute("data-cst-doc-max") || "1", 10);
+    var title = input.getAttribute("data-cst-doc-title") || "Documento";
+    var seen = {};
+    var merged = [];
+    var rejected = [];
+    (input.multiple ? previous : []).concat(incoming).forEach(function (file) {
+      var key = fileKey(file);
+      if (seen[key]) return;
+      seen[key] = true;
+      var ext = extensionOf(file.name) === "jpeg" ? "jpg" : extensionOf(file.name);
+      if (kinds.length && kinds.indexOf(ext) < 0) { rejected.push(file.name); return; }
+      merged.push(file);
+    });
+    var message = "";
+    if (rejected.length) message = title + ": " + rejected.map(function (n) { return '"' + n + '"'; }).join(", ") + " no es " + kinds.map(function (k) { return k.toUpperCase(); }).join(", ") + ".";
+    if (merged.length > max) {
+      merged = merged.slice(0, max);
+      message = (message ? message + " " : "") + title + ": máximo " + max + (max === 1 ? " archivo" : " archivos") + "; se dejaron los primeros.";
+    }
+    setFiles(input, merged);
+    if (form) showError(form, message);
   }
   function submitForm(form) {
     var kind = form.getAttribute("data-cst-form");
@@ -124,15 +202,23 @@
       window.prompt("Copia el enlace:", text);
     }
   }
+  // Busca con el texto y los filtros (Mostrar, Estado, Tipo). Sin texto lista los cotizados o los más recientes.
   function searchProperties(field) {
     var box = field.closest("[data-cst-property]");
     var task = field.closest("[data-cst-task]");
     var list = box.querySelector("[data-cst-property-results]");
     var q = field.value.trim();
-    if (q.length < 2) { list.innerHTML = ""; return; }
+    if (q.length === 1) return;
+    var data = { ticket_pk: task.getAttribute("data-ticket-pk"), q: q };
+    box.querySelectorAll("[data-cst-property-filter]").forEach(function (select) {
+      var key = select.getAttribute("data-cst-property-filter");
+      data[key] = select.value;
+    });
+    var signature = JSON.stringify(data);
+    box.setAttribute("data-cst-last", signature);
     list.setAttribute("aria-busy", "true");
-    request("commercial_study_properties", { ticket_pk: task.getAttribute("data-ticket-pk"), q: q }).then(function (result) {
-      if (field.value.trim() === q) list.innerHTML = result.html || "";
+    request("commercial_study_properties", data).then(function (result) {
+      if (box.getAttribute("data-cst-last") === signature) list.innerHTML = result.html || "";
     }).catch(function (error) {
       list.innerHTML = "";
       var item = document.createElement("li");
@@ -144,6 +230,9 @@
   function pickProperty(button) {
     var box = button.closest("[data-cst-property]");
     var form = button.closest("form");
+    // Una búsqueda que siga en curso no debe volver a llenar la lista después de elegir.
+    window.clearTimeout(searchTimer);
+    box.removeAttribute("data-cst-last");
     box.querySelector("[data-cst-property-code]").value = button.getAttribute("data-cst-pick");
     var picked = box.querySelector("[data-cst-property-picked]");
     picked.textContent = "Inmueble elegido: " + button.getAttribute("data-label");
@@ -275,6 +364,21 @@
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
+    var removeFile = target.closest("[data-cst-file-remove]");
+    if (removeFile) {
+      event.preventDefault();
+      var doc = removeFile.closest(".cst-doc");
+      var input = doc && doc.querySelector("[data-cst-doc]");
+      if (input) {
+        var files = (chosenFiles.get(input) || Array.prototype.slice.call(input.files || [])).slice();
+        files.splice(parseInt(removeFile.getAttribute("data-cst-file-remove"), 10), 1);
+        setFiles(input, files);
+        var form = input.closest("form");
+        if (form) showError(form, "");
+        input.focus();
+      }
+      return;
+    }
     var view = target.closest("[data-cst-view]");
     if (view) { event.preventDefault(); openViewer(view); return; }
     if (target.closest("[data-cst-viewer-close]") || target.id === "cst-viewer") { closeViewer(); return; }
@@ -319,7 +423,15 @@
   });
   document.addEventListener("change", function (event) {
     var field = event.target;
-    if (field instanceof Element && field.matches("[data-cst-response]")) syncResponse(field.closest("form"));
+    if (!(field instanceof Element)) return;
+    if (field.matches("[data-cst-response]")) syncResponse(field.closest("form"));
+    if (field.matches("[data-cst-doc]")) addFiles(field);
+    if (field.matches("[data-cst-property-filter]")) {
+      var box = field.closest("[data-cst-property]");
+      box.querySelector("[data-cst-property-code]").value = "";
+      box.querySelector("[data-cst-property-picked]").hidden = true;
+      searchProperties(box.querySelector("[data-cst-property-search]"));
+    }
   });
   document.addEventListener("input", function (event) {
     var field = event.target;

@@ -218,9 +218,7 @@ final class CommercialStudiesView
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden><label class="cqt-field"><span>Observación para el cliente</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label></div>'
       . '<div data-cst-when="' . CommercialStudiesService::APPROVED . '" hidden class="cst-approve">'
       . '<p class="cqt-hint">Al aprobar se crea el caso de entrega "Revisión antes de la ocupación" para <strong>' . self::e($data['responsable_entrega'] !== '' ? $data['responsable_entrega'] : 'el responsable de las entregas (elígelo en Configuración)') . '</strong>, el contrato "No asignado" por entregar y el inmueble queda "En proceso de cierre".</p>'
-      . '<div class="cst-property" data-cst-property><label class="cqt-field"><span>Inmueble que se entrega <em aria-hidden="true">*</em></span><input type="search" data-cst-property-search placeholder="Código, dirección, barrio, conjunto o propietario" autocomplete="off"></label>'
-      . '<input type="hidden" name="id_inmueble" data-cst-property-code><p class="cst-picked" data-cst-property-picked hidden></p><ul class="cst-results" data-cst-property-results aria-live="polite"></ul>'
-      . '<p class="cqt-hint">Solo salen inmuebles públicos o en borrador.</p></div>'
+      . self::propertyPicker($data)
       . '<h4>Ubicación de las llaves</h4><div class="cst-grid">'
       . self::input('ubicacion_llaves', 'Ubicación', '', false, 'text', ' maxlength="160"')
       . self::input('persona_llaves', 'Quién las tiene', '', false, 'text', ' maxlength="160"')
@@ -231,6 +229,34 @@ final class CommercialStudiesView
       . '</div>'
       . '<p class="cqt-error" data-cst-error role="alert" hidden></p>'
       . '<div class="cst-form-actions"><button type="submit" class="cqt-primary cqt-small">' . self::icon('send') . 'Guardar respuesta y avisar al cliente</button><button type="button" class="cqt-secondary cqt-small" ' . ($dialog ? 'data-cst-dialog-close' : 'data-cst-toggle="respond-' . $id . '"') . '>Cancelar</button></div></form>';
+  }
+
+  /**
+   * Buscador del inmueble que se entrega: de entrada, los cotizados en la tarea (si tiene cotizaciones); con filtros de
+   * origen, estado y tipo, y la búsqueda por texto. Los resultados se cargan al elegir "Aprobado" (commercial-studies.js).
+   * @param array<string,mixed> $data
+   */
+  private static function propertyPicker(array $data): string
+  {
+    $quoted = (int) ($data['cotizados'] ?? 0);
+    // Sin name: son filtros del buscador, no datos de la respuesta.
+    $filter = static function (string $key, string $label, array $values, string $current): string {
+      $html = '<label class="cqt-field"><span>' . $label . '</span><select data-cst-property-filter="' . $key . '">';
+      foreach ($values as $value => $text) {
+        $html .= '<option value="' . self::e($value) . '"' . ((string) $value === $current ? ' selected' : '') . '>' . self::e($text) . '</option>';
+      }
+      return $html . '</select></label>';
+    };
+    $types = ['' => 'Todos'] + self::pairs($data['tipos_inmueble'] ?? []);
+    return '<div class="cst-property" data-cst-property><p class="cst-property-title">Inmueble que se entrega <em aria-hidden="true">*</em></p>'
+      . '<div class="cst-property-filters">'
+      . $filter('origen', 'Mostrar', ['cotizados' => 'Cotizados en esta tarea (' . $quoted . ')', 'todos' => 'Todos los públicos o en borrador'], $quoted > 0 ? 'cotizados' : 'todos')
+      . $filter('estado_inmueble', 'Estado', ['' => 'Público o en borrador', 'Publico' => 'Público', 'En borrador' => 'En borrador'], '')
+      . $filter('tipo_inmueble', 'Tipo de inmueble', $types, '')
+      . '<label class="cqt-field cst-property-q"><span>Buscar</span><input type="search" data-cst-property-search placeholder="Código, dirección, barrio, conjunto o propietario" autocomplete="off"></label>'
+      . '</div>'
+      . '<input type="hidden" name="id_inmueble" data-cst-property-code><p class="cst-picked" data-cst-property-picked hidden></p><ul class="cst-results" data-cst-property-results aria-live="polite"></ul>'
+      . '<p class="cqt-hint">Solo se pueden entregar inmuebles públicos o en borrador.' . ($quoted > 0 ? ' Los cotizados en la tarea salen marcados.' : ' Esta tarea no tiene inmuebles cotizados.') . '</p></div>';
   }
 
   /** Código del inmueble que abre su ficha interna (la misma de la tarea; dentro está "Ver en la web"). @param array<string,mixed> $study */
@@ -252,9 +278,11 @@ final class CommercialStudiesView
     foreach (CommercialStudiesService::DOCUMENTS as $type => [$title, $formats, $max, $help]) {
       $accept = implode(',', array_merge(array_map(static fn(string $ext): string => '.' . $ext, array_values(array_unique($formats))), array_keys($formats)));
       $kinds = implode(', ', array_map('strtoupper', array_values(array_unique($formats))));
-      $html .= '<label class="cqt-field cst-doc"><span>' . self::e($title) . ($required ? ' <em aria-hidden="true">*</em>' : '') . '</span>'
-        . '<input type="file" name="docs_' . $type . '[]" accept="' . self::e($accept) . '"' . ($max > 1 ? ' multiple' : '') . ' data-cst-doc="' . $type . '" data-cst-doc-max="' . $max . '" data-cst-doc-title="' . self::e($title) . '">'
-        . '<small class="cqt-hint">' . self::e($help) . ' ' . $kinds . ($max > 1 ? ', hasta ' . $max . ' archivos' : '') . '.</small></label>';
+      // La lista de archivos elegidos (con Quitar) va fuera del label para que sus botones no abran el selector.
+      $html .= '<div class="cst-doc"><label class="cqt-field"><span>' . self::e($title) . ($required ? ' <em aria-hidden="true">*</em>' : '') . '</span>'
+        . '<input type="file" name="docs_' . $type . '[]" accept="' . self::e($accept) . '"' . ($max > 1 ? ' multiple' : '') . ' data-cst-doc="' . $type . '" data-cst-doc-max="' . $max . '" data-cst-doc-title="' . self::e($title) . '" data-cst-doc-kinds="' . self::e(implode(',', array_values(array_unique($formats)))) . '"></label>'
+        . '<ul class="cst-filelist" data-cst-doc-list="' . $type . '" aria-live="polite" hidden></ul>'
+        . '<small class="cqt-hint">' . self::e($help) . ' ' . $kinds . ($max > 1 ? ', hasta ' . $max . ' archivos (puedes elegirlos en varias veces)' : '') . '.</small></div>';
     }
     return $html . '<p class="cqt-hint">Quedan en el estudio y en el caso de entrega ("Ver documentos" del panel inmobiliario).</p></fieldset>';
   }
@@ -386,16 +414,30 @@ final class CommercialStudiesView
     return $html;
   }
 
-  /** @param list<array{codigo:string,titulo:string,detalle:string,servicios:list<string>}> $items */
-  public static function propertyResults(array $items): string
+  /**
+   * @param list<array{codigo:string,titulo:string,detalle:string,servicios:list<string>,cotizado?:bool,disponible?:bool,estado?:string}> $items
+   * @param bool $quotedOnly Si se pidieron solo los cotizados en la tarea (cambia el texto del vacío).
+   */
+  public static function propertyResults(array $items, bool $quotedOnly = false): string
   {
     if ($items === []) {
-      return '<li class="cqt-muted">No hay inmuebles públicos o en borrador con esa búsqueda.</li>';
+      return '<li class="cst-results-empty">' . self::icon('home_work') . '<span>' . ($quotedOnly
+        ? 'Ningún inmueble cotizado en esta tarea coincide. Cambia <strong>Mostrar</strong> a "Todos los públicos o en borrador" para buscar otro.'
+        : 'No hay inmuebles públicos o en borrador con estos filtros.') . '</span></li>';
     }
     $html = '';
     foreach ($items as $item) {
+      $state = (string) ($item['estado'] ?? '');
+      $badges = (!empty($item['cotizado']) ? '<span class="cst-badge cst-badge--quoted">' . self::icon('request_quote') . 'Cotizado</span>' : '')
+        . ($state !== '' ? '<span class="cst-badge">' . self::e($state === 'Publico' ? 'Público' : $state) . '</span>' : '');
+      $body = '<strong>#' . self::e($item['codigo']) . ' · ' . self::e($item['titulo']) . '</strong>'
+        . ($item['detalle'] !== '' ? '<small>' . self::e($item['detalle']) . '</small>' : '') . '<span class="cst-badges">' . $badges . '</span>';
+      if (($item['disponible'] ?? true) === false) {
+        $html .= '<li><div class="cst-result cst-result--off" aria-disabled="true">' . $body . '<small>No se puede entregar: está "' . self::e($state) . '".</small></div></li>';
+        continue;
+      }
       $html .= '<li><button type="button" class="cst-result" data-cst-pick="' . self::e($item['codigo']) . '" data-label="' . self::e('#' . $item['codigo'] . ' · ' . $item['titulo']) . '" data-services="' . self::e(implode('|', $item['servicios'])) . '">'
-        . '<strong>#' . self::e($item['codigo']) . ' · ' . self::e($item['titulo']) . '</strong><small>' . self::e($item['detalle']) . '</small></button></li>';
+        . $body . '</button></li>';
     }
     return $html;
   }
