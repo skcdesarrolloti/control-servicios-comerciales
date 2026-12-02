@@ -1668,7 +1668,6 @@ final class CommercialTicketsRepository
       'celular_funcionario' => trim((string) ($row['fcel'] ?? '')),
       'property_url' => $code !== '' ? 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-' . rawurlencode($code) : '',
       'url_actualizar' => $this->propertyUpdateUrl($row),
-      'url_despublicar' => $this->propertyUnpublishUrl($row),
       'detalle' => [
         'codigo' => $code,
         'prop_nombre' => trim((string) ($row['propietario'] ?? '')) ?: 'No registrado',
@@ -1842,23 +1841,6 @@ final class CommercialTicketsRepository
   private function propertyUpdateUrl(array $row): string
   {
     return PropertyUpdateState::updateUrl($row);
-  }
-
-  /** @param array<string,mixed> $row */
-  private function propertyUnpublishUrl(array $row): string
-  {
-    $code = trim((string) ($row['codigo'] ?? $row['_ID'] ?? ''));
-    if ($code === '') {
-      return '';
-    }
-
-    $params = [
-      'id_inmueble' => $code,
-      'id_empleado' => trim((string) ($row['id_funcionario'] ?? '')),
-      'id_propietario' => trim((string) ($row['id_propietario'] ?? '')),
-    ];
-
-    return 'https://sucasainmobiliaria.com.co/mi-cuenta/despublicar-inmueble/?' . http_build_query(array_filter($params, static fn(string $value): bool => $value !== ''));
   }
 
   /** @param mixed $value */

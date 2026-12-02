@@ -3317,7 +3317,11 @@ final class CommercialDashboardView
   }
 
   /** @param array<int,array<string,mixed>> $rows */
-  public static function renderPropertyUpdateRows(array $rows, bool $showEmployee): string
+  /**
+   * Filas del control de Actualizaciones. Actualizar y Despublicar abren las ventanas internas del panel (las mismas de
+   * Inmuebles), ya no los formularios de WordPress; cada botón sale solo con su permiso y el servidor lo valida igual.
+   */
+  public static function renderPropertyUpdateRows(array $rows, bool $showEmployee, bool $canUpdate = true, bool $canUnpublish = false): string
   {
     if ($rows === []) {
       return '<tr><td colspan="' . ($showEmployee ? '6' : '5') . '" class="py-8 text-center text-secondary">Sin inmuebles para este filtro.</td></tr>';
@@ -3344,12 +3348,13 @@ final class CommercialDashboardView
       $html .= '<td class="py-3 px-space-md"><span class="inline-block px-2.5 py-0.5 rounded-full font-label-sm font-semibold ' . $badgeClass . '">' . esc_html($status) . '</span></td>';
       $html .= '<td class="py-3 px-space-md text-on-surface font-medium">' . esc_html((string) ($row['dias'] ?? 0)) . ' / ' . esc_html((string) ($row['max'] ?? 0)) . ' días</td>';
       $html .= '<td class="py-3 px-space-md text-right whitespace-nowrap"><div class="flex items-center justify-end gap-1.5">';
-      if (trim((string) ($row['url_actualizar'] ?? '')) !== '') {
-        $html .= '<a class="px-2.5 py-1 bg-inverse-surface hover:bg-secondary text-on-secondary rounded-lg font-label-sm font-semibold transition-colors" href="' . esc_url((string) $row['url_actualizar']) . '" target="_blank" rel="noopener">Actualizar</a>';
+      $code = trim((string) ($row['codigo'] ?? ''));
+      if ($canUpdate && $code !== '') {
+        $html .= '<button type="button" class="px-2.5 py-1 bg-inverse-surface hover:bg-secondary text-on-secondary rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" data-commercial-property-operation="actualizar" data-property-code="' . esc_attr($code) . '" data-scm-tip="Actualizar inmueble" data-scm-tip-detail="Pon al día el precio, las fotos y los datos del inmueble publicado.">Actualizar</button>';
       }
       $html .= '<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" type="button" data-commercial-property-info="' . $detail . '">Ficha</button>';
-      if ($showEmployee && trim((string) ($row['url_despublicar'] ?? '')) !== '') {
-        $html .= '<a class="px-2.5 py-1 bg-error text-on-error rounded-lg font-label-sm font-semibold transition-colors" href="' . esc_url((string) $row['url_despublicar']) . '" target="_blank" rel="noopener">Despublicar</a>';
+      if ($canUnpublish && $code !== '') {
+        $html .= '<button type="button" class="px-2.5 py-1 bg-error text-on-error rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" data-commercial-property-unpublish="' . esc_attr($code) . '" data-scm-tip="Despublicar" data-scm-tip-detail="Quita el inmueble del portal con su estado y motivo.">Despublicar</button>';
       }
       $html .= '</div></td></tr>';
     }

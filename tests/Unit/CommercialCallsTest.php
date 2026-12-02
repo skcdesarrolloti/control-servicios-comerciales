@@ -717,7 +717,9 @@ final class CommercialCallsTest extends TestCase
     $root = dirname(__DIR__, 2);
     $legacy = [];
     foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
-      if ($file->getExtension() === 'php' && str_contains((string) file_get_contents($file->getPathname()), 'sucasainmobiliaria.com.co/ticket/')) {
+      $content = $file->getExtension() === 'php' ? (string) file_get_contents($file->getPathname()) : '';
+      // Tampoco los formularios de WordPress para actualizar o despublicar inmuebles: van por el panel.
+      if (str_contains($content, 'sucasainmobiliaria.com.co/ticket/') || str_contains($content, 'mi-cuenta/actualizar-inmueble') || str_contains($content, 'mi-cuenta/despublicar-inmueble')) {
         $legacy[] = $file->getFilename();
       }
     }

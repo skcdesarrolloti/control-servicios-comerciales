@@ -1022,6 +1022,18 @@
     loadCase(currentCasePk, false);
   }
 
+  // Editar, actualizar o publicar un inmueble con el formulario interno del panel (sin tarea), en la ventana de tareas.
+  function openPropertyOperation(operation, code, focusEl) {
+    if (!caseModal || !operation || !code) return;
+    var opener = document.createElement("button");
+    opener.setAttribute("data-commercial-task-form", "property");
+    opener.setAttribute("data-property-operation", operation);
+    opener.setAttribute("data-property-code", code);
+    lastFocused = focusEl || document.activeElement; currentCasePk = "";
+    showCaseModal(true);
+    loadTaskForm(opener);
+  }
+
   function loadTaskForm(button) {
     // Editar, actualizar o publicar desde el listado de Inmuebles: el formulario del inmueble sin tarea.
     var operation = button.getAttribute("data-property-operation") || "";
@@ -2047,14 +2059,20 @@
     var operationBtn = event.target.closest("[data-commercial-property-operation]");
     if (operationBtn && caseModal) {
       event.preventDefault();
-      var opener = document.createElement("button");
-      opener.setAttribute("data-commercial-task-form", "property");
-      opener.setAttribute("data-property-operation", operationBtn.getAttribute("data-commercial-property-operation"));
-      opener.setAttribute("data-property-code", operationBtn.getAttribute("data-property-code"));
-      lastFocused = operationBtn; currentCasePk = "";
-      showCaseModal(true);
-      loadTaskForm(opener);
+      openPropertyOperation(operationBtn.getAttribute("data-commercial-property-operation"), operationBtn.getAttribute("data-property-code"), operationBtn);
       return;
+    }
+    // Enlaces "Actualizar" del calendario (PropertyUpdateState::updateUrl): dentro del panel abren el formulario aquí
+    // mismo, sin otra pestaña. Los que piden otra pestaña (data-scm-new-tab, p. ej. desde una cotización) se respetan.
+    var updateLink = event.target.closest('a[href*="actualizar_inmueble="]');
+    if (updateLink && caseModal && !updateLink.hasAttribute("data-scm-new-tab") && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      var updateCode = "";
+      try { updateCode = new URL(updateLink.href, window.location.href).searchParams.get("actualizar_inmueble") || ""; } catch (_e) {}
+      if (/^[1-9][0-9]{0,17}$/.test(updateCode)) {
+        event.preventDefault();
+        openPropertyOperation("actualizar", updateCode, updateLink);
+        return;
+      }
     }
     var unpublishBtn = event.target.closest("[data-commercial-property-unpublish]");
     if (unpublishBtn) {
@@ -2871,5 +2889,15 @@
     lastFocused = document.activeElement;
     showCaseModal(true);
     loadCase(pk, false);
+  })();
+  // Enlace "Actualizar inmueble" (?actualizar_inmueble=CÓDIGO, PropertyUpdateState::updateUrl): abre el formulario
+  // interno del inmueble al cargar el panel (antes iba al formulario de WordPress).
+  (function openLinkedPropertyUpdate() {
+    var url = new URL(window.location.href);
+    var code = url.searchParams.get("actualizar_inmueble") || "";
+    if (!caseModal || !/^[1-9][0-9]{0,17}$/.test(code)) return;
+    url.searchParams.delete("actualizar_inmueble");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    openPropertyOperation("actualizar", code, document.activeElement);
   })();
 })();

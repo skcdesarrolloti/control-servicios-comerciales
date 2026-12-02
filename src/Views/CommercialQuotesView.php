@@ -160,7 +160,8 @@ final class CommercialQuotesView
           . '<button type="button" class="cqt-link" data-commercial-property-detail="' . self::e($code) . '" data-property-origin="cotizacion"' . ($ticketPk > 0 ? ' data-ticket-pk="' . $ticketPk . '"' : '') . '>Ver ficha</button></div>';
       } else {
         $html .= '<div class="cqt-blocked" role="note">' . self::icon('warning') . '<div><strong>Actualización vencida</strong><span>' . (int) $state['days'] . ' días sin actualizar. No se puede cotizar hasta actualizarlo.</span>'
-          . ($item['url_actualizar'] !== '' ? '<a href="' . self::e($item['url_actualizar']) . '" target="_blank" rel="noopener noreferrer">Ir a actualizar</a>' : '') . '</div></div>';
+          // El formulario interno del panel en otra pestaña, para no perder la cotización que se está armando.
+          . ($item['url_actualizar'] !== '' ? '<a href="' . self::e($item['url_actualizar']) . '" target="_blank" rel="noopener" data-scm-new-tab>Ir a actualizar</a>' : '') . '</div></div>';
       }
       $html .= '</div></article>';
     }

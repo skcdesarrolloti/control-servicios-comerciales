@@ -165,7 +165,21 @@ final class CommercialQuotesTest extends TestCase
     self::assertSame('ok', PropertyUpdateState::evaluate(['tipo_negocio' => 'Venta', 'fecha_actualizacion' => $now - 95 * 86400], $limits, $now)['status']);
     self::assertSame('alerta', PropertyUpdateState::evaluate(['tipo_negocio' => 'Arriendo y venta', 'fecha_actualizacion' => $now - 105 * 86400], $limits, $now)['status']);
     self::assertSame('vencido', PropertyUpdateState::evaluate(['tipo_negocio' => 'Arriendo', 'fecha_actualizacion' => '', 'fecha_publicacion' => date('Y-m-d', $now - 91 * 86400)], $limits, $now)['status'], 'Sin actualización cuenta desde la publicación.');
-    self::assertStringContainsString('id_inmueble=503', PropertyUpdateState::updateUrl(['codigo' => '503', 'id_funcionario' => '101']));
+    // Actualizar abre el formulario interno del panel, no mi-cuenta/actualizar-inmueble de WordPress.
+    self::assertSame(rtrim((string) SCM_BASE_URL, '/') . '/index.php?actualizar_inmueble=503', PropertyUpdateState::updateUrl(['codigo' => '503', 'id_funcionario' => '101']));
+    self::assertSame('', PropertyUpdateState::updateUrl(['codigo' => '']));
+  }
+
+  public function testUpdateControlRowsOpenTheInternalForms(): void
+  {
+    $rows = [['codigo' => '58738', 'gestion' => 'Venta', 'estado' => 'OK', 'dias' => 96, 'max' => 120, 'detalle' => []]];
+    $html = \SCM\Views\CommercialDashboardView::renderPropertyUpdateRows($rows, true, true, true);
+    self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="58738"', $html);
+    self::assertStringContainsString('data-commercial-property-unpublish="58738"', $html);
+    self::assertStringNotContainsString('mi-cuenta/', $html);
+    $limited = \SCM\Views\CommercialDashboardView::renderPropertyUpdateRows($rows, false, false, false);
+    self::assertStringNotContainsString('data-commercial-property-operation', $limited, 'Sin permiso de actualizar no sale el botón.');
+    self::assertStringNotContainsString('data-commercial-property-unpublish', $limited, 'Sin permiso de despublicar no sale el botón.');
   }
 
   public function testCodesReadEveryStoredFormat(): void

@@ -52,22 +52,17 @@ final class PropertyUpdateState
   }
 
   /**
-   * Formulario de WordPress donde el funcionario actualiza el inmueble (el mismo del control de Actualizaciones).
-   * @param array<string,mixed> $row Con codigo, id_funcionario, id_propietario y, si se sabe, func_sucursal.
+   * Enlace al panel que abre el formulario interno "Actualizar inmueble" (el de Inmuebles, con su permiso
+   * inmueble_actualizar validado en el servidor). Ya no va al formulario "Actualizar inmueble" de WordPress.
+   * @param array<string,mixed> $row Con codigo (o _ID).
    */
   public static function updateUrl(array $row): string
   {
     $code = trim((string) ($row['codigo'] ?? $row['_ID'] ?? ''));
-    if ($code === '') {
+    if (!ctype_digit($code) || (int) $code <= 0) {
       return '';
     }
-    $params = [
-      'id_inmueble' => $code,
-      'id_empleado' => trim((string) ($row['id_funcionario'] ?? '')),
-      'id_propietario' => trim((string) ($row['id_propietario'] ?? '')),
-      'id_sucursal' => trim((string) ($row['func_sucursal'] ?? '')) ?: '1',
-    ];
-    return 'https://sucasainmobiliaria.com.co/mi-cuenta/actualizar-inmueble/?' . http_build_query(array_filter($params, static fn(string $value): bool => $value !== ''));
+    return (defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/index.php?actualizar_inmueble=' . (int) $code;
   }
 
   /** @param mixed $value */

@@ -774,7 +774,7 @@ final class CommercialApiController
     }
     $result = $this->tickets->propertyUpdateControl($filters, $canSeeAll);
     JsonResponse::success([
-      'html' => CommercialDashboardView::renderPropertyUpdateRows($result['rows'], $canSeeAll),
+      'html' => CommercialDashboardView::renderPropertyUpdateRows($result['rows'], $canSeeAll, $this->policy->canAct('inmueble_actualizar'), $this->policy->canAct('inmueble_despublicar')),
       'total' => (int) ($result['total'] ?? 0),
       'stats' => $result['stats'] ?? [],
     ]);
