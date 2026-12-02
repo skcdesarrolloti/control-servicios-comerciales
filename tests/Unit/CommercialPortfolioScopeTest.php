@@ -148,6 +148,22 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertSame(8, $navigation['tabs']['abiertos'], 'Tareas abiertas conserva el total del equipo.');
   }
 
+  public function testTheStatusFunnelFiltersMyTasksToo(): void
+  {
+    [$db] = $this->adminWithTasks();
+    $db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Contactado'], ['_ID' => 1]);
+    $repository = new CommercialTicketsRepository($db);
+    $mine = ['tab' => 'mis_tickets', 'id_empleado' => '999'];
+
+    $contacted = $repository->search('mis_tickets', $mine + ['estado' => 'Contactado']);
+    self::assertSame([1], array_map('intval', array_column($contacted['rows'], '_ID')), 'La píldora del embudo filtra Mis tareas.');
+    self::assertSame(1, $contacted['pagination']['total']);
+    self::assertSame(3, $contacted['bucket_total'], '«Todos» conserva el total de la etapa.');
+    self::assertSame(2, $repository->search('mis_tickets', $mine + ['estado' => 'Nuevo'])['pagination']['total']);
+    self::assertSame(1, $repository->search('abiertos', ['id_empleado' => '999', 'estado' => 'Contactado'])['pagination']['total']);
+    self::assertSame(3, $repository->search('mis_tickets', $mine + ['estado' => 'Ganado'])['pagination']['total'], 'Un estado de otra etapa no filtra.');
+  }
+
   public function testTaskListsCanBeSortedByCreationOrActivity(): void
   {
     [$db] = $this->adminWithTasks();

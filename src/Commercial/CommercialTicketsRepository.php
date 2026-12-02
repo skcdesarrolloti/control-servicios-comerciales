@@ -49,7 +49,7 @@ final class CommercialTicketsRepository
     $effectiveBucket = $this->effectiveTicketBucket($bucket, $filters);
     $statuses = CommercialStatusCatalog::statusesForBucket($effectiveBucket);
     $status = trim((string) ($filters['estado'] ?? ''));
-    if ($bucket !== 'mis_tickets' && $status !== '' && in_array($status, $statuses, true)) {
+    if ($status !== '' && in_array($status, $statuses, true)) {
       $statuses = [$status];
     }
     $navigationFilters = $this->navigationCountFilters($filters);
@@ -58,8 +58,8 @@ final class CommercialTicketsRepository
     $bucketTotal = $this->countByBucket($effectiveBucket, $navigationFilters);
 
     [$where, $args] = $this->bucketWhere($effectiveBucket);
-    if ($bucket !== 'mis_tickets' && $status !== '' && in_array($status, $statuses, true)) {
-      $where[] = 'TRIM(COALESCE(t.`estado_comercial`, \'\')) = ?';
+    if ($status !== '' && in_array($status, $statuses, true)) {
+      $where[]= 'TRIM(COALESCE(t.`estado_comercial`, \'\')) = ?';
       $args[] = $status;
     }
     [$filterWhere, $filterArgs] = $this->ticketFilterClauses($filters);
@@ -655,20 +655,16 @@ final class CommercialTicketsRepository
     $effectiveBucket = $this->effectiveTicketBucket($bucket, $filters);
     $statuses = CommercialStatusCatalog::statusesForBucket($effectiveBucket);
     $countFilters = $this->navigationCountFilters($filters);
-    if ($bucket !== 'mis_tickets') {
-      $status = trim((string) ($filters['estado'] ?? ''));
-      if ($status !== '' && in_array($status, $statuses, true)) {
-        $statuses = [$status];
-      }
+    // El embudo filtra por estado en todas las pestañas, también en Mis tareas.
+    $status = trim((string) ($filters['estado'] ?? ''));
+    if ($status !== '' && in_array($status, $statuses, true)) {
+      $statuses = [$status];
     }
 
     [$where, $args] = $this->bucketWhere($effectiveBucket);
-    if ($bucket !== 'mis_tickets') {
-      $status = trim((string) ($filters['estado'] ?? ''));
-      if ($status !== '' && in_array($status, $statuses, true)) {
-        $where[] = 'TRIM(COALESCE(t.`estado_comercial`, \'\')) = ?';
-        $args[] = $status;
-      }
+    if ($status !== '' && in_array($status, $statuses, true)) {
+      $where[] = 'TRIM(COALESCE(t.`estado_comercial`, \'\')) = ?';
+      $args[] = $status;
     }
     $topics = self::COMMERCIAL_TOPICS;
     $topicPlaceholders = implode(',', array_fill(0, count($topics), '?'));
