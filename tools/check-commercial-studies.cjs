@@ -31,9 +31,10 @@ const shots = process.argv[3] || '';
     await page.goto(endpoint + '?as=101');
     await page.locator('[data-cst-page]').waitFor();
     const menu = page.locator('[data-commercial-dropdown-menu="comerciales"]');
-    assert.equal(await menu.locator('[data-commercial-tab="estudios"]:not([href*="portafolio"]) span:last-child').innerText(), 'Estudios', 'Falta Estudios en Registros');
+    // 101 solo ve lo suyo: Estudios no se repite en Registros, solo Mis estudios en Mi portafolio (también en el móvil).
+    assert.equal(await menu.locator('[data-commercial-tab="estudios"]:not([href*="portafolio"])').count(), 0, 'Registros no repite Estudios a quien solo ve lo suyo');
     assert.equal(await menu.locator('[data-commercial-tab="estudios"][href*="portafolio=1"]').count(), 1, 'Falta Mis estudios en Mi portafolio');
-    assert.ok(await page.locator('[data-commercial-dropdown-menu="mobile"] [data-commercial-tab="estudios"]').count() >= 2, 'Faltan las entradas móviles');
+    assert.ok(await page.locator('[data-commercial-dropdown-menu="mobile"] [data-commercial-tab="estudios"]').count() >= 1, 'Falta la entrada móvil');
     assert.ok((await page.locator('[data-cst-list] .cqt-empty').innerText()).includes('No hay estudios'));
 
     // Popup de la tarea: el botón Estudio de aseguradora abre su ventana dentro del mismo popup.
@@ -81,7 +82,10 @@ const shots = process.argv[3] || '';
     assert.equal(await respond.locator('[data-cst-when="Aplazado"]').isVisible(), true);
     await respond.locator('[name="estado"]').selectOption('Aprobado');
     assert.equal(await respond.locator('[data-cst-when="Aplazado"]').isVisible(), false);
-    await respond.locator('[type="submit"]').click();
+    // La aprobación va en pasos: Guardar sale solo en Confirmar y Siguiente valida el paso.
+    assert.equal(await respond.locator('[type="submit"]').isVisible(), false, 'Al aprobar, Guardar sale solo en el último paso');
+    assert.equal(await respond.locator('[data-cst-step="2"]').isVisible(), false);
+    await respond.locator('[data-cst-step-next]').click();
     await respond.locator('[data-cst-error]:not([hidden])').waitFor();
     assert.ok((await respond.locator('[data-cst-error]').innerText()).includes('inmueble'), 'Sin inmueble no se aprueba');
     // Al aprobar salen de una vez los cotizados en la tarea; el arrendado se ve pero no se puede elegir.
@@ -104,12 +108,16 @@ const shots = process.argv[3] || '';
     await page.waitForTimeout(600);
     assert.equal(await respond.locator('[data-cst-property-results] li').count(), 0, 'Al elegir, la lista se cierra y no vuelve a llenarse');
     assert.deepEqual(await respond.locator('[data-cst-service]:checked').evaluateAll(nodes => nodes.map(node => node.value)), ['Agua', 'Energia'], 'Los servicios salen del inmueble');
+    await respond.locator('[data-cst-step-next]').click();
+    assert.equal(await respond.locator('[data-cst-step="2"]').isVisible(), true, 'Paso 2: llaves y servicios');
+    assert.equal(await respond.locator('[data-cst-goto="2"][aria-current="step"]').count(), 1);
     await respond.locator('[name="ubicacion_llaves"]').fill('Portería');
     await respond.locator('[name="persona_llaves"]').fill('Recepción');
     await respond.locator('[name="contacto_llaves"]').fill('3216999529');
     await respond.locator('[name="fecha_posible_entrega"]').fill('2026-12-15');
-    // Sin los documentos no se envía: el navegador lo avisa antes de subir nada.
-    await respond.locator('[type="submit"]').click();
+    await respond.locator('[data-cst-step-next]').click();
+    // Sin los documentos no se pasa a Confirmar: el navegador lo avisa antes de subir nada.
+    await respond.locator('[data-cst-step-next]').click();
     await page.waitForFunction(() => (document.querySelector('[data-cst-form="respond"] [data-cst-error]') || {}).innerText === 'Sube asegurable.');
     const pdf = name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n') });
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -126,13 +134,20 @@ const shots = process.argv[3] || '';
     assert.equal(await respond.locator('[name="docs_arrendatario[]"]').evaluate(input => input.files.length), 0, 'El .txt no queda elegido');
     // Un PDF con un .pdf falso lo rechaza el servidor, y el popup sigue abierto.
     await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.pdf', mimeType: 'application/pdf', buffer: Buffer.from('<html>no</html>') }]);
+    await respond.locator('[data-cst-step-next]').click();
+    // Paso 4: resumen con todo lo elegido y Guardar.
+    const summary = await respond.locator('[data-cst-summary]').innerText();
+    assert.ok(summary.includes('#9001') && summary.includes('Portería') && summary.includes('15/12/2026') && summary.includes('agua.pdf, energia.png'), 'El resumen muestra lo elegido');
+    if (shots) await page.screenshot({ path: path.join(shots, 'estudio-confirmar.png'), fullPage: false });
     await respond.locator('[type="submit"]').click();
     await page.waitForFunction(() => ((document.querySelector('[data-cst-form="respond"] [data-cst-error]') || {}).innerText || '').includes('no es un PDF, JPG o PNG válido'));
     assert.equal(await page.locator('#cst-dialog').count(), 1, 'Un archivo inválido no aprueba nada: el popup sigue abierto');
+    await respond.locator('[data-cst-summary] [data-cst-goto="3"]').click();
     await respond.locator('[data-cst-doc-list="arrendatario"] [data-cst-file-remove="0"]').click();
     // PDF de factura con bytes antes de %PDF (como los de Surtigas): se acepta.
     await respond.locator('[name="docs_arrendatario[]"]').setInputFiles([{ name: 'cedula.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from([0x0d, 0x0a, 0x00, 0x00]), Buffer.from('basura%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n')]) }]);
     if (shots) await page.screenshot({ path: path.join(shots, 'estudio-aprobar.png'), fullPage: false });
+    await respond.locator('[data-cst-step-next]').click();
     await respond.locator('[type="submit"]').click();
     // Al guardar se cierra el popup y se recarga el listado, sin salir de él.
     await page.waitForFunction(() => !document.getElementById('cst-dialog'));

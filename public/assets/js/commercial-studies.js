@@ -61,9 +61,11 @@
     form.querySelectorAll("[data-cst-when]").forEach(function (block) {
       block.hidden = (block.getAttribute("data-cst-when") || "").split(" ").indexOf(value) < 0;
     });
-    // Al aprobar, el buscador muestra de una vez los inmuebles (de entrada, los cotizados en la tarea).
+    // Al aprobar se empieza por el paso 1 y el buscador muestra de una vez los inmuebles (de entrada, los cotizados).
+    if (value === "Aprobado") showStep(form, 1, false);
+    syncSubmit(form);
     var search = form.querySelector("[data-cst-property-search]");
-    if (value === "Aprobado" && search && !search.closest("[hidden]") && !form.querySelector("[data-cst-property-code]").value) searchProperties(search);
+    if (value === "Aprobado" && search && !form.querySelector("[data-cst-property-code]").value) searchProperties(search);
   }
 
   // ── Archivos de cada documento: se acumulan entre elecciones y cada uno se puede quitar ──
@@ -144,13 +146,15 @@
     var kind = form.getAttribute("data-cst-form");
     var action = ACTIONS[kind];
     if (!action) return;
+    // Enter en un paso intermedio de la aprobación avanza en vez de guardar.
+    if (kind === "respond" && approving(form) && wizardOf(form) && currentStep(form) < form.querySelectorAll("[data-cst-step]").length) { goToStep(form, currentStep(form) + 1); return; }
     if (kind === "desist" && !form.elements.confirmar.checked) { showError(form, "Confirma que quieres desistir el negocio."); return; }
     var docError = checkDocuments(form);
     if (docError) { showError(form, docError); return; }
-    var uploading = Array.prototype.some.call(form.querySelectorAll("[data-cst-doc]"), function (input) { return !input.closest("[hidden]") && input.files && input.files.length; });
+    var uploading = Array.prototype.some.call(form.querySelectorAll("[data-cst-doc]"), function (input) { return !inactive(input) && input.files && input.files.length; });
     var data = new FormData(form);
     // Los archivos de un bloque oculto (otra respuesta) no se envían.
-    form.querySelectorAll("[data-cst-doc]").forEach(function (input) { if (input.closest("[hidden]")) data.delete(input.name); });
+    form.querySelectorAll("[data-cst-doc]").forEach(function (input) { if (inactive(input)) data.delete(input.name); });
     if (data.has("valor")) data.set("valor", String(data.get("valor") || "").replace(/\D/g, ""));
     var button = form.querySelector("button[type=submit]");
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
@@ -176,23 +180,130 @@
       if (button && document.contains(button)) { button.disabled = false; button.removeAttribute("aria-busy"); }
     });
   }
-  // Antes de subir: al aprobar, el inmueble y los tres documentos son obligatorios; en todos, el máximo de archivos de cada uno.
-  function checkDocuments(form) {
+  // Un campo cuenta si su bloque de respuesta está visible (los pasos ocultos de la aprobación sí cuentan).
+  function inactive(element) { return !!element.closest("[data-cst-when][hidden], [data-cst-panel][hidden]"); }
+  function approving(form) {
     var select = form.querySelector("[data-cst-response]");
-    var approving = select && select.value === "Aprobado";
-    var code = form.querySelector("[data-cst-property-code]");
-    if (approving && code && !code.value) { form.querySelector("[data-cst-property-search]").focus(); return "Elige el inmueble que se va a entregar."; }
-    var inputs = form.querySelectorAll("[data-cst-doc]");
-    for (var i = 0; i < inputs.length; i++) {
-      var input = inputs[i];
-      if (input.closest("[hidden]")) continue;
-      var count = input.files ? input.files.length : 0;
-      var title = input.getAttribute("data-cst-doc-title") || "Documento";
-      var max = parseInt(input.getAttribute("data-cst-doc-max") || "1", 10);
-      if (approving && count === 0) { input.focus(); return "Sube " + title.toLowerCase() + "."; }
-      if (count > max) { input.focus(); return title + ": sube máximo " + max + (max === 1 ? " archivo." : " archivos."); }
+    return !!select && select.value === "Aprobado";
+  }
+  // Lo que falta en un paso de la aprobación (vacío si está completo). Paso 1: inmueble; paso 3: documentos.
+  function stepError(form, step) {
+    if (step === 1) {
+      var code = form.querySelector("[data-cst-property-code]");
+      if (code && !code.value) return { message: "Elige el inmueble que se va a entregar.", field: form.querySelector("[data-cst-property-search]") };
+    }
+    if (step === 3) {
+      var inputs = form.querySelectorAll("[data-cst-doc]");
+      for (var i = 0; i < inputs.length; i++) {
+        var input = inputs[i];
+        if (inactive(input)) continue;
+        var count = input.files ? input.files.length : 0;
+        var title = input.getAttribute("data-cst-doc-title") || "Documento";
+        var max = parseInt(input.getAttribute("data-cst-doc-max") || "1", 10);
+        if (approving(form) && count === 0) return { message: "Sube " + title.toLowerCase() + ".", field: input };
+        if (count > max) return { message: title + ": sube máximo " + max + (max === 1 ? " archivo." : " archivos."), field: input };
+      }
+    }
+    return null;
+  }
+  // Antes de subir: al aprobar, el inmueble y los tres documentos son obligatorios; en todos, el máximo de archivos de cada uno.
+  // Si falta algo, lleva al paso donde está.
+  function checkDocuments(form) {
+    var steps = approving(form) ? [1, 3] : [3];
+    for (var i = 0; i < steps.length; i++) {
+      var error = stepError(form, steps[i]);
+      if (!error) continue;
+      if (approving(form)) showStep(form, steps[i], false);
+      if (error.field) error.field.focus();
+      return error.message;
     }
     return "";
+  }
+
+  // ── Pasos de la aprobación ─────────────────────────
+  function wizardOf(form) { return form.querySelector("[data-cst-wizard]"); }
+  function currentStep(form) {
+    var wizard = wizardOf(form);
+    return wizard ? parseInt(wizard.getAttribute("data-cst-current") || "1", 10) : 1;
+  }
+  function showStep(form, step, focus) {
+    var wizard = wizardOf(form);
+    if (!wizard) return;
+    var steps = wizard.querySelectorAll("[data-cst-step]");
+    var last = steps.length;
+    step = Math.max(1, Math.min(last, step));
+    wizard.setAttribute("data-cst-current", String(step));
+    steps.forEach(function (section) { section.hidden = parseInt(section.getAttribute("data-cst-step"), 10) !== step; });
+    wizard.querySelectorAll("[data-cst-goto]").forEach(function (button) {
+      var number = parseInt(button.getAttribute("data-cst-goto"), 10);
+      if (number === step) button.setAttribute("aria-current", "step"); else button.removeAttribute("aria-current");
+      button.classList.toggle("is-done", number < step);
+    });
+    wizard.querySelector("[data-cst-step-prev]").hidden = step === 1;
+    wizard.querySelector("[data-cst-step-next]").hidden = step === last;
+    if (step === last) renderSummary(form);
+    syncSubmit(form);
+    if (focus) {
+      var title = wizard.querySelector('[data-cst-step="' + step + '"] .cst-step-title');
+      if (title) { title.focus({ preventScroll: true }); title.scrollIntoView({ block: "nearest" }); }
+    }
+  }
+  // Al aprobar, Guardar sale solo en el último paso (Confirmar); con otra respuesta, siempre.
+  function syncSubmit(form) {
+    var submit = form.querySelector("button[type=submit]");
+    if (!submit || !wizardOf(form)) return;
+    submit.hidden = approving(form) && currentStep(form) < form.querySelectorAll("[data-cst-step]").length;
+  }
+  // Avanzar valida el paso actual; ir a un paso posterior con el indicador valida los anteriores.
+  function goToStep(form, target) {
+    showError(form, "");
+    for (var step = 1; step < target; step++) {
+      var error = stepError(form, step);
+      if (error) {
+        showStep(form, step, false);
+        showError(form, error.message);
+        if (error.field) error.field.focus();
+        return;
+      }
+    }
+    showStep(form, target, true);
+  }
+  function renderSummary(form) {
+    var box = form.querySelector("[data-cst-summary]");
+    if (!box) return;
+    var value = function (name) { var field = form.elements[name]; return field && field.value ? field.value.trim() : ""; };
+    var picked = form.querySelector("[data-cst-property-picked]");
+    var date = value("fecha_posible_entrega");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) date = date.split("-").reverse().join("/");
+    var keys = [value("ubicacion_llaves"), value("persona_llaves"), value("contacto_llaves")].filter(Boolean).join(" · ");
+    var services = Array.prototype.filter.call(form.querySelectorAll("[data-cst-service]"), function (check) { return check.checked; }).map(function (check) { return check.value; });
+    var docs = Array.prototype.map.call(form.querySelectorAll("[data-cst-doc]"), function (input) {
+      var names = Array.prototype.map.call(input.files || [], function (file) { return file.name; });
+      return (input.getAttribute("data-cst-doc-title") || "Documento") + ": " + (names.length ? names.join(", ") : "falta");
+    });
+    var rows = [
+      ["Inmueble", picked && !picked.hidden ? picked.textContent.replace(/^Inmueble elegido:\s*/, "") : "Sin elegir", 1],
+      ["Llaves", keys || "Sin datos", 2],
+      ["Fecha posible de entrega", date || "Sin fecha", 2],
+      ["Servicios públicos", services.length ? services.join(", ") : "Ninguno marcado", 2],
+      ["Documentos", docs.join("\n"), 3]
+    ];
+    box.innerHTML = "";
+    rows.forEach(function (row) {
+      var item = document.createElement("div");
+      var term = document.createElement("dt");
+      term.textContent = row[0];
+      var detail = document.createElement("dd");
+      detail.textContent = row[1];
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "cqt-link cst-summary-edit";
+      edit.setAttribute("data-cst-goto", String(row[2]));
+      edit.textContent = "Cambiar";
+      edit.setAttribute("aria-label", "Cambiar " + row[0].toLowerCase());
+      item.appendChild(term); item.appendChild(detail); item.appendChild(edit);
+      box.appendChild(item);
+    });
   }
   function copy(text) {
     var done = function () { notify("success", "Enlace copiado. Compártelo con el cliente."); };
@@ -240,8 +351,9 @@
     box.querySelector("[data-cst-property-results]").innerHTML = "";
     var services = (button.getAttribute("data-services") || "").split("|").filter(Boolean);
     form.querySelectorAll("[data-cst-service]").forEach(function (check) { check.checked = services.indexOf(check.value) >= 0; });
-    var next = form.querySelector("[name=ubicacion_llaves]");
-    if (next) next.focus();
+    showError(form, "");
+    var next = form.querySelector("[data-cst-step-next]");
+    if (next && !next.hidden) next.focus();
   }
 
   // ── Visor y popup de desistir ──────────────────────
@@ -397,6 +509,13 @@
       if (toggle) { togglePanel(task, toggle.getAttribute("data-cst-toggle")); return; }
       var pick = target.closest("[data-cst-pick]");
       if (pick) { pickProperty(pick); return; }
+    }
+    var wizardForm = target.closest("[data-cst-wizard]") ? target.closest("form") : null;
+    if (wizardForm) {
+      var go = target.closest("[data-cst-goto]");
+      if (go) { event.preventDefault(); goToStep(wizardForm, parseInt(go.getAttribute("data-cst-goto"), 10)); return; }
+      if (target.closest("[data-cst-step-next]")) { goToStep(wizardForm, currentStep(wizardForm) + 1); return; }
+      if (target.closest("[data-cst-step-prev]")) { showError(wizardForm, ""); showStep(wizardForm, currentStep(wizardForm) - 1, true); return; }
     }
     var state = target.closest("[data-cst-state]");
     if (state) {

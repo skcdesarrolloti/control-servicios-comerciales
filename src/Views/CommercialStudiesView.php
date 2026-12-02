@@ -216,19 +216,49 @@ final class CommercialStudiesView
       . '<div data-cst-when="' . CommercialStudiesService::POSTPONED . '" hidden><label class="cqt-field"><span>Información o documentación faltante <em aria-hidden="true">*</em></span><textarea name="faltante" rows="3" maxlength="2000" placeholder="Todo lo que falta para obtener la respuesta del estudio">' . self::e($study['faltante']) . '</textarea></label></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . '" hidden><div class="cst-grid">' . self::select('motivo', 'Razón de desistir', self::pairs($data['motivos']), '', 'Elige una razón', false) . '</div></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden><label class="cqt-field"><span>Observación para el cliente</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label></div>'
-      . '<div data-cst-when="' . CommercialStudiesService::APPROVED . '" hidden class="cst-approve">'
-      . '<p class="cqt-hint">Al aprobar se crea el caso de entrega "Revisión antes de la ocupación" para <strong>' . self::e($data['responsable_entrega'] !== '' ? $data['responsable_entrega'] : 'el responsable de las entregas (elígelo en Configuración)') . '</strong>, el contrato "No asignado" por entregar y el inmueble queda "En proceso de cierre".</p>'
-      . self::propertyPicker($data)
-      . '<h4>Ubicación de las llaves</h4><div class="cst-grid">'
-      . self::input('ubicacion_llaves', 'Ubicación', '', false, 'text', ' maxlength="160"')
-      . self::input('persona_llaves', 'Quién las tiene', '', false, 'text', ' maxlength="160"')
-      . self::input('contacto_llaves', 'Teléfono', '', false, 'tel', ' maxlength="30"')
-      . self::input('fecha_posible_entrega', 'Fecha posible de entrega', '', false, 'date')
-      . '</div><fieldset class="cst-services"><legend>Servicios públicos del inmueble</legend>' . $services . '</fieldset>'
-      . self::documentInputs(true)
-      . '</div>'
+      . self::approveWizard($data, $services)
       . '<p class="cqt-error" data-cst-error role="alert" hidden></p>'
       . '<div class="cst-form-actions"><button type="submit" class="cqt-primary cqt-small">' . self::icon('send') . 'Guardar respuesta y avisar al cliente</button><button type="button" class="cqt-secondary cqt-small" ' . ($dialog ? 'data-cst-dialog-close' : 'data-cst-toggle="respond-' . $id . '"') . '>Cancelar</button></div></form>';
+  }
+
+  /** Pasos de la aprobación: número => [título, qué se hace]. */
+  private const APPROVE_STEPS = [
+    1 => ['Inmueble', 'Cuál se entrega'],
+    2 => ['Llaves y servicios', 'Dónde están y qué servicios tiene'],
+    3 => ['Documentos', 'Asegurable, recibos y documento'],
+    4 => ['Confirmar', 'Revisa y avisa al cliente'],
+  ];
+
+  /**
+   * Datos de la aprobación en pasos (commercial-studies.js los recorre y valida antes de avanzar): inmueble, llaves y
+   * servicios, documentos y un resumen para confirmar. Todo va en el mismo formulario: los pasos solo se ocultan.
+   * @param array<string,mixed> $data
+   */
+  private static function approveWizard(array $data, string $services): string
+  {
+    $steps = '';
+    foreach (self::APPROVE_STEPS as $number => [$title, $detail]) {
+      $steps .= '<li><button type="button" class="cst-stepper-btn" data-cst-goto="' . $number . '" aria-label="Paso ' . $number . ': ' . $title . '"' . ($number === 1 ? ' aria-current="step"' : '') . '>'
+        . '<span class="cst-stepper-num" aria-hidden="true">' . $number . '</span><span class="cst-stepper-text"><strong>' . $title . '</strong><small>' . $detail . '</small></span></button></li>';
+    }
+    $step = static fn(int $number, string $body): string => '<section class="cst-step" data-cst-step="' . $number . '"' . ($number === 1 ? '' : ' hidden') . ' aria-label="' . self::APPROVE_STEPS[$number][0] . '">'
+      . '<h4 class="cst-step-title" tabindex="-1">Paso ' . $number . ' de ' . count(self::APPROVE_STEPS) . ' · ' . self::APPROVE_STEPS[$number][0] . '</h4>' . $body . '</section>';
+    return '<div data-cst-when="' . CommercialStudiesService::APPROVED . '" hidden class="cst-approve" data-cst-wizard data-cst-current="1">'
+      . '<ol class="cst-stepper" aria-label="Pasos de la aprobación">' . $steps . '</ol>'
+      . $step(1, self::propertyPicker($data))
+      . $step(2, '<p class="cqt-hint">Opcional, pero ayuda a quien hace la entrega. Los servicios se marcan solos con los del inmueble elegido; corrígelos si hace falta.</p>'
+        . '<fieldset class="cst-services cst-keys"><legend>Ubicación de las llaves</legend><div class="cst-grid">'
+        . self::input('ubicacion_llaves', 'Ubicación', '', false, 'text', ' maxlength="160" placeholder="Ej.: en portería"')
+        . self::input('persona_llaves', 'Quién las tiene', '', false, 'text', ' maxlength="160"')
+        . self::input('contacto_llaves', 'Teléfono', '', false, 'tel', ' maxlength="30"')
+        . self::input('fecha_posible_entrega', 'Fecha posible de entrega', '', false, 'date')
+        . '</div></fieldset><fieldset class="cst-services"><legend>Servicios públicos del inmueble</legend>' . $services . '</fieldset>')
+      . $step(3, self::documentInputs(true))
+      . $step(4, '<dl class="cst-summary" data-cst-summary></dl>'
+        . '<p class="cst-approve-note">' . self::icon('info') . '<span>Al guardar se crea el caso de entrega "Revisión antes de la ocupación" para <strong>' . self::e($data['responsable_entrega'] !== '' ? $data['responsable_entrega'] : 'el responsable de las entregas (elígelo en Configuración)') . '</strong>, el contrato "No asignado" por entregar, el inmueble queda "En proceso de cierre" y el cliente recibe el aviso por correo y WhatsApp.</span></p>')
+      . '<div class="cst-step-nav"><button type="button" class="cqt-secondary cqt-small" data-cst-step-prev hidden>' . self::icon('arrow_back') . 'Anterior</button>'
+      . '<button type="button" class="cqt-primary cqt-small" data-cst-step-next>Siguiente' . self::icon('arrow_forward') . '</button></div>'
+      . '</div>';
   }
 
   /**
@@ -248,15 +278,15 @@ final class CommercialStudiesView
       return $html . '</select></label>';
     };
     $types = ['' => 'Todos'] + self::pairs($data['tipos_inmueble'] ?? []);
-    return '<div class="cst-property" data-cst-property><p class="cst-property-title">Inmueble que se entrega <em aria-hidden="true">*</em></p>'
+    return '<div class="cst-property" data-cst-property><p class="cqt-hint">Elige el inmueble que se entrega <em class="cst-req" aria-hidden="true">*</em>. Solo se pueden entregar inmuebles públicos o en borrador'
+      . ($quoted > 0 ? '; de entrada salen los cotizados en esta tarea.' : '. Esta tarea no tiene inmuebles cotizados.') . '</p>'
       . '<div class="cst-property-filters">'
       . $filter('origen', 'Mostrar', ['cotizados' => 'Cotizados en esta tarea (' . $quoted . ')', 'todos' => 'Todos los públicos o en borrador'], $quoted > 0 ? 'cotizados' : 'todos')
       . $filter('estado_inmueble', 'Estado', ['' => 'Público o en borrador', 'Publico' => 'Público', 'En borrador' => 'En borrador'], '')
       . $filter('tipo_inmueble', 'Tipo de inmueble', $types, '')
       . '<label class="cqt-field cst-property-q"><span>Buscar</span><input type="search" data-cst-property-search placeholder="Código, dirección, barrio, conjunto o propietario" autocomplete="off"></label>'
       . '</div>'
-      . '<input type="hidden" name="id_inmueble" data-cst-property-code><p class="cst-picked" data-cst-property-picked hidden></p><ul class="cst-results" data-cst-property-results aria-live="polite"></ul>'
-      . '<p class="cqt-hint">Solo se pueden entregar inmuebles públicos o en borrador.' . ($quoted > 0 ? ' Los cotizados en la tarea salen marcados.' : ' Esta tarea no tiene inmuebles cotizados.') . '</p></div>';
+      . '<input type="hidden" name="id_inmueble" data-cst-property-code><p class="cst-picked" data-cst-property-picked hidden></p><ul class="cst-results" data-cst-property-results aria-live="polite"></ul></div>';
   }
 
   /** Código del inmueble que abre su ficha interna (la misma de la tarea; dentro está "Ver en la web"). @param array<string,mixed> $study */
