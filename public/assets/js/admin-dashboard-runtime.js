@@ -2013,7 +2013,6 @@
         grid.addEventListener("pointerup", function (event) {
           var selection = weekSlotSelection;
           if (!selection) return;
-          hideSelectionTip();
           var boundary = selection && selection.dragged ? weekBoundaryFromPoint(grid, event, selection.date) : null;
           var finalSelection = boundary
             ? weekSelectionFromBoundary(boundary.date, boundary.minutes, boundary.slotEnd, selection)
@@ -2032,6 +2031,9 @@
           updateWeekSelection(grid, finalSelection.date, finalSelection.start, finalSelection.end);
           weekSlotSelection = null;
           openWeekQuickPopover(finalSelection, event);
+          // Después de soltar sigue a la vista el inicio y el fin, hasta que se cierre el formulario rápido (clearWeekSelection).
+          if (weekQuickPopover) showSelectionTip(grid, finalSelection.date, finalSelection.start, finalSelection.end);
+          else hideSelectionTip();
         });
         grid.addEventListener("pointercancel", function () {
           clearWeekSelection(grid);

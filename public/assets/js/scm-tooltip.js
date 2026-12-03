@@ -151,7 +151,7 @@
   }, { passive: true });
   document.addEventListener("click", function (event) {
     // Al abrir la acción el tooltip ya no hace falta (en el celular y en los avisos se deja el momento de lectura).
-    if (current && !timer && current.contains(event.target)) hide();
+    if (current && !timer && !sticky && current.contains(event.target)) hide();
   });
   window.addEventListener("scroll", hide, true);
   window.addEventListener("resize", hide);

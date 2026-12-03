@@ -369,6 +369,27 @@ final class CommercialDashboardView
     .scm-calendar-time-slot.is-selecting {
       background-color: rgba(30, 60, 118, 0.14) !important;
     }
+    /* Inicio y fin de lo seleccionado, dentro del bloque: se ve al arrastrar y después de soltar. */
+    .scm-calendar-time-slot.is-selection-start {
+      position: relative;
+      overflow: visible;
+      z-index: 5;
+    }
+    .scm-calendar-time-slot.is-selection-start[data-selection-label]::after {
+      content: attr(data-selection-label);
+      position: absolute;
+      top: 2px;
+      left: 6px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #1e3c76;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.5;
+      white-space: nowrap;
+      pointer-events: none;
+    }
     .scm-calendar-time-event {
       position: relative;
       z-index: 10;
