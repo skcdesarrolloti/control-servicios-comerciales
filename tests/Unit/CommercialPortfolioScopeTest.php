@@ -377,6 +377,24 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertStringContainsString('btn-open-drawer', $team);
   }
 
+  public function testMyTasksOffersAllMyTasksInAnyStatus(): void
+  {
+    [, $policy] = $this->adminWithTasks();
+    $counts = ['abiertos' => 16, 'postergados' => 6, 'cerrados' => 1321, 'mis_tickets' => 1343];
+    $all = CommercialDashboardView::renderTickets('mis_tickets', ['effective_bucket' => 'mis_tickets', 'bucket_counts' => $counts], [], [], [], [], $policy, 'http://x');
+    self::assertMatchesRegularExpression('#mis_bucket=todas[^>]*bg-inverse-surface[^>]*>\s*<span>Todas</span>\s*<span[^>]*>1,343</span>#u', html_entity_decode($all));
+    self::assertStringContainsString('name="mis_bucket" value="mis_tickets"', $all, 'Filtrar no pierde la pestaña Todas.');
+
+    $open = CommercialDashboardView::renderTickets('mis_tickets', ['effective_bucket' => 'abiertos', 'bucket_counts' => $counts], [], [], [], [], $policy, 'http://x');
+    self::assertMatchesRegularExpression('#mis_bucket=abiertos[^>]*bg-inverse-surface#u', html_entity_decode($open), 'Abiertas sigue siendo la de entrada.');
+
+    $bucket = new \ReflectionMethod(CommercialTicketsRepository::class, 'effectiveTicketBucket');
+    $repository = (new \ReflectionClass(CommercialTicketsRepository::class))->newInstanceWithoutConstructor();
+    self::assertSame('mis_tickets', $bucket->invoke($repository, 'mis_tickets', ['mis_bucket' => 'todas']));
+    self::assertSame('mis_tickets', $bucket->invoke($repository, 'mis_tickets', ['mis_bucket' => 'mis_tickets']));
+    self::assertSame('abiertos', $bucket->invoke($repository, 'mis_tickets', []));
+  }
+
   public function testPortfolioUpdatesAndSignsHideTheTeamControls(): void
   {
     [, $policy] = $this->adminWithTasks();

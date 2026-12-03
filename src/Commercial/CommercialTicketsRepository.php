@@ -2066,6 +2066,10 @@ final class CommercialTicketsRepository
     }
 
     $myBucket = trim((string) ($filters['mis_bucket'] ?? 'abiertos'));
+    // «Todas»: sus tareas en cualquier estado (el grupo mis_tickets). Sin elegir, abre en las abiertas.
+    if (in_array($myBucket, ['todas', 'mis_tickets'], true)) {
+      return 'mis_tickets';
+    }
     return in_array($myBucket, ['abiertos', 'postergados', 'cerrados'], true) ? $myBucket : 'abiertos';
   }
 

@@ -19,6 +19,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'negocio_desistido' => 'Negocio desistido',
     'solicitudes_propietario' => 'Solicitudes del propietario',
     'no_publicos' => 'Inmuebles no públicos',
+    'todos' => 'Todos los inmuebles',
     'destacados' => 'Inmuebles destacados',
     'mis_solicitudes' => 'Solicitudes por destacar',
     'mis_inmuebles' => 'Mis inmuebles',
@@ -150,7 +151,7 @@ final class CommercialPropertyViewsTest extends TestCase
       $_SESSION['scm_user_cargo'] = $cargo;
       $_SESSION['scm_employee_id'] = $employee;
       $counts = $repository->menuCounts($canSeeAll);
-      foreach (['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_inmuebles'] as $subtab) {
+      foreach (['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_inmuebles', 'todos'] as $subtab) {
         self::assertSame($viewTotal($subtab, $canSeeAll), $counts["inmuebles.{$subtab}"], "{$subtab} para el empleado {$employee}");
       }
     }
@@ -272,5 +273,50 @@ final class CommercialPropertyViewsTest extends TestCase
       self::assertMatchesRegularExpression('/data-scm-tip="[^"]+" data-scm-tip-detail="[^"]+"/', $button);
       self::assertStringNotContainsString(' title=', $button, 'Sin title: el del navegador saldría encima del tooltip.');
     }
+  }
+  public function testAllPropertiesShowsEveryStatusAndFiltersByOne(): void
+  {
+    [$db] = $this->inventory();
+    $repository = new CommercialPropertiesRepository($db);
+    $all = $repository->myStatusCounts(['property_subtab' => 'todos'], true);
+    self::assertSame((int) $db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles'), array_sum($all), 'Todos los inmuebles cuenta todo el inventario.');
+    self::assertSame('Publico', array_key_first($all), 'Lo público va primero.');
+    self::assertSame($all, $repository->myStatusCounts(['property_subtab' => 'todos', 'estado' => 'Arrendado'], true));
+
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 3, 'status_counts' => ['Publico' => 2, 'Arrendado' => 1], 'pagination' => []], ['property_subtab' => 'todos', 'estado' => 'Arrendado'], [], $policy, 'http://x');
+    self::assertStringContainsString('data-commercial-property-states', $html);
+    self::assertStringContainsString('property_subtab=todos', html_entity_decode($html));
+    self::assertStringContainsString('type="hidden" name="estado" value="Arrendado"', $html);
+    self::assertStringContainsString('name="id_funcionario"', $html, 'Todo el equipo: se puede filtrar por funcionario.');
+  }
+
+  public function testCardShowsTheFullPriceWithoutTheBreakdown(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $card = static function (array $row) use ($policy): string {
+      $row += ['_ID' => 1, 'codigo' => '84016', 'estado' => 'Publico', 'id_funcionario' => '900', 'funcionario_nombre' => 'Ana Pérez'];
+      $html = CommercialDashboardView::renderPropertiesPage(['rows' => [$row], 'total' => 1, 'pagination' => []], ['property_subtab' => 'publicos'], [], $policy, 'http://x');
+      preg_match('/Precios robustamente formateados.*?Fila de Características/s', $html, $prices);
+      return $prices[0] ?? '';
+    };
+    $rent = $card(['tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1500000', 'precio_admin' => '200000']);
+    self::assertStringContainsString('$ 1.700.000', $rent, 'Arriendo: canon + administración.');
+    self::assertStringNotContainsString('Admin', $rent, 'El desglose queda en la ficha.');
+    self::assertStringContainsString('$ 1.500.000', $card(['tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1500000', 'precio_admin' => '200000', 'administracion_incluida' => 'Si']));
+    $sale = $card(['tipo_negocio' => 'Venta', 'precio_venta' => '280000000', 'precio_admin' => '100000']);
+    self::assertStringContainsString('$ 280.000.000', $sale);
+    self::assertStringNotContainsString('Admin', $sale, 'En venta no se suma ni se muestra la administración.');
+  }
+
+  public function testSheetShowsRegistryDataAndLandUse(): void
+  {
+    $sheet = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'matricula_inmobiliaria' => '370-123456', 'referencia_catastral' => '010203040506', 'uso_suelo_url' => 'https://x.test/uso.pdf'], false);
+    foreach (['Matrícula inmobiliaria:', '370-123456', 'Referencia catastral:', '010203040506', 'Uso del suelo:', 'https://x.test/uso.pdf'] as $text) {
+      self::assertStringContainsString($text, $sheet);
+    }
+    $empty = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016'], false);
+    self::assertStringContainsString('Uso del suelo:', $empty);
+    self::assertStringNotContainsString('Ver PDF', $empty);
   }
 }

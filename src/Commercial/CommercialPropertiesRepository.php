@@ -135,7 +135,7 @@ final class CommercialPropertiesRepository
     [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
 
     $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
-    $statusCounts = ($filters['property_subtab'] ?? '') === 'mis_inmuebles' ? $this->myStatusCounts($filters, $canSeeAll) : [];
+    $statusCounts = in_array($filters['property_subtab'] ?? '', ['mis_inmuebles', 'todos'], true) ? $this->myStatusCounts($filters, $canSeeAll) : [];
 
     // Total count
     $totalSql = "SELECT COUNT(*) FROM `{$table}` i {$whereSql}";
@@ -205,8 +205,8 @@ final class CommercialPropertiesRepository
   }
 
   /**
-   * Mis inmuebles por estado, con los filtros de la vista salvo el propio estado. Va de lo público a lo cerrado, y
-   * solo trae los estados que la persona tiene.
+   * Mis inmuebles (o Todos los inmuebles) por estado, con los filtros de la vista salvo el propio estado. Va de lo
+   * público a lo cerrado, y solo trae los estados que hay.
    *
    * @param array<string,mixed> $filters
    * @return array<string,int>
@@ -214,7 +214,7 @@ final class CommercialPropertiesRepository
   public function myStatusCounts(array $filters, bool $canSeeAll): array
   {
     unset($filters['estado']);
-    $filters['property_subtab'] = 'mis_inmuebles';
+    $filters['property_subtab'] = ($filters['property_subtab'] ?? '') === 'todos' ? 'todos' : 'mis_inmuebles';
     [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
     $table = $this->db->table('jet_cct_inmuebles');
     $rows = $this->db->getResults(
@@ -251,7 +251,8 @@ final class CommercialPropertiesRepository
                 SUM(CASE WHEN TRIM(i.`estado`) IN ({$pendingIn}) THEN 1 ELSE 0 END) AS pendientes,
                 SUM(CASE WHEN TRIM(i.`estado`) IN ({$nonPublicIn}) THEN 1 ELSE 0 END) AS no_publicos,
                 SUM(CASE WHEN {$featured} THEN 1 ELSE 0 END) AS destacados,
-                SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles
+                SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles,
+                COUNT(*) AS todos
            FROM `{$table}` i",
         $args
       );
@@ -267,6 +268,7 @@ final class CommercialPropertiesRepository
       'inmuebles.destacados' => (int) ($row['destacados'] ?? 0),
       'inmuebles.mis_solicitudes' => $this->countUserPendingRequests(trim(Auth::employeeId())),
       'inmuebles.mis_inmuebles' => (int) ($row['mis_inmuebles'] ?? 0),
+      'inmuebles.todos' => (int) ($row['todos'] ?? 0),
     ] + $this->desistedCount($canSeeAll);
   }
 
@@ -441,6 +443,7 @@ final class CommercialPropertiesRepository
 
     $propertyCode = (string) ($property['codigo'] ?: $property['_ID']);
     $property = $this->attachAdminIncluded([$property])[0];
+    $property = $this->attachRegistryMeta($property);
     $property['foto_portada_url'] = $coverUrl;
     $property['galeria_urls'] = $galleryUrls;
     $property['amenities_map'] = $this->amenitiesIconMap();
@@ -608,6 +611,43 @@ final class CommercialPropertiesRepository
   }
 
   /**
+   * Matrícula inmobiliaria, cédula catastral y uso del suelo se guardan en el post del inmueble (metas `matricula`,
+   * `cedula-catastral` y `uso-suelo`, como el formulario de ingreso), no en jet_cct_inmuebles. Lo vacío en el CCT se
+   * completa con el post; el uso del suelo (URL o id del adjunto) queda en `uso_suelo_url`.
+   * @param array<string,mixed> $property
+   * @return array<string,mixed>
+   */
+  private function attachRegistryMeta(array $property): array
+  {
+    $code = trim((string) ($property['codigo'] ?? ''));
+    if ($code === '' || !ctype_digit($code)) {
+      return $property;
+    }
+    try {
+      $meta = [];
+      foreach ($this->db->getResults('SELECT `meta_key`, `meta_value` FROM `' . $this->db->table('postmeta') . "` WHERE `post_id` = ? AND `meta_key` IN ('matricula', 'cedula-catastral', 'uso-suelo')", [(int) $code]) as $item) {
+        $value = trim((string) ($item['meta_value'] ?? ''));
+        if ($value !== '') {
+          $meta[(string) ($item['meta_key'] ?? '')] = $value;
+        }
+      }
+      foreach (['matricula_inmobiliaria' => 'matricula', 'referencia_catastral' => 'cedula-catastral'] as $column => $key) {
+        if (trim((string) ($property[$column] ?? '')) === '' && isset($meta[$key])) {
+          $property[$column] = $meta[$key];
+        }
+      }
+      $usage = $meta['uso-suelo'] ?? '';
+      if (ctype_digit($usage)) {
+        $usage = (string) $this->db->getVar('SELECT `guid` FROM `' . $this->db->table('posts') . '` WHERE `ID` = ? LIMIT 1', [(int) $usage]);
+      }
+      $property['uso_suelo_url'] = filter_var($usage, FILTER_VALIDATE_URL) ? $usage : '';
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudo leer matrícula/uso del suelo: ' . $error->getMessage());
+    }
+    return $property;
+  }
+
+  /**
    * Build WHERE clauses based on filters, permissions, and subtab.
    *
    * @param array<string,mixed> $filters
@@ -678,7 +718,7 @@ final class CommercialPropertiesRepository
           }
         }
       }
-      // 'mis_inmuebles', 'solicitudes', 'cupos' handled separately or without estado restrictions
+      // 'todos' (todo el inventario, en cualquier estado), 'mis_inmuebles', 'solicitudes' y 'cupos' sin restricción de estado.
     }
 
     // Free text search
