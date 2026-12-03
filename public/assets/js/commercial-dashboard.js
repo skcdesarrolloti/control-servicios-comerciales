@@ -1022,10 +1022,6 @@
     if (!stack) return !caseContent.hasAttribute("aria-busy");
     return !stack.hidden;
   }
-  // Seleccionar texto (para copiar o borrar) y soltar el mouse fuera de la ventana dispara un clic en el fondo: solo
-  // cuenta como clic afuera si también se presionó en el fondo.
-  var caseBackdropPress = false;
-  if (caseModal) caseModal.addEventListener("mousedown", function (event) { caseBackdropPress = event.target === caseModal; });
   function leaveEntryForm(action) {
     var entry = caseContent && caseContent.querySelector("[data-commercial-property-entry]");
     if (!entry || !entry._dirty) { action(); return; }
@@ -2507,10 +2503,9 @@
         setAnalysisModal(false);
         return;
       }
-      // Un clic en el fondo no cierra la tarea si hay una acción abierta dentro (cotizar, estudio, mandato, inmueble…)
-      // o un formulario de la tarea desplegado (responder, nota, seguimiento…): se sale con Volver a la tarea o la X.
-      if (event.target === caseModal && (!caseBackdropPress || caseHasOpenWork())) return;
-      if (event.target === caseModal || event.target.closest("[data-commercial-close-case]")) {
+      // Un clic en el fondo nunca cierra la tarea (ni sus acciones): se sale con la X o con Volver a la tarea.
+      if (event.target === caseModal) return;
+      if (event.target.closest("[data-commercial-close-case]")) {
         leaveEntryForm(function () { showCaseModal(false); });
         return;
       }
