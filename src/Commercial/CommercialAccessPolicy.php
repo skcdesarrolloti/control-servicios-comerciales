@@ -46,7 +46,7 @@ final class CommercialAccessPolicy
     'reasignar' => 'Trasladar tareas a otro funcionario',
     'tarea_editar_datos' => 'Editar datos de la tarea: asunto, descripción, tema y prioridad (cambiar el responsable además pide Trasladar tareas)',
     'tarea_agendar' => 'Agendar eventos de la tarea en el calendario comercial: citas con el cliente y eventos internos de cualquier categoría (además necesita la pestaña Calendario)',
-    'calendario_crear_bloqueado' => 'Calendario: crear eventos a un funcionario bloqueado por eventos vencidos sin cerrar (queda registrado el bloqueo)',
+    'calendario_crear_bloqueado' => 'Calendario: crear eventos en la agenda de otro funcionario bloqueado por eventos vencidos sin cerrar (en la propia siempre se puede; queda registrado el bloqueo)',
     'tarea_analisis' => 'Análisis de la tarea con IA: generar y eliminar resúmenes ejecutivos',
     'tarea_exportar' => 'Exportar a CSV las tareas de la vista',
     'respuestas_guia_editar' => 'Respuestas guía: crear, editar y eliminar las respuestas comerciales desde la tarea',

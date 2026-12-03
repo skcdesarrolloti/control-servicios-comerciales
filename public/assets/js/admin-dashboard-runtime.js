@@ -5135,7 +5135,7 @@
                 };
                 request = sendEvents({}).then(function (json) {
                   var blocked = json && !json.success && ((json.data && json.data.bloqueado_vencidos) || /vencidos sin realizar/i.test(String(json.message || "")));
-                  // Comercial: solo con el permiso de crear a un funcionario bloqueado (puede_forzar) se ofrece crearlo igual.
+                  // Comercial: en la agenda de otro funcionario bloqueado, solo con el permiso (puede_forzar) se ofrece crearlo igual.
                   if (!blocked || (json.data && json.data.puede_forzar === false)) return json;
                   var ok = window.confirm(String(json.message || "El funcionario tiene eventos vencidos sin realizar.") + "\n\n¿Deseas crear el evento de todas formas? Quedará registrado el bloqueo.");
                   return ok ? sendEvents({ permitir_vencidos: "1" }) : json;

@@ -415,7 +415,7 @@
       request = send({});
       return request.then(function (json) {
         var blocked = json && !json.success && json.data && json.data.bloqueado_vencidos;
-        // Solo con el permiso "crear eventos a un funcionario bloqueado" (puede_forzar) se ofrece crearlo de todas formas.
+        // En la propia agenda siempre se ofrece crearlo de todas formas; en la de otro, solo con el permiso (puede_forzar).
         if (!blocked || !json.data.puede_forzar) return json;
         return window.confirm(String(json.message) + "\n\n¿Deseas crearlo de todas formas? Quedará registrado el bloqueo.") ? send({ permitir_vencidos: "1" }) : json;
       });

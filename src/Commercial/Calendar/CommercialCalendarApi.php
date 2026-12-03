@@ -777,8 +777,9 @@ final class CommercialCalendarApi
       return null;
     }
     $this->store->logBlock($employee, $block['cantidad']);
-    // Crear de todas formas solo con el permiso "Calendario: crear eventos a un funcionario bloqueado".
-    $force = $this->policy->canAct('calendario_crear_bloqueado');
+    // En su propia agenda cada quien puede crearlo de todas formas (confirmando); en la de otro funcionario bloqueado,
+    // solo con el permiso "Calendario: crear eventos a otro funcionario bloqueado".
+    $force = $employee === $this->me() || $this->policy->canAct('calendario_crear_bloqueado');
     $value = $input['permitir_vencidos'] ?? '';
     if ($force && ($value === true || in_array(strtolower(trim((string) $value)), ['1', 'si', 'true', 'yes'], true))) {
       return null;
@@ -789,7 +790,7 @@ final class CommercialCalendarApi
       ? 'Tienes ' . $events . '. Finalízalos antes de crear otro.'
       : $this->employeeName($employee) . ' tiene ' . $events . '. Debe finalizarlos antes de que se le cree otro.';
     if (!$force) {
-      $message .= ' Solo quien tiene el permiso de crear eventos a un funcionario bloqueado puede crearlo de todas formas.';
+      $message .= ' Solo quien tiene el permiso de crear eventos a otro funcionario bloqueado puede creárselo de todas formas.';
     }
     return self::fail($message, ['bloqueado_vencidos' => true, 'cantidad' => $count, 'puede_forzar' => $force]);
   }
