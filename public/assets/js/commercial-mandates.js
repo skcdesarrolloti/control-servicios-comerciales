@@ -201,6 +201,21 @@
     var heading = holder.querySelector("h1");
     if (heading) heading.focus({ preventScroll: true });
     holder.scrollTop = 0;
+    resumeDraft(holder);
+  }
+  // Tarea sin mandato con un borrador guardado (scm-form-drafts, clave t<tarea>): se abre el formulario de una, que
+  // ofrece continuar el borrador. Una vez por tarea: si la persona vuelve con "Volver a los mandatos", no se reabre.
+  var draftOpened = {};
+  function resumeDraft(holder) {
+    var panel = holder.querySelector("[data-cma-task]");
+    var button = panel && panel.querySelector("[data-cma-form]:not([data-id])");
+    var ticket = panel ? panel.getAttribute("data-ticket-pk") : "";
+    if (!button || !ticket || draftOpened[ticket] || !window.SCMDrafts) return;
+    draftOpened[ticket] = true;
+    window.SCMDrafts.load("mandato", "t" + ticket).then(function (found) {
+      if (!found || !found.data || !found.data.values || !button.isConnected) return;
+      openForm(button);
+    }).catch(function () {});
   }
   function showInDialog(html) {
     var old = document.getElementById("cma-viewer");

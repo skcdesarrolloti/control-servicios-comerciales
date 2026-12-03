@@ -433,6 +433,10 @@ final class CommercialMandateFormTest extends TestCase
     self::assertStringContainsString('Para enviar a firma falta:', $panel, 'Lo que falta se ve sin pulsar el botón.');
     self::assertStringContainsString('cma-blocked" aria-disabled="true"', $panel);
     self::assertStringContainsString('data-cma-form data-ticket-pk="700"', $panel);
+    $one = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => 'Arriendo', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_new' => false, 'can_sign' => true, 'flash' => '']);
+    self::assertStringNotContainsString('Nuevo mandato', $one, 'Con su mandato, la tarea no ofrece crear otro.');
+    self::assertStringContainsString('data-cma-form data-id="' . $id . '"', $one, 'Ese sí se puede editar.');
+    self::assertStringContainsString('<div class="cma-task-body">', $one);
   }
 
   public function testSigningNeedsAnApprovedClosingSheetAndTheOwnersReviewIsOptional(): void

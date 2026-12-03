@@ -107,10 +107,12 @@ final class CommercialMandatesView
       . '<div><p class="cqt-eyebrow">Tarea #' . $pk . ($data['asunto'] !== '' ? ' · ' . self::e($data['asunto']) : '') . '</p><h1 tabindex="-1">Contrato de mandato</h1>'
       . '<p>Después del estudio aprobado: crea el mandato y, si quieres, envíaselo al propietario para que lo revise. Se envía a firma digital cuando la hoja de cierre está aprobada.</p></div>'
       . '<button type="button" class="cqt-icon" data-commercial-close-case aria-label="Cerrar">' . self::icon('close') . '</button></header>'
+      . '<div class="cma-task-body">'
       . ($data['flash'] !== '' ? '<p class="cma-flash" role="status">' . self::e($data['flash']) . '</p>' : '')
-      . ($data['can_create'] ? '<p><button type="button" class="cqt-primary" data-cma-form data-ticket-pk="' . $pk . '">' . self::icon('add') . 'Nuevo mandato</button></p>' : '');
+      // Una tarea tiene un solo mandato: con uno, se edita ese (el servidor tampoco deja crear otro).
+      . (($data['can_new'] ?? $data['can_create']) ? '<p class="cma-new"><button type="button" class="cqt-primary" data-cma-form data-ticket-pk="' . $pk . '">' . self::icon('add') . 'Nuevo mandato</button></p>' : '');
     if ($data['rows'] === []) {
-      return $html . '<p class="cqt-empty">Esta tarea todavía no tiene contrato de mandato.</p></section>';
+      return $html . '<p class="cqt-empty">Esta tarea todavía no tiene contrato de mandato.</p></div></section>';
     }
     $html .= '<div class="cma-cards">';
     foreach ($data['rows'] as $row) {
@@ -119,7 +121,7 @@ final class CommercialMandatesView
         . self::missing($row)
         . '<div class="cst-actions">' . self::actions($row, $data['can_create'], $data['can_sign'], $pk, $data['can_closing'] ?? false) . '</div></article>';
     }
-    return $html . '</div></section>';
+    return $html . '</div></div></section>';
   }
 
   /** @param array<string,mixed> $row */

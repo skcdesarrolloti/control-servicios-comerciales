@@ -149,7 +149,7 @@ final class CommercialMandatesApiController
     return ['html' => CommercialMandatesView::taskPanel([
       'ticket' => $pk, 'asunto' => trim((string) ($context['task']['asunto'] ?? '')),
       'rows' => array_map(fn(array $row): array => $this->service->summary($row), $rows),
-      'can_create' => $this->form->canEdit(), 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'flash' => $flash,
+      'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'flash' => $flash,
     ])];
   }
 
@@ -165,6 +165,34 @@ final class CommercialMandatesApiController
     });
   }
 
+  /**
+   * Mandato que ya tiene la tarea (0 si no): el creado desde ella o desde sus estudios, o uno sin firmar de su
+   * inmueble. Una tarea tiene un solo mandato: con uno, no se crea otro (se edita ese).
+   * @param array{task:array<string,mixed>,studies:list<array<string,mixed>>,property:string}|null $context
+   * @param list<array<string,mixed>>|null $rows Mandatos de la tarea (forTask), si ya se leyeron.
+   */
+  private function taskMandate(int $pk, ?array $context = null, ?array $rows = null): int
+  {
+    $context ??= $this->taskContext($pk);
+    $studies = array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']);
+    $rows ??= $this->service->repository()->forTask($pk, $studies, $context['property']);
+    foreach ($rows as $row) {
+      $own = trim((string) ($row['id_ticket'] ?? '')) === (string) $pk || in_array((int) ($row['id_estudio_aseguradora'] ?? 0), $studies, true);
+      if ($own || trim((string) ($row['estado'] ?? '')) !== 'Firmado') {
+        return (int) $row['_ID'];
+      }
+    }
+    return 0;
+  }
+
+  private function assertNoTaskMandate(int $pk): void
+  {
+    $existing = $pk > 0 ? $this->taskMandate($pk) : 0;
+    if ($existing > 0) {
+      throw new \InvalidArgumentException('Esta tarea ya tiene el mandato #' . $existing . ': edítalo en vez de crear otro.');
+    }
+  }
+
   // ── Formulario ─────────────────────────────────────
 
   /** @param array<string,mixed> $input */
@@ -177,6 +205,9 @@ final class CommercialMandatesApiController
       $pk = $this->taskPk($input);
       $id = (int) ($input['id'] ?? 0);
       $mandate = $id > 0 ? $this->service->repository()->find($this->openable($id)) : null;
+      if ($id <= 0) {
+        $this->assertNoTaskMandate($pk);
+      }
       if ($mandate !== null && trim((string) ($mandate['estado'] ?? '')) === 'Firmado') {
         throw new \InvalidArgumentException('Este mandato ya está firmado: no se puede editar.');
       }
@@ -209,6 +240,9 @@ final class CommercialMandatesApiController
     $this->guarded($input, function () use ($input): array {
       $pk = $this->taskPk($input);
       $id = (int) ($input['id'] ?? 0);
+      if ($id <= 0) {
+        $this->assertNoTaskMandate($pk);
+      }
       $result = $this->form->save($input, $id > 0 ? $id : null, ['ticket' => $pk, 'estudio' => (int) ($input['id_estudio'] ?? 0)]);
       $message = $id > 0
         ? 'Se guardaron los cambios del mandato #' . $result['id'] . ($result['firma'] ? ' y se actualizó su contrato en eSignatures.' : ($result['reenviar']
