@@ -127,6 +127,7 @@ final class CommercialActionRouter
     'commercial_mandate_form' => 'form',
     'commercial_mandate_save' => 'save',
     'commercial_mandate_sign' => 'sign',
+    'commercial_mandate_send_owner' => 'sendOwner',
     'commercial_mandate_search' => 'search',
     'commercial_mandate_property' => 'property',
     'commercial_closing_sheets_list' => 'closingList',

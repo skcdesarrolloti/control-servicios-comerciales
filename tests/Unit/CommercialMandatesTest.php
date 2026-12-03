@@ -269,7 +269,7 @@ final class CommercialMandatesTest extends TestCase
     foreach (['mandato_crear', CommercialMandatesService::ACTION_SEND, CommercialMandatesService::ACTION_ANSWER, 'mandato_enviar_firma'] as $action) {
       self::assertArrayHasKey($action, CommercialAccessPolicy::ACTIONS);
     }
-    self::assertSame(['commercial_mandates_list' => 'list', 'commercial_mandate_view' => 'view', 'commercial_mandate_task' => 'task', 'commercial_mandate_form' => 'form', 'commercial_mandate_save' => 'save', 'commercial_mandate_sign' => 'sign', 'commercial_mandate_search' => 'search', 'commercial_mandate_property' => 'property', 'commercial_closing_sheets_list' => 'closingList'], CommercialActionRouter::MANDATE_ACTIONS);
+    self::assertSame(['commercial_mandates_list' => 'list', 'commercial_mandate_view' => 'view', 'commercial_mandate_task' => 'task', 'commercial_mandate_form' => 'form', 'commercial_mandate_save' => 'save', 'commercial_mandate_sign' => 'sign', 'commercial_mandate_send_owner' => 'sendOwner', 'commercial_mandate_search' => 'search', 'commercial_mandate_property' => 'property', 'commercial_closing_sheets_list' => 'closingList'], CommercialActionRouter::MANDATE_ACTIONS);
     $events = array_merge(...array_values(array_map(static fn(array $group): array => array_keys($group['items']), CommercialInternalNotifications::CATALOG)));
     foreach ([CommercialMandatesNotifier::EVENT_SENT, CommercialMandatesNotifier::EVENT_NOTE, CommercialMandatesNotifier::EVENT_APPROVED] as $event) {
       self::assertContains($event, $events);
@@ -284,7 +284,8 @@ final class CommercialMandatesTest extends TestCase
     self::assertStringContainsString('data-cma-view="50"', $html);
     self::assertStringContainsString('Con observaciones', $html);
     self::assertStringContainsString('1 observación(es) pendiente(s)', $html);
-    self::assertStringContainsString('href="/formularios/firmados/mandato-51.pdf"', $html);
+    self::assertStringContainsString('data-cma-pdf="/formularios/firmados/mandato-51.pdf"', $html, 'El PDF firmado se abre en una ventana del panel.');
+    self::assertStringNotContainsString('target="_blank"', CommercialMandatesView::viewer(50), 'El visor no lleva a otra pestaña.');
     self::assertStringContainsString('src="https://panel.test/public/mandato.php?id=50&amp;embed=1"', CommercialMandatesView::viewer(50));
     self::assertStringContainsString('data-cma-form data-id="50"', $html, 'Editar desde la pestaña.');
     self::assertStringContainsString('data-cma-sign="50"', $html, 'Enviar a firma desde la pestaña.');

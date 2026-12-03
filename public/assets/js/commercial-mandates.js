@@ -17,6 +17,7 @@
   // Lo que tarda (guardar y avisar, enviar a firma digital) muestra el loader de la marca.
   var LOADERS = {
     commercial_mandate_save: { title: "Guardando el mandato", detail: "Guardamos el mandato y avisamos a los responsables. No cierres esta ventana.", icon: "pdf" },
+    commercial_mandate_send_owner: { title: "Enviando al propietario", detail: "Le enviamos el enlace del contrato por correo y WhatsApp.", icon: "pdf" },
     commercial_mandate_sign: { title: "Enviando a firma digital", detail: "Preparamos el contrato en eSignatures y se lo enviamos a cada propietario por correo y celular.", icon: "pdf" }
   };
   function request(action, data) {
@@ -102,11 +103,9 @@
     viewer.setAttribute("aria-modal", "true");
     viewer.setAttribute("aria-labelledby", "cma-viewer-title");
     viewer.innerHTML = '<div class="cqt-viewer-box" role="document"><header class="cqt-viewer-head"><h2 id="cma-viewer-title"></h2><div class="cqt-viewer-actions">'
-      + '<a class="cqt-secondary" target="_blank" rel="noopener" data-cma-closing-tab><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>Abrir en otra pestaña</a>'
       + '<button type="button" class="cqt-icon" data-cma-viewer-close aria-label="Cerrar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div></header>'
       + '<p class="cma-closing-loading" data-cma-closing-loading role="status">Abriendo la hoja de cierre…</p><iframe class="cqt-frame" title=""></iframe></div>';
     viewer.querySelector("#cma-viewer-title").textContent = title;
-    viewer.querySelector("[data-cma-closing-tab]").href = url;
     var frame = viewer.querySelector("iframe");
     frame.title = title;
     frame.addEventListener("load", function () {
@@ -317,6 +316,50 @@
     if (form instanceof HTMLFormElement && form.matches("[data-cmf]")) { event.preventDefault(); save(form); }
   });
 
+  // Enviar el enlace de revisión al propietario sin salir de la ventana de la tarea.
+  function sendOwner(button) {
+    var id = button.getAttribute("data-cma-send-owner");
+    var ticket = button.getAttribute("data-ticket-pk") || "";
+    var again = button.getAttribute("data-again") === "1";
+    var text = (again ? "Se le enviará otra vez" : "Se le enviará") + " al propietario el enlace del contrato por correo y WhatsApp, para que lo lea y lo apruebe o deje observaciones.";
+    function go() {
+      button.disabled = true;
+      request("commercial_mandate_send_owner", { id: id, ticket_pk: ticket }).then(function (result) {
+        notify("success", result.message || "Enviado al propietario.");
+        if (ticket && result.html) showInCase(result.html);
+        else if (document.querySelector("[data-cma-list]")) refreshList(listPage);
+      }).catch(function (error) { notify("error", error.message); }).finally(function () { button.disabled = false; });
+    }
+    if (window.Swal) {
+      window.Swal.fire({ title: again ? "¿Enviar de nuevo al propietario?" : "¿Enviar al propietario?", text: text, icon: "question", showCancelButton: true, confirmButtonText: "Sí, enviar", cancelButtonText: "Cancelar" })
+        .then(function (answer) { if (answer.isConfirmed) go(); });
+    } else if (window.confirm(text)) {
+      go();
+    }
+  }
+  // PDF firmado en una ventana del panel (no en otra pestaña).
+  function openPdf(button) {
+    returnFocus = button;
+    var old = document.getElementById("cma-viewer");
+    if (old) old.remove();
+    var viewer = document.createElement("div");
+    viewer.id = "cma-viewer";
+    viewer.className = "cqt-viewer";
+    viewer.setAttribute("role", "dialog");
+    viewer.setAttribute("aria-modal", "true");
+    viewer.setAttribute("aria-labelledby", "cma-viewer-title");
+    viewer.innerHTML = '<div class="cqt-viewer-box" role="document"><header class="cqt-viewer-head"><h2 id="cma-viewer-title"></h2><div class="cqt-viewer-actions">'
+      + '<button type="button" class="cqt-icon" data-cma-viewer-close aria-label="Cerrar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div></header>'
+      + '<iframe class="cqt-frame" title=""></iframe></div>';
+    var title = button.getAttribute("data-cma-pdf-title") || "PDF firmado";
+    viewer.querySelector("#cma-viewer-title").textContent = title;
+    var frame = viewer.querySelector("iframe");
+    frame.title = title;
+    frame.src = button.getAttribute("data-cma-pdf");
+    document.body.appendChild(viewer);
+    viewer.querySelector("[data-cma-viewer-close]").focus();
+  }
+
   // ── Delegación ─────────────────────────────────────
   // Solo cuenta como clic en el fondo si también se presionó ahí: seleccionar texto (copiar, borrar) y soltar afuera no cierra.
   var pressedOn = null;
@@ -328,6 +371,10 @@
     if (formButton) { event.preventDefault(); openForm(formButton); return; }
     var taskButton = target.closest("[data-cma-task-open]");
     if (taskButton) { event.preventDefault(); openTask(taskButton.getAttribute("data-ticket-pk")); return; }
+    var ownerButton = target.closest("[data-cma-send-owner]");
+    if (ownerButton) { event.preventDefault(); sendOwner(ownerButton); return; }
+    var pdfButton = target.closest("[data-cma-pdf]");
+    if (pdfButton) { event.preventDefault(); openPdf(pdfButton); return; }
     var signButton = target.closest("[data-cma-sign]");
     if (signButton) { event.preventDefault(); sign(signButton); return; }
     var sheetState = target.closest("[data-ccs-state]");

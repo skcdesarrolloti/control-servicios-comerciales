@@ -149,7 +149,7 @@ final class CommercialMandatesApiController
     return ['html' => CommercialMandatesView::taskPanel([
       'ticket' => $pk, 'asunto' => trim((string) ($context['task']['asunto'] ?? '')),
       'rows' => array_map(fn(array $row): array => $this->service->summary($row), $rows),
-      'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'flash' => $flash,
+      'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'can_send' => $this->service->canSend(), 'flash' => $flash,
     ])];
   }
 
@@ -250,8 +250,19 @@ final class CommercialMandatesApiController
           : (($result['sin_contrato'] ?? false)
             ? '. Este mandato se envió a firma antes del panel (por Make) y el panel no tiene su contrato de eSignatures: para que los propietarios firmen con estos datos, usa "Reenviar a firma" y anula el contrato anterior en eSignatures.'
             : '.')))
-        : 'Se creó el mandato #' . $result['id'] . '. Envíaselo al propietario para que lo revise antes de la firma.';
+        : 'Se creó el mandato #' . $result['id'] . '. Ahora sigue los pasos de abajo: si quieres, envíaselo al propietario para que lo revise; haz la hoja de cierre y, cuando esté aprobada, envíalo a firma.';
       return ['message' => $message, 'id' => $result['id']] + ($pk > 0 ? $this->taskPanel($pk, $message) : []);
+    });
+  }
+
+  /** Enviar el enlace de revisión al propietario desde la ventana de la tarea (como en mandato.php). @param array<string,mixed> $input */
+  public function sendOwner(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $pk = $this->taskPk($input);
+      $id = $this->openable((int) ($input['id'] ?? 0));
+      $message = $this->service->sendToOwners($id)['message'];
+      return ['message' => $message] + ($pk > 0 ? $this->taskPanel($pk, $message) : []);
     });
   }
 

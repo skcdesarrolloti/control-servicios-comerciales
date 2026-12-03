@@ -346,11 +346,13 @@ final class PublicMandateView
       $html .= '<form method="post" action="' . self::e($page['action']) . '">' . $page['csrf'] . '<input type="hidden" name="accion" value="enviar"><button type="submit" class="ps-button">'
         . ($internal['envios'] > 0 ? 'Enviar de nuevo al propietario' : 'Enviar al propietario por correo y WhatsApp') . '</button></form>';
     }
-    if (!$data['firmado']) {
+    // Dentro del panel (embed=1) no: editar y enviar a firma ya están en la ventana del mandato, sin salir de ella.
+    if (!$data['firmado'] && !str_contains((string) ($page['action'] ?? ''), 'embed=1')) {
       $html .= '<a class="ps-button ps-button--light" href="' . self::e($internal['panel']) . '" target="_top">Editar o enviar a firma en el panel</a>';
     }
     if ($internal['pdf'] !== '') {
-      $html .= '<a class="ps-button ps-button--light" href="' . self::e($internal['pdf']) . '" target="_blank" rel="noopener">Ver PDF firmado</a>';
+      // En el panel se abre en la misma ventana del mandato; fuera, en otra pestaña.
+      $html .= '<a class="ps-button ps-button--light" href="' . self::e($internal['pdf']) . '"' . (str_contains((string) ($page['action'] ?? ''), 'embed=1') ? '' : ' target="_blank" rel="noopener"') . '>Ver PDF firmado</a>';
     }
     return $html . '</div>' . $warning . '</section>';
   }

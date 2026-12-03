@@ -430,7 +430,14 @@ final class CommercialMandateFormTest extends TestCase
     self::assertStringContainsString('Mandato #' . $id, $panel);
     self::assertStringContainsString('data-cma-sign="' . $id . '" data-blockers="[&quot;Falta la hoja de cierre', $panel);
     self::assertStringContainsString('Sin hoja de cierre', $panel);
-    self::assertStringContainsString('Para enviar a firma falta:', $panel, 'Lo que falta se ve sin pulsar el botón.');
+    // Ruta de pasos: lo hecho, lo que sigue resaltado y qué hacer en cada uno.
+    self::assertStringContainsString('<li class="cma-step is-done">', $panel, 'Los datos del contrato ya están.');
+    self::assertMatchesRegularExpression('/<li class="cma-step is-current">.*?3\. Hoja de cierre.*?Sigue aquí/s', $panel, 'Sin hoja de cierre aprobada, lo que sigue es la hoja.');
+    self::assertStringContainsString('Tiene que quedar aprobada para poder enviar el mandato a firma.', $panel);
+    self::assertStringNotContainsString('target="_blank"', $panel, 'Nada lleva a otra página.');
+    $send = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_sign' => true, 'can_send' => true, 'flash' => '']);
+    self::assertStringContainsString('data-cma-send-owner="' . $id . '" data-ticket-pk="700" data-again="0"', $send, 'Enviar al propietario desde la tarea.');
+    self::assertStringContainsString('Así es el proceso', CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => [], 'can_create' => true, 'can_sign' => true, 'flash' => '']), 'Sin mandato, explica los pasos.');
     self::assertStringContainsString('cma-blocked" aria-disabled="true"', $panel);
     self::assertStringContainsString('data-cma-form data-ticket-pk="700"', $panel);
     $one = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => 'Arriendo', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_new' => false, 'can_sign' => true, 'flash' => '']);

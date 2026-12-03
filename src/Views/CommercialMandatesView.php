@@ -105,23 +105,130 @@ final class CommercialMandatesView
     $html = '<section class="cqt cqt-task cst cma" data-cma-task data-ticket-pk="' . $pk . '">'
       . '<header class="cqt-task-head"><button type="button" class="cqt-back" data-commercial-return-case="' . $pk . '">' . self::icon('arrow_back') . 'Volver a la tarea</button>'
       . '<div><p class="cqt-eyebrow">Tarea #' . $pk . ($data['asunto'] !== '' ? ' · ' . self::e($data['asunto']) : '') . '</p><h1 tabindex="-1">Contrato de mandato</h1>'
-      . '<p>Después del estudio aprobado: crea el mandato y, si quieres, envíaselo al propietario para que lo revise. Se envía a firma digital cuando la hoja de cierre está aprobada.</p></div>'
+      . '<p>El contrato con el que el propietario nos entrega el inmueble. Sigue los pasos en orden: cada uno dice qué hacer y todo se hace desde aquí.</p></div>'
       . '<button type="button" class="cqt-icon" data-commercial-close-case aria-label="Cerrar">' . self::icon('close') . '</button></header>'
       . '<div class="cma-task-body">'
       . ($data['flash'] !== '' ? '<p class="cma-flash" role="status">' . self::e($data['flash']) . '</p>' : '')
       // Una tarea tiene un solo mandato: con uno, se edita ese (el servidor tampoco deja crear otro).
       . (($data['can_new'] ?? $data['can_create']) ? '<p class="cma-new"><button type="button" class="cqt-primary" data-cma-form data-ticket-pk="' . $pk . '">' . self::icon('add') . 'Nuevo mandato</button></p>' : '');
     if ($data['rows'] === []) {
-      return $html . '<p class="cqt-empty">Esta tarea todavía no tiene contrato de mandato.</p></div></section>';
+      return $html . self::guide() . '</div></section>';
     }
     $html .= '<div class="cma-cards">';
     foreach ($data['rows'] as $row) {
       $html .= '<article class="cst-card cma-card"><header><strong>Mandato #' . (int) $row['id'] . '</strong>' . self::badges($row) . '</header>'
         . '<p>' . self::e($row['propietarios'] !== [] ? implode(', ', $row['propietarios']) : 'Sin propietario') . ($row['inmueble'] !== '' ? ' · Inmueble #' . self::e($row['inmueble']) : '') . ($row['canon'] !== '' ? ' · Canon ' . self::e($row['canon']) : '') . '</p>'
-        . self::missing($row)
-        . '<div class="cst-actions">' . self::actions($row, $data['can_create'], $data['can_sign'], $pk, $data['can_closing'] ?? false) . '</div></article>';
+        . self::route($row, $data, $pk) . '</article>';
     }
     return $html . '</div></div></section>';
+  }
+
+  /** Tarea sin mandato: qué es y los pasos que vienen. */
+  private static function guide(): string
+  {
+    $steps = [
+      ['edit_document', 'Crea el mandato', 'Con el botón Nuevo mandato: tipo de contrato, propietarios, inmueble, valores, garantías y condiciones.'],
+      ['forward_to_inbox', 'Envíaselo al propietario (opcional)', 'Le llega un enlace para leer el contrato y aprobarlo o dejar observaciones.'],
+      ['handshake', 'Haz la hoja de cierre', 'Con los datos del negocio. Debe quedar aprobada.'],
+      ['draw', 'Envíalo a firma digital', 'Cada propietario lo firma desde su correo y celular. Al firmar todos, queda Firmado con su PDF.'],
+    ];
+    $items = '';
+    foreach ($steps as $i => [$icon, $title, $help]) {
+      $items .= '<li class="cma-step is-todo"><span class="cma-step-dot">' . self::icon($icon) . '</span><div class="cma-step-body"><p class="cma-step-title">' . ($i + 1) . '. ' . self::e($title) . '</p><p class="cma-step-help">' . self::e($help) . '</p></div></li>';
+    }
+    return '<div class="cst-card cma-guide"><p class="cma-guide-lead">' . self::icon('info') . 'Esta tarea todavía no tiene contrato de mandato. Así es el proceso:</p><ol class="cma-route">' . $items . '</ol></div>';
+  }
+
+  /**
+   * Ruta del mandato en la tarea: datos, revisión del propietario (opcional), hoja de cierre y firma digital. Cada paso
+   * dice en qué va, qué hacer y tiene sus botones; el paso que sigue queda resaltado.
+   * @param array<string,mixed> $row summary() @param array<string,mixed> $data
+   */
+  private static function route(array $row, array $data, int $pk): string
+  {
+    $id = (int) $row['id'];
+    $signed = $row['estado'] === 'Firmado';
+    $sent = $row['estado'] === 'Enviado';
+    $open = !$signed;
+    $ticketAttr = $pk > 0 ? ' data-ticket-pk="' . $pk . '"' : '';
+    $closing = (array) ($row['hoja'] ?? ['id' => 0, 'estado' => '']);
+    $closingState = trim((string) ($closing['estado'] ?? ''));
+    $closingOk = in_array($closingState, CommercialMandatesService::CLOSING_APPROVED, true);
+    $review = (string) $row['revision'];
+    $view = static fn(string $mode, string $icon, string $label): string => '<button type="button" class="cqt-secondary cqt-small" data-cma-view="' . $id . '"' . ($mode !== '' ? ' data-cma-mode="' . $mode . '"' : '') . '>' . self::icon($icon) . self::e($label) . '</button>';
+
+    // 1. Datos del contrato
+    $steps = [[
+      'done', 'edit_document', 'Datos del contrato', '',
+      $signed ? 'Firmado: ya no se puede cambiar.' : 'Revisa que todo esté bien. Puedes corregirlo hasta que se firme; si ya está en firma, el contrato se actualiza solo.',
+      ($data['can_create'] && $open ? '<button type="button" class="cqt-secondary cqt-small" data-cma-form data-id="' . $id . '"' . $ticketAttr . '>' . self::icon('edit') . 'Editar datos</button>' : '')
+        . $view('contrato', 'description', 'Ver contrato'),
+    ]];
+
+    // 2. Revisión del propietario (opcional)
+    [$reviewLabel] = CommercialMandatesService::REVIEW_STATES[$review] ?? [''];
+    $reviewHelp = match ($review) {
+      'sin_enviar' => 'Envíale el enlace por correo y WhatsApp para que lea el contrato y lo apruebe o deje observaciones. No es obligatorio, pero evita errores al firmar.',
+      'enviado' => 'Ya se le envió. Esperando que lo abra.',
+      'visto' => 'Ya lo abrió. Esperando que lo apruebe o deje observaciones.',
+      'observaciones' => 'Dejó ' . (int) $row['pendientes'] . ' observación(es): ábrelas en Ver revisión, respóndelas y corrige los datos si hace falta.',
+      'cambio' => 'Lo aprobó, pero después cambiaron los datos: envíaselo de nuevo para que apruebe la versión actual.',
+      'aprobado' => 'Lo aprobó. Ya puedes seguir.',
+      default => 'Firmado.',
+    };
+    $reviewDone = in_array($review, ['aprobado', 'firmado'], true);
+    $steps[] = [
+      $reviewDone ? 'done' : (in_array($review, ['observaciones', 'cambio'], true) ? 'warn' : 'optional'), 'forward_to_inbox', 'Revisión del propietario', $reviewLabel . ' · opcional', $reviewHelp,
+      ($open && ($data['can_send'] ?? false) && !$reviewDone ? '<button type="button" class="' . ($review === 'sin_enviar' || $review === 'cambio' ? 'cqt-primary' : 'cqt-secondary') . ' cqt-small" data-cma-send-owner="' . $id . '"' . $ticketAttr . ' data-again="' . ((int) $row['envios'] > 0 ? '1' : '0') . '">' . self::icon('send') . ((int) $row['envios'] > 0 ? 'Enviar de nuevo' : 'Enviar al propietario') . '</button>' : '')
+        . ((int) $row['envios'] > 0 || $review === 'observaciones' ? $view('', 'rate_review', 'Ver revisión') : '')
+        . $view('propietario', 'visibility', 'Ver como el propietario'),
+    ];
+
+    // 3. Hoja de cierre (obligatoria)
+    $steps[] = [
+      $closingOk ? 'done' : 'todo', 'handshake', 'Hoja de cierre', $closingState === '' ? 'Sin hoja de cierre' : ($closingState === 'Realizada' ? 'Aprobada' : $closingState),
+      $closingOk ? 'Aprobada.' : ($closingState === '' ? 'Créala con los datos del negocio. Tiene que quedar aprobada para poder enviar el mandato a firma.' : 'Ya está creada: falta que la aprueben para poder enviar a firma.'),
+      ($data['can_closing'] ?? false) ? self::closingButton($id, $closing, $pk) : '',
+    ];
+
+    // 4. Firma digital
+    $blockers = $signed ? [] : (array) ($row['bloqueos'] ?? []);
+    $signHelp = $signed ? 'Firmado por todos. El PDF firmado queda guardado.'
+      : ($sent ? 'Enviado a eSignatures: cada propietario recibió el enlace por correo y celular. Cuando firmen todos, queda Firmado.' . (!empty($row['firma_pendiente']) ? ' Hay cambios que no llegaron al contrato: reenvíalo.' : '')
+        : ($blockers === [] ? 'Todo listo: envíalo y eSignatures se lo manda a cada propietario por correo y celular.' : 'Se habilita cuando la hoja de cierre esté aprobada.'));
+    $steps[] = [
+      $signed ? 'done' : ($sent ? 'wait' : 'todo'), 'draw', 'Firma digital', $signed ? 'Firmado' : ($sent ? 'Esperando firmas' : 'Sin enviar'), $signHelp,
+      self::signButton($row, $data['can_sign'] && $open, $ticketAttr)
+        . ($row['pdf'] !== '' ? '<button type="button" class="cqt-primary cqt-small" data-cma-pdf="' . self::e($row['pdf']) . '" data-cma-pdf-title="Mandato #' . $id . ' firmado">' . self::icon('picture_as_pdf') . 'Ver PDF firmado</button>' : ''),
+    ];
+
+    // El paso que sigue: el primero obligatorio sin hacer (o la revisión si el propietario dejó algo por atender).
+    $current = -1;
+    foreach ($steps as $i => $step) {
+      if ($step[0] === 'warn' || in_array($step[0], ['todo', 'wait'], true)) {
+        $current = $i;
+        break;
+      }
+    }
+    $items = '';
+    foreach ($steps as $i => [$status, $icon, $title, $badge, $help, $actions]) {
+      $class = $status === 'done' ? 'is-done' : ($i === $current ? 'is-current' : ($status === 'warn' ? 'is-warn' : 'is-todo'));
+      $items .= '<li class="cma-step ' . $class . '"><span class="cma-step-dot">' . self::icon($status === 'done' ? 'check' : $icon) . '</span><div class="cma-step-body">'
+        . '<p class="cma-step-title">' . ($i + 1) . '. ' . self::e($title) . ($badge !== '' ? ' <span class="cma-step-badge">' . self::e($badge) . '</span>' : '') . ($i === $current ? ' <span class="cma-step-next">Sigue aquí</span>' : '') . '</p>'
+        . '<p class="cma-step-help">' . self::e($help) . '</p>'
+        . ($actions !== '' ? '<div class="cst-actions cma-step-actions">' . $actions . '</div>' : '') . '</div></li>';
+    }
+    return '<ol class="cma-route">' . $items . '</ol>';
+  }
+
+  /** Enviar o reenviar a firma (si no se ha enviado, o hay cambios que no llegaron a eSignatures). @param array<string,mixed> $row */
+  private static function signButton(array $row, bool $can, string $ticketAttr): string
+  {
+    if (!$can || ($row['estado'] === 'Enviado' && empty($row['firma_pendiente']))) {
+      return '';
+    }
+    $blocked = ($row['bloqueos'] ?? []) !== [];
+    return '<button type="button" class="' . ($blocked ? 'cqt-secondary' : 'cqt-primary') . ' cqt-small' . ($blocked ? ' cma-blocked" aria-disabled="true" title="Falta lo que se indica para enviar a firma' : '') . '" data-review-notice="' . self::e((string) ($row['aviso_revision'] ?? '')) . '" data-cma-sign="' . (int) $row['id'] . '" data-blockers="' . self::e((string) json_encode($row['bloqueos'] ?? [], JSON_UNESCAPED_UNICODE)) . '" data-resend="' . ($row['estado'] === 'Enviado' ? '1' : '0') . '"' . $ticketAttr . '>' . self::icon('draw') . ($row['estado'] === 'Enviado' ? 'Reenviar a firma' : 'Enviar a firma') . '</button>';
   }
 
   /** @param array<string,mixed> $row */
@@ -162,13 +269,13 @@ final class CommercialMandatesView
     $ticketAttr = $ticket > 0 ? ' data-ticket-pk="' . $ticket . '"' : '';
     return '<button type="button" class="' . ($row['revision'] === 'observaciones' ? 'cqt-primary' : 'cqt-secondary') . ' cqt-small" data-cma-view="' . $id . '">' . self::icon('rate_review') . 'Revisión del propietario</button>'
       . '<button type="button" class="cqt-secondary cqt-small" data-cma-view="' . $id . '" data-cma-mode="contrato">' . self::icon('description') . 'Ver contrato</button>'
-      . '<button type="button" class="cqt-secondary cqt-small" data-cma-view="' . $id . '" data-cma-mode="propietario">' . self::icon('visibility') . 'Vista pública</button>'
+      . '<button type="button" class="cqt-secondary cqt-small" data-cma-view="' . $id . '" data-cma-mode="propietario">' . self::icon('visibility') . 'Ver como el propietario</button>'
       . ($canEdit && $open ? '<button type="button" class="cqt-secondary cqt-small" data-cma-form data-id="' . $id . '"' . $ticketAttr . '>' . self::icon('edit') . 'Editar</button>' : '')
       // Enviar a firma si no se ha enviado; Reenviar solo si hay cambios que no llegaron a eSignatures (al editar uno ya
       // enviado, el contrato se actualiza solo).
       . ($canSign && $open && ($row['estado'] !== 'Enviado' || !empty($row['firma_pendiente'])) ? '<button type="button" class="cqt-secondary cqt-small' . (($row['bloqueos'] ?? []) !== [] ? ' cma-blocked" aria-disabled="true" title="Falta lo que se indica para enviar a firma' : '') . '" data-review-notice="' . self::e((string) ($row['aviso_revision'] ?? '')) . '" data-cma-sign="' . $id . '" data-blockers="' . self::e((string) json_encode($row['bloqueos'] ?? [], JSON_UNESCAPED_UNICODE)) . '" data-resend="' . ($row['estado'] === 'Enviado' ? '1' : '0') . '"' . $ticketAttr . '>' . self::icon('draw') . ($row['estado'] === 'Enviado' ? 'Reenviar a firma' : 'Enviar a firma') . '</button>' : '')
       . ($canClosing ? self::closingButton($id, $row['hoja'] ?? ['id' => 0, 'estado' => ''], $ticket) : '')
-      . ($row['pdf'] !== '' ? '<a class="cqt-secondary cqt-small" href="' . self::e($row['pdf']) . '" target="_blank" rel="noopener">' . self::icon('picture_as_pdf') . 'PDF firmado</a>' : '');
+      . ($row['pdf'] !== '' ? '<button type="button" class="cqt-secondary cqt-small" data-cma-pdf="' . self::e($row['pdf']) . '" data-cma-pdf-title="Mandato #' . $id . ' firmado">' . self::icon('picture_as_pdf') . 'PDF firmado</button>' : '');
   }
 
   /**
@@ -212,7 +319,6 @@ final class CommercialMandatesView
     }
     return '<div class="cqt-viewer-box" role="document"><header class="cqt-viewer-head"><h2 id="cma-viewer-title">Contrato de mandato #' . $id . '</h2>'
       . '<nav class="cst-pills cma-viewer-tabs" aria-label="Vistas del mandato">' . $tabs . '</nav><div class="cqt-viewer-actions">'
-      . '<a class="cqt-secondary" href="' . self::e($staff) . '" target="_blank" rel="noopener">' . self::icon('open_in_new') . 'Abrir</a>'
       . '<button type="button" class="cqt-icon" data-cma-viewer-close aria-label="Cerrar">' . self::icon('close') . '</button></div></header>'
       . '<iframe class="cqt-frame" name="cma-frame-' . $id . '" src="' . self::e($views[$mode][2]) . '" title="Contrato de mandato #' . $id . '"></iframe></div>';
   }
