@@ -374,10 +374,22 @@
         '</div>' +
         '<span class="text-[11px] font-bold uppercase tracking-widest text-amber-700 bg-amber-50 px-3 py-1 rounded-full border border-amber-200 mb-3">Asistente Inteligente SuCasa</span>' +
         '<h2 class="text-xl sm:text-2xl font-bold text-[#061D49] tracking-tight">Analizando tarea comercial…</h2>' +
-        '<p class="text-xs sm:text-sm text-secondary max-w-md mt-2 leading-relaxed">Estoy evaluando el historial completo, estado del cliente, características del inmueble, riesgos, oportunidades y generando recomendaciones estratégicas en tiempo real.</p>' +
+        '<p class="text-xs sm:text-sm text-secondary max-w-md mt-2 leading-relaxed">Estoy evaluando el historial reciente, estado del cliente, características del inmueble, riesgos, oportunidades y generando recomendaciones. Puede tardar hasta un minuto: no cierres esta ventana.</p>' +
         '<div class="sicv-search-modal__progress mt-6"><span></span><span></span><span></span></div>' +
       '</div>'
     );
+  }
+
+  // Mensaje claro cuando el análisis falla fuera de la IA: tiempo agotado del servidor (502/504/524, página HTML en vez
+  // de JSON), sin conexión o cortado por el navegador. Los errores que explica el servidor se muestran tal cual.
+  function assistantErrorMessage(error) {
+    var status = error && error.status ? Number(error.status) : 0;
+    if (error && error.name === "AbortError") return "La IA tardó demasiado en responder. Intenta de nuevo en un momento; si la tarea tiene un historial muy largo, puede tardar más.";
+    if ([502, 503, 504, 520, 522, 524].indexOf(status) >= 0 || /gateway|time-?out|timed out|tiempo de espera/i.test(String(error && error.message || ""))) {
+      return "El servidor cortó la espera antes de que la IA terminara. Intenta de nuevo en un momento.";
+    }
+    if (error instanceof TypeError || !error || !error.message) return "No fue posible conectar con el panel. Revisa tu conexión e intenta de nuevo.";
+    return error.message;
   }
 
   function assistantErrorMarkup(message) {
@@ -684,7 +696,9 @@
           json = text ? JSON.parse(text) : null;
         } catch (_error) {
           var clean = String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-          throw new Error(clean ? clean.slice(0, 220) : "El servidor devolvió una respuesta vacía.");
+          var htmlError = new Error(clean ? clean.slice(0, 220) : "El servidor devolvió una respuesta vacía.");
+          htmlError.status = response.status;
+          throw htmlError;
         }
         if (!response.ok || !json || !json.success) {
           var error = new Error((json && json.data && json.data.message) || "La operación no pudo completarse.");
@@ -1802,17 +1816,22 @@
     button.disabled = true;
     button.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">progress_activity</span><span>Analizando…</span>';
     setAnalysisModal(true, assistantLoadingMarkup());
-    request("commercial_ticket_analyze", { ticket_pk: ticketPk })
+    // La IA responde dentro de la solicitud: si el servidor o la red se quedan colgados, se corta a los 110 s con aviso.
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = controller ? window.setTimeout(function () { controller.abort(); }, 110000) : 0;
+    request("commercial_ticket_analyze", { ticket_pk: ticketPk }, controller ? controller.signal : undefined)
       .then(function (response) {
         updateAnalysisList(response.analyses || []);
         setAnalysisModal(true, assistantAnalysisMarkup(response.analysis || {}));
         notify("success", response.message || "Análisis guardado.");
       })
       .catch(function (error) {
-        setAnalysisModal(true, assistantErrorMarkup(error.message));
-        notify("error", error.message);
+        var message = assistantErrorMessage(error);
+        setAnalysisModal(true, assistantErrorMarkup(message));
+        notify("error", message);
       })
       .finally(function () {
+        if (timer) window.clearTimeout(timer);
         if (document.contains(button)) {
           button.disabled = false;
           button.innerHTML = originalHtml;

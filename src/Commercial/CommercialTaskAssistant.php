@@ -4,18 +4,53 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+/**
+ * Asistente de la tarea ("Generar Resumen Ejecutivo con IA"). La consulta corre dentro de la solicitud web, así que el
+ * contexto va acotado (lo más reciente del historial, campos útiles de la tarea) y se pide una respuesta breve: un
+ * contexto sin límite y una respuesta larga eran los que hacían lento el análisis y lo dejaban cortado.
+ */
 final class CommercialTaskAssistant
 {
-  private MiniMaxChat $chat;
+  /** Entradas del historial que se envían como máximo (las más recientes). */
+  public const MAX_TIMELINE = 40;
+  /** Caracteres de cada entrada del historial. */
+  public const TIMELINE_MESSAGE_CHARS = 700;
+  /** Caracteres de todo el historial enviado. */
+  public const TIMELINE_BUDGET = 16000;
+  /** Caracteres de los datos de la tarea. */
+  public const TASK_BUDGET = 5000;
+  /** Tokens de la respuesta: holgura para el JSON breve que se pide (y el razonamiento si el modelo lo escribe). */
+  private const MAX_TOKENS = 3000;
+  /** Si el primer intento llegó dañado, solo se repite si no se ha pasado este tiempo (segundos). */
+  private const RETRY_WITHIN = 22;
+  /** Campos de la tarea que no aportan al análisis (técnicos o de sistema). */
+  private const TASK_SKIP = '/^(_|cct_(?!created)|scm_(?!sla_label|attention_days|sla_is_overdue)|id_(?!ticket$|inmueble$)|.*(token|hash|password|clave|firma|json|_ip$|url|imagen|evidencia|archivo|adjunto))/i';
+
+  private MiniMaxChat|\Closure $chat;
+  private string $model;
 
   public function __construct(string $apiKey, string $baseUrl = 'https://api.minimax.io/v1', string $model = 'MiniMax-M3', int $timeout = 45)
   {
-    $this->chat = new MiniMaxChat($apiKey, $baseUrl, $model, $timeout);
+    $client = new MiniMaxChat($apiKey, $baseUrl, $model, $timeout);
+    $this->chat = $client;
+    $this->model = $client->model();
+  }
+
+  /**
+   * Con otra conexión (en las pruebas, una función que responde como la IA).
+   * @param MiniMaxChat|\Closure(list<array<string,mixed>>,int,float):string $chat
+   */
+  public static function using(MiniMaxChat|\Closure $chat, string $model = 'MiniMax-M3'): self
+  {
+    $assistant = new self('');
+    $assistant->chat = $chat;
+    $assistant->model = $chat instanceof MiniMaxChat ? $chat->model() : $model;
+    return $assistant;
   }
 
   public function isConfigured(): bool
   {
-    return $this->chat->isConfigured();
+    return $this->chat instanceof \Closure || $this->chat->isConfigured();
   }
 
   /**
@@ -28,42 +63,114 @@ final class CommercialTaskAssistant
       throw new \RuntimeException('Configura MINIMAX_API_KEY en el .env para usar el asistente.');
     }
 
-    $context = $this->buildContext($detail);
-    $content = $this->requestCompletion($context);
-    return $this->normalizeAnalysis($content);
+    $messages = $this->messages($this->buildContext($detail));
+    $started = microtime(true);
+    $decoded = self::parseAnswer($this->complete($messages, 0.2));
+    // Respuesta dañada o cortada: un segundo intento, más frío, si aún hay tiempo antes de que el servidor corte.
+    if ($decoded === null && microtime(true) - $started < self::RETRY_WITHIN) {
+      $decoded = self::parseAnswer($this->complete($messages, 0.1));
+    }
+    if ($decoded === null) {
+      throw new \RuntimeException('La IA devolvió una respuesta incompleta. Intenta de nuevo en un momento; no se guardó ningún análisis.');
+    }
+    return $this->normalizeAnalysis($decoded);
   }
 
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,gestion?:array<string,mixed>} $detail
+   * Lo que se puede usar de la respuesta: el JSON (aun cortado) o, si el modelo respondió en texto plano, ese texto como
+   * resumen. Un JSON roto sin nada útil da null.
+   * @return array<string,mixed>|null
+   */
+  public static function parseAnswer(string $content): ?array
+  {
+    $decoded = MiniMaxChat::decodeJson($content);
+    if (is_array($decoded)) {
+      $useful = array_intersect_key($decoded, array_flip(['resumen', 'estado_actual', 'proximos_pasos', 'recomendaciones']));
+      return array_filter($useful, static fn($value): bool => $value !== '' && $value !== []) !== [] ? $decoded : null;
+    }
+    $plain = MiniMaxChat::stripThinking($content);
+    if ($plain === '' || str_contains($plain, '{') || mb_strlen($plain) < 40) {
+      return null;
+    }
+    return ['resumen' => $plain];
+  }
+
+  /** @param list<array<string,mixed>> $messages */
+  private function complete(array $messages, float $temperature): string
+  {
+    if ($this->chat instanceof \Closure) {
+      return (string) ($this->chat)($messages, self::MAX_TOKENS, $temperature);
+    }
+    return $this->chat->complete($messages, self::MAX_TOKENS, $temperature);
+  }
+
+  /**
+   * Contexto acotado que se envía a la IA.
+   * @param array<string,mixed> $detail ticket, timeline (del más reciente al más antiguo) y gestion
    * @return array<string,mixed>
    */
-  private function buildContext(array $detail): array
+  public function buildContext(array $detail): array
   {
     $ticket = is_array($detail['ticket'] ?? null) ? $detail['ticket'] : [];
     $property = is_array($ticket['_scm_inmueble_data'] ?? null) ? $ticket['_scm_inmueble_data'] : [];
-    $timeline = is_array($detail['timeline'] ?? null) ? $detail['timeline'] : [];
+    $timeline = is_array($detail['timeline'] ?? null) ? array_values(array_filter($detail['timeline'], 'is_array')) : [];
+    // El historial llega del más reciente al más antiguo; se envía lo reciente hasta el presupuesto de caracteres.
+    $activity = [];
+    $used = 0;
+    foreach (array_slice($timeline, 0, self::MAX_TIMELINE) as $item) {
+      $entry = $this->normalizeTimelineItem($item);
+      $size = mb_strlen($entry['mensaje']) + 60;
+      if ($activity !== [] && $used + $size > self::TIMELINE_BUDGET) {
+        break;
+      }
+      $activity[] = $entry;
+      $used += $size;
+    }
 
-    return [
-      'tarea' => $this->normalizeMap($ticket, 1200),
-      'inmueble' => [
+    return array_filter([
+      'tarea' => $this->taskFields($ticket),
+      'inmueble' => array_filter([
         'id_inmueble' => $this->text($ticket['id_inmueble'] ?? ''),
         'codigo' => $this->text($property['codigo'] ?? $ticket['inmueble'] ?? ''),
         'tipo' => $this->text($property['tipo_inmueble'] ?? $ticket['tipo_inmueble'] ?? ''),
         'barrio' => $this->text($property['barrio'] ?? $ticket['barrio'] ?? ''),
         'ciudad' => $this->text($property['ciudad'] ?? ''),
         'direccion' => $this->text($property['direccion'] ?? $ticket['direccion'] ?? ''),
-        'url' => $this->text($ticket['_scm_inmueble_url'] ?? ''),
-      ],
-      'actividad' => array_map(fn(array $item): array => $this->normalizeTimelineItem($item), array_slice($timeline, 0, 100)),
+      ], static fn(string $value): bool => $value !== ''),
+      'actividad' => $activity,
       'conteo_actividad' => [
         'total' => count($timeline),
+        'enviadas' => count($activity),
         'respuestas' => $this->countTimelineType($timeline, 'respuesta'),
         'seguimientos' => $this->countTimelineType($timeline, 'seguimiento'),
         'notas' => $this->countTimelineType($timeline, 'nota'),
       ],
       'postergada_hasta' => (int) ($ticket['fecha_retomar'] ?? 0) > 0 ? date('d/m/Y', (int) $ticket['fecha_retomar']) : '',
       'gestion_operativa' => self::operationalContext(is_array($detail['gestion'] ?? null) ? $detail['gestion'] : []),
-    ];
+    ], static fn($value): bool => $value !== '' && $value !== []);
+  }
+
+  /**
+   * Datos de la tarea sin campos técnicos (_ID, cct_*, tokens, enlaces, decoraciones del SLA), cada uno recortado y
+   * hasta TASK_BUDGET caracteres en total. @param array<string,mixed> $ticket @return array<string,string>
+   */
+  private function taskFields(array $ticket): array
+  {
+    $fields = [];
+    $used = 0;
+    foreach ($ticket as $key => $value) {
+      $key = (string) $key;
+      if ((!is_scalar($value) && $value !== null) || preg_match(self::TASK_SKIP, $key) === 1) {
+        continue;
+      }
+      $clean = $this->text($value, in_array($key, ['descripcion', 'asunto', 'observaciones'], true) ? 1500 : 300);
+      if ($clean === '' || $clean === '0' || $used + mb_strlen($clean) > self::TASK_BUDGET) {
+        continue;
+      }
+      $fields[$key] = $clean;
+      $used += mb_strlen($clean);
+    }
+    return $fields;
   }
 
   /**
@@ -165,37 +272,17 @@ final class CommercialTaskAssistant
     ]) + ['conteo' => ['cotizaciones' => count($quotes), 'estudios' => count($studies), 'estudios_aprobados' => count($approved), 'mandatos' => count($mandates)]];
   }
 
-  /** @param array<string,mixed> $item @return array<string,mixed> */
+  /** @param array<string,mixed> $item @return array{tipo:string,autor:string,fecha:string,mensaje:string,tiene_evidencia:bool,tiene_documentos:bool} */
   private function normalizeTimelineItem(array $item): array
   {
     return [
       'tipo' => $this->text($item['type'] ?? ''),
-      'autor' => $this->text($item['nombre'] ?? ''),
-      'id_autor' => $this->text($item['actor_id'] ?? ''),
-      'correo_autor' => $this->text($item['actor_email'] ?? ''),
+      'autor' => $this->text($item['nombre'] ?? '', 120),
       'fecha' => $this->formatDate($item['_timestamp'] ?? $item['fecha'] ?? $item['cct_created'] ?? ''),
-      'mensaje' => $this->text($item['message'] ?? '', 2500),
+      'mensaje' => $this->text($item['message'] ?? '', self::TIMELINE_MESSAGE_CHARS),
       'tiene_evidencia' => trim((string) ($item['image'] ?? '')) !== '',
       'tiene_documentos' => trim((string) ($item['documents'] ?? '')) !== '',
     ];
-  }
-
-  /**
-   * @param array<string,mixed> $values
-   * @return array<string,string>
-   */
-  private function normalizeMap(array $values, int $limit): array
-  {
-    $normalized = [];
-    foreach ($values as $key => $value) {
-      if (is_scalar($value) || $value === null) {
-        $clean = $this->text($value, $limit);
-        if ($clean !== '') {
-          $normalized[(string) $key] = $clean;
-        }
-      }
-    }
-    return $normalized;
   }
 
   /** @param array<int,array<string,mixed>> $timeline */
@@ -244,70 +331,45 @@ final class CommercialTaskAssistant
     return $parsed !== false ? date('d/m/Y h:i a', $parsed) : $this->text($value);
   }
 
-  /** @param array<string,mixed> $context */
-  private function requestCompletion(array $context): string
+  /**
+   * @param array<string,mixed> $context
+   * @return list<array{role:string,content:string}>
+   */
+  private function messages(array $context): array
   {
-    $contextJson = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
-    if (!is_string($contextJson) || $contextJson === '') {
+    $contextJson = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($contextJson)) {
       throw new \RuntimeException('No fue posible preparar la información de la tarea.');
     }
 
-    $payload = [
-      'messages' => [
-        [
-          'role' => 'system',
-          'content' => 'Eres un asistente comercial inmobiliario de SuCasa. Analiza tareas comerciales con criterio práctico, sin inventar datos. Responde siempre en español claro para un consultor, solo con alfabeto latino: nunca escribas palabras ni caracteres de otros idiomas (chino, coreano, japonés u otros). Si un dato aparece como marcador de plantilla (${...} o {{...}}), trátalo como dato faltante y no lo copies. En el mensaje sugerido, trata al cliente de usted y llama "consultor/a" a quien lo atiende. Si falta información, indícalo como dato faltante. No reveles razonamiento interno.',
-        ],
-        [
-          'role' => 'user',
-          'content' => "Analiza esta tarea comercial. Usa la información de la tarea, inmueble, historial, respuestas, seguimientos, notas, adjuntos y la gestión operativa (cotizaciones, estudios de aseguradora, contratos de mandato y hoja de cierre). La gestión operativa es la fuente de verdad del avance: en estado_actual di en qué etapa del flujo va según gestion_operativa.etapa, y basa los próximos pasos en siguiente_paso_del_flujo y en el detalle de cada registro (aseguradora, estado del estudio, lo que falta, firma pendiente u observaciones del mandato). No recomiendes un paso que ya se hizo ni saltarte uno del flujo. Si la tarea está postergada (postergada_hasta), tenlo en cuenta. Si algo aparece en sin_acceso, no supongas su contenido. Devuelve únicamente JSON válido con estas llaves: resumen, cliente, estado_actual, riesgos, oportunidades, recomendaciones, proximos_pasos, mensaje_sugerido, datos_faltantes. Las llaves riesgos, oportunidades, recomendaciones, proximos_pasos y datos_faltantes deben ser arreglos de textos breves.\n\nContexto:\n{$contextJson}",
-        ],
+    return [
+      [
+        'role' => 'system',
+        'content' => 'Eres un asistente comercial inmobiliario de SuCasa. Analiza tareas comerciales con criterio práctico, sin inventar datos. Responde siempre en español claro para un consultor, solo con alfabeto latino: nunca escribas palabras ni caracteres de otros idiomas (chino, coreano, japonés u otros). Si un dato aparece como marcador de plantilla (${...} o {{...}}), trátalo como dato faltante y no lo copies. En el mensaje sugerido, trata al cliente de usted y llama "consultor/a" a quien lo atiende. Si falta información, indícalo como dato faltante. No reveles razonamiento interno. Sé breve: responde de inmediato solo con el JSON pedido, sin texto antes ni después.',
+      ],
+      [
+        'role' => 'user',
+        'content' => "Analiza esta tarea comercial. Usa la información de la tarea, inmueble, historial (actividad, de lo más reciente a lo más antiguo; si conteo_actividad.total es mayor que enviadas, lo más antiguo no se incluyó), respuestas, seguimientos, notas, adjuntos y la gestión operativa (cotizaciones, estudios de aseguradora, contratos de mandato y hoja de cierre). La gestión operativa es la fuente de verdad del avance: en estado_actual di en qué etapa del flujo va según gestion_operativa.etapa, y basa los próximos pasos en siguiente_paso_del_flujo y en el detalle de cada registro (aseguradora, estado del estudio, lo que falta, firma pendiente u observaciones del mandato). No recomiendes un paso que ya se hizo ni saltarte uno del flujo. Si la tarea está postergada (postergada_hasta), tenlo en cuenta. Si algo aparece en sin_acceso, no supongas su contenido.\n\nDevuelve únicamente un objeto JSON válido con estas llaves: resumen (máximo 4 frases), cliente (1 o 2 frases), estado_actual (1 o 2 frases), riesgos, oportunidades, recomendaciones, proximos_pasos, mensaje_sugerido (máximo 600 caracteres) y datos_faltantes. Las llaves riesgos, oportunidades, recomendaciones, proximos_pasos y datos_faltantes son arreglos de hasta 5 textos de una frase cada uno.\n\nContexto:\n{$contextJson}",
       ],
     ];
-
-    return $this->chat->complete($payload['messages'], 1800);
   }
 
-  /** @return array<string,mixed> */
-  private function normalizeAnalysis(string $content): array
+  /** @param array<string,mixed> $decoded @return array<string,mixed> */
+  private function normalizeAnalysis(array $decoded): array
   {
-    $decoded = $this->decodeJsonContent($content);
-    if (!is_array($decoded)) {
-      $decoded = ['resumen' => $content];
-    }
-
     return [
-      'resumen' => $this->text($decoded['resumen'] ?? 'No fue posible generar un resumen claro.', 1600),
+      'resumen' => $this->textValue($decoded['resumen'] ?? '', 1600) ?: 'No fue posible generar un resumen claro.',
       'cliente' => $this->textValue($decoded['cliente'] ?? '', 900),
       'estado_actual' => $this->textValue($decoded['estado_actual'] ?? '', 900),
       'riesgos' => $this->normalizeList($decoded['riesgos'] ?? []),
       'oportunidades' => $this->normalizeList($decoded['oportunidades'] ?? []),
       'recomendaciones' => $this->normalizeList($decoded['recomendaciones'] ?? []),
       'proximos_pasos' => $this->normalizeList($decoded['proximos_pasos'] ?? []),
-      'mensaje_sugerido' => $this->text($decoded['mensaje_sugerido'] ?? '', 1800),
+      'mensaje_sugerido' => $this->textValue($decoded['mensaje_sugerido'] ?? '', 1800),
       'datos_faltantes' => $this->normalizeList($decoded['datos_faltantes'] ?? []),
-      'model' => $this->chat->model(),
+      'model' => $this->model,
       'generated_at' => date('d/m/Y h:i a'),
     ];
-  }
-
-  /** @return mixed */
-  private function decodeJsonContent(string $content)
-  {
-    $clean = trim($content);
-    $clean = preg_replace('/^```(?:json)?\s*/i', '', $clean) ?? $clean;
-    $clean = preg_replace('/\s*```$/', '', $clean) ?? $clean;
-    $decoded = json_decode($clean, true);
-    if (is_array($decoded)) {
-      return $decoded;
-    }
-
-    $start = strpos($clean, '{');
-    $end = strrpos($clean, '}');
-    if ($start !== false && $end !== false && $end > $start) {
-      return json_decode(substr($clean, $start, $end - $start + 1), true);
-    }
-    return null;
   }
 
   /** @param mixed $value */

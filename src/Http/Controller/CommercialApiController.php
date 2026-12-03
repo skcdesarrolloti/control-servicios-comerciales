@@ -566,12 +566,12 @@ final class CommercialApiController
       if ($this->analyses->countForTicket($ticketPk) >= 3) {
         JsonResponse::error('Esta tarea ya tiene 3 análisis guardados. Elimina uno anterior para generar otro.', 422);
       }
-      $assistant = new CommercialTaskAssistant(
-        (string) ($this->config['minimax_api_key'] ?? ''),
-        (string) ($this->config['minimax_base_url'] ?? 'https://api.minimax.io/v1'),
-        (string) ($this->config['minimax_model'] ?? 'MiniMax-M3'),
-        (int) ($this->config['minimax_timeout'] ?? 45)
-      );
+      $assistant = CommercialTaskAssistant::using(\SCM\Commercial\MiniMaxChat::fromConfig($this->config));
+      if (!$assistant->isConfigured()) {
+        JsonResponse::error('Configura MINIMAX_API_KEY en el .env para usar el asistente.', 422);
+      }
+      // La IA puede tardar hasta MINIMAX_TIMEOUT (con su reintento): que PHP no corte antes (api.php fija 60 s).
+      @set_time_limit(120);
       // El asistente ve la gestión operativa de la tarea, pero solo lo que el cargo puede ver en el panel.
       $progress = $this->taskProgress($ticketPk, $detail['ticket']);
       $detail['gestion'] = [
@@ -1500,6 +1500,7 @@ final class CommercialApiController
   private function propertyAiRequest(array $input, string $mode): never
   {
     $this->verify($input);
+    @set_time_limit(120);
     try {
       $assistant = new \SCM\Commercial\CommercialPropertyAssistant($this->db, new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input)), \SCM\Commercial\MiniMaxChat::fromConfig($this->config));
       $taskId = (int) ($input['ticket_pk'] ?? 0);

@@ -19,6 +19,8 @@ use SCM\Core\Database;
 final class CommercialPropertyAssistant
 {
   public const MAX_TEXTS = 5;
+  /** El texto dañado se vuelve a pedir solo si el primer intento no pasó de este tiempo (segundos). */
+  private const RETRY_WITHIN = 22;
 
   /** Campos de una opción que la IA puede llenar (valor del catálogo). */
   private const CHOICES = ['tipo_oferta', 'tipo_inmueble', 'destinacion', 'pertenece_regimen', 'tiene_parqueadero', 'tiene_deposito', 'tiene_vigilancia', 'amoblado', 'estrato', 'administracion_incluida'];
@@ -57,9 +59,12 @@ final class CommercialPropertyAssistant
         . ($used > 0 ? "\n\nEs la versión " . ($used + 1) . ": escribe una distinta a las anteriores." : '')],
     ];
     // A veces el modelo devuelve texto dañado (palabras en inglés, pedazos pegados como "conEQ" o "para-IP"): se
-    // vuelve a pedir una vez más con menos temperatura y, si sigue dañado, no se entrega ni se cuenta la versión.
+    // vuelve a pedir una vez más con menos temperatura y, si sigue dañado, no se entrega ni se cuenta la versión. El
+    // segundo intento solo va si el primero fue rápido: dos esperas largas pasan del tiempo que da el servidor web.
     $title = $text = '';
-    foreach ([$used > 0 ? 0.7 : 0.5, 0.3] as $temperature) {
+    $started = microtime(true);
+    foreach ([$used > 0 ? 0.7 : 0.5, 0.3] as $attempt => $temperature) {
+      if ($attempt > 0 && microtime(true) - $started > self::RETRY_WITHIN) break;
       $answer = MiniMaxChat::decodeJson($chat($messages, 1200, $temperature)) ?? [];
       $title = rtrim(self::plain((string) ($answer['titulo'] ?? '')), '.');
       $text = self::plain((string) ($answer['descripcion'] ?? ''));
