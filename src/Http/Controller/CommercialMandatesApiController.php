@@ -145,7 +145,7 @@ final class CommercialMandatesApiController
       throw new \RuntimeException('No tienes permiso para ver los contratos de mandato.');
     }
     $context = $this->taskContext($pk);
-    $rows = $this->service->repository()->forTask($pk, array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']), $context['property']);
+    $rows = $this->service->repository()->forTask($pk, array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']), $context['property'], (string) ($context['task']['cct_created'] ?? ''));
     // Primera etapa del cierre del negocio: el estudio de aseguradora aprobado (no desistido).
     $approved = null;
     foreach ($context['studies'] as $study) {
@@ -184,7 +184,7 @@ final class CommercialMandatesApiController
   {
     $context ??= $this->taskContext($pk);
     $studies = array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']);
-    $rows ??= $this->service->repository()->forTask($pk, $studies, $context['property']);
+    $rows ??= $this->service->repository()->forTask($pk, $studies, $context['property'], (string) ($context['task']['cct_created'] ?? ''));
     foreach ($rows as $row) {
       $own = trim((string) ($row['id_ticket'] ?? '')) === (string) $pk || in_array((int) ($row['id_estudio_aseguradora'] ?? 0), $studies, true);
       if ($own || trim((string) ($row['estado'] ?? '')) !== 'Firmado') {

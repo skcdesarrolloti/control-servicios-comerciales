@@ -410,7 +410,7 @@ final class CommercialApiController
       $mandates = new \SCM\Commercial\Mandates\CommercialMandatesService($this->db, $this->policy);
       if ($this->policy->canView('mandatos')) {
         $studies = $progress['studies'];
-        $rows = $mandates->repository()->forTask($ticketPk, array_map(static fn(array $study): int => (int) $study['_ID'], $studies), \SCM\Commercial\Mandates\CommercialMandatesRepository::taskProperty($ticket, $studies));
+        $rows = $mandates->repository()->forTask($ticketPk, array_map(static fn(array $study): int => (int) $study['_ID'], $studies), \SCM\Commercial\Mandates\CommercialMandatesRepository::taskProperty($ticket, $studies), (string) ($ticket['cct_created'] ?? ''));
         $progress['mandates'] = array_values(array_filter($rows, static fn(array $row): bool => $mandates->canOpen($row)));
         // Hoja de cierre: la del mandato más reciente.
         if ($mandates->canClosing() && $progress['mandates'] !== []) {

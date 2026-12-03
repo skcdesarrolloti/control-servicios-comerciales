@@ -247,15 +247,18 @@ final class CommercialMandatesRepository
 
   /**
    * Mandatos de una tarea: los creados desde ella (id_ticket, si la columna existe), los de sus estudios de aseguradora
-   * y los de su inmueble. El más reciente primero.
+   * y los de su inmueble creados desde que existe la tarea y no ligados a otra (un mandato viejo del mismo inmueble es
+   * de otro negocio: no sale en una tarea nueva). El más reciente primero.
    * @param list<int> $studies
+   * @param string $since Fecha de creación de la tarea (cct_created).
    * @return list<array<string,mixed>>
    */
-  public function forTask(int $ticket, array $studies, string $property): array
+  public function forTask(int $ticket, array $studies, string $property, string $since = ''): array
   {
     $where = [];
     $args = [];
-    if ($ticket > 0 && (new \SCM\Support\SchemaInspector($this->db))->columnExists($this->mandates(), 'id_ticket')) {
+    $hasTicket = (new \SCM\Support\SchemaInspector($this->db))->columnExists($this->mandates(), 'id_ticket');
+    if ($ticket > 0 && $hasTicket) {
       $where[] = 'CAST(m.id_ticket AS CHAR) = ?';
       $args[] = (string) $ticket;
     }
@@ -265,8 +268,17 @@ final class CommercialMandatesRepository
       array_push($args, ...array_map('strval', $studies));
     }
     if (trim($property) !== '') {
-      $where[] = 'TRIM(m.id_inmueble) = ?';
+      $clause = 'TRIM(m.id_inmueble) = ?';
       $args[] = trim($property);
+      if ($hasTicket) {
+        $clause .= " AND TRIM(COALESCE(m.id_ticket, '')) IN ('', '0', ?)";
+        $args[] = (string) $ticket;
+      }
+      if (trim($since) !== '') {
+        $clause .= ' AND m.cct_created >= ?';
+        $args[] = trim($since);
+      }
+      $where[] = '(' . $clause . ')';
     }
     if ($where === []) {
       return [];

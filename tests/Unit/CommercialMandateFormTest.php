@@ -426,6 +426,10 @@ final class CommercialMandateFormTest extends TestCase
     $id = $service->save($this->post(), null, ['ticket' => 700, 'estudio' => 621])['id'];
     $mandates = new CommercialMandatesService($this->db, $this->policy);
     $rows = $mandates->repository()->forTask(700, [621], '');
+    // Por inmueble solo entran los mandatos creados desde que existe la tarea.
+    $property = (string) $rows[0]['id_inmueble'];
+    self::assertCount(1, $mandates->repository()->forTask(701, [], $property, '2000-01-01 00:00:00'), 'Uno del inmueble creado después de la tarea, sí.');
+    self::assertSame([], $mandates->repository()->forTask(701, [], $property, '2099-01-01 00:00:00'), 'Uno viejo del inmueble es de otro negocio: no sale en una tarea nueva.');
     $panel = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => 'Arriendo', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_sign' => true, 'flash' => '']);
     self::assertStringContainsString('Mandato #' . $id, $panel);
     self::assertStringContainsString('data-cma-sign="' . $id . '" data-blockers="[&quot;Falta la hoja de cierre', $panel);
