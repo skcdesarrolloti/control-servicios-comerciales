@@ -484,6 +484,9 @@
   }
 
   // ── Delegación ─────────────────────────────────────
+  // Solo cuenta como clic en el fondo si también se presionó ahí: seleccionar texto (copiar, borrar) y soltar afuera no cierra.
+  var pressedOn = null;
+  document.addEventListener("mousedown", function (event) { pressedOn = event.target; }, true);
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
@@ -504,12 +507,14 @@
     }
     var view = target.closest("[data-cst-view]");
     if (view) { event.preventDefault(); openViewer(view); return; }
-    if (target.closest("[data-cst-viewer-close]") || target.id === "cst-viewer") { closeViewer(); return; }
+    if (target.closest("[data-cst-viewer-close]") || (target.id === "cst-viewer" && pressedOn === target)) { closeViewer(); return; }
+    if (target.id === "cst-viewer") return;
     var file = target.closest("[data-cst-file]");
     if (file) { event.preventDefault(); openFile(file); return; }
     var copyButton = target.closest("[data-cst-copy]");
     if (copyButton) { event.preventDefault(); copy(copyButton.getAttribute("data-cst-copy")); return; }
-    if (target.closest("[data-cst-dialog-close]") || target.id === "cst-dialog") { closeDialog(); return; }
+    if (target.closest("[data-cst-dialog-close]") || (target.id === "cst-dialog" && pressedOn === target)) { closeDialog(); return; }
+    if (target.id === "cst-dialog") return;
     var desist = target.closest("[data-cst-desist]");
     if (desist) { openDesist(desist); return; }
     var respondButton = target.closest("[data-cst-respond]");

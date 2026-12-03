@@ -236,6 +236,9 @@
   }
 
   // ── Delegación ─────────────────────────────────────
+  // Solo cuenta como clic en el fondo si también se presionó ahí: seleccionar texto (copiar, borrar) y soltar afuera no cierra.
+  var pressedOn = null;
+  document.addEventListener("mousedown", function (event) { pressedOn = event.target; }, true);
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
@@ -243,7 +246,8 @@
     if (view) { event.preventDefault(); openViewer(view); return; }
     var copyButton = target.closest("[data-cqt-copy]");
     if (copyButton) { event.preventDefault(); copy(copyButton.getAttribute("data-cqt-copy")); return; }
-    if (target.closest("[data-cqt-viewer-close]") || target.id === "cqt-viewer") { closeViewer(); return; }
+    if (target.closest("[data-cqt-viewer-close]") || (target.id === "cqt-viewer" && pressedOn === target)) { closeViewer(); return; }
+    if (target.id === "cqt-viewer") return;
     var task = target.closest("[data-cqt-task]");
     if (task) {
       var moreButton = target.closest("[data-cqt-more-toggle]");

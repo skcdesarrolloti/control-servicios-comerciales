@@ -290,6 +290,9 @@
   });
 
   // ── Delegación ─────────────────────────────────────
+  // Solo cuenta como clic en el fondo si también se presionó ahí: seleccionar texto (copiar, borrar) y soltar afuera no cierra.
+  var pressedOn = null;
+  document.addEventListener("mousedown", function (event) { pressedOn = event.target; }, true);
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
@@ -318,7 +321,8 @@
     if (closingButton) { event.preventDefault(); openClosing(closingButton); return; }
     var view = target.closest("[data-cma-view]");
     if (view) { event.preventDefault(); openViewer(view.getAttribute("data-cma-view"), view); return; }
-    if (target.closest("[data-cma-viewer-close]") || target.id === "cma-viewer") { closeViewer(); return; }
+    if (target.closest("[data-cma-viewer-close]") || (target.id === "cma-viewer" && pressedOn === target && !target.querySelector("[data-cmf]"))) { closeViewer(); return; }
+    if (target.id === "cma-viewer") return;
     var tab = target.closest("[data-cma-viewer-tab]");
     if (tab) tab.parentNode.querySelectorAll("[data-cma-viewer-tab]").forEach(function (item) { item.setAttribute("aria-pressed", item === tab ? "true" : "false"); });
     var state = target.closest("[data-cma-state]");
