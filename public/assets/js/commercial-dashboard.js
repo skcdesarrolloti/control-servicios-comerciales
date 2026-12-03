@@ -376,8 +376,39 @@
         '<h2 class="text-xl sm:text-2xl font-bold text-[#061D49] tracking-tight">Analizando tarea comercial…</h2>' +
         '<p class="text-xs sm:text-sm text-secondary max-w-md mt-2 leading-relaxed">Estoy evaluando el historial reciente, estado del cliente, características del inmueble, riesgos, oportunidades y generando recomendaciones. Puede tardar hasta un minuto: no cierres esta ventana.</p>' +
         '<div class="sicv-search-modal__progress mt-6"><span></span><span></span><span></span></div>' +
+        // Aviso de espera: aparece a los 15 s (analyzeCase) para que nadie cierre la ventana creyendo que se colgó.
+        '<div class="hidden mt-6 max-w-md w-full flex items-start gap-2.5 text-left px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200" data-assistant-wait role="status" aria-live="polite">' +
+          '<span class="material-symbols-outlined text-[20px] text-amber-700 animate-spin flex-shrink-0" aria-hidden="true">progress_activity</span>' +
+          '<div class="min-w-0">' +
+            '<p class="text-xs font-bold text-amber-900" data-assistant-wait-title>Aún se está generando el análisis…</p>' +
+            '<p class="text-[11px] text-amber-800 mt-0.5 leading-relaxed" data-assistant-wait-text>La IA sigue trabajando. Espera a que termine para ver el resultado; aparecerá aquí solo.</p>' +
+            '<p class="text-[11px] font-semibold text-amber-700 mt-1" data-assistant-wait-time></p>' +
+          '</div>' +
+        '</div>' +
       '</div>'
     );
+  }
+
+  // Muestra cuánto lleva la espera del asistente: desde los 15 s el aviso de "aún se está generando" y desde los 45 s
+  // que ya casi termina. Devuelve la función que lo detiene.
+  function startAssistantWait() {
+    var started = Date.now();
+    var interval = window.setInterval(function () {
+      var box = document.querySelector("[data-assistant-wait]");
+      if (!box) return;
+      var seconds = Math.floor((Date.now() - started) / 1000);
+      if (seconds < 15) return;
+      box.classList.remove("hidden");
+      var time = box.querySelector("[data-assistant-wait-time]");
+      if (time) time.textContent = "Tiempo de espera: " + seconds + " s";
+      if (seconds >= 45) {
+        var title = box.querySelector("[data-assistant-wait-title]");
+        var text = box.querySelector("[data-assistant-wait-text]");
+        if (title) title.textContent = "Ya casi termina…";
+        if (text) text.textContent = "Esta tarea tiene bastante información y la IA se está tomando más tiempo. No cierres esta ventana: el análisis aparecerá aquí cuando esté listo.";
+      }
+    }, 1000);
+    return function () { window.clearInterval(interval); };
   }
 
   // Mensaje claro cuando el análisis falla fuera de la IA: tiempo agotado del servidor (502/504/524, página HTML en vez
@@ -1816,6 +1847,7 @@
     button.disabled = true;
     button.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">progress_activity</span><span>Analizando…</span>';
     setAnalysisModal(true, assistantLoadingMarkup());
+    var stopWait = startAssistantWait();
     // La IA responde dentro de la solicitud: si el servidor o la red se quedan colgados, se corta a los 110 s con aviso.
     var controller = typeof AbortController === "function" ? new AbortController() : null;
     var timer = controller ? window.setTimeout(function () { controller.abort(); }, 110000) : 0;
@@ -1832,6 +1864,7 @@
       })
       .finally(function () {
         if (timer) window.clearTimeout(timer);
+        stopWait();
         if (document.contains(button)) {
           button.disabled = false;
           button.innerHTML = originalHtml;
