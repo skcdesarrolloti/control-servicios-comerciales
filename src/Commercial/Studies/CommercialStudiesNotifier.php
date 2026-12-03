@@ -14,6 +14,7 @@ use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
 use SCM\Support\PublicStudyAccess;
 use SCM\Support\SharedNotificationsBridge;
+use SCM\Support\StaffTaskLink;
 
 /**
  * Avisos del estudio de aseguradora. Reemplaza los correos fijos de los formularios de WordPress:
@@ -22,6 +23,9 @@ use SCM\Support\SharedNotificationsBridge;
  * - a quien hizo el estudio y a los funcionarios de Configuración › Notificaciones internas (estudio_creado,
  *   estudio_respondido, estudio_aprobado y estudio_negocio_desistido);
  * - al aprobar, al responsable de las entregas (su caso nuevo) y al propietario (revisión antes de la ocupación).
+ * Con cada respuesta, quien hizo el estudio y los marcados en "Respuesta de un estudio" (todos los estados); solo al
+ * aprobar, el responsable de las entregas y los marcados en "Estudio aprobado". Por WhatsApp, con la plantilla de
+ * movimiento de tareas (CommercialCallsNotifier::TEMPLATE_STAFF_MOVED); quien registró la respuesta no recibe el suyo.
  * Quien bloqueó un canal en su ficha no lo recibe. Plantillas en docs/plantillas-whatsapp-tareas-comerciales.md.
  */
 final class CommercialStudiesNotifier
@@ -123,6 +127,9 @@ final class CommercialStudiesNotifier
       '<p><strong>' . $e($actor['nombre']) . '</strong> registró la respuesta de <strong>' . $e($insurer) . '</strong> al estudio <strong>#' . $id . '</strong> de <strong>' . $e($client) . '</strong> (tarea <strong>#' . $ticket . '</strong>): <strong>' . $e($label) . '</strong>.</p>'
       . '<p>' . nl2br($e($detail)) . '</p>' . self::channels($sent),
       $id, $ticket, 'estudios:' . $id . ':respuesta:' . $state . ':equipo');
+    $creatorPerson = ['id' => trim((string) ($study['cct_author_id'] ?? '')), 'nombre' => trim((string) ($study['creador'] ?? '')), 'celular' => trim((string) ($study['celular_creador'] ?? ''))];
+    $this->staffWhatsApp(array_merge([$creatorPerson], $this->internal->recipients(self::EVENT_ANSWERED, 'whatsapp')), $actor, $ticket, $client,
+      'Estudio #' . $id . ' con ' . ($insurer !== '' ? $insurer : 'la aseguradora') . ': ' . $label, $detail, 'estudios:' . $id . ':respuesta:' . $state);
 
     if ($approval !== null) {
       $this->approved($id, $study, $actor, $approval, $place);
@@ -153,6 +160,12 @@ final class CommercialStudiesNotifier
       . ($deliveryDate > 0 ? '<br><strong>Fecha posible de entrega:</strong> ' . date('d/m/Y', $deliveryDate) : '')
       . '<br><strong>Consultor/a:</strong> ' . $e($actor['nombre']) . '</p>',
       $id, (int) ($study['id_ticket'] ?? 0), 'estudios:' . $id . ':aprobado:' . $approval['ticket']);
+    $responsiblePerson = ['id' => trim((string) ($responsible['id_empleado'] ?? '')), 'nombre' => trim((string) ($responsible['nombre'] ?? '')), 'celular' => trim((string) ($responsible['celular'] ?? ''))];
+    $keys = implode(' · ', array_filter([(string) ($study['ubicacion_llaves'] ?? ''), (string) ($study['persona_llaves'] ?? '')]));
+    $this->staffWhatsApp(array_merge([$responsiblePerson], $this->internal->recipients(self::EVENT_APPROVED, 'whatsapp')), $actor, (int) ($study['id_ticket'] ?? 0), trim((string) ($study['cliente'] ?? '')),
+      'Estudio #' . $id . ' aprobado: caso de entrega #' . $approval['ticket'] . ' a cargo de ' . (trim((string) ($responsible['nombre'] ?? '')) ?: 'el responsable de las entregas'),
+      'Inmueble: ' . $place . ($keys !== '' ? '. Llaves: ' . $keys : '') . ($deliveryDate > 0 ? '. Fecha posible de entrega: ' . date('d/m/Y', $deliveryDate) : ''),
+      'estudios:' . $id . ':aprobado:' . $approval['ticket']);
 
     $email = trim((string) ($owner['correo'] ?? ''));
     if ((int) ($owner['bloqueo_email'] ?? 0) !== 1 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
@@ -278,6 +291,31 @@ final class CommercialStudiesNotifier
   private static function contact(array $task, array $actor): string
   {
     return CommercialCallsNotifier::contactLine(trim((string) ($task['nombre_empleado'] ?? '')) !== '' ? $task : ['nombre_empleado' => $actor['nombre'], 'correo_empleado' => $actor['correo'], 'celular_empleado' => $actor['celular']]);
+  }
+
+  /**
+   * WhatsApp a funcionarios (scm_tarea_comercial_movimiento_v1), cada uno con su enlace a la tarea. Una vez por persona y
+   * nunca a quien registró la respuesta.
+   * @param list<array<string,mixed>> $people id, nombre y celular
+   * @param array{id:string,nombre:string,correo:string,celular:string} $actor
+   */
+  private function staffWhatsApp(array $people, array $actor, int $ticket, string $client, string $movement, string $detail, string $dedupe): void
+  {
+    if ($ticket <= 0) {
+      return;
+    }
+    $done = [trim((string) $actor['id']) => true];
+    foreach ($people as $person) {
+      $personId = trim((string) ($person['id'] ?? ''));
+      if ($personId === '' || isset($done[$personId]) || trim((string) ($person['celular'] ?? '')) === '') {
+        continue;
+      }
+      $done[$personId] = true;
+      $this->whatsappTo((string) $person['celular'], '57', CommercialCallsNotifier::TEMPLATE_STAFF_MOVED, [
+        trim((string) strtok(trim((string) ($person['nombre'] ?? '')), ' ')) ?: 'equipo', trim((string) $actor['nombre']) ?: 'El equipo comercial',
+        (string) $ticket, $client !== '' ? $client : 'Sin nombre', $movement, trim($detail) !== '' ? $detail : 'Sin detalle',
+      ], StaffTaskLink::reference($ticket, $personId), $dedupe . ':funcionario:' . $personId . ':whatsapp');
+    }
   }
 
   /** @param list<mixed> $values Variables del cuerpo: Meta no acepta vacíos, saltos de línea ni textos muy largos. */

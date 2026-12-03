@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertyOperationService;
@@ -311,6 +312,31 @@ final class CommercialStudiesTest extends TestCase
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('ya fue respondido');
     $this->approve($id);
+  }
+
+  public function testAnswerWhatsAppGoesToCreatorAndEveryStateListAndApprovalOnlyToItsList(): void
+  {
+    (new Settings($this->db))->set(CommercialInternalNotifications::SETTING, ['estudio_respondido' => ['202', '303'], 'estudio_aprobado' => ['707']], 1);
+    $id = $this->create()['id'];
+    $this->login('303', '13');
+    $this->whatsapps = [];
+    $this->approve($id);
+
+    $staff = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialCallsNotifier::TEMPLATE_STAFF_MOVED));
+    $phones = array_column($staff, 'phone');
+    sort($phones);
+    self::assertSame(['+573000000101', '+573000000202', '+573000000404', '+573000000707'], $phones, 'Creador y "todos los estados" por la respuesta; responsable y "solo aprobados" por la aprobación; quien respondió, nada.');
+    $texts = array_map(static fn(array $message): string => implode(' | ', array_column($message['components'][0]['parameters'], 'text')), $staff);
+    self::assertCount(2, array_filter($texts, static fn(string $text): bool => str_contains($text, 'Estudio #' . $id . ' con El libertador: Aprobado')));
+    self::assertCount(2, array_filter($texts, static fn(string $text): bool => str_contains($text, 'Estudio #' . $id . ' aprobado: caso de entrega #') && str_contains($text, 'Llaves: Portería')));
+
+    // Otra respuesta (rechazado): solo creador y "todos los estados".
+    $other = $this->create(['num_solicitud' => '999'])['id'];
+    $this->whatsapps = [];
+    $this->service()->respond($other, 700, ['estado' => 'Rechazado', 'observacion' => 'No cumple', 'cerrar_tarea' => '0']);
+    $phones = array_column(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialCallsNotifier::TEMPLATE_STAFF_MOVED), 'phone');
+    sort($phones);
+    self::assertSame(['+573000000202'], $phones, 'El creador (303) es quien respondió; 707 solo recibe aprobados.');
   }
 
   public function testApprovalRejectsWrongPropertyAndMissingResponsible(): void

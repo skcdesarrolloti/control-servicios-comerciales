@@ -56,8 +56,8 @@ final class CommercialInternalNotifications
       'label' => 'Estudios de aseguradora',
       'items' => [
         'estudio_creado' => ['label' => 'Estudio enviado a una aseguradora', 'description' => 'Copia del aviso del estudio nuevo. Quien lo hizo lo recibe siempre.', 'channel' => 'Correo'],
-        'estudio_respondido' => ['label' => 'Respuesta de un estudio', 'description' => 'Aplazado, aprobado, rechazado o desistido. Quien hizo el estudio lo recibe siempre.', 'channel' => 'Correo'],
-        'estudio_aprobado' => ['label' => 'Estudio aprobado: caso de entrega creado', 'description' => 'Inmueble, llaves y fecha posible de entrega. El responsable de las entregas lo recibe siempre.', 'channel' => 'Correo'],
+        'estudio_respondido' => ['label' => 'Respuesta de un estudio (todos los estados)', 'description' => 'Cada respuesta de la aseguradora: aplazado, aprobado, rechazado o desistido. Quien hizo el estudio la recibe siempre por correo y WhatsApp.', 'channel' => 'Correo y WhatsApp'],
+        'estudio_aprobado' => ['label' => 'Estudio aprobado (solo aprobados)', 'description' => 'Solo cuando la aseguradora aprueba: inmueble, llaves, fecha posible de entrega y el caso de entrega creado. El responsable de las entregas lo recibe siempre por correo y WhatsApp.', 'channel' => 'Correo y WhatsApp'],
         'estudio_negocio_desistido' => ['label' => 'Negocio desistido desde un estudio', 'description' => 'El inmueble vuelve a borrador y el caso de entrega se cierra. Quien hizo el estudio, el responsable de la entrega y el consultor/a del inmueble lo reciben siempre (el consultor/a también por WhatsApp). El propietario no recibe aviso.', 'channel' => 'Correo'],
       ],
     ],

@@ -32,7 +32,7 @@ Reemplaza los formularios JetFormBuilder **Agregar estudio de aseguradora** y **
 | Desistido | Razón del glosario 1463 + observación | `Desistido` / `Cerrado` | |
 | Aprobado | Inmueble, llaves, fecha posible de entrega, documentos, `estado_contrato = Por entregar`, caso y contrato | `Aprobado` / `En proceso` | Ver **Aprobación** |
 
-Todas las respuestas avisan al cliente (correo y WhatsApp), a quien hizo el estudio y a *Respuesta de un estudio*. `estado_administrativo` de la tarea comercial nunca se toca.
+Todas las respuestas avisan al cliente (correo y WhatsApp), a quien hizo el estudio y a los marcados en *Respuesta de un estudio (todos los estados)*. Solo el **Aprobado** avisa además al responsable de las entregas y a los marcados en *Estudio aprobado (solo aprobados)*. A los funcionarios les llega por correo (uno solo, con copias) y por WhatsApp (cada uno con su enlace a la tarea, plantilla `scm_tarea_comercial_movimiento_v1`); quien hizo el estudio y el responsable de las entregas, siempre por los dos, y los marcados, por los canales elegidos en Notificaciones internas. Quien registra la respuesta no recibe el WhatsApp de lo suyo. `estado_administrativo` de la tarea comercial nunca se toca.
 
 ### Aprobación
 
