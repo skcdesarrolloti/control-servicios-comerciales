@@ -120,6 +120,7 @@ final class CommercialCalendarService
         'calendar_current_employee_id' => $currentEmployeeId,
         'calendar_api_url' => $this->apiUrl(),
         'calendar_can_assign_others' => $this->policy->canSubview('calendario', 'team'),
+        'calendar_can_create_past' => $this->policy->canAct('calendario_crear_pasado'),
         'calendar_cita_category_id' => $this->citaCategoryId(),
         'calendar_initial_subtab' => in_array($subtab, ['mine', 'team', 'due'], true) ? $subtab : 'mine',
         'calendar_can_configure' => $this->policy->canManage(),

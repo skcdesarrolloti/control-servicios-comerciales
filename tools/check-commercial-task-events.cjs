@@ -121,6 +121,23 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert((await page.locator('[name="titulo"]').inputValue()).startsWith('Búsqueda de llaves · Tarea #1') || (await page.locator('[name="titulo"]').inputValue()).startsWith('Manejo de Avisos y llaves'), 'Título llaves: ' + await page.locator('[name="titulo"]').inputValue());
   const desc = await page.evaluate(() => { const f = document.querySelector('[data-commercial-schedule-form]'); return f ? f.elements.descripcion.value : 'SIN FORMULARIO'; });
   assert(desc.includes('Llaves: Portería') && desc.includes('Contacto de llaves: Don José · 3001234567'), 'Descripción llaves: ' + desc);
+  await page.locator('.swal2-close').click();
+  // Con el permiso «crear eventos en horas pasadas»: la fecha no tiene mínimo y se crea ayer sin avisar al cliente.
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterday = `${y.getFullYear()}-${pad(y.getMonth() + 1)}-${pad(y.getDate())}`;
+  await page.goto(endpoint + '?tab=tarea');
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; r.config = Object.assign(r.config || {}, { calendar_can_create_past: true }); app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
+  await page.locator('[data-commercial-schedule-form]').waitFor();
+  assert((await page.locator('[name="fecha"]').getAttribute('min')) === null, 'Con el permiso la fecha no debe tener mínimo');
+  await page.locator('[name="id_categoria"]').selectOption('3');
+  await page.locator('[name="fecha"]').fill(yesterday);
+  await page.locator('[name="hora_inicio"]').fill('09:00');
+  await page.locator('.swal2-confirm').click();
+  await page.waitForFunction(() => !document.querySelector('[data-commercial-schedule-form]'));
+  const pastEvent = calls.filter(c => c.action === 'crear_evento').pop();
+  assert(pastEvent.body.fecha_inicio === yesterday + ' 09:00:00', 'Evento en el pasado: ' + pastEvent.body.fecha_inicio);
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Calendario: el detalle del evento ofrece Cancelar evento y abre el mismo popup.
   await page.goto(endpoint + '?tab=calendario&subtab=mine');
   await page.locator('[data-scm-calendar-view-mode="week"]').click();
@@ -143,6 +160,6 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
   assert(calls.filter(c => c.action === 'cancelar_evento').pop().body.motivo === 'El cliente no llegó', 'Cancelar desde la lista del día');
   assert(errors.length === 0, 'Errores: ' + errors.join(' | '));
-  console.log('OK tarea: categorías, transporte, llaves, pendientes y cancelar');
+  console.log('OK tarea: categorías, transporte, llaves, pendientes, hora pasada y cancelar');
   await browser.close();
 })().catch(async e => { console.error(e); process.exit(1); });

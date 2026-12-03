@@ -202,7 +202,7 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertTrue($this->api('9', '100', self::TEAM)->handle('crear_evento', self::event(['id_empleado' => '200']))['success']);
   }
 
-  public function testOverdueEventsBlockAndOthersNeedThePermissionToCreateAnyway(): void
+  public function testOverdueEventsBlockUntilConfirmedAndAreLogged(): void
   {
     $api = $this->api('9', '100', self::MINE_ONLY);
     $this->db->insert('calendario_actividades', ['titulo' => 'Vieja', 'fecha_inicio' => '2026-01-01 09:00:00', 'fecha_fin' => '2026-01-01 10:00:00', 'id_empleado' => '100', 'id_categoria' => 3]);
@@ -210,33 +210,31 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertFalse($blocked['success']);
     self::assertTrue($blocked['data']['bloqueado_vencidos']);
     self::assertSame(1, $blocked['data']['cantidad']);
-    self::assertTrue($blocked['data']['puede_forzar'], 'En su propia agenda siempre puede crearlo de todas formas.');
-    self::assertStringContainsString('Tienes 1 evento vencido sin realizar', $blocked['message']);
     self::assertTrue($api->handle('crear_evento', self::event(['permitir_vencidos' => '1']))['success']);
-
-    // A otro funcionario bloqueado, sin el permiso, confirmar no basta.
-    $coordinator = $this->api('9', '100', self::TEAM);
-    $this->db->insert('calendario_actividades', ['titulo' => 'Vieja de otro', 'fecha_inicio' => '2026-01-01 09:00:00', 'fecha_fin' => '2026-01-01 10:00:00', 'id_empleado' => '200', 'id_categoria' => 3]);
-    $denied = $coordinator->handle('crear_evento', self::event(['id_empleado' => '200']));
-    self::assertFalse($denied['data']['puede_forzar']);
-    self::assertFalse($coordinator->handle('crear_evento', self::event(['id_empleado' => '200', 'permitir_vencidos' => '1']))['success']);
-
-    $boss = $this->api('9', '100', ['9' => ['views' => ['calendario', 'abiertos'], 'actions' => ['calendario_crear_bloqueado'], 'subviews' => ['calendario' => ['mine', 'team']]]]);
-    $this->db->insert('calendario_actividades', ['titulo' => 'Vieja de otro', 'fecha_inicio' => '2026-01-01 09:00:00', 'fecha_fin' => '2026-01-01 10:00:00', 'id_empleado' => '200', 'id_categoria' => 3]);
-    $other = $boss->handle('crear_evento', self::event(['id_empleado' => '200']));
-    self::assertFalse($other['success']);
-    self::assertTrue($other['data']['puede_forzar']);
-    self::assertStringContainsString('tiene 1 evento vencido sin realizar', $other['message']);
-    self::assertStringNotContainsString('Tienes', $other['message']);
-    self::assertTrue($boss->handle('crear_evento', self::event(['id_empleado' => '200', 'permitir_vencidos' => '1']))['success']);
-    self::assertSame(2, (int) $this->db->getVar("SELECT COUNT(*) FROM registro_bloqueos WHERE id_empleado = '200'"), 'Queda registrado el bloqueo, también al crearlo de todas formas.');
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM registro_bloqueos'));
   }
 
-  public function testCreateBlockedIsAnOptInCalendarAction(): void
+  public function testOnlyThePermissionCreatesEventsInThePast(): void
   {
-    self::assertContains('calendario_crear_bloqueado', CommercialAccessPolicy::OPT_IN_ACTIONS);
+    $past = (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->modify('-1 day')->format('Y-m-d');
+    $event = self::event(['fecha_inicio' => $past . ' 09:00:00', 'fecha_fin' => $past . ' 10:00:00']);
+    $denied = $this->api('9', '100', self::MINE_ONLY)->handle('crear_evento', $event);
+    self::assertFalse($denied['success']);
+    self::assertStringContainsString('una hora antes', $denied['message']);
+
+    $allowed = ['9' => ['views' => ['calendario', 'abiertos'], 'actions' => ['calendario_crear_pasado'], 'subviews' => ['calendario' => ['mine']]]];
+    $api = $this->api('9', '100', $allowed);
+    self::assertTrue($api->handle('crear_evento', $event)['success']);
+    self::assertTrue($api->handle('crear_item_calendario', ['tipo_item' => 'evento', 'titulo' => 'Llaves', 'fecha_inicio' => $past . ' 11:00:00', 'id_empleado' => '100', 'id_categoria' => 3])['success']);
+    // Los recordatorios en el pasado no tienen sentido: siguen con el límite.
+    self::assertFalse($api->handle('crear_item_calendario', ['tipo_item' => 'recordatorio', 'titulo' => 'Llamar', 'recordatorio_at' => $past . ' 09:00:00', 'id_empleado' => '100'])['success']);
+  }
+
+  public function testCreatePastIsAnOptInCalendarAction(): void
+  {
+    self::assertContains('calendario_crear_pasado', CommercialAccessPolicy::OPT_IN_ACTIONS);
     $groups = (new \ReflectionClassConstant(\SCM\Views\CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
-    self::assertContains('calendario_crear_bloqueado', $groups['Calendario']);
+    self::assertContains('calendario_crear_pasado', $groups['Calendario']);
   }
 
   public function testToCloseListsOnlyEndedEventsStillInTime(): void

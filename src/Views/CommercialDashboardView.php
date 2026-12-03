@@ -5501,7 +5501,7 @@ final class CommercialDashboardView
   private const PERMISSION_ACTION_GROUPS = [
     'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar'],
     'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
-    'Calendario' => ['calendario_crear_bloqueado'],
+    'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],
     'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea'],
     'Cotizaciones' => ['cotizacion_crear'],

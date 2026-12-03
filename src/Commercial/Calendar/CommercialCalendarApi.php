@@ -217,7 +217,7 @@ final class CommercialCalendarApi
       }
     }
     [$start, $end] = self::dateRange((string) $input['fecha_inicio'], (string) $input['fecha_fin']);
-    $this->assertWithinCreateLimit($start);
+    $this->assertWithinCreateLimit($start, true);
     $employee = trim((string) $input['id_empleado']);
     $ticket = (int) ($input['id_ticket'] ?? 0);
     $this->assertCategory((int) $input['id_categoria']);
@@ -259,7 +259,7 @@ final class CommercialCalendarApi
         }
       }
       [$start, $end] = self::dateRange((string) $event['fecha_inicio'], (string) $event['fecha_fin']);
-      $this->assertWithinCreateLimit($start);
+      $this->assertWithinCreateLimit($start, true);
       $this->assertCategory((int) $event['id_categoria']);
       $tickets[(int) ($event['id_ticket'] ?? 0)] = true;
       $missing = $this->reports->scheduleBlock((int) ($event['id_ticket'] ?? 0), (int) $event['id_categoria']);
@@ -306,7 +306,7 @@ final class CommercialCalendarApi
     if ($start === null) {
       return self::fail('Fecha inválida.');
     }
-    $this->assertWithinCreateLimit($start);
+    $this->assertWithinCreateLimit($start, true);
     if ($end === null || strtotime($end) <= strtotime($start)) {
       $end = self::plusMinutes($start, (int) ($input['duracion_minutos'] ?? 30));
     }
@@ -394,12 +394,21 @@ final class CommercialCalendarApi
     return self::ok('Se crearon ' . count($moments) . ' recordatorios.', ['creados' => count($moments), 'aviso_programado' => $allScheduled]);
   }
 
-  private function assertWithinCreateLimit(string $start): void
+  /** Desde cuándo se puede crear: una hora antes de la hora actual. */
+  private function createLimit(): string
   {
-    $limit = (new \DateTimeImmutable($this->store->now(), new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE)))
+    return (new \DateTimeImmutable($this->store->now(), new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE)))
       ->modify('-' . self::CREATE_GRACE_MINUTES . ' minutes')
       ->format('Y-m-d H:i:00');
-    if ($start < $limit) {
+  }
+
+  /** Un evento (no un recordatorio) se crea en hora pasada con el permiso «Calendario: crear eventos en horas pasadas». */
+  private function assertWithinCreateLimit(string $start, bool $event = false): void
+  {
+    if ($event && $this->policy->canAct('calendario_crear_pasado')) {
+      return;
+    }
+    if ($start < $this->createLimit()) {
       throw new \InvalidArgumentException('Solo se puede crear desde una hora antes de la hora actual.');
     }
   }
@@ -777,32 +786,11 @@ final class CommercialCalendarApi
       return null;
     }
     $this->store->logBlock($employee, $block['cantidad']);
-    // En su propia agenda cada quien puede crearlo de todas formas (confirmando); en la de otro funcionario bloqueado,
-    // solo con el permiso "Calendario: crear eventos a otro funcionario bloqueado".
-    $force = $employee === $this->me() || $this->policy->canAct('calendario_crear_bloqueado');
     $value = $input['permitir_vencidos'] ?? '';
-    if ($force && ($value === true || in_array(strtolower(trim((string) $value)), ['1', 'si', 'true', 'yes'], true))) {
+    if ($value === true || in_array(strtolower(trim((string) $value)), ['1', 'si', 'true', 'yes'], true)) {
       return null;
     }
-    $count = (int) $block['cantidad'];
-    $events = $count . ($count === 1 ? ' evento vencido' : ' eventos vencidos') . ' sin realizar';
-    $message = $employee === $this->me()
-      ? 'Tienes ' . $events . '. Finalízalos antes de crear otro.'
-      : $this->employeeName($employee) . ' tiene ' . $events . '. Debe finalizarlos antes de que se le cree otro.';
-    if (!$force) {
-      $message .= ' Solo quien tiene el permiso de crear eventos a otro funcionario bloqueado puede creárselo de todas formas.';
-    }
-    return self::fail($message, ['bloqueado_vencidos' => true, 'cantidad' => $count, 'puede_forzar' => $force]);
-  }
-
-  private function employeeName(string $employee): string
-  {
-    foreach ($this->allowedEmployees() as $row) {
-      if ((string) ($row['id_empleado'] ?? '') === $employee && trim((string) ($row['nombre'] ?? '')) !== '') {
-        return trim((string) $row['nombre']);
-      }
-    }
-    return 'El funcionario';
+    return self::fail('Tienes ' . $block['cantidad'] . ' evento/s vencidos sin realizar. Finalízalos antes de crear otro.', ['bloqueado_vencidos' => true, 'cantidad' => $block['cantidad']]);
   }
 
   /** @param array<string,mixed> $input @return array<string,mixed> */
@@ -833,6 +821,10 @@ final class CommercialCalendarApi
       $this->store->touchTicketForEvent($ticket, $this->commercialStatusChange($ticket, (string) ($input['estado_comercial'] ?? '')));
       if (strtolower(trim((string) ($input['es_cita'] ?? ''))) === 'si') {
         $this->store->addTicketHistory($ticket, $employee, $eventId, trim((string) ($input['descripcion'] ?? '')) ?: 'Cita agendada: ' . (string) $input['titulo']);
+        // Una cita registrada en hora pasada (permiso calendario_crear_pasado) no se le avisa al cliente.
+        if ($start < $this->createLimit()) {
+          return;
+        }
         $this->mailer->requesterAppointment(['id_ticket' => $ticket, 'id_empleado' => $employee, 'titulo' => (string) $input['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'ubicacion' => $input['ubicacion'] ?? '', 'id_categoria' => (int) $input['id_categoria'], 'meta' => is_array($input['meta'] ?? null) ? $input['meta'] : []], false);
       } elseif (is_array($input['meta'] ?? null) && ($input['meta']['modulo'] ?? '') === 'tarea') {
         // Eventos internos agendados desde la tarea (elaboración de contrato, búsqueda de llaves): quedan en su historial.

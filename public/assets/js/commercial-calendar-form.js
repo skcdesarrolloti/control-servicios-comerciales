@@ -93,6 +93,11 @@
     return match ? match[1] + ":" + match[2] : "";
   }
 
+  // Con el permiso «Calendario: crear eventos en horas pasadas» los eventos (no los recordatorios) no tienen límite.
+  function canCreatePast() {
+    return !!config().calendar_can_create_past;
+  }
+
   function createLimit() {
     return new Date(Date.now() - CREATE_GRACE_MINUTES * 60000);
   }
@@ -266,7 +271,7 @@
       employeeControlHtml(options, state.employee) +
       "</div>" +
       '<div class="scm-cal-grid scm-cal-grid--3">' +
-      field("Fecha", '<input class="scm-input" type="date" name="fecha" required min="' + esc(dateKey(createLimit())) + '" value="' + esc(options.date) + '">') +
+      field("Fecha", '<input class="scm-input" type="date" name="fecha" required' + (canCreatePast() ? "" : ' min="' + esc(dateKey(createLimit())) + '"') + ' value="' + esc(options.date) + '">') +
       field(task ? "Hora de la cita" : "Hora", '<input class="scm-input" type="time" name="hora_inicio" required value="' + esc(start) + '">') +
       field("Duración", '<select class="scm-select" name="duracion">' + durationOptionsHtml(duration) + "</select>", "scm-cal-only-event") +
       field("Avisar", '<select class="scm-select" name="aviso_minutos_antes"><option value="0">A la hora</option><option value="15">15 min antes</option><option value="30" selected>30 min antes</option><option value="60">1 hora antes</option></select>', "scm-cal-only-reminder") +
@@ -351,7 +356,8 @@
     // Con tiempo de transporte el evento empieza a la hora de salida; la duración se cuenta desde la hora de la cita.
     var startMinutes = citaMinutes - transport;
     if (startMinutes < 0) return fail("Con ese tiempo de transporte la salida queda el día anterior. Reduce el tiempo de transporte.");
-    if (isBeforeCreateLimit(day, startMinutes)) return fail(CREATE_LIMIT_MESSAGE);
+    var past = isBeforeCreateLimit(day, startMinutes);
+    if (past && (kind === "recordatorio" || !canCreatePast())) return fail(CREATE_LIMIT_MESSAGE);
     var endMinutes = citaMinutes + Number(fd.get("duracion") || 60);
     var location = String(fd.get("ubicacion") || "").trim();
     if (kind !== "recordatorio" && !location) return fail("Escribe la ubicación.");
@@ -415,13 +421,13 @@
       request = send({});
       return request.then(function (json) {
         var blocked = json && !json.success && json.data && json.data.bloqueado_vencidos;
-        // En la propia agenda siempre se ofrece crearlo de todas formas; en la de otro, solo con el permiso (puede_forzar).
-        if (!blocked || !json.data.puede_forzar) return json;
+        if (!blocked) return json;
         return window.confirm(String(json.message) + "\n\n¿Deseas crearlo de todas formas? Quedará registrado el bloqueo.") ? send({ permitir_vencidos: "1" }) : json;
       });
     }).then(function (json) {
       if (!json || !json.success) throw new Error((json && json.message) || "No se pudo guardar.");
-      json._appointments = isCita ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
+      // Registrado en hora pasada: al cliente no se le avisa (el servidor tampoco le manda el correo).
+      json._appointments = isCita && !past ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
       return json;
     }).catch(function (error) {
       window.Swal.hideLoading();
@@ -765,7 +771,7 @@
     options = options || {};
     if (!window.Swal) return;
     // Con un día ya pasado seleccionado, el formulario abre en hoy.
-    if (!options.date || options.date < dateKey(createLimit())) options.date = dateKey(new Date());
+    if (!options.date || (!canCreatePast() && options.date < dateKey(createLimit()))) options.date = dateKey(new Date());
     if (!employees().length && !options.lockEmployee) {
       notify("error", "No hay funcionarios habilitados para el calendario comercial.");
       return;
@@ -1050,5 +1056,5 @@
     });
   }
 
-  window.SCMCommercialCalendarForm = { open: open, cancel: cancel, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, complete: complete, isBeforeCreateLimit: isBeforeCreateLimit, createLimitMessage: CREATE_LIMIT_MESSAGE };
+  window.SCMCommercialCalendarForm = { open: open, cancel: cancel, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, complete: complete, isBeforeCreateLimit: isBeforeCreateLimit, canCreatePast: canCreatePast, createLimitMessage: CREATE_LIMIT_MESSAGE };
 })();

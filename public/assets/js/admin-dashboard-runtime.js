@@ -1226,6 +1226,12 @@
         return !isDueCalendar && !!(form && form.isBeforeCreateLimit && form.isBeforeCreateLimit(day, minutes));
       }
 
+      // Con el permiso «Calendario: crear eventos en horas pasadas» lo pasado se ve gris pero se puede crear ahí.
+      function isCreateBlocked(day, minutes) {
+        var form = window.SCMCommercialCalendarForm;
+        return isBeforeCreateLimit(day, minutes) && !(form && form.canCreatePast && form.canCreatePast());
+      }
+
       function openCreateEventWithDefaults(defaults) {
         defaults = defaults || {};
         if (isDueCalendar) return;
@@ -1948,7 +1954,7 @@
           event.preventDefault();
           closeWeekQuickPopover();
           selectedDay = slot.getAttribute("data-date") || selectedDay;
-          if (isBeforeCreateLimit(selectedDay, Number(slot.getAttribute("data-start") || 0))) {
+          if (isCreateBlocked(selectedDay, Number(slot.getAttribute("data-start") || 0))) {
             weekSlotSelection = null;
             renderSelectedDay();
             showToast("warning", window.SCMCommercialCalendarForm.createLimitMessage, "Horario no disponible");
@@ -2129,7 +2135,7 @@
             ? "bg-[#1E3C76] text-white"
             : (isSelected ? "bg-slate-200 text-slate-900" : (isCurrentMonth ? "text-slate-700" : "text-slate-300"));
           html += '<span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium tabular-nums ' + numberClass + '">' + String(cellDate.getDate()) + '</span>';
-          if (canCreate && !isBeforeCreateLimit(key, LAST_MINUTE_OF_DAY)) {
+          if (canCreate && !isCreateBlocked(key, LAST_MINUTE_OF_DAY)) {
             html += '<button type="button" class="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-200/70 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer" data-scm-calendar-add-day="' + escHtml(key) + '" title="Nuevo evento este día" aria-label="Nuevo evento el ' + escHtml(calendarDayTitle(key)) + '"><span class="material-symbols-outlined text-[16px]">add</span></button>';
           }
           html += '</div>';
@@ -2168,7 +2174,7 @@
               selectDay(cell);
             }
           });
-          if (canCreate && !isBeforeCreateLimit(cell.getAttribute("data-scm-calendar-day"), LAST_MINUTE_OF_DAY)) {
+          if (canCreate && !isCreateBlocked(cell.getAttribute("data-scm-calendar-day"), LAST_MINUTE_OF_DAY)) {
             cell.addEventListener("dblclick", function () {
               openCreateEventWithDefaults({ date: cell.getAttribute("data-scm-calendar-day") || selectedDay });
             });
@@ -5135,8 +5141,7 @@
                 };
                 request = sendEvents({}).then(function (json) {
                   var blocked = json && !json.success && ((json.data && json.data.bloqueado_vencidos) || /vencidos sin realizar/i.test(String(json.message || "")));
-                  // Comercial: en la agenda de otro funcionario bloqueado, solo con el permiso (puede_forzar) se ofrece crearlo igual.
-                  if (!blocked || (json.data && json.data.puede_forzar === false)) return json;
+                  if (!blocked) return json;
                   var ok = window.confirm(String(json.message || "El funcionario tiene eventos vencidos sin realizar.") + "\n\n¿Deseas crear el evento de todas formas? Quedará registrado el bloqueo.");
                   return ok ? sendEvents({ permitir_vencidos: "1" }) : json;
                 });
