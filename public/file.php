@@ -11,8 +11,10 @@ if (!$files->isValidSignature($name, (string) ($_GET['s'] ?? '')) || !($path = $
   exit('Archivo no disponible.');
 }
 session_write_close();
-$mime = (new finfo(FILEINFO_MIME_TYPE))->file($path);
-$allowed = ['image/jpeg', 'image/png', 'application/pdf', 'video/mp4'];
+// Misma detección que al subir (StoredFileService::contentMime): los PDF de facturas con bytes antes de "%PDF-"
+// finfo los da como application/octet-stream, pero se aceptaron al subirlos y se deben poder ver.
+$mime = \SCM\Support\StoredFileService::contentMime($path, (string) (new finfo(FILEINFO_MIME_TYPE))->file($path));
+$allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf', 'video/mp4'];
 if (!in_array($mime, $allowed, true)) {
   http_response_code(415);
   exit('Formato no disponible.');
