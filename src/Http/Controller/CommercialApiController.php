@@ -2228,7 +2228,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

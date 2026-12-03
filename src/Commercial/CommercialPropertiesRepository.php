@@ -135,7 +135,7 @@ final class CommercialPropertiesRepository
     [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
 
     $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
-    $statusCounts = in_array($filters['property_subtab'] ?? '', ['mis_inmuebles', 'todos'], true) ? $this->myStatusCounts($filters, $canSeeAll) : [];
+    $statusCounts = ($filters['property_subtab'] ?? '') === 'mis_inmuebles' ? $this->myStatusCounts($filters, $canSeeAll) : [];
 
     // Total count
     $totalSql = "SELECT COUNT(*) FROM `{$table}` i {$whereSql}";
@@ -205,8 +205,8 @@ final class CommercialPropertiesRepository
   }
 
   /**
-   * Mis inmuebles (o Todos los inmuebles) por estado, con los filtros de la vista salvo el propio estado. Va de lo
-   * público a lo cerrado, y solo trae los estados que hay.
+   * Mis inmuebles por estado, con los filtros de la vista salvo el propio estado. Va de lo público a lo cerrado, y
+   * solo trae los estados que la persona tiene.
    *
    * @param array<string,mixed> $filters
    * @return array<string,int>
@@ -214,7 +214,7 @@ final class CommercialPropertiesRepository
   public function myStatusCounts(array $filters, bool $canSeeAll): array
   {
     unset($filters['estado']);
-    $filters['property_subtab'] = ($filters['property_subtab'] ?? '') === 'todos' ? 'todos' : 'mis_inmuebles';
+    $filters['property_subtab'] = 'mis_inmuebles';
     [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
     $table = $this->db->table('jet_cct_inmuebles');
     $rows = $this->db->getResults(
@@ -251,8 +251,7 @@ final class CommercialPropertiesRepository
                 SUM(CASE WHEN TRIM(i.`estado`) IN ({$pendingIn}) THEN 1 ELSE 0 END) AS pendientes,
                 SUM(CASE WHEN TRIM(i.`estado`) IN ({$nonPublicIn}) THEN 1 ELSE 0 END) AS no_publicos,
                 SUM(CASE WHEN {$featured} THEN 1 ELSE 0 END) AS destacados,
-                SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles,
-                COUNT(*) AS todos
+                SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles
            FROM `{$table}` i",
         $args
       );
@@ -268,7 +267,6 @@ final class CommercialPropertiesRepository
       'inmuebles.destacados' => (int) ($row['destacados'] ?? 0),
       'inmuebles.mis_solicitudes' => $this->countUserPendingRequests(trim(Auth::employeeId())),
       'inmuebles.mis_inmuebles' => (int) ($row['mis_inmuebles'] ?? 0),
-      'inmuebles.todos' => (int) ($row['todos'] ?? 0),
     ] + $this->desistedCount($canSeeAll);
   }
 
@@ -718,7 +716,7 @@ final class CommercialPropertiesRepository
           }
         }
       }
-      // 'todos' (todo el inventario, en cualquier estado), 'mis_inmuebles', 'solicitudes' y 'cupos' sin restricción de estado.
+      // 'mis_inmuebles' (sus inmuebles en cualquier estado), 'solicitudes' y 'cupos' sin restricción de estado.
     }
 
     // Free text search

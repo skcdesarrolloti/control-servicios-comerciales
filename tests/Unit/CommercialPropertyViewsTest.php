@@ -19,7 +19,6 @@ final class CommercialPropertyViewsTest extends TestCase
     'negocio_desistido' => 'Negocio desistido',
     'solicitudes_propietario' => 'Solicitudes del propietario',
     'no_publicos' => 'Inmuebles no públicos',
-    'todos' => 'Todos los inmuebles',
     'destacados' => 'Inmuebles destacados',
     'mis_solicitudes' => 'Solicitudes por destacar',
     'mis_inmuebles' => 'Mis inmuebles',
@@ -151,7 +150,7 @@ final class CommercialPropertyViewsTest extends TestCase
       $_SESSION['scm_user_cargo'] = $cargo;
       $_SESSION['scm_employee_id'] = $employee;
       $counts = $repository->menuCounts($canSeeAll);
-      foreach (['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_inmuebles', 'todos'] as $subtab) {
+      foreach (['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_inmuebles'] as $subtab) {
         self::assertSame($viewTotal($subtab, $canSeeAll), $counts["inmuebles.{$subtab}"], "{$subtab} para el empleado {$employee}");
       }
     }
@@ -274,21 +273,20 @@ final class CommercialPropertyViewsTest extends TestCase
       self::assertStringNotContainsString(' title=', $button, 'Sin title: el del navegador saldría encima del tooltip.');
     }
   }
-  public function testAllPropertiesShowsEveryStatusAndFiltersByOne(): void
+  public function testThereIsNoTeamWideAllPropertiesView(): void
   {
+    // «Todos» es dentro de Mis inmuebles (sus inmuebles en cualquier estado), no todo el inventario.
     [$db] = $this->inventory();
     $repository = new CommercialPropertiesRepository($db);
-    $all = $repository->myStatusCounts(['property_subtab' => 'todos'], true);
-    self::assertSame((int) $db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles'), array_sum($all), 'Todos los inmuebles cuenta todo el inventario.');
-    self::assertSame('Publico', array_key_first($all), 'Lo público va primero.');
-    self::assertSame($all, $repository->myStatusCounts(['property_subtab' => 'todos', 'estado' => 'Arrendado'], true));
+    self::assertArrayNotHasKey('inmuebles.todos', $repository->menuCounts(true));
+    $_SESSION['scm_employee_id'] = '900';
+    $mine = $repository->myStatusCounts(['property_subtab' => 'todos'], true);
+    self::assertSame((int) $db->getVar("SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE id_funcionario = '900'"), array_sum($mine), 'Solo cuenta los de la persona.');
 
     [, $policy] = CommercialNotificationsFixture::make(true);
-    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 3, 'status_counts' => ['Publico' => 2, 'Arrendado' => 1], 'pagination' => []], ['property_subtab' => 'todos', 'estado' => 'Arrendado'], [], $policy, 'http://x');
-    self::assertStringContainsString('data-commercial-property-states', $html);
-    self::assertStringContainsString('property_subtab=todos', html_entity_decode($html));
-    self::assertStringContainsString('type="hidden" name="estado" value="Arrendado"', $html);
-    self::assertStringContainsString('name="id_funcionario"', $html, 'Todo el equipo: se puede filtrar por funcionario.');
+    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 0, 'pagination' => []], ['property_subtab' => 'todos'], [], $policy, 'http://x');
+    self::assertStringNotContainsString('property_subtab=todos', html_entity_decode($html));
+    self::assertStringNotContainsString('Todos los inmuebles</', $html);
   }
 
   public function testCardShowsTheFullPriceWithoutTheBreakdown(): void
