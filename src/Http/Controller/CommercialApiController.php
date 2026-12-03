@@ -931,7 +931,11 @@ final class CommercialApiController
       false,
       self::NO_LEGACY_EMAILS,
       $this->uploadedImages('evidencia'),
-      $this->uploadedDocuments()
+      $this->uploadedDocuments(),
+      '',
+      '',
+      '',
+      false
     );
     $this->ensureWorkflowSucceeded($result);
     // El seguimiento es interno (la revisión de la tarea entre coordinación y consultor/a): el cliente no lo recibe ni lo

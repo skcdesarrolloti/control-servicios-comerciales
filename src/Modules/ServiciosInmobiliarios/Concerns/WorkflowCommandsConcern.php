@@ -11,7 +11,12 @@ use SCM\Support\SchemaInspector;
 
 trait WorkflowCommandsConcern
 {
-  public function save(int $ticketPk, string $observacion, string $estadoTicket, string $estadoCotizacion, string $estadoAdministrativo, bool $cerrarTicket, array $notifyTargets = [], $evidencias = '', array $documentos = [], string $observacionCotizacion = '', string $motivoCotizacion = '', string $financiacionCotizacion = ''): array
+  /**
+   * @param bool $clientHistory Diferencia con el panel inmobiliario: el seguimiento comercial es interno ($clientHistory
+   *   false) y no se copia al historial del cliente (jet_cct_historial_del_ticket, que el cliente ve en su enlace); sus
+   *   imágenes y documentos van juntos en `evidencia` (TimelineDuplicates::splitEvidence los separa al mostrarlos).
+   */
+  public function save(int $ticketPk, string $observacion, string $estadoTicket, string $estadoCotizacion, string $estadoAdministrativo, bool $cerrarTicket, array $notifyTargets = [], $evidencias = '', array $documentos = [], string $observacionCotizacion = '', string $motivoCotizacion = '', string $financiacionCotizacion = '', bool $clientHistory = true): array
   {
     $ticketsTable      = $this->db->table('jet_cct_tickets');
     $seguimientoTable  = $this->db->table('jet_cct_seguimiento_ticket');
@@ -69,6 +74,13 @@ trait WorkflowCommandsConcern
       $this->db->update($ticketsTable, $ticketUpdate, ['_ID' => $ticketPk]);
     }
 
+    if (!$clientHistory) {
+      $attachments = array_merge($evidencias, array_map(static fn(array $doc): array => [
+        'archivo' => trim((string) $doc['archivo']),
+        'nombre_archivo' => trim((string) ($doc['nombre_archivo'] ?? '')),
+      ], $documentos));
+      $evidenciaUrl = count($attachments) === 1 && is_string($attachments[0]) ? $attachments[0] : ($attachments === [] ? '' : serialize($attachments));
+    }
     $segSaved = $this->insertSeguimientoTicket(
       $seguimientoTable,
       $ticket,
@@ -82,7 +94,7 @@ trait WorkflowCommandsConcern
       $evidenciaUrl
     );
 
-    $histSaved = $this->insertHistorial(
+    $histSaved = $clientHistory && $this->insertHistorial(
       $histFallbackTable,
       $ticketPk,
       $observacion,

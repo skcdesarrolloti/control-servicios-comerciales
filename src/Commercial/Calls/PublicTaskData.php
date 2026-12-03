@@ -58,6 +58,17 @@ final class PublicTaskData
       . ' ORDER BY `_ID` DESC LIMIT ' . max(1, $limit),
       $keys
     );
+    // Los seguimientos son internos: la copia que el flujo heredado dejaba en el historial no se le muestra al cliente.
+    try {
+      $followUps = $db->getResults(
+        'SELECT `observacion`, `fecha`, `cct_created` FROM `' . $db->table('jet_cct_seguimiento_ticket') . '`'
+        . ' WHERE CAST(`id_ticket` AS CHAR) IN (' . implode(',', array_fill(0, count($keys), '?')) . ')',
+        $keys
+      );
+      $rows = \SCM\Commercial\TimelineDuplicates::withoutFollowUpCopies($rows, $followUps);
+    } catch (\Throwable $exception) {
+      error_log('[tarea-publica:seguimientos] ' . $exception->getMessage());
+    }
     // Las imágenes del panel viejo son ID de adjunto de WordPress: el cliente las ve con su URL.
     return self::historyFromRows(array_reverse(\SCM\Commercial\LegacyAttachmentIds::resolve($db, $rows, 'imagen')));
   }

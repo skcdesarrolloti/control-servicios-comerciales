@@ -707,6 +707,24 @@ final class CommercialTaskWorkflowTest extends TestCase
     $repository = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Commercial/CommercialTicketsRepository.php');
     self::assertSame(3, substr_count($repository, 'Edits},'), 'La cronología trae las ediciones de las tres tablas.');
   }
+  public function testEditingOrDeletingAnActionAlsoChangesItsCopyInTheOtherTable(): void
+  {
+    $editor = new \SCM\Commercial\CommercialTimelineEditor($this->db);
+    $add = function (string $table, array $row): int {
+      $this->db->insert($table, $row + ['id_ticket' => '900', 'fecha' => 1793000000, 'cct_status' => 'publish', 'id_empleado' => '101', 'nombre' => 'Consultora Uno']);
+      return (int) $this->db->lastInsertId();
+    };
+    $reply = $add('wp_jet_cct_historial_del_ticket', ['respuesta' => 'Tarea cerrada: sin respuesta del clinete']);
+    $copy = $add('wp_jet_cct_seguimiento_ticket', ['observacion' => 'Tarea cerrada: sin respuesta del clinete', 'id_coordinador' => '101']);
+    $other = $add('wp_jet_cct_seguimiento_ticket', ['observacion' => 'Tarea cerrada: sin respuesta del clinete', 'id_coordinador' => '101', 'fecha' => 1793009999]);
+    $editor->edit(900, 'respuesta', $reply, 'Tarea cerrada: sin respuesta del cliente', '101', false);
+    self::assertSame('Tarea cerrada: sin respuesta del cliente', $this->db->getVar('SELECT observacion FROM wp_jet_cct_seguimiento_ticket WHERE _ID = ?', [$copy]), 'Su copia cambia igual.');
+    self::assertSame('Tarea cerrada: sin respuesta del clinete', $this->db->getVar('SELECT observacion FROM wp_jet_cct_seguimiento_ticket WHERE _ID = ?', [$other]), 'La de otro momento no.');
+    $editor->delete(900, 'respuesta', $reply, '101', false, 'Consultora Uno');
+    self::assertNull($this->db->getVar('SELECT _ID FROM wp_jet_cct_seguimiento_ticket WHERE _ID = ?', [$copy]), 'Al eliminarla se va también su copia.');
+    self::assertNotNull($this->db->getVar('SELECT _ID FROM wp_jet_cct_seguimiento_ticket WHERE _ID = ?', [$other]));
+  }
+
   public function testEditTaskDataUpdatesOnlyChangedFieldsAndLeavesAnInternalNote(): void
   {
     $repository = new \SCM\Commercial\CommercialTicketsRepository($this->db);

@@ -82,12 +82,21 @@ final class CommercialTimelineEditor
     }
     $column = self::TYPES[$type][1];
     $now = time();
+    $twin = $this->twin($ticketPk, $type, $row);
     $this->db->update($this->table($type), $this->only($this->table($type), [
       $column => $text,
       'veces_editada' => (string) ($edits + 1),
       'fecha_edicion' => $now,
       'cct_modified' => date('Y-m-d H:i:s', $now),
     ]), ['_ID' => $id]);
+    // La copia de la misma acción en la otra tabla (TimelineDuplicates) cambia igual: si no, volvería a salir con el texto viejo.
+    if ($twin !== null) {
+      $this->db->update($this->table($twin['type']), $this->only($this->table($twin['type']), [
+        self::TYPES[$twin['type']][1] => $text,
+        'fecha_edicion' => $now,
+        'cct_modified' => date('Y-m-d H:i:s', $now),
+      ]), ['_ID' => (int) $twin['row']['_ID']]);
+    }
     $left = self::MAX_EDITS - $edits - 1;
     return [
       'message' => 'Entrada editada. ' . ($left > 0 ? 'Puede editarse ' . $left . ' vez más.' : 'Ya no se puede editar de nuevo.'),
@@ -108,10 +117,14 @@ final class CommercialTimelineEditor
 
     $notes = $this->table('nota');
     $now = time();
+    $twin = $this->twin($ticketPk, $type, $row);
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {
       $this->db->delete($this->table($type), ['_ID' => $id]);
+      if ($twin !== null) {
+        $this->db->delete($this->table($twin['type']), ['_ID' => (int) $twin['row']['_ID']]);
+      }
       $this->db->insert($notes, $this->only($notes, [
         'cct_status' => 'publish',
         'id_ticket' => (string) $ticketPk,
@@ -177,6 +190,32 @@ final class CommercialTimelineEditor
       throw new \InvalidArgumentException('Solo quien escribió esta entrada o un administrador puede cambiarla.');
     }
     return $row;
+  }
+
+  /**
+   * La otra copia de la misma acción: Cerrar, Postergar, Activar y los seguimientos de antes se guardaron en el historial y
+   * en seguimientos con el mismo texto y en el mismo momento (TimelineDuplicates).
+   * @param array<string,mixed> $row
+   * @return array{type:string,row:array<string,mixed>}|null
+   */
+  private function twin(int $ticketPk, string $type, array $row): ?array
+  {
+    $other = ['respuesta' => 'seguimiento', 'seguimiento' => 'respuesta'][$type] ?? '';
+    $time = (int) ($row['fecha'] ?? 0) ?: (int) (strtotime((string) ($row['cct_created'] ?? '')) ?: 0);
+    if ($other === '' || $time <= 0) {
+      return null;
+    }
+    $keys = array_values(array_unique(array_filter([(string) $ticketPk, trim((string) ($row['id_ticket'] ?? ''))], static fn(string $key): bool => $key !== '')));
+    $candidates = $this->db->getResults(
+      "SELECT * FROM `{$this->table($other)}` WHERE CAST(`id_ticket` AS CHAR) IN (" . implode(',', array_fill(0, count($keys), '?')) . ') AND `fecha` BETWEEN ? AND ?',
+      array_merge($keys, [$time - TimelineDuplicates::window(), $time + TimelineDuplicates::window()])
+    );
+    foreach ($candidates as $candidate) {
+      if (TimelineDuplicates::sameText((string) ($candidate[self::TYPES[$other][1]] ?? ''), (string) ($row[self::TYPES[$type][1]] ?? ''))) {
+        return ['type' => $other, 'row' => $candidate];
+      }
+    }
+    return null;
   }
 
   /**

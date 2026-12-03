@@ -552,8 +552,14 @@ final class CommercialTicketsRepository
 
     foreach ($timeline as &$entry) {
       $entry['message'] = self::taskWording((string) ($entry['message'] ?? ''));
+      // El seguimiento guarda imágenes y documentos juntos en su evidencia.
+      if (($entry['type'] ?? '') === 'seguimiento') {
+        $entry = array_merge($entry, TimelineDuplicates::splitEvidence((string) ($entry['image'] ?? '')));
+      }
     }
     unset($entry);
+    // Cerrar, Postergar, Activar y los seguimientos de antes quedaron en dos tablas: una sola entrada por acción.
+    $timeline = TimelineDuplicates::collapse($timeline);
 
     return [
       'ticket' => $ticket,
