@@ -73,6 +73,11 @@ final class CommercialStudiesService
     self::REJECTED => ['Rechazado', 'Cerrado'],
     self::DESISTED => ['Desistido', 'Cerrado'],
   ];
+  /**
+   * Estado de la tarea si el estudio sale rechazado o desistido y el funcionario la deja abierta: el cliente puede
+   * hacer otro estudio (misma u otra aseguradora, mismo u otro inmueble); al crearlo vuelve a "En estudio".
+   */
+  public const REOPEN_STATUS = ['Mostrando', 'En proceso'];
 
   /** Lo que lee el cliente en su enlace sobre cada estado. */
   public const CLIENT_STATES = [
@@ -435,6 +440,15 @@ final class CommercialStudiesService
     $update = ['estado' => $state, 'fecha_respuesta' => $now, 'hora_respuesta' => date('H:i', $now), 'cct_modified' => $common['cct_modified']];
     $detail = '';
     $approval = null;
+    // Rechazado o desistido: quien responde decide si la tarea se cierra o sigue abierta para otro estudio.
+    $closeTask = true;
+    if (in_array($state, [self::REJECTED, self::DESISTED], true)) {
+      $choice = is_scalar($input['cerrar_tarea'] ?? null) ? (string) $input['cerrar_tarea'] : '';
+      if (!in_array($choice, ['1', '0'], true)) {
+        throw new \InvalidArgumentException('Indica si se cierra la tarea o sigue abierta para otro estudio.');
+      }
+      $closeTask = $choice === '1';
+    }
     if ($state === self::POSTPONED) {
       $update['faltante'] = self::text($input, 'faltante', 2000);
       if ($update['faltante'] === '') {
@@ -493,7 +507,11 @@ final class CommercialStudiesService
           . ' Puede consultarlo en: ' . PublicStudyAccess::url($id),
         'fue_editada' => 'SI', 'id_estudio_aseguradora' => (string) $id,
       ]);
-      $this->moveTask($task, $state, $common, $actor, $now);
+      if ($closeTask) {
+        $this->moveTask($task, $state, $common, $actor, $now);
+      } else {
+        $this->moveTask($task, $state, $common, $actor, $now, 'El estudio #' . $id . ' quedó ' . mb_strtolower($state, 'UTF-8') . ' y la tarea sigue abierta para hacer otro estudio.', self::REOPEN_STATUS);
+      }
       $pdo->commit();
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) {
@@ -514,6 +532,7 @@ final class CommercialStudiesService
       }
     }
     $message = 'Estudio #' . $id . ': ' . mb_strtolower(self::CLIENT_STATES[$state][0], 'UTF-8') . '.'
+      . (in_array($state, [self::REJECTED, self::DESISTED], true) ? ($closeTask ? ' La tarea quedó cerrada.' : ' La tarea sigue abierta en "' . self::REOPEN_STATUS[0] . '" para hacer otro estudio.') : '')
       . ($ticketId > 0 ? ' Se creó el caso de entrega #' . $ticketId . ' para ' . trim((string) ($approval['responsable']['nombre'] ?? '')) . ($contractId > 0 ? ' y el contrato #' . $contractId . ' por entregar' : '') . '; el inmueble quedó "En proceso de cierre".' : '')
       . ' ' . self::sentMessage($sent);
     return ['id' => $id, 'estado' => $state, 'message' => $message, 'enviado' => $sent, 'caso_entrega' => $ticketId, 'contrato' => $contractId];
@@ -1154,9 +1173,10 @@ final class CommercialStudiesService
    * @param array<string,mixed> $common
    * @param array<string,string> $actor
    */
-  private function moveTask(array $task, string $studyState, array $common, array $actor, int $now, string $note = ''): void
+  /** @param array{0:string,1:string}|null $status estado comercial y general; por defecto, el de TASK_STATUS. */
+  private function moveTask(array $task, string $studyState, array $common, array $actor, int $now, string $note = '', ?array $status = null): void
   {
-    [$commercial, $general] = self::TASK_STATUS[$studyState];
+    [$commercial, $general] = $status ?? self::TASK_STATUS[$studyState];
     $id = (int) $task['_ID'];
     $previous = trim((string) ($task['estado_comercial'] ?? ''));
     $update = ['fecha_actualizacion' => $now];

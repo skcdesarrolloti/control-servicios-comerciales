@@ -220,23 +220,46 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame('Esperando respuesta', $this->row('jet_cct_estudios_aseguradoras', $id)['estado']);
   }
 
-  public function testRejectedAndDesistedCloseTheTask(): void
+  public function testRejectedAndDesistedAskWhetherToCloseTheTask(): void
   {
     $id = $this->create()['id'];
-    $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'observacion' => 'Ingresos insuficientes']);
-    $task = $this->row('jet_cct_tickets', 700);
-    self::assertSame(['Rechazado', 'Cerrado'], [$task['estado_comercial'], $task['estado']]);
-
-    $other = $this->create(['num_solicitud' => '999'])['id'];
+    // Hay que decidir: cerrar la tarea o dejarla abierta para otro estudio.
     try {
-      $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Inventado']);
+      $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'observacion' => 'Ingresos insuficientes']);
+      self::fail('Sin decidir sobre la tarea no se responde.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('cierra la tarea', $exception->getMessage());
+    }
+    // Abierta: el cliente puede hacer otro estudio (misma u otra aseguradora).
+    $result = $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'observacion' => 'Ingresos insuficientes', 'cerrar_tarea' => '0']);
+    $task = $this->row('jet_cct_tickets', 700);
+    self::assertSame(['Rechazado', 'Mostrando', 'En proceso'], [$this->row('jet_cct_estudios_aseguradoras', $id)['estado'], $task['estado_comercial'], $task['estado']]);
+    self::assertStringContainsString('sigue abierta', $result['message']);
+    self::assertStringContainsString('sigue abierta para hacer otro estudio', (string) $this->db->getVar("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700' ORDER BY _ID DESC LIMIT 1"));
+
+    // Otro estudio en la misma tarea, desistido y con la tarea cerrada.
+    $other = $this->create(['num_solicitud' => '999', 'aseguradora' => 'Sura'])['id'];
+    self::assertSame('En estudio', $this->row('jet_cct_tickets', 700)['estado_comercial']);
+    try {
+      $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Inventado', 'cerrar_tarea' => '1']);
       self::fail('El motivo debe ser del glosario.');
     } catch (\InvalidArgumentException) {
       self::assertTrue(true);
     }
-    $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Arrendatario desistio', 'observacion' => 'Consiguió otro']);
+    $closed = $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Arrendatario desistio', 'observacion' => 'Consiguió otro', 'cerrar_tarea' => '1']);
     self::assertSame('Arrendatario desistio · Consiguió otro', $this->row('jet_cct_estudios_aseguradoras', $other)['razon_desistido']);
-    self::assertSame('Desistido', $this->row('jet_cct_tickets', 700)['estado_comercial']);
+    self::assertSame(['Desistido', 'Cerrado'], [$this->row('jet_cct_tickets', 700)['estado_comercial'], $this->row('jet_cct_tickets', 700)['estado']]);
+    self::assertStringContainsString('La tarea quedó cerrada', $closed['message']);
+  }
+
+  public function testCloseTaskQuestionOnlyForRejectedAndDesisted(): void
+  {
+    $this->create();
+    $html = CommercialStudiesView::taskPanel($this->service()->formData(700));
+    self::assertStringContainsString('<fieldset class="cst-close-task" data-cst-when="Desistido Rechazado" hidden>', $html);
+    self::assertStringContainsString('name="cerrar_tarea" value="0"', $html);
+    self::assertStringContainsString('name="cerrar_tarea" value="1"', $html);
+    self::assertStringNotContainsString('name="cerrar_tarea" value="0" checked', $html);
   }
 
   public function testApprovalCreatesDeliveryCaseContractAndClosesProperty(): void

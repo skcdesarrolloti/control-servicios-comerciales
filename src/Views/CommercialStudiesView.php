@@ -208,7 +208,7 @@ final class CommercialStudiesView
     }
     $services = '';
     foreach ($data['servicios'] as $service) {
-      $services .= '<label class="cqt-check"><input type="checkbox" name="servicios_publicos[]" value="' . self::e($service) . '" data-cst-service> ' . self::e($service) . '</label>';
+      $services .= '<label class="cst-chip"><input type="checkbox" name="servicios_publicos[]" value="' . self::e($service) . '" data-cst-service><span>' . self::e($service) . '</span></label>';
     }
     return '<form class="cst-form cst-inline" data-cst-form="respond"' . ($dialog ? '' : ' data-cst-panel="respond-' . $id . '" hidden') . ' novalidate><h3>Respuesta del estudio #' . $id . '</h3>'
       . '<input type="hidden" name="ticket_pk" value="' . $pk . '"><input type="hidden" name="id" value="' . $id . '">'
@@ -216,9 +216,32 @@ final class CommercialStudiesView
       . '<div data-cst-when="' . CommercialStudiesService::POSTPONED . '" hidden><label class="cqt-field"><span>Información o documentación faltante <em aria-hidden="true">*</em></span><textarea name="faltante" rows="3" maxlength="2000" placeholder="Todo lo que falta para obtener la respuesta del estudio">' . self::e($study['faltante']) . '</textarea></label></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . '" hidden><div class="cst-grid">' . self::select('motivo', 'Razón de desistir', self::pairs($data['motivos']), '', 'Elige una razón', false) . '</div></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden><label class="cqt-field"><span>Observación para el cliente</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label></div>'
+      . self::closeTaskChoice()
       . self::approveWizard($data, $services)
       . '<p class="cqt-error" data-cst-error role="alert" hidden></p>'
-      . '<div class="cst-form-actions"><button type="submit" class="cqt-primary cqt-small">' . self::icon('send') . 'Guardar respuesta y avisar al cliente</button><button type="button" class="cqt-secondary cqt-small" ' . ($dialog ? 'data-cst-dialog-close' : 'data-cst-toggle="respond-' . $id . '"') . '>Cancelar</button></div></form>';
+      . '<div class="cst-form-actions cst-respond-actions">'
+      . '<button type="button" class="cqt-secondary cqt-small" data-cst-step-prev hidden>' . self::icon('arrow_back') . 'Anterior</button>'
+      . '<button type="button" class="cqt-secondary cqt-small" ' . ($dialog ? 'data-cst-dialog-close' : 'data-cst-toggle="respond-' . $id . '"') . '>Cancelar</button>'
+      . '<span class="cst-actions-gap"></span>'
+      . '<button type="button" class="cqt-primary cqt-small" data-cst-step-next hidden>Siguiente' . self::icon('arrow_forward') . '</button>'
+      . '<button type="submit" class="cqt-primary cqt-small">' . self::icon('send') . 'Guardar respuesta y avisar al cliente</button></div></form>';
+  }
+
+  /**
+   * Rechazado o desistido: quien responde decide si la tarea se cierra o sigue abierta, porque el cliente puede hacer
+   * otro estudio con la misma u otra aseguradora. Sin opción marcada para que sea una decisión consciente.
+   */
+  private static function closeTaskChoice(): string
+  {
+    $option = static fn(string $value, string $icon, string $title, string $detail): string => '<label class="cst-choice"><input type="radio" name="cerrar_tarea" value="' . $value . '" data-cst-close-task>'
+      . '<span class="cst-choice-icon" aria-hidden="true">' . self::icon($icon) . '</span><span class="cst-choice-text"><strong>' . $title . '</strong><small>' . $detail . '</small></span></label>';
+    return '<fieldset class="cst-close-task" data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden>'
+      . '<legend>¿Cerrar la tarea? <em class="cst-req" aria-hidden="true">*</em></legend>'
+      . '<p class="cqt-hint">El cliente puede hacer otro estudio con la misma u otra aseguradora. Si es así, deja la tarea abierta.</p>'
+      . '<div class="cst-choices">'
+      . $option('0', 'autorenew', 'No, dejarla abierta', 'Queda en "' . CommercialStudiesService::REOPEN_STATUS[0] . '" para registrar otro estudio.')
+      . $option('1', 'task_alt', 'Sí, cerrar la tarea', 'Queda cerrada como rechazada o desistida.')
+      . '</div></fieldset>';
   }
 
   /** Pasos de la aprobación: número => [título, qué se hace]. */
@@ -246,18 +269,18 @@ final class CommercialStudiesView
     return '<div data-cst-when="' . CommercialStudiesService::APPROVED . '" hidden class="cst-approve" data-cst-wizard data-cst-current="1">'
       . '<ol class="cst-stepper" aria-label="Pasos de la aprobación">' . $steps . '</ol>'
       . $step(1, self::propertyPicker($data))
-      . $step(2, '<p class="cqt-hint">Opcional, pero ayuda a quien hace la entrega. Los servicios se marcan solos con los del inmueble elegido; corrígelos si hace falta.</p>'
-        . '<fieldset class="cst-services cst-keys"><legend>Ubicación de las llaves</legend><div class="cst-grid">'
-        . self::input('ubicacion_llaves', 'Ubicación', '', false, 'text', ' maxlength="160" placeholder="Ej.: en portería"')
-        . self::input('persona_llaves', 'Quién las tiene', '', false, 'text', ' maxlength="160"')
-        . self::input('contacto_llaves', 'Teléfono', '', false, 'tel', ' maxlength="30"')
+      . $step(2, '<p class="cqt-hint">Opcional, pero ayuda a quien hace la entrega.</p>'
+        . '<div class="cst-box"><p class="cst-box-title">' . self::icon('key') . 'Llaves y entrega</p><div class="cst-pair">'
+        . self::input('ubicacion_llaves', 'Dónde están las llaves', '', false, 'text', ' maxlength="160" placeholder="Ej.: en portería"')
+        . self::input('persona_llaves', 'Quién las tiene', '', false, 'text', ' maxlength="160" placeholder="Nombre"')
+        . self::input('contacto_llaves', 'Teléfono de quien las tiene', '', false, 'tel', ' maxlength="30" placeholder="Ej.: 300 123 4567"')
         . self::input('fecha_posible_entrega', 'Fecha posible de entrega', '', false, 'date')
-        . '</div></fieldset><fieldset class="cst-services"><legend>Servicios públicos del inmueble</legend>' . $services . '</fieldset>')
+        . '</div></div>'
+        . '<div class="cst-box"><p class="cst-box-title">' . self::icon('bolt') . 'Servicios públicos del inmueble</p>'
+        . '<p class="cqt-hint">Se marcan solos con los del inmueble elegido; corrígelos si hace falta.</p><div class="cst-service-chips">' . $services . '</div></div>')
       . $step(3, self::documentInputs(true))
       . $step(4, '<dl class="cst-summary" data-cst-summary></dl>'
         . '<p class="cst-approve-note">' . self::icon('info') . '<span>Al guardar se crea el caso de entrega "Revisión antes de la ocupación" para <strong>' . self::e($data['responsable_entrega'] !== '' ? $data['responsable_entrega'] : 'el responsable de las entregas (elígelo en Configuración)') . '</strong>, el contrato "No asignado" por entregar, el inmueble queda "En proceso de cierre" y el cliente recibe el aviso por correo y WhatsApp.</span></p>')
-      . '<div class="cst-step-nav"><button type="button" class="cqt-secondary cqt-small" data-cst-step-prev hidden>' . self::icon('arrow_back') . 'Anterior</button>'
-      . '<button type="button" class="cqt-primary cqt-small" data-cst-step-next>Siguiente' . self::icon('arrow_forward') . '</button></div>'
       . '</div>';
   }
 

@@ -149,6 +149,11 @@
     // Enter en un paso intermedio de la aprobación avanza en vez de guardar.
     if (kind === "respond" && approving(form) && wizardOf(form) && currentStep(form) < form.querySelectorAll("[data-cst-step]").length) { goToStep(form, currentStep(form) + 1); return; }
     if (kind === "desist" && !form.elements.confirmar.checked) { showError(form, "Confirma que quieres desistir el negocio."); return; }
+    if (kind === "respond" && form.querySelector("[data-cst-close-task]") && !inactive(form.querySelector("[data-cst-close-task]")) && !form.querySelector("[data-cst-close-task]:checked")) {
+      showError(form, "Indica si se cierra la tarea o sigue abierta para otro estudio.");
+      form.querySelector("[data-cst-close-task]").focus();
+      return;
+    }
     var docError = checkDocuments(form);
     if (docError) { showError(form, docError); return; }
     var uploading = Array.prototype.some.call(form.querySelectorAll("[data-cst-doc]"), function (input) { return !inactive(input) && input.files && input.files.length; });
@@ -239,8 +244,6 @@
       if (number === step) button.setAttribute("aria-current", "step"); else button.removeAttribute("aria-current");
       button.classList.toggle("is-done", number < step);
     });
-    wizard.querySelector("[data-cst-step-prev]").hidden = step === 1;
-    wizard.querySelector("[data-cst-step-next]").hidden = step === last;
     if (step === last) renderSummary(form);
     syncSubmit(form);
     if (focus) {
@@ -249,10 +252,18 @@
     }
   }
   // Al aprobar, Guardar sale solo en el último paso (Confirmar); con otra respuesta, siempre.
+  // Anterior y Siguiente van en la misma fila que Cancelar y Guardar, y solo salen al aprobar.
   function syncSubmit(form) {
     var submit = form.querySelector("button[type=submit]");
     if (!submit || !wizardOf(form)) return;
-    submit.hidden = approving(form) && currentStep(form) < form.querySelectorAll("[data-cst-step]").length;
+    var inWizard = approving(form);
+    var step = currentStep(form);
+    var last = form.querySelectorAll("[data-cst-step]").length;
+    var prev = form.querySelector("[data-cst-step-prev]");
+    var next = form.querySelector("[data-cst-step-next]");
+    if (prev) prev.hidden = !inWizard || step === 1;
+    if (next) next.hidden = !inWizard || step === last;
+    submit.hidden = inWizard && step < last;
   }
   // Avanzar valida el paso actual; ir a un paso posterior con el indicador valida los anteriores.
   function goToStep(form, target) {
@@ -510,7 +521,7 @@
       var pick = target.closest("[data-cst-pick]");
       if (pick) { pickProperty(pick); return; }
     }
-    var wizardForm = target.closest("[data-cst-wizard]") ? target.closest("form") : null;
+    var wizardForm = target.closest("[data-cst-wizard], [data-cst-step-next], [data-cst-step-prev]") ? target.closest("form") : null;
     if (wizardForm) {
       var go = target.closest("[data-cst-goto]");
       if (go) { event.preventDefault(); goToStep(wizardForm, parseInt(go.getAttribute("data-cst-goto"), 10)); return; }
@@ -545,6 +556,7 @@
     if (!(field instanceof Element)) return;
     if (field.matches("[data-cst-response]")) syncResponse(field.closest("form"));
     if (field.matches("[data-cst-doc]")) addFiles(field);
+    if (field.matches("[data-cst-close-task]")) showError(field.closest("form"), "");
     if (field.matches("[data-cst-property-filter]")) {
       var box = field.closest("[data-cst-property]");
       box.querySelector("[data-cst-property-code]").value = "";
