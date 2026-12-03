@@ -366,6 +366,7 @@ final class CommercialApiController
     $detail['studies_approved'] = count(array_filter($progress['studies'], static fn(array $study): bool => self::approvedStudy($study)));
     $detail['mandates_count'] = count($progress['mandates']);
     $detail['closing_mandate'] = $progress['closing'];
+    $detail['closing_flow'] = self::closingFlow($ticketPk, $progress, $detail['studies_approved'], \SCM\Commercial\CommercialTaskTools::allowsTask(\SCM\Commercial\CommercialTaskTools::STUDY, $detail['ticket']));
     // Una tarea lleva un solo aviso nuevo: si ya lo tiene, el botón «Aviso nuevo» pasa a «Ver aviso».
     try {
       $detail['new_sign'] = (int) ((new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($detail['ticket'])['id'] ?? 0);
@@ -421,6 +422,49 @@ final class CommercialApiController
       error_log('[tareas:mandatos] ' . $exception->getMessage());
     }
     return $progress;
+  }
+
+  /**
+   * Botón Cierre del negocio de Gestión operativa: sale en los temas con estudio (o si ya hay estudios o mandato), se
+   * habilita con el estudio aprobado (o si ya hay mandato) y cuenta sus etapas: estudio aprobado, mandato creado, hoja
+   * de cierre aprobada y firmado. null si no sale.
+   * @param array{quotes:list<array<string,mixed>>,studies:list<array<string,mixed>>,mandates:list<array<string,mixed>>,closing:?array<string,mixed>} $progress
+   * @return array{enabled:bool,done:int,total:int,next:string}|null
+   */
+  public static function closingFlow(int $ticketPk, array $progress, int $approvedStudies, bool $studyTopic): ?array
+  {
+    // El mandato de esta tarea: creado desde ella o sus estudios, o uno sin firmar de su inmueble (no uno firmado de
+    // otro negocio del mismo inmueble), como CommercialMandatesApiController::taskMandate.
+    $studyIds = array_map(static fn(array $study): int => (int) ($study['_ID'] ?? 0), $progress['studies']);
+    $mandate = null;
+    foreach ($progress['mandates'] as $row) {
+      $own = trim((string) ($row['id_ticket'] ?? '')) === (string) $ticketPk || in_array((int) ($row['id_estudio_aseguradora'] ?? 0), $studyIds, true);
+      if ($own || trim((string) ($row['estado'] ?? '')) !== 'Firmado') {
+        $mandate = $row;
+        break;
+      }
+    }
+    $sameAsClosing = $mandate !== null && (int) ($progress['closing']['id'] ?? 0) === (int) $mandate['_ID'];
+    if (!$studyTopic && $progress['studies'] === [] && $mandate === null) {
+      return null;
+    }
+    $closing = $sameAsClosing ? (string) ($progress['closing']['hoja']['estado'] ?? '') : '';
+    $stages = [
+      [$approvedStudies > 0 || $mandate !== null, 'falta el estudio aprobado'],
+      [$mandate !== null, 'crear el contrato de mandato'],
+      [in_array($closing, \SCM\Commercial\Mandates\CommercialMandatesService::CLOSING_APPROVED, true), 'hoja de cierre aprobada'],
+      [$mandate !== null && trim((string) ($mandate['estado'] ?? '')) === 'Firmado', 'firma digital del mandato'],
+    ];
+    $done = 0;
+    $next = 'Negocio cerrado: mandato firmado.';
+    foreach ($stages as [$ok, $label]) {
+      if (!$ok) {
+        $next = 'sigue ' . $label . '.';
+        break;
+      }
+      $done++;
+    }
+    return ['enabled' => $approvedStudies > 0 || $mandate !== null, 'done' => $done, 'total' => count($stages), 'next' => $next];
   }
 
   /** Estudio aprobado que sigue en curso (no desistido): habilita el contrato de mandato. @param array<string,mixed> $study */

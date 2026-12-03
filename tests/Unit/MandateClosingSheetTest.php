@@ -59,7 +59,8 @@ final class MandateClosingSheetTest extends TestCase
   public function testTheTaskShowsTheButtonOnlyWithAMandate(): void
   {
     $view = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialTicketModalView.php');
-    self::assertStringContainsString("is_array(\$closingMandate)", $view);
+    self::assertStringContainsString("is_array(\$closingFlow)", $view, 'La hoja de cierre va dentro de Cierre del negocio.');
+    self::assertStringNotContainsString('data-cma-closing=', $view, 'Ya no hay botón de hoja de cierre suelto en Gestión operativa.');
     $page = (string) file_get_contents(dirname(__DIR__, 2) . '/public/hoja-cierre.php');
     self::assertStringContainsString('canOpen($mandate)', $page, 'Solo los mandatos que la persona puede abrir.');
     self::assertStringContainsString('MandateClosingSheet::ACTION', $page);

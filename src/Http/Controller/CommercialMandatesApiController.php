@@ -146,7 +146,16 @@ final class CommercialMandatesApiController
     }
     $context = $this->taskContext($pk);
     $rows = $this->service->repository()->forTask($pk, array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']), $context['property']);
+    // Primera etapa del cierre del negocio: el estudio de aseguradora aprobado (no desistido).
+    $approved = null;
+    foreach ($context['studies'] as $study) {
+      if (trim((string) ($study['estado'] ?? '')) === 'Aprobado' && mb_strtolower(trim((string) ($study['estado_contrato'] ?? '')), 'UTF-8') !== 'desistido') {
+        $approved = ['id' => (int) $study['_ID'], 'aseguradora' => trim((string) ($study['aseguradora'] ?? '')), 'solicitud' => trim((string) ($study['num_solicitud'] ?? ''))];
+        break;
+      }
+    }
     return ['html' => CommercialMandatesView::taskPanel([
+      'estudio' => $approved,
       'ticket' => $pk, 'asunto' => trim((string) ($context['task']['asunto'] ?? '')),
       'rows' => array_map(fn(array $row): array => $this->service->summary($row), $rows),
       'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'can_send' => $this->service->canSend(), 'flash' => $flash,

@@ -37,7 +37,7 @@ final class CommercialMandatesView
     $html = '<section class="cqt cqt-page cst" data-cma-page>'
       . '<header class="cqt-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">contract_edit</span></span><div><p class="cqt-eyebrow">Actividades comerciales · Registros</p><h1>' . ($listing['mine'] ? 'Mis mandatos' : 'Contratos de mandato') . '</h1><p>'
       . ($mine ? 'Los contratos de mandato que has creado.' : 'Los contratos de mandato de todo el equipo.')
-      . ' Puedes enviarle el contrato al propietario para que lo revise (opcional); para enviarlo a firma, la hoja de cierre debe estar aprobada. Se crean desde la tarea (Gestión operativa › Contrato de mandato) o aquí con Nuevo mandato.</p></div>'
+      . ' Puedes enviarle el contrato al propietario para que lo revise (opcional); para enviarlo a firma, la hoja de cierre debe estar aprobada. Se crean desde la tarea (Gestión operativa › Cierre del negocio) o aquí con Nuevo mandato.</p></div>'
       . ($listing['can_create'] ? '<button type="button" class="cqt-primary" data-cma-form>' . self::icon('add') . 'Nuevo mandato</button>' : '') . '</header>'
       . '<form class="cqt-filters cqt-list-filters" data-cma-list-filters aria-label="Filtros de mandatos">'
       . ($listing['mine'] ? '<input type="hidden" name="portafolio" value="1">' : '')
@@ -104,15 +104,15 @@ final class CommercialMandatesView
     $pk = (int) $data['ticket'];
     $html = '<section class="cqt cqt-task cst cma" data-cma-task data-ticket-pk="' . $pk . '">'
       . '<header class="cqt-task-head"><button type="button" class="cqt-back" data-commercial-return-case="' . $pk . '">' . self::icon('arrow_back') . 'Volver a la tarea</button>'
-      . '<div><p class="cqt-eyebrow">Tarea #' . $pk . ($data['asunto'] !== '' ? ' · ' . self::e($data['asunto']) : '') . '</p><h1 tabindex="-1">Contrato de mandato</h1>'
-      . '<p>El contrato con el que el propietario nos entrega el inmueble. Sigue los pasos en orden: cada uno dice qué hacer y todo se hace desde aquí.</p></div>'
+      . '<div><p class="cqt-eyebrow">Tarea #' . $pk . ($data['asunto'] !== '' ? ' · ' . self::e($data['asunto']) : '') . '</p><h1 tabindex="-1">Cierre del negocio</h1>'
+      . '<p>Del estudio aprobado a la firma del contrato de mandato, con el que el propietario nos entrega el inmueble. Sigue las etapas en orden: cada una dice qué hacer y todo se hace desde aquí.</p></div>'
       . '<button type="button" class="cqt-icon" data-commercial-close-case aria-label="Cerrar">' . self::icon('close') . '</button></header>'
       . '<div class="cma-task-body">'
       . ($data['flash'] !== '' ? '<p class="cma-flash" role="status">' . self::e($data['flash']) . '</p>' : '')
       // Una tarea tiene un solo mandato: con uno, se edita ese (el servidor tampoco deja crear otro).
       . (($data['can_new'] ?? $data['can_create']) ? '<p class="cma-new"><button type="button" class="cqt-primary" data-cma-form data-ticket-pk="' . $pk . '">' . self::icon('add') . 'Nuevo mandato</button></p>' : '');
     if ($data['rows'] === []) {
-      return $html . self::guide() . '</div></section>';
+      return $html . self::guide($data['estudio'] ?? null) . '</div></section>';
     }
     $html .= '<div class="cma-cards">';
     foreach ($data['rows'] as $row) {
@@ -123,20 +123,32 @@ final class CommercialMandatesView
     return $html . '</div></div></section>';
   }
 
-  /** Tarea sin mandato: qué es y los pasos que vienen. */
-  private static function guide(): string
+  /** Estudio aprobado de la tarea, como texto de su etapa. @param array{id:int,aseguradora:string,solicitud:string}|null $study */
+  private static function studyText(?array $study): string
+  {
+    return $study === null ? 'El mandato ya está creado.'
+      : 'Estudio #' . $study['id'] . ($study['aseguradora'] !== '' ? ' · ' . $study['aseguradora'] : '') . ($study['solicitud'] !== '' ? ' · solicitud ' . $study['solicitud'] : '') . ': aprobado.';
+  }
+
+  /**
+   * Tarea sin mandato: las etapas del cierre del negocio, con la que sigue resaltada.
+   * @param array{id:int,aseguradora:string,solicitud:string}|null $study
+   */
+  private static function guide(?array $study = null): string
   {
     $steps = [
-      ['edit_document', 'Crea el mandato', 'Con el botón Nuevo mandato: tipo de contrato, propietarios, inmueble, valores, garantías y condiciones.'],
+      ['verified_user', 'Estudio de aseguradora aprobado', $study === null ? 'La tarea no tiene un estudio aprobado vigente.' : self::studyText($study)],
+      ['edit_document', 'Crea el contrato de mandato','Con el botón Nuevo mandato: tipo de contrato, propietarios, inmueble, valores, garantías y condiciones.'],
       ['forward_to_inbox', 'Envíaselo al propietario (opcional)', 'Le llega un enlace para leer el contrato y aprobarlo o dejar observaciones.'],
       ['handshake', 'Haz la hoja de cierre', 'Con los datos del negocio. Debe quedar aprobada.'],
       ['draw', 'Envíalo a firma digital', 'Cada propietario lo firma desde su correo y celular. Al firmar todos, queda Firmado con su PDF.'],
     ];
     $items = '';
     foreach ($steps as $i => [$icon, $title, $help]) {
-      $items .= '<li class="cma-step is-todo"><span class="cma-step-dot">' . self::icon($icon) . '</span><div class="cma-step-body"><p class="cma-step-title">' . ($i + 1) . '. ' . self::e($title) . '</p><p class="cma-step-help">' . self::e($help) . '</p></div></li>';
+      $state = $i === 0 && $study !== null ? 'is-done' : ($i === ($study !== null ? 1 : 0) ? 'is-current' : 'is-todo');
+      $items .= '<li class="cma-step ' . $state . '"><span class="cma-step-dot">' . self::icon($state === 'is-done' ? 'check' : $icon) . '</span><div class="cma-step-body"><p class="cma-step-title">' . ($i + 1) . '. ' . self::e($title) . '</p><p class="cma-step-help">' . self::e($help) . '</p></div></li>';
     }
-    return '<div class="cst-card cma-guide"><p class="cma-guide-lead">' . self::icon('info') . 'Esta tarea todavía no tiene contrato de mandato. Así es el proceso:</p><ol class="cma-route">' . $items . '</ol></div>';
+    return '<div class="cst-card cma-guide"><p class="cma-guide-lead">' . self::icon('info') . 'Así se cierra el negocio. Empieza con Nuevo mandato:</p><ol class="cma-route">' . $items . '</ol></div>';
   }
 
   /**
@@ -157,13 +169,19 @@ final class CommercialMandatesView
     $review = (string) $row['revision'];
     $view = static fn(string $mode, string $icon, string $label): string => '<button type="button" class="cqt-secondary cqt-small" data-cma-view="' . $id . '"' . ($mode !== '' ? ' data-cma-mode="' . $mode . '"' : '') . '>' . self::icon($icon) . self::e($label) . '</button>';
 
-    // 1. Datos del contrato
+    // Estudio de aseguradora aprobado (con el mandato creado, esta etapa ya se cumplió).
+    $study = $data['estudio'] ?? null;
     $steps = [[
+      'done', 'verified_user', 'Estudio de aseguradora aprobado', '', self::studyText($study),
+      $study !== null && $pk > 0 ? '<button type="button" class="cqt-secondary cqt-small" data-commercial-task-form="study" data-ticket-pk="' . $pk . '">' . self::icon('verified_user') . 'Ver estudio</button>' : '',
+    ]];
+    // Datos del contrato
+    $steps[] = [
       'done', 'edit_document', 'Datos del contrato', '',
       $signed ? 'Firmado: ya no se puede cambiar.' : 'Revisa que todo esté bien. Puedes corregirlo hasta que se firme; si ya está en firma, el contrato se actualiza solo.',
       ($data['can_create'] && $open ? '<button type="button" class="cqt-secondary cqt-small" data-cma-form data-id="' . $id . '"' . $ticketAttr . '>' . self::icon('edit') . 'Editar datos</button>' : '')
         . $view('contrato', 'description', 'Ver contrato'),
-    ]];
+    ];
 
     // 2. Revisión del propietario (opcional)
     [$reviewLabel] = CommercialMandatesService::REVIEW_STATES[$review] ?? [''];

@@ -310,17 +310,25 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringNotContainsString('data-commercial-task-form="mandate"', $fresh);
     self::assertStringNotContainsString('data-cma-closing=', $fresh);
 
-    $quoted = $render(['quotes_count'=>1, 'studies_count'=>1]);
+    // Cierre del negocio: un solo botón (mandato, hoja de cierre y firma por etapas), habilitado con el estudio aprobado.
+    $flow = static fn(int $studies, int $approved, array $mandates = [], ?array $closing = null): ?array => \SCM\Http\Controller\CommercialApiController::closingFlow(100, ['quotes' => [], 'studies' => array_fill(0, $studies, ['_ID' => 5]), 'mandates' => $mandates, 'closing' => $closing], $approved, true);
+    $quoted = $render(['quotes_count'=>1, 'studies_count'=>1, 'closing_flow'=>$flow(1, 0)]);
     self::assertStringContainsString('data-commercial-task-form="study"', $quoted);
-    self::assertStringNotContainsString('data-commercial-task-form="mandate"', $quoted, 'Sin estudio aprobado no hay mandato.');
+    self::assertStringNotContainsString('data-commercial-task-form="mandate"', $quoted, 'Sin estudio aprobado no se abre.');
+    self::assertStringContainsString('Se habilita con el estudio aprobado', $quoted);
+    self::assertStringContainsString('data-commercial-task-form="quote"', $quoted, 'Sin estudio aprobado se sigue cotizando.');
 
-    $approved = $render(['quotes_count'=>1, 'studies_count'=>1, 'studies_approved'=>1]);
+    $approved = $render(['quotes_count'=>1, 'studies_count'=>1, 'studies_approved'=>1, 'closing_flow'=>$flow(1, 1)]);
     self::assertStringContainsString('data-commercial-task-form="mandate"', $approved);
-    self::assertStringNotContainsString('data-cma-closing=', $approved, 'Sin mandato no hay hoja de cierre.');
+    self::assertStringContainsString('>1/4</span>', $approved, 'Etapa 1 de 4: estudio aprobado.');
+    self::assertStringNotContainsString('data-commercial-task-form="quote"', $approved, 'Con el negocio aprobado ya no se cotiza.');
+    self::assertStringNotContainsString('data-cma-closing=', $approved, 'La hoja de cierre va dentro de Cierre del negocio.');
 
-    $withMandate = $render(['studies_count'=>1, 'studies_approved'=>1, 'mandates_count'=>1, 'closing_mandate'=>['id'=>7, 'hoja'=>['id'=>0, 'estado'=>''], 'total'=>1]]);
-    self::assertStringContainsString('data-commercial-task-form="mandate"', $withMandate);
-    self::assertStringContainsString('data-cma-closing="7"', $withMandate);
+    $mandate = ['_ID' => 7, 'id_ticket' => '100', 'estado' => 'No enviado'];
+    $withMandate = $render(['studies_count'=>1, 'studies_approved'=>1, 'mandates_count'=>1, 'closing_flow'=>$flow(1, 1, [$mandate], ['id' => 7, 'hoja' => ['id' => 3, 'estado' => 'Aprobada']])]);
+    self::assertStringContainsString('>3/4</span>', $withMandate, 'Estudio, mandato y hoja aprobada.');
+    $other = $flow(0, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]);
+    self::assertSame([false, 0], [$other['enabled'], $other['done']], 'Un mandato firmado de otro negocio del inmueble no cuenta.');
   }
 
   public function testWorkflowFormsHaveNoNotificationCheckboxes(): void

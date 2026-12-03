@@ -262,7 +262,7 @@ final class CommercialTaskAssistant
 
     $hidden = array_values(array_filter(is_array($gestion['ocultos'] ?? null) ? $gestion['ocultos'] : [], 'is_string'));
     return $clean([
-      'flujo' => 'Cotización → Estudio de aseguradora → Contrato de mandato (con estudio aprobado) → Hoja de cierre',
+      'flujo' => 'Cotización → Estudio de aseguradora → Cierre del negocio (con estudio aprobado: contrato de mandato, revisión del propietario, hoja de cierre y firma)',
       'etapa' => $stage,
       'siguiente_paso_del_flujo' => $next,
       'cotizaciones' => $quotes,
