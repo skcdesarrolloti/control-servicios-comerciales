@@ -1014,6 +1014,13 @@
 
   // Ingresar inmueble con cambios sin guardar: cerrar la ventana o volver a la tarea pide confirmación (lo escrito
   // queda en el autoguardado de commercial-property-entry.js y se recupera al volver a abrir el formulario).
+  /** Hay una acción de Gestión operativa abierta en la ventana de la tarea o un formulario de la tarea desplegado. */
+  function caseHasOpenWork() {
+    if (!caseContent) return false;
+    if (caseContent.querySelector("[data-commercial-return-case], [data-commercial-close-property-form]")) return true;
+    var stack = caseContent.querySelector("[data-commercial-workflow-stack]");
+    return !!(stack && !stack.hidden);
+  }
   function leaveEntryForm(action) {
     var entry = caseContent && caseContent.querySelector("[data-commercial-property-entry]");
     if (!entry || !entry._dirty) { action(); return; }
@@ -2495,6 +2502,9 @@
         setAnalysisModal(false);
         return;
       }
+      // Un clic en el fondo no cierra la tarea si hay una acción abierta dentro (cotizar, estudio, mandato, inmueble…)
+      // o un formulario de la tarea desplegado (responder, nota, seguimiento…): se sale con Volver a la tarea o la X.
+      if (event.target === caseModal && caseHasOpenWork()) return;
       if (event.target === caseModal || event.target.closest("[data-commercial-close-case]")) {
         leaveEntryForm(function () { showCaseModal(false); });
         return;
@@ -2841,7 +2851,7 @@
     else if (document.getElementById("commercial-property-modal") && document.getElementById("commercial-property-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-property-modal"), false);
     else if (document.getElementById("commercial-sign-detail-modal") && document.getElementById("commercial-sign-detail-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-sign-detail-modal"), false);
     else if (document.getElementById("commercial-property-detail-modal") && document.getElementById("commercial-property-detail-modal").classList.contains("open")) setStandaloneModal(document.getElementById("commercial-property-detail-modal"), false);
-    else if (caseModal && caseModal.classList.contains("open")) leaveEntryForm(function () { showCaseModal(false); });
+    else if (caseModal && caseModal.classList.contains("open")) { if (!caseHasOpenWork()) leaveEntryForm(function () { showCaseModal(false); }); }
     else if (refreshAdvisoryModalRef() && advisoryModal.classList.contains("open")) showAdvisoryModal(false, advisoryModal, advisoryQueueActive);
     else if (permissionModal && permissionModal.classList.contains("open")) setPermissionModal(false);
     var drawer = document.getElementById("side-drawer");
