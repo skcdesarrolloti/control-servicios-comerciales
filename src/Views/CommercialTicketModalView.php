@@ -138,6 +138,12 @@ final class CommercialTicketModalView
 
     <!-- Meta info pill row -->
     <div class="mt-4 pt-3 border-t border-surface-container flex flex-wrap items-center gap-y-2 gap-x-5 text-xs text-secondary">
+      <?php if (trim($requester) !== ''): ?>
+        <div class="flex items-center gap-1.5 text-primary font-semibold bg-primary/10 px-2.5 py-0.5 rounded-md border border-primary/20" data-purpose="header-client">
+          <span class="material-symbols-outlined text-[15px]">person</span>
+          <span>Cliente: <?php echo esc_html($requester); ?><?php if ($phone !== ''): ?> · <?php echo esc_html($phone); ?><?php endif; ?></span>
+        </div>
+      <?php endif; ?>
       <div class="flex items-center gap-1.5">
         <span class="material-symbols-outlined text-[15px] text-secondary/70">calendar_today</span>
         <span>Creación: <strong class="font-medium text-on-surface"><?php echo esc_html(self::formatDate($createdTs)); ?></strong></span>
@@ -164,6 +170,112 @@ final class CommercialTicketModalView
   <main class="flex-1 overflow-y-auto bg-surface-container-low/70 p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6">
     <!-- BEGIN: LeftColumnManagement -->
     <section class="lg:col-span-5 flex flex-col gap-5">
+      <!-- Customer and Property Details Card -->
+      <div class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card flex flex-col gap-4" data-purpose="customer-property-summary">
+        <div class="border-b border-surface-container pb-3">
+          <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Detalles &amp; Contacto</span>
+        </div>
+
+        <!-- Solicitante Profile Block -->
+        <div class="flex items-start gap-3 bg-surface-container-low/70 p-3 rounded-xl border border-surface-container">
+          <div class="w-10 h-10 rounded-full bg-[#EBF1FB] text-[#061D49] font-bold flex items-center justify-center text-sm border border-[#1E3C76]/20 flex-shrink-0">
+            <?php echo esc_html($requesterInitials); ?>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-secondary/70 uppercase">Solicitante</span>
+              <?php if ($channel !== ''): ?>
+                <span class="text-[11px] text-secondary/70">Canal: <?php echo esc_html($channel); ?></span>
+              <?php endif; ?>
+            </div>
+            <h3 class="text-xs font-bold text-on-surface truncate"><?php echo esc_html($requester); ?></h3>
+            <div class="mt-2 space-y-1">
+              <?php if ($email !== ''): ?>
+                <!-- Email with copy action -->
+                <div class="flex items-center justify-between text-xs text-secondary bg-white px-2 py-1 rounded border border-surface-container">
+                  <div class="flex items-center gap-1.5 truncate">
+                    <span class="material-symbols-outlined text-[15px] text-secondary/70 flex-shrink-0">mail</span>
+                    <span class="truncate"><?php echo esc_html($email); ?></span>
+                  </div>
+                  <button type="button" class="text-secondary/70 hover:text-[#1E3C76] ml-1 cursor-pointer" title="Copiar correo" data-commercial-copy="<?php echo esc_attr($email); ?>">
+                    <span class="material-symbols-outlined text-[14px]">content_copy</span>
+                  </button>
+                </div>
+              <?php endif; ?>
+              <?php if ($phone !== ''): ?>
+                <!-- Phone with WhatsApp action -->
+                <div class="flex items-center justify-between gap-2 text-xs text-secondary bg-white pl-2 pr-1 py-1 rounded border border-surface-container">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="material-symbols-outlined text-[15px] text-secondary/70 flex-shrink-0">phone</span>
+                    <span class="truncate"><?php echo esc_html($phone); ?></span>
+                    <button type="button" class="text-secondary/70 hover:text-[#1E3C76] cursor-pointer flex-shrink-0" title="Copiar celular" data-commercial-copy="<?php echo esc_attr($phone); ?>">
+                      <span class="material-symbols-outlined text-[14px]">content_copy</span>
+                    </button>
+                  </div>
+                  <?php if ($whatsappPhone !== ''): ?>
+                    <a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white text-[11px] font-semibold shadow-sm transition-colors flex-shrink-0" href="https://wa.me/<?php echo esc_attr(ltrim($whatsappPhone, '+')); ?>" target="_blank" rel="noopener noreferrer" title="Abrir el chat de WhatsApp con <?php echo esc_attr($requester); ?> (<?php echo esc_attr($whatsappPhone); ?>)" data-commercial-whatsapp>
+                      <span class="material-symbols-outlined text-[14px]">chat</span>
+                      <span>WhatsApp</span>
+                    </a>
+                  <?php endif; ?>
+                </div>
+              <?php endif; ?>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inmueble Snapshot Block -->
+        <?php if ($propertyCode !== '' || $address !== '' || $neighborhood !== ''): ?>
+          <div class="bg-surface-container-low/70 p-3.5 rounded-xl border border-surface-container flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5 text-[#061D49] font-bold text-xs">
+                <span class="material-symbols-outlined text-[16px] text-[#1E3C76]">apartment</span>
+                <span>Inmueble: <?php echo $propertyCode !== '' ? ('Código #' . esc_html($propertyCode)) : 'Registrado'; ?></span>
+              </div>
+              <?php if ($canon !== ''): ?>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100/70 text-[#1E3C76]">Canon: <?php echo esc_html($canon); ?></span>
+              <?php endif; ?>
+            </div>
+            <?php if ($propertyType !== '' || $neighborhood !== ''): ?>
+              <p class="text-xs text-secondary font-medium">
+                <?php echo esc_html(implode(' · ', array_filter([$propertyType, $neighborhood, $city]))); ?>
+              </p>
+            <?php endif; ?>
+            <?php if ($address !== ''): ?>
+              <p class="text-[11px] text-secondary">
+                Dirección: <?php echo esc_html($address); ?>
+              </p>
+            <?php endif; ?>
+            <?php if ($propertyCode !== ''): ?>
+              <div class="pt-1 flex items-center justify-between">
+                <button type="button" data-commercial-property-detail="<?php echo esc_attr($propertyCode); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>" class="text-xs font-semibold text-[#1E3C76] hover:text-[#061D49] hover:underline flex items-center gap-1 cursor-pointer">
+                  <span>Abrir ficha técnica detallada</span>
+                  <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                </button>
+              </div>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+
+        <!-- Consultor/a asignado -->
+        <div class="flex items-center justify-between pt-1 text-xs">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center font-bold text-on-surface text-xs">
+              <?php echo esc_html($assigneeInitials); ?>
+            </div>
+            <div>
+              <span class="text-[10px] text-secondary/70 block leading-tight">Responsable asignado</span>
+              <span class="font-semibold text-on-surface"><?php echo esc_html($assignee); ?></span>
+            </div>
+          </div>
+          <?php if ($assigneeId !== ''): ?>
+            <span class="text-[11px] text-secondary font-mono">ID: <?php echo esc_html($assigneeId); ?></span>
+          <?php endif; ?>
+        </div>
+
+        <?php echo self::slaBar($ticket); ?>
+      </div>
+
       <!-- AI Insight Banner & Action Card -->
       <?php if ($policy->canAct('tarea_analisis')): ?>
       <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-50 via-white to-amber-100/50 p-4 border border-amber-200/70 shadow-sm" data-purpose="ai-analysis-card">
@@ -343,112 +455,6 @@ final class CommercialTicketModalView
           <div class="mt-3 space-y-1.5" data-commercial-calendar-task-events aria-live="polite"></div>
         </div>
       <?php endif; ?>
-
-      <!-- Customer and Property Details Card -->
-      <div class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card flex flex-col gap-4" data-purpose="customer-property-summary">
-        <div class="border-b border-surface-container pb-3">
-          <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Detalles &amp; Contacto</span>
-        </div>
-
-        <!-- Solicitante Profile Block -->
-        <div class="flex items-start gap-3 bg-surface-container-low/70 p-3 rounded-xl border border-surface-container">
-          <div class="w-10 h-10 rounded-full bg-[#EBF1FB] text-[#061D49] font-bold flex items-center justify-center text-sm border border-[#1E3C76]/20 flex-shrink-0">
-            <?php echo esc_html($requesterInitials); ?>
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-secondary/70 uppercase">Solicitante</span>
-              <?php if ($channel !== ''): ?>
-                <span class="text-[11px] text-secondary/70">Canal: <?php echo esc_html($channel); ?></span>
-              <?php endif; ?>
-            </div>
-            <h3 class="text-xs font-bold text-on-surface truncate"><?php echo esc_html($requester); ?></h3>
-            <div class="mt-2 space-y-1">
-              <?php if ($email !== ''): ?>
-                <!-- Email with copy action -->
-                <div class="flex items-center justify-between text-xs text-secondary bg-white px-2 py-1 rounded border border-surface-container">
-                  <div class="flex items-center gap-1.5 truncate">
-                    <span class="material-symbols-outlined text-[15px] text-secondary/70 flex-shrink-0">mail</span>
-                    <span class="truncate"><?php echo esc_html($email); ?></span>
-                  </div>
-                  <button type="button" class="text-secondary/70 hover:text-[#1E3C76] ml-1 cursor-pointer" title="Copiar correo" data-commercial-copy="<?php echo esc_attr($email); ?>">
-                    <span class="material-symbols-outlined text-[14px]">content_copy</span>
-                  </button>
-                </div>
-              <?php endif; ?>
-              <?php if ($phone !== ''): ?>
-                <!-- Phone with WhatsApp action -->
-                <div class="flex items-center justify-between gap-2 text-xs text-secondary bg-white pl-2 pr-1 py-1 rounded border border-surface-container">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="material-symbols-outlined text-[15px] text-secondary/70 flex-shrink-0">phone</span>
-                    <span class="truncate"><?php echo esc_html($phone); ?></span>
-                    <button type="button" class="text-secondary/70 hover:text-[#1E3C76] cursor-pointer flex-shrink-0" title="Copiar celular" data-commercial-copy="<?php echo esc_attr($phone); ?>">
-                      <span class="material-symbols-outlined text-[14px]">content_copy</span>
-                    </button>
-                  </div>
-                  <?php if ($whatsappPhone !== ''): ?>
-                    <a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white text-[11px] font-semibold shadow-sm transition-colors flex-shrink-0" href="https://wa.me/<?php echo esc_attr(ltrim($whatsappPhone, '+')); ?>" target="_blank" rel="noopener noreferrer" title="Abrir el chat de WhatsApp con <?php echo esc_attr($requester); ?> (<?php echo esc_attr($whatsappPhone); ?>)" data-commercial-whatsapp>
-                      <span class="material-symbols-outlined text-[14px]">chat</span>
-                      <span>WhatsApp</span>
-                    </a>
-                  <?php endif; ?>
-                </div>
-              <?php endif; ?>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inmueble Snapshot Block -->
-        <?php if ($propertyCode !== '' || $address !== '' || $neighborhood !== ''): ?>
-          <div class="bg-surface-container-low/70 p-3.5 rounded-xl border border-surface-container flex flex-col gap-2">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5 text-[#061D49] font-bold text-xs">
-                <span class="material-symbols-outlined text-[16px] text-[#1E3C76]">apartment</span>
-                <span>Inmueble: <?php echo $propertyCode !== '' ? ('Código #' . esc_html($propertyCode)) : 'Registrado'; ?></span>
-              </div>
-              <?php if ($canon !== ''): ?>
-                <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100/70 text-[#1E3C76]">Canon: <?php echo esc_html($canon); ?></span>
-              <?php endif; ?>
-            </div>
-            <?php if ($propertyType !== '' || $neighborhood !== ''): ?>
-              <p class="text-xs text-secondary font-medium">
-                <?php echo esc_html(implode(' · ', array_filter([$propertyType, $neighborhood, $city]))); ?>
-              </p>
-            <?php endif; ?>
-            <?php if ($address !== ''): ?>
-              <p class="text-[11px] text-secondary">
-                Dirección: <?php echo esc_html($address); ?>
-              </p>
-            <?php endif; ?>
-            <?php if ($propertyCode !== ''): ?>
-              <div class="pt-1 flex items-center justify-between">
-                <button type="button" data-commercial-property-detail="<?php echo esc_attr($propertyCode); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>" class="text-xs font-semibold text-[#1E3C76] hover:text-[#061D49] hover:underline flex items-center gap-1 cursor-pointer">
-                  <span>Abrir ficha técnica detallada</span>
-                  <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
-                </button>
-              </div>
-            <?php endif; ?>
-          </div>
-        <?php endif; ?>
-
-        <!-- Consultor/a asignado -->
-        <div class="flex items-center justify-between pt-1 text-xs">
-          <div class="flex items-center gap-2">
-            <div class="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center font-bold text-on-surface text-xs">
-              <?php echo esc_html($assigneeInitials); ?>
-            </div>
-            <div>
-              <span class="text-[10px] text-secondary/70 block leading-tight">Responsable asignado</span>
-              <span class="font-semibold text-on-surface"><?php echo esc_html($assignee); ?></span>
-            </div>
-          </div>
-          <?php if ($assigneeId !== ''): ?>
-            <span class="text-[11px] text-secondary font-mono">ID: <?php echo esc_html($assigneeId); ?></span>
-          <?php endif; ?>
-        </div>
-
-        <?php echo self::slaBar($ticket); ?>
-      </div>
 
       <!-- Saved Analyses -->
       <?php echo self::renderAnalysesList($pk, $analyses, $policy->canAct('tarea_analisis')); ?>
