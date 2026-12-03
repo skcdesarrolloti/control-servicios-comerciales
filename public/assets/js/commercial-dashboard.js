@@ -1177,6 +1177,35 @@
     if (stack) stack.hidden = true;
   }
 
+  // Un estado de cierre elegido en Responder (Desistido, Vendido…) abre Cerrar tarea con ese resultado y el mensaje escrito:
+  // el cierre necesita su propio flujo (aviso de cierre al cliente y a Notificaciones internas).
+  function openCloseFromReply(select, status) {
+    select.selectedIndex = 0;
+    if (!caseContent) return;
+    var closeForm = caseContent.querySelector('[data-commercial-workflow-form="close"]');
+    if (!closeForm) return;
+    var replyForm = select.closest("[data-commercial-workflow-form]");
+    var replyText = replyForm ? replyForm.querySelector('textarea[name="respuesta"]') : null;
+    var closeText = closeForm.querySelector('textarea[name="observacion"]');
+    if (replyText && closeText && replyText.value.trim() !== "" && closeText.value.trim() === "") closeText.value = replyText.value;
+    var closeButton = caseContent.querySelector('[data-commercial-open-workflow="close"]');
+    if (closeButton) {
+      openWorkflow(closeButton);
+    } else {
+      closeWorkflows();
+      var stack = caseContent.querySelector("[data-commercial-workflow-stack]");
+      if (stack) stack.hidden = false;
+      closeForm.hidden = false;
+      scrollWorkflowIntoView(closeForm);
+    }
+    var closeSelect = closeForm.querySelector("[data-commercial-status-select]");
+    if (closeSelect) {
+      closeSelect.value = status;
+      closeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (closeText) closeText.focus({ preventScroll: true });
+  }
+
   function openWorkflow(button) {
     if (!caseContent) return;
     var key = button.getAttribute("data-commercial-open-workflow") || "";
@@ -2654,6 +2683,12 @@
     caseModal.addEventListener("change", function (event) {
       var select = event.target.closest("[data-commercial-status-select]");
       if (!select) return;
+      var chosen = select.options[select.selectedIndex];
+      var closeStatus = chosen ? chosen.getAttribute("data-commercial-close-status") : "";
+      if (closeStatus) {
+        openCloseFromReply(select, closeStatus);
+        return;
+      }
       var box = select.parentElement;
       var help = box ? box.querySelector("[data-commercial-status-help-text]") : null;
       var option = select.options[select.selectedIndex];

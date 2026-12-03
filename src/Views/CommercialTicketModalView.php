@@ -486,7 +486,7 @@ final class CommercialTicketModalView
       <!-- Contenedor de Formularios de Workflow -->
       <div class="commercial-workflow-stack space-y-4" data-commercial-workflow-stack hidden>
         <?php if ($policy->canAct('responder')): ?>
-          <?php echo self::replyForm($pk, $requester, $status, $propertyCode, $guides); ?>
+          <?php echo self::replyForm($pk, $requester, $status, $propertyCode, $guides, $policy->canAct('cerrar') && !$isClosed); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('agregar_nota')): ?>
           <?php echo self::messageForm($pk, 'note', 'Agregar nota interna privada', 'Esta nota sólo será visible para el equipo interno y auditoría.', 'observacion', 'Escribe los detalles internos confidenciales de la tarea…', 'Guardar nota interna'); ?>
@@ -504,7 +504,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
-          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true); ?>
+          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('reasignar')): ?>
           <?php echo self::employeeForm($pk, $employees, (string) ($ticket['id_empleado'] ?? '')); ?>
@@ -783,7 +783,7 @@ final class CommercialTicketModalView
   }
 
   /** @param array<int,array<string,mixed>> $guides */
-  private static function replyForm(int $pk, string $requester, string $currentStatus, string $propertyCode, array $guides = []): string
+  private static function replyForm(int $pk, string $requester, string $currentStatus, string $propertyCode, array $guides = [], bool $canClose = false): string
   {
     ob_start();
 ?>
@@ -821,9 +821,16 @@ final class CommercialTicketModalView
               <?php endif; ?>
             <?php endforeach; ?>
           </optgroup>
+          <?php if ($canClose): ?>
+            <optgroup label="Cerrar tarea (abre el formulario de cierre)">
+              <?php foreach (CommercialStatusCatalog::CLOSED as $st): ?>
+                <option value="__keep__" data-commercial-close-status="<?php echo esc_attr($st); ?>" data-label="<?php echo esc_attr($st); ?>" data-help="<?php echo esc_attr($descriptions[$st] ?? ''); ?>"><?php echo esc_html($st); ?></option>
+              <?php endforeach; ?>
+            </optgroup>
+          <?php endif; ?>
         </select>
         <?php echo self::statusGuide($currentStatus, $descriptions[$currentStatus] ?? ''); ?>
-        <p class="text-[11px] text-secondary">Para postergar o cerrar la tarea usa su botón: piden la fecha o el resultado y le avisan al cliente.</p>
+        <p class="text-[11px] text-secondary"><?php echo $canClose ? 'Desistido, Vendido u otro cierre: al elegirlo se abre Cerrar tarea con ese resultado y lo que hayas escrito. Para postergar usa su botón: pide la fecha para retomar.' : 'Para postergar o cerrar la tarea usa su botón: piden la fecha o el resultado y le avisan al cliente.'; ?></p>
       </div>
 
       <?php echo self::guidesLauncher($guides); ?>

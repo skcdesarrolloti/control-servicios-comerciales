@@ -103,7 +103,7 @@ final class CommercialTaskWorkflowTest extends TestCase
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
     self::assertSame(1, preg_match('/postponeTicket\([^;]*?uploadedDocuments\(\),\s*true\s*\)/s', $source));
     self::assertSame(1, preg_match('/activateTicket\([^;]*?uploadedDocuments\(\),\s*true\s*\)/s', $source));
-    self::assertStringContainsString('closeTicket($ticketPk, $message, true)', $source);
+    self::assertStringContainsString("closeTicket(\$ticketPk, \$message, true, \$this->uploadedImages('evidencia'), \$this->uploadedDocuments())", $source, 'El cierre guarda sus imágenes y documentos.');
   }
 
   public function testFollowUpNotifiesTheAssignedConsultantOnlyWhenSomeoneElseRegistersItPlusInternalCopies(): void

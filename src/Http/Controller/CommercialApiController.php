@@ -1049,7 +1049,7 @@ final class CommercialApiController
     if ($message === '' || !in_array($status, CommercialStatusCatalog::CLOSED, true)) {
       JsonResponse::error('Selecciona un estado de cierre e indica el motivo.', 422);
     }
-    $result = $this->workflow->closeTicket($ticketPk, $message, true);
+    $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, $status);
     $this->tickets->setResumeDate($ticketPk, null);

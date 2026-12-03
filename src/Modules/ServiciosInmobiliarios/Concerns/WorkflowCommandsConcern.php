@@ -553,7 +553,7 @@ trait WorkflowCommandsConcern
   /**
    * @return array<string,string>
    */
-  public function closeTicket(int $ticketPk, string $motivo = '', bool $keepAdministrative = false): array
+  public function closeTicket(int $ticketPk, string $motivo = '', bool $keepAdministrative = false, $evidencias = '', array $documentos = []): array
   {
     $ticketsTable = $this->db->table('jet_cct_tickets');
     $seguimientoTable = $this->db->table('jet_cct_seguimiento_ticket');
@@ -595,6 +595,13 @@ trait WorkflowCommandsConcern
       return ['ok' => '0', 'message' => 'No hay columnas disponibles para cerrar la tarea.'];
     }
 
+    $evidencias = is_array($evidencias) ? array_values(array_filter(array_map('strval', $evidencias))) : [trim((string) $evidencias)];
+    $evidencias = array_values(array_filter($evidencias, static fn(string $url): bool => $url !== ''));
+    $evidenciaUrl = (string) ($evidencias[0] ?? '');
+    $documentos = array_values(array_filter($documentos, static function ($doc): bool {
+      return is_array($doc) && trim((string) ($doc['archivo'] ?? '')) !== '';
+    }));
+
     $histSaved = false;
     if ($this->schema->tableExists($histTable)) {
       $histSaved = $this->insertHistorial(
@@ -608,7 +615,9 @@ trait WorkflowCommandsConcern
         $nowMysql,
         'Cerrado',
         '__keep__',
-        'Finalizado'
+        'Finalizado',
+        $evidencias,
+        $documentos
       );
     }
     if (!$histSaved) {
@@ -625,7 +634,8 @@ trait WorkflowCommandsConcern
       $employeeId,
       $userName,
       $nowTs,
-      $nowMysql
+      $nowMysql,
+      $evidenciaUrl
     );
     return [
       'ok' => '1',
