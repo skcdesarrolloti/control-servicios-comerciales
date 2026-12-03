@@ -237,7 +237,6 @@ final class CommercialStudiesService
       'studies' => $studies,
       'motivos' => $this->repository->desistReasons(),
       'servicios' => $this->repository->utilities(),
-      'tipos_inmueble' => $this->repository->deliverableTypes(),
       'cotizados' => count($this->repository->quotedCodes($ticketPk)),
       'can' => ['crear' => $this->canCreate(), 'responder' => $this->canRespond(), 'desistir' => $this->canDesist()],
       'responsable_entrega' => ($responsible = $this->deliveryResponsible()) !== null ? trim((string) ($responsible['nombre'] ?? '')) : '',

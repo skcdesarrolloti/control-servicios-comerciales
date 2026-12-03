@@ -263,7 +263,7 @@ final class CommercialStudiesView
 
   /**
    * Buscador del inmueble que se entrega: de entrada, los cotizados en la tarea (si tiene cotizaciones); con filtros de
-   * origen, estado y tipo, y la búsqueda por texto. Los resultados se cargan al elegir "Aprobado" (commercial-studies.js).
+   * origen (cotizados en la tarea o todos) y la búsqueda por texto. Los resultados se cargan al elegir "Aprobado" (commercial-studies.js).
    * @param array<string,mixed> $data
    */
   private static function propertyPicker(array $data): string
@@ -277,13 +277,10 @@ final class CommercialStudiesView
       }
       return $html . '</select></label>';
     };
-    $types = ['' => 'Todos'] + self::pairs($data['tipos_inmueble'] ?? []);
     return '<div class="cst-property" data-cst-property><p class="cqt-hint">Elige el inmueble que se entrega <em class="cst-req" aria-hidden="true">*</em>. Solo se pueden entregar inmuebles públicos o en borrador'
       . ($quoted > 0 ? '; de entrada salen los cotizados en esta tarea.' : '. Esta tarea no tiene inmuebles cotizados.') . '</p>'
       . '<div class="cst-property-filters">'
       . $filter('origen', 'Mostrar', ['cotizados' => 'Cotizados en esta tarea (' . $quoted . ')', 'todos' => 'Todos los públicos o en borrador'], $quoted > 0 ? 'cotizados' : 'todos')
-      . $filter('estado_inmueble', 'Estado', ['' => 'Público o en borrador', 'Publico' => 'Público', 'En borrador' => 'En borrador'], '')
-      . $filter('tipo_inmueble', 'Tipo de inmueble', $types, '')
       . '<label class="cqt-field cst-property-q"><span>Buscar</span><input type="search" data-cst-property-search placeholder="Código, dirección, barrio, conjunto o propietario" autocomplete="off"></label>'
       . '</div>'
       . '<input type="hidden" name="id_inmueble" data-cst-property-code><p class="cst-picked" data-cst-property-picked hidden></p><ul class="cst-results" data-cst-property-results aria-live="polite"></ul></div>';

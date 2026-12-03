@@ -249,17 +249,6 @@ final class CommercialStudiesRepository
     return $this->db->getResults('SELECT `' . implode('`, `', $select) . '` FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE {$where} ORDER BY (CAST(`codigo` AS CHAR) = ?) DESC, `_ID` DESC LIMIT " . max(1, min(50, $limit)), array_merge($args, [$q]));
   }
 
-  /** Tipos de inmueble que hay entre los entregables, para el filtro del buscador. @return list<string> */
-  public function deliverableTypes(): array
-  {
-    if (!in_array('tipo_inmueble', $this->columns->columns('jet_cct_inmuebles'), true)) {
-      return [];
-    }
-    $in = implode(',', array_fill(0, count(self::DELIVERABLE_STATES), '?'));
-    $rows = $this->db->getResults('SELECT DISTINCT TRIM(`tipo_inmueble`) AS tipo FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE TRIM(`estado`) IN ({$in}) AND TRIM(COALESCE(`tipo_inmueble`, '')) <> '' ORDER BY tipo ASC", self::DELIVERABLE_STATES);
-    return array_values(array_map(static fn(array $row): string => (string) $row['tipo'], $rows));
-  }
-
   /**
    * Códigos de los inmuebles cotizados en la tarea (`jet_cct_cotizacion_inmuebles`, la tabla de las cotizaciones), del
    * más reciente al más antiguo y sin repetir.

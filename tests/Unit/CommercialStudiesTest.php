@@ -631,7 +631,6 @@ final class CommercialStudiesTest extends TestCase
 
     $data = $service->formData(700);
     self::assertSame(2, $data['cotizados']);
-    self::assertSame(['Apartamento'], $data['tipos_inmueble']);
   }
 
   public function testUploadTypeIsReadFromTheFileContent(): void

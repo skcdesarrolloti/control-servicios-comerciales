@@ -74,8 +74,8 @@
 /* Buscador del inmueble que se entrega: filtros, marca de cotizado y cotizados que no se pueden entregar. */
 .cst-property-title { margin:0; font-size:13px; font-weight:700; color:#061d49; }
 .cst-property-title em { color:#b3261e; font-style:normal; }
-.cst-property-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
-.cst-property-filters .cst-property-q { grid-column:1 / -1; }
+.cst-property-filters { display:grid; grid-template-columns:minmax(200px,280px) minmax(0,1fr); gap:10px; }
+@media (max-width:640px) { .cst-property-filters { grid-template-columns:minmax(0,1fr); } }
 .cst-badges { display:flex; flex-wrap:wrap; gap:4px; margin-top:2px; }
 .cst-badges:empty { display:none; }
 .cst-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:999px; background:#e7ecf7; color:#1e3c76; font-size:11px; font-weight:700; }
