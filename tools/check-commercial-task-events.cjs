@@ -14,6 +14,7 @@ const categories = [
   { id: 3, nombre: 'Cita con cliente' }, { id: 26, nombre: 'Captación' }, { id: 31, nombre: 'Elaboracion de Contrato' }, { id: 33, nombre: 'Manejo de Avisos y llaves' }, { id: 12, nombre: 'Preventiva' },
 ];
 const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Manga', fecha_inicio: `${today} 09:00:00`, fecha_fin: `${today} 10:00:00`, id_empleado: '999', id_categoria: 3, categoria: 'Cita con cliente', estado: 'No', ubicacion: 'Manga', id_ticket: '1', meta: { transporte_minutos: 30, hora_cita: '09:30' } }];
+const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre', fecha_inicio: '2026-01-05 08:30:00', fecha_fin: '2026-01-05 09:30:00', id_empleado: '999', id_categoria: 33, categoria: 'Manejo de Avisos y llaves', estado: 'No', ubicacion: 'Oficina' }];
 (async () => {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
@@ -24,7 +25,7 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
     let body = {}; try { body = route.request().postDataJSON() || {}; } catch (e) {}
     calls.push({ action, body });
     const data = {
-      listar_categorias: categories, filtrar_eventos_admin: events, listar_items_calendario: events, listar_pendientes_vencidos: [],
+      listar_categorias: categories, filtrar_eventos_admin: events, listar_items_calendario: events, listar_pendientes_vencidos: overdue,
       filtrar_eventos: events, crear_evento: { id: 900 },
       llaves_tarea: { codigo: '4501', ubicacion: 'Portería', contacto: 'Don José', telefono: '3001234567', donde: 'Con el propietario' },
       cancelar_evento: [],
@@ -32,7 +33,7 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
   });
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   // Tarjeta: la cita con transporte y el botón Cancelar.
   await page.locator('[data-commercial-calendar-complete="501"]').waitFor();
   const card = await page.locator('[data-commercial-calendar-task-events]').textContent();
@@ -48,7 +49,7 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   assert(cancel && cancel.body.id_evento === '501' && cancel.body.motivo === 'El cliente canceló la cita', 'No se envió la cancelación: ' + JSON.stringify(cancel));
   // Agenda: detalle con transporte y cancelar.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-agenda]').click();
   await page.locator('.scm-task-agenda-chip.is-task').first().click();
   const detail = await page.locator('.scm-task-agenda-detail').textContent();
@@ -56,11 +57,30 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   assert(await page.locator('[data-agenda-cancel="501"]').count() === 1, 'El detalle no ofrece cancelar');
   await page.locator('.swal2-close').click();
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 });
-  // Formulario: categorías de la tarea.
+  // Pendientes: se ven y se cancelan (o marcan realizados) desde el popup.
+  assert((await page.locator('[data-commercial-calendar-schedule]').textContent()).includes('Agendar evento de la tarea'), 'El botón no dice Agendar evento de la tarea');
+  await page.locator('[data-commercial-calendar-pending]').click();
+  await page.locator('[data-pending-view="502"]').click();
+  assert((await page.locator('.scm-task-agenda-detail').textContent()).includes('Buscar llave Campestre'), 'Pendientes: no se ve el detalle');
+  assert(await page.locator('.scm-task-agenda-detail [data-agenda-complete="502"]').count() === 1, 'Pendientes: el detalle no ofrece Marcar realizado');
+  await page.locator('[data-agenda-back]').click();
+  assert(await page.locator('[data-commercial-pending-body] [data-agenda-complete="502"]').count() === 1, 'Pendientes: falta Realizado');
+  await page.locator('[data-commercial-pending-body] [data-agenda-cancel="502"]').click();
+  await page.locator('[data-commercial-cancel-form]').waitFor();
+  await page.locator('[data-cancel-reason="El cliente canceló la cita"]').click();
+  await page.locator('.swal2-confirm').click();
+  await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
+  assert(calls.filter(c => c.action === 'cancelar_evento').pop().body.id_evento === '502', 'Pendientes: no se canceló');
+  await page.locator('[data-commercial-pending-body] [data-agenda-cancel="502"]').waitFor({ timeout: 5000 });
+  await page.locator('.swal2-close').click();
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 });
+  // Formulario: todas las categorías habilitadas; las de la tarea primero.
+  await page.goto(endpoint + '?tab=tarea');
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   const options = await page.locator('[name="id_categoria"] option').allTextContents();
-  assert(options.join('|') === 'Selecciona categoría|Cita con cliente|Captación|Elaboracion de Contrato|Búsqueda de llaves', 'Categorías de la tarea: ' + options.join(', '));
+  assert(options.join('|') === 'Selecciona categoría|Cita con cliente|Captación|Elaboracion de Contrato|Búsqueda de llaves|Preventiva', 'Categorías de la tarea: ' + options.join(', '));
   assert((await page.locator('.swal2-confirm').textContent()) === 'Agendar cita', 'La cita no dice Agendar cita');
   // Cita con 30 min de transporte: empieza a la salida y el aviso lleva la hora de la cita.
   await page.locator('[name="fecha"]').fill(tomorrow);
@@ -77,7 +97,7 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Elaboración de contrato: evento interno, sin aviso al cliente.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   await page.locator('[name="id_categoria"]').selectOption('31');
@@ -93,7 +113,7 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Búsqueda de llaves: trae dónde están las llaves del inmueble.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   await page.locator('[name="id_categoria"]').selectOption('33');
@@ -123,6 +143,6 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
   assert(calls.filter(c => c.action === 'cancelar_evento').pop().body.motivo === 'El cliente no llegó', 'Cancelar desde la lista del día');
   assert(errors.length === 0, 'Errores: ' + errors.join(' | '));
-  console.log('OK tarea: categorías, transporte, llaves y cancelar');
+  console.log('OK tarea: categorías, transporte, llaves, pendientes y cancelar');
   await browser.close();
 })().catch(async e => { console.error(e); process.exit(1); });

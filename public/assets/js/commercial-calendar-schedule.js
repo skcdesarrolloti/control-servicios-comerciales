@@ -213,8 +213,8 @@
     return end && new Date(end) < new Date() ? { label: "Vencido sin cerrar", tone: "is-late" } : { label: "Pendiente", tone: "is-open" };
   }
 
-  /** Detalle de un evento dentro de la misma ventana, para no perder la semana ni la tarea. */
-  function agendaDetailHtml(row, ticketPk, ticketNumber) {
+  /** Detalle de un evento dentro de la misma ventana, para no perder la semana (o los pendientes) ni la tarea. */
+  function agendaDetailHtml(row, ticketPk, ticketNumber, backLabel) {
     var reminder = String(row.tipo_item || "") === "recordatorio";
     var start = timeLabel(row.fecha_inicio);
     var end = reminder ? "" : timeLabel(row.fecha_fin);
@@ -223,7 +223,7 @@
     var item = function (icon, label, value) {
       return value ? '<div class="scm-task-agenda-detail-row"><span class="material-symbols-outlined" aria-hidden="true">' + icon + "</span><div><small>" + label + "</small><p>" + value + "</p></div></div>" : "";
     };
-    return '<button type="button" class="scm-task-agenda-back" data-agenda-back><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Volver a la semana</button>' +
+    return '<button type="button" class="scm-task-agenda-back" data-agenda-back><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>' + esc(backLabel || "Volver a la semana") + "</button>" +
       '<article class="scm-task-agenda-detail" style="--chip:' + esc(row.color || "#1E3C76") + '">' +
       '<header><span class="scm-task-agenda-detail-cat">' + esc(reminder ? "Recordatorio" : row.categoria || "Evento") + "</span>" +
       "<h4>" + esc(row.titulo || "Evento") + "</h4>" +
@@ -428,6 +428,19 @@
     });
   }
 
+  function pendingRowHtml(row) {
+    var meta = [String(row.fecha_inicio || "").slice(0, 16), row.categoria || ""].filter(Boolean).join(" · ");
+    return '<div class="scm-task-cita-row is-late">' +
+      '<span class="scm-task-cita-title">' + esc(row.titulo || "Evento") + '</span><span class="scm-task-cita-date">' + esc(meta) + "</span>" +
+      '<button type="button" class="scm-task-view-btn" data-pending-view="' + esc(row.id) + '" data-scm-tip="Ver" data-scm-tip-detail="Muestra el detalle del evento."><span class="material-symbols-outlined" aria-hidden="true">visibility</span>Ver</button>' +
+      '<button type="button" class="scm-task-done-btn is-small" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Realizado</button>' +
+      '<button type="button" class="scm-task-cancel-btn is-small" data-agenda-cancel="' + esc(row.id) + '" data-scm-tip="Cancelar" data-scm-tip-detail="El evento no se hizo: no queda como realizado ni como pendiente."><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar</button></div>';
+  }
+
+  /**
+   * Eventos vencidos sin cerrar del asignado: se ven, se marcan realizados (con su reporte comercial si lo pide) o se
+   * cancelan desde la misma ventana. El servidor valida que la persona pueda cerrarlos.
+   */
   function openPending(card) {
     if (!window.Swal) return;
     var task = taskData(card);
@@ -436,23 +449,46 @@
       notify("warning", "La tarea no tiene un funcionario asignado.", "Pendientes");
       return;
     }
+    var reopen = function () { openPending(card); };
     window.Swal.fire({
       title: "Pendientes de " + assigneeName(task),
       html: '<div data-commercial-pending-body class="text-left space-y-1.5 max-h-[55vh] overflow-y-auto"><p class="scm-calendar-popup-agenda-empty">Cargando eventos vencidos...</p></div>' +
-        '<p class="text-xs text-slate-500 mt-3 text-left">Los eventos vencidos se cierran desde el calendario comercial (Mi calendario → Pendientes).</p>',
-      width: 680,
+        '<div class="scm-task-agenda-detail-wrap text-left" data-agenda-detail hidden></div>' +
+        '<p class="text-xs text-secondary/70 mt-3 text-left" data-commercial-pending-note>Márcalos realizados o cancélalos aquí. Si el evento pide reporte comercial (inmueble y transporte), se llena al marcarlo realizado.</p>',
+      width: 760,
       showConfirmButton: false,
       showCloseButton: true,
-      customClass: { popup: "scm-calendar-swal-popup" },
+      customClass: { popup: "scm-calendar-swal-popup scm-task-agenda-swal" },
       didOpen: function () {
-        var body = window.Swal.getPopup().querySelector("[data-commercial-pending-body]");
+        var popup = window.Swal.getPopup();
+        var body = popup.querySelector("[data-commercial-pending-body]");
+        var detail = popup.querySelector("[data-agenda-detail]");
+        var note = popup.querySelector("[data-commercial-pending-note]");
+        var rows = [];
+        var find = function (id) { return rows.find(function (item) { return String(item.id) === String(id); }) || { id: id }; };
+        popup.addEventListener("click", function (event) {
+          var target = event.target.closest("[data-pending-view],[data-agenda-back],[data-agenda-complete],[data-agenda-cancel]");
+          if (!target) return;
+          if (target.hasAttribute("data-pending-view")) {
+            detail.innerHTML = agendaDetailHtml(find(target.getAttribute("data-pending-view")), task.pk, task.ticket, "Volver a pendientes");
+            body.hidden = true;
+            note.hidden = true;
+            detail.hidden = false;
+          } else if (target.hasAttribute("data-agenda-back")) {
+            detail.hidden = true;
+            detail.innerHTML = "";
+            body.hidden = false;
+            note.hidden = false;
+          } else if (target.hasAttribute("data-agenda-complete")) {
+            completeEvent(card, find(target.getAttribute("data-agenda-complete")), reopen);
+          } else {
+            cancelEvent(card, find(target.getAttribute("data-agenda-cancel")), reopen);
+          }
+        });
         calendarApi("listar_pendientes_vencidos", { id_empleado: employeeId }).then(function (json) {
-          var rows = rowsFrom(json);
+          rows = rowsFrom(json);
           body.innerHTML = rows.length
-            ? rows.map(function (row) {
-              return '<div class="px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50"><strong class="block text-xs text-slate-800">' + esc(row.titulo || "Evento") + "</strong>" +
-                '<span class="text-[11px] text-slate-600">' + esc(String(row.fecha_inicio || "").slice(0, 16)) + (row.categoria ? " · " + esc(row.categoria) : "") + (row.id_ticket ? " · Tarea #" + esc(row.id_ticket) : "") + "</span></div>";
-            }).join("")
+            ? rows.map(pendingRowHtml).join("")
             : '<p class="scm-calendar-popup-agenda-empty">No tiene eventos vencidos sin cerrar.</p>';
         }).catch(function () {
           body.innerHTML = '<p class="scm-calendar-popup-agenda-empty">No se pudieron consultar los pendientes.</p>';

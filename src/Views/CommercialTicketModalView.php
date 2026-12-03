@@ -440,7 +440,7 @@ final class CommercialTicketModalView
             <?php if ($policy->canAct('tarea_agendar')): ?>
             <button type="button" class="col-span-2 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[#F8CF4A] hover:bg-[#E5BD3B] text-[#061D49] text-xs font-bold transition-all cursor-pointer" data-commercial-calendar-schedule>
               <span class="material-symbols-outlined text-[16px]">event_available</span>
-              <span>Agendar cita de la tarea</span>
+              <span>Agendar evento de la tarea</span>
             </button>
             <?php endif; ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-calendar-agenda>

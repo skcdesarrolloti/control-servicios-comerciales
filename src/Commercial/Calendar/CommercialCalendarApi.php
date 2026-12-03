@@ -777,11 +777,31 @@ final class CommercialCalendarApi
       return null;
     }
     $this->store->logBlock($employee, $block['cantidad']);
+    // Crear de todas formas solo con el permiso "Calendario: crear eventos a un funcionario bloqueado".
+    $force = $this->policy->canAct('calendario_crear_bloqueado');
     $value = $input['permitir_vencidos'] ?? '';
-    if ($value === true || in_array(strtolower(trim((string) $value)), ['1', 'si', 'true', 'yes'], true)) {
+    if ($force && ($value === true || in_array(strtolower(trim((string) $value)), ['1', 'si', 'true', 'yes'], true))) {
       return null;
     }
-    return self::fail('Tienes ' . $block['cantidad'] . ' evento/s vencidos sin realizar. Finalízalos antes de crear otro.', ['bloqueado_vencidos' => true, 'cantidad' => $block['cantidad']]);
+    $count = (int) $block['cantidad'];
+    $events = $count . ($count === 1 ? ' evento vencido' : ' eventos vencidos') . ' sin realizar';
+    $message = $employee === $this->me()
+      ? 'Tienes ' . $events . '. Finalízalos antes de crear otro.'
+      : $this->employeeName($employee) . ' tiene ' . $events . '. Debe finalizarlos antes de que se le cree otro.';
+    if (!$force) {
+      $message .= ' Solo quien tiene el permiso de crear eventos a un funcionario bloqueado puede crearlo de todas formas.';
+    }
+    return self::fail($message, ['bloqueado_vencidos' => true, 'cantidad' => $count, 'puede_forzar' => $force]);
+  }
+
+  private function employeeName(string $employee): string
+  {
+    foreach ($this->allowedEmployees() as $row) {
+      if ((string) ($row['id_empleado'] ?? '') === $employee && trim((string) ($row['nombre'] ?? '')) !== '') {
+        return trim((string) $row['nombre']);
+      }
+    }
+    return 'El funcionario';
   }
 
   /** @param array<string,mixed> $input @return array<string,mixed> */

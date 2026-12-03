@@ -131,8 +131,9 @@
     });
   }
 
-  // Desde una tarea se agenda en estas categorías (por nombre, sin tildes ni mayúsculas), en este orden. Las tres primeras son
-  // citas con el cliente (se le avisa); elaboración de contrato y búsqueda de llaves son trabajo interno de la tarea.
+  // Desde una tarea se agenda en cualquier categoría del calendario comercial: primero estas (por nombre, sin tildes ni
+  // mayúsculas), en este orden, y después las demás. Las tres primeras son citas con el cliente (se le avisa); las demás
+  // (elaboración de contrato, búsqueda de llaves y cualquier otra) son eventos internos de la tarea.
   var TASK_CITA_PATTERNS = [/^cita con cliente/, /^precaptacion en campo/, /^captacion/];
   var TASK_INTERNAL_PATTERNS = [/^elaboracion de contrato/, /^manejo de avisos y llaves/];
   // En la tarea la opción se muestra como "Búsqueda de llaves" (taskCategoryLabel).
@@ -144,7 +145,9 @@
       var match = categories.find(function (row) { return pattern.test(normalized(row.nombre).trim()) && picked.indexOf(row) === -1; });
       if (match) picked.push(match);
     });
-    return picked;
+    return picked.concat(categories.filter(function (row) { return picked.indexOf(row) === -1; }).sort(function (a, b) {
+      return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
+    }));
   }
 
   function isCitaCategory(name) {
@@ -361,7 +364,7 @@
     }
     var ticketId = kind === "recordatorio" ? "" : state.ticketId();
     var category = form.elements.id_categoria.options[form.elements.id_categoria.selectedIndex].text;
-    // Desde la tarea, contrato y llaves son eventos internos: no se avisa al cliente.
+    // Desde la tarea, lo que no es cita (contrato, llaves y las demás categorías) es evento interno: no se avisa al cliente.
     var isCita = kind === "cita" && !!ticketId && (!options.task || isCitaCategory(category));
     var startText = timeOf(startMinutes) + ":00";
     var endText = timeOf(endMinutes) + ":00";
@@ -412,7 +415,8 @@
       request = send({});
       return request.then(function (json) {
         var blocked = json && !json.success && json.data && json.data.bloqueado_vencidos;
-        if (!blocked) return json;
+        // Solo con el permiso "crear eventos a un funcionario bloqueado" (puede_forzar) se ofrece crearlo de todas formas.
+        if (!blocked || !json.data.puede_forzar) return json;
         return window.confirm(String(json.message) + "\n\n¿Deseas crearlo de todas formas? Quedará registrado el bloqueo.") ? send({ permitir_vencidos: "1" }) : json;
       });
     }).then(function (json) {
@@ -611,7 +615,7 @@
         : category;
     }
 
-    // En la tarea: la cita avisa al cliente; contrato y llaves no. Con llaves se trae dónde están las del inmueble.
+    // En la tarea: la cita avisa al cliente; los demás eventos no. Con llaves se trae dónde están las del inmueble.
     function applyTaskCategory() {
       if (!options.task) return;
       var category = els.id_categoria.selectedIndex > 0 ? els.id_categoria.options[els.id_categoria.selectedIndex].text : "";
@@ -788,7 +792,6 @@
     loadCategories().then(function (categories) {
       if (task) {
         categories = taskCategories(categories);
-        if (!categories.length) throw new Error("No están habilitadas las categorías de la tarea (Cita con cliente, Precaptación en campo, Captación, Elaboración de contrato o Manejo de avisos y llaves). Revisa Configuración › Calendario comercial.");
       }
       if (!categories.length) throw new Error("No hay categorías habilitadas para el calendario comercial. Revisa Configuración › Calendario comercial.");
       return window.Swal.fire({

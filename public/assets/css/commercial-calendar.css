@@ -2410,6 +2410,13 @@
 .scm-task-cancel-btn.is-small { padding: 3px 8px; border-radius: 8px; font-size: 11px; }
 .scm-task-cancel-btn.is-small .material-symbols-outlined { font-size: 15px; }
 .scm-task-agenda-detail-actions { gap: 8px; flex-wrap: wrap; }
+/* Ver el detalle de un pendiente desde la tarea. */
+.scm-task-view-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #c7d2fe; border-radius: 8px; background: #fff; color: #1E3C76;
+  font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.scm-task-view-btn:hover { background: #eef2ff; }
+.scm-task-view-btn .material-symbols-outlined { font-size: 15px; }
+/* Pendiente vencido sin cerrar. */
+.scm-task-cita-row.is-late { background: #fff1f2; border-color: #fecdd3; }
 .scm-task-cita-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; font-size: 12px; }
 .scm-task-cita-title { flex: 1; min-width: 0; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scm-task-cita-date { flex-shrink: 1; color: #475569; }
