@@ -173,7 +173,7 @@ final class CommercialTicketModalView
       <!-- Customer and Property Details Card -->
       <div class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card flex flex-col gap-4" data-purpose="customer-property-summary">
         <div class="border-b border-surface-container pb-3">
-          <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Detalles &amp; Contacto</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Cliente e inmueble</span>
         </div>
 
         <!-- Solicitante Profile Block -->
@@ -183,7 +183,7 @@ final class CommercialTicketModalView
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-secondary/70 uppercase">Solicitante</span>
+              <span class="text-[11px] font-semibold text-secondary/70 uppercase">Cliente</span>
               <?php if ($channel !== ''): ?>
                 <span class="text-[11px] text-secondary/70">Canal: <?php echo esc_html($channel); ?></span>
               <?php endif; ?>
@@ -264,48 +264,14 @@ final class CommercialTicketModalView
               <?php echo esc_html($assigneeInitials); ?>
             </div>
             <div>
-              <span class="text-[10px] text-secondary/70 block leading-tight">Responsable asignado</span>
+              <span class="text-[10px] text-secondary/70 block leading-tight">Consultor/a responsable</span>
               <span class="font-semibold text-on-surface"><?php echo esc_html($assignee); ?></span>
             </div>
           </div>
-          <?php if ($assigneeId !== ''): ?>
-            <span class="text-[11px] text-secondary font-mono">ID: <?php echo esc_html($assigneeId); ?></span>
-          <?php endif; ?>
         </div>
 
         <?php echo self::slaBar($ticket); ?>
       </div>
-
-      <!-- AI Insight Banner & Action Card -->
-      <?php if ($policy->canAct('tarea_analisis')): ?>
-      <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-50 via-white to-amber-100/50 p-4 border border-amber-200/70 shadow-sm" data-purpose="ai-analysis-card">
-        <div class="flex items-start justify-between gap-3 mb-2">
-          <div class="flex items-center gap-2">
-            <span class="w-7 h-7 rounded-lg bg-[#F8CF4A] text-[#061D49] flex items-center justify-center font-bold text-xs shadow-sm">
-              ✨
-            </span>
-            <div>
-              <h4 class="text-xs font-bold text-[#061D49] uppercase tracking-wider">Asistente Inteligente SuCasa</h4>
-              <p class="text-[11px] text-secondary"><?php echo !empty($analyses) ? 'Diagnóstico ejecutivo listo' : 'Listo para procesar tarea'; ?></p>
-            </div>
-          </div>
-          <span class="text-[11px] font-semibold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">IA Activa</span>
-        </div>
-        <p class="text-xs text-secondary leading-relaxed mb-3">
-          <?php
-            if (!empty($analyses[0]['resumen'])) {
-              echo esc_html(mb_strimwidth((string) $analyses[0]['resumen'], 0, 180, '…', 'UTF-8'));
-            } else {
-              echo 'Analiza automáticamente el historial completo, cliente, inmueble, compromisos y genera un diagnóstico estratégico con recomendaciones.';
-            }
-          ?>
-        </p>
-        <button class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#F8CF4A] to-[#FFBE3E] hover:from-[#E5BD3B] hover:to-[#F8CF4A] text-[#061D49] font-semibold text-xs flex items-center justify-center gap-2 transition-all shadow-sm hover:shadow active:scale-[0.99] cursor-pointer" type="button" data-commercial-assistant data-ticket-pk="<?php echo esc_attr((string) $pk); ?>">
-          <span class="material-symbols-outlined text-[16px]">auto_awesome</span>
-          <span>Generar Resumen Ejecutivo con IA</span>
-        </button>
-      </div>
-      <?php endif; ?>
 
       <!-- Quick Action Buttons Grid -->
       <div class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card" data-purpose="case-action-grid">
@@ -313,7 +279,36 @@ final class CommercialTicketModalView
           <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Gestión Operativa</span>
           <span class="text-[11px] text-[#1E3C76] font-medium"><?php echo count($timeline); ?> eventos registrados</span>
         </div>
-        <div class="grid grid-cols-2 gap-2.5">
+        <?php /* Agrupada por lo que se quiere hacer: hablar con el cliente, avanzar el negocio y cambiar el estado de la tarea. */ ?>
+        <div class="flex flex-col gap-4">
+          <div class="space-y-2">
+            <p class="text-[11px] font-semibold text-secondary"><span class="text-on-surface">Atender al cliente</span> · responder y dejar registro</p>
+            <div class="grid grid-cols-2 gap-2.5">
+              <?php if ($policy->canAct('responder')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="reply">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">reply</span>
+                  <span>Responder</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('seguimiento')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="follow_up">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">checklist</span>
+                  <span>Seguimiento</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('agregar_nota')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="note">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">lock</span>
+                  <span>Nota interna</span>
+                </button>
+              <?php endif; ?>
+              <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-guides>
+                <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">menu_book</span>
+                <span>Guías</span>
+              </button>
+            </div>
+          </div>
+          <?php ob_start(); ?>
           <?php /* Las herramientas de inmueble y cotización solo salen en los temas donde se usan (CommercialTaskTools). */ ?>
           <?php
             // Un solo botón: sin inmueble vinculado, Ingresar inmueble pregunta si generar el código adelantado (para pegar el
@@ -360,58 +355,48 @@ final class CommercialTicketModalView
               <button type="button" disabled class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low text-on-surface-variant border border-surface-container text-xs font-semibold opacity-70 cursor-not-allowed text-left"><span class="material-symbols-outlined text-[16px]">handshake</span><span>Cierre del negocio<span class="block text-[10px] font-medium">Se habilita con el estudio aprobado</span></span></button>
             <?php endif; ?>
           <?php endif; ?>
-          <?php if ($policy->canAct('responder')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="reply">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">reply</span>
-              <span>Responder</span>
-            </button>
+          <?php $businessTools = trim((string) ob_get_clean()); ?>
+          <?php if ($businessTools !== ''): ?>
+          <div class="space-y-2 pt-3 border-t border-surface-container">
+            <p class="text-[11px] font-semibold text-secondary"><span class="text-on-surface">Avanzar el negocio</span> · inmueble, cotización, estudio y cierre</p>
+            <div class="grid grid-cols-2 gap-2.5"><?php echo $businessTools; ?></div>
+          </div>
           <?php endif; ?>
-          <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-guides>
-            <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">menu_book</span>
-            <span>Guías</span>
-          </button>
-          <?php if ($policy->canAct('agregar_nota')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="note">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">lock</span>
-              <span>Nota interna</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('seguimiento')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="follow_up">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">checklist</span>
-              <span>Seguimiento</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('postergar')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="postpone">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">schedule</span>
-              <span>Postergar</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('reasignar')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="reassign">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">manage_accounts</span>
-              <span>Trasladar</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('tarea_editar_datos')): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="edit">
-              <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">edit_note</span>
-              <span>Editar datos</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('activar') && $isPostponedOrClosed): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="activate">
-              <span class="material-symbols-outlined text-[16px] text-emerald-600">play_circle</span>
-              <span>Activar</span>
-            </button>
-          <?php endif; ?>
-          <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-all cursor-pointer" data-commercial-open-workflow="close">
-              <span class="material-symbols-outlined text-[16px] text-rose-600">check_circle</span>
-              <span>Cerrar Tarea</span>
-            </button>
-          <?php endif; ?>
+          <div class="space-y-2 pt-3 border-t border-surface-container">
+            <p class="text-[11px] font-semibold text-secondary"><span class="text-on-surface">Estado de la tarea</span> · postergar, trasladar o cerrar</p>
+            <div class="grid grid-cols-2 gap-2.5">
+              <?php if ($policy->canAct('postergar')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="postpone">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">schedule</span>
+                  <span>Postergar</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('reasignar')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="reassign">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">manage_accounts</span>
+                  <span>Trasladar</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('tarea_editar_datos')): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="edit">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">edit_note</span>
+                  <span>Editar datos</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('activar') && $isPostponedOrClosed): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="activate">
+                  <span class="material-symbols-outlined text-[16px] text-emerald-600">play_circle</span>
+                  <span>Activar</span>
+                </button>
+              <?php endif; ?>
+              <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-all cursor-pointer" data-commercial-open-workflow="close">
+                  <span class="material-symbols-outlined text-[16px] text-rose-600">check_circle</span>
+                  <span>Cerrar Tarea</span>
+                </button>
+              <?php endif; ?>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -455,6 +440,34 @@ final class CommercialTicketModalView
           </div>
           <div class="mt-3 space-y-1.5" data-commercial-calendar-task-events aria-live="polite"></div>
         </div>
+      <?php endif; ?>
+
+      <!-- Asistente con IA: va justo encima de sus análisis guardados -->
+      <?php if ($policy->canAct('tarea_analisis')): ?>
+      <div class="rounded-2xl bg-white p-5 border border-amber-200/80 shadow-card" data-purpose="ai-analysis-card">
+        <div class="flex items-center gap-3 mb-2">
+          <span class="w-9 h-9 rounded-xl bg-[#F8CF4A]/30 text-[#061D49] flex items-center justify-center flex-shrink-0">
+            <span class="material-symbols-outlined text-[18px]">auto_awesome</span>
+          </span>
+          <div class="min-w-0">
+            <h4 class="text-xs font-bold text-[#061D49] uppercase tracking-wider">Asistente SuCasa (IA)</h4>
+            <p class="text-[11px] text-secondary"><?php echo !empty($analyses) ? 'Ya hay un resumen de esta tarea' : 'Te resume la tarea y te dice qué hacer'; ?></p>
+          </div>
+        </div>
+        <p class="text-xs text-secondary leading-relaxed mb-3">
+          <?php
+            if (!empty($analyses[0]['resumen'])) {
+              echo esc_html(mb_strimwidth((string) $analyses[0]['resumen'], 0, 180, '…', 'UTF-8'));
+            } else {
+              echo 'Lee el historial, el cliente y el inmueble, y te da un resumen con los siguientes pasos recomendados.';
+            }
+          ?>
+        </p>
+        <button class="w-full py-2.5 px-4 rounded-xl bg-[#F8CF4A] hover:bg-[#E5BD3B] text-[#061D49] font-semibold text-xs flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] cursor-pointer" type="button" data-commercial-assistant data-ticket-pk="<?php echo esc_attr((string) $pk); ?>">
+          <span class="material-symbols-outlined text-[16px]">auto_awesome</span>
+          <span>Generar Resumen Ejecutivo con IA</span>
+        </button>
+      </div>
       <?php endif; ?>
 
       <!-- Saved Analyses -->
@@ -731,16 +744,16 @@ final class CommercialTicketModalView
       $tone = ['text-secondary', 'bg-surface-container-highest'];
       $width = $status === 'cerrado' ? 100 : 0;
     } else {
-      $label = $overdue ? 'Atrasada' : ($warning > 0 && $days >= $warning ? 'Por vencer' : 'Al día');
+      $label = $overdue ? 'Fuera de plazo' : ($warning > 0 && $days >= $warning ? 'Por vencer' : 'A tiempo');
       $detail = $overdue
-        ? sprintf('%d %s hábiles sin atender; el plazo es de %d.', $days, $days === 1 ? 'día' : 'días', $due)
-        : sprintf('Día %d de %d hábiles para atenderla.', $days, $due);
+        ? sprintf('Lleva %d %s hábiles sin atender y el plazo era de %d. Atiéndela cuanto antes.', $days, $days === 1 ? 'día' : 'días', $due)
+        : sprintf('Va en el día %d de %d hábiles que tiene para atenderla.', $days, $due);
       $tone = $overdue ? ['text-rose-700', 'bg-rose-500'] : ($label === 'Por vencer' ? ['text-amber-700', 'bg-[#F8CF4A]'] : ['text-emerald-700', 'bg-emerald-500']);
       $width = min(100, max(4, (int) ($ticket['scm_sla_percent'] ?? 0)));
     }
     return '<div class="pt-2 border-t border-surface-container" data-commercial-sla="' . esc_attr($status) . '">'
       . '<div class="flex justify-between gap-2 text-xs mb-1">'
-      . '<span class="text-secondary font-medium">Tiempo de atención (SLA)</span>'
+      . '<span class="text-secondary font-medium">¿Va a tiempo? · Plazo para atenderla</span>'
       . '<span class="font-bold ' . $tone[0] . '">' . esc_html($label) . '</span>'
       . '</div>'
       . '<div class="w-full bg-surface-container rounded-full h-2 overflow-hidden"><div class="h-2 rounded-full ' . $tone[1] . '" style="width:' . $width . '%"></div></div>'

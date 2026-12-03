@@ -1828,7 +1828,7 @@ final class CommercialDashboardView
               </div>
               <h3 class="font-headline-sm text-[16px] font-semibold text-on-surface group-hover:text-primary transition-colors">Mis Tareas Asignadas</h3>
               <p class="font-body-sm text-body-sm text-on-surface-variant">
-                Tu cartera operativa individual de tareas asignadas con semáforo SLA de respuesta.
+                Tu cartera operativa individual de tareas asignadas con el plazo que tiene cada una para atenderla.
               </p>
             </div>
             <span class="font-label-md text-label-md text-primary font-semibold flex items-center gap-1 pt-1">
@@ -2451,13 +2451,13 @@ final class CommercialDashboardView
               </select>
             </div>
 
-            <!-- Tiempo de atención / SLA -->
+            <!-- Plazo de atención (SLA) -->
             <div class="space-y-1">
-              <label class="block font-label-sm text-label-sm text-secondary font-medium">Semáforo SLA</label>
+              <label class="block font-label-sm text-label-sm text-secondary font-medium">¿Va a tiempo?</label>
               <select name="sla_filter" class="w-full px-3 py-2 bg-surface-container-low focus:bg-surface-container-lowest rounded-xl font-body-sm text-body-sm text-on-surface outline-none transition-all cursor-pointer border border-transparent focus:border-outline-variant">
-                <option value="">Todos los tiempos</option>
-                <option value="atrasado"<?php selected((string) ($filters['sla_filter'] ?? ''), 'atrasado'); ?>>Atrasados</option>
-                <option value="al_dia"<?php selected((string) ($filters['sla_filter'] ?? ''), 'al_dia'); ?>>Al día</option>
+                <option value="">Todas</option>
+                <option value="atrasado"<?php selected((string) ($filters['sla_filter'] ?? ''), 'atrasado'); ?>>Fuera de plazo (atrasadas)</option>
+                <option value="al_dia"<?php selected((string) ($filters['sla_filter'] ?? ''), 'al_dia'); ?>>A tiempo</option>
               </select>
             </div>
           </div>
@@ -2584,7 +2584,7 @@ final class CommercialDashboardView
                 <th class="py-3 px-space-md font-semibold">Responsable</th>
                 <th class="py-3 px-space-md font-semibold">Inmueble / Zona</th>
                 <th class="py-3 px-space-md font-semibold">Estado comercial</th>
-                <th class="py-3 px-space-md font-semibold">Semáforo de Tiempo</th>
+                <th class="py-3 px-space-md font-semibold">¿Va a tiempo?</th>
                 <th class="py-3 px-space-md font-semibold text-right">Acciones</th>
               </tr>
             </thead>

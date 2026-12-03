@@ -593,8 +593,8 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringNotContainsString('92%', $html);
     self::assertStringContainsString('data-commercial-sla="' . $ticket['scm_sla_status'] . '"', $html);
     $late = CommercialTicketModalView::render(['ticket' => ['scm_sla_status' => 'atrasado', 'scm_sla_is_overdue' => '1', 'scm_attention_days' => 7, 'scm_sla_due_days' => 5, 'scm_sla_percent' => 140] + $ticket, 'timeline' => [], 'reply_guides' => []], $policy, []);
-    self::assertStringContainsString('>Atrasada</span>', $late);
-    self::assertStringContainsString('7 días hábiles sin atender; el plazo es de 5.', $late);
+    self::assertStringContainsString('>Fuera de plazo</span>', $late);
+    self::assertStringContainsString('Lleva 7 días hábiles sin atender y el plazo era de 5.', $late);
     self::assertStringContainsString('style="width:100%"', $late);
 
     // Servidor: sin la vista Inmuebles, solo desde una tarea visible de ese inmueble o si el inmueble está a su cargo.

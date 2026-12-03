@@ -1188,7 +1188,26 @@
     button.setAttribute("aria-pressed", "true");
     var field = form.querySelector("textarea, select, input:not([type=hidden])");
     if (field) field.focus({ preventScroll: true });
-    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    scrollWorkflowIntoView(form);
+  }
+
+  // Al abrir Responder, Seguimiento, Cerrar, Activar… la ventana sube hasta el formulario aunque se haya bajado por el
+  // historial: lleva el inicio del formulario arriba del contenedor que hace scroll (no solo "lo más cerca").
+  function scrollWorkflowIntoView(form) {
+    window.requestAnimationFrame(function () {
+      var scroller = form.parentElement;
+      while (scroller && scroller !== document.body) {
+        var overflow = window.getComputedStyle(scroller).overflowY;
+        if ((overflow === "auto" || overflow === "scroll") && scroller.scrollHeight > scroller.clientHeight) break;
+        scroller = scroller.parentElement;
+      }
+      if (!scroller || scroller === document.body) {
+        window.scrollTo({ top: Math.max(0, form.getBoundingClientRect().top + window.pageYOffset - 16), behavior: "smooth" });
+        return;
+      }
+      var top = form.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    });
   }
 
   // Ventana de guías de la tarea (CommercialTicketModalView::guidesModal): al elegir un estado muestra qué significa y
