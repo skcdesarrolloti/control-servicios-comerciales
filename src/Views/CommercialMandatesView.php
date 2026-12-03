@@ -199,7 +199,9 @@ final class CommercialMandatesView
       $reviewDone ? 'done' : (in_array($review, ['observaciones', 'cambio'], true) ? 'warn' : 'optional'), 'forward_to_inbox', 'Enviar mandato para revisión', 'Opcional · ' . $reviewLabel, $reviewHelp,
       ($open && ($data['can_send'] ?? false) && !$reviewDone ? '<button type="button" class="' . ($review === 'sin_enviar' || $review === 'cambio' ? 'cqt-primary' : 'cqt-secondary') . ' cqt-small" data-cma-send-owner="' . $id . '"' . $ticketAttr . ' data-again="' . ((int) $row['envios'] > 0 ? '1' : '0') . '">' . self::icon('send') . ((int) $row['envios'] > 0 ? 'Enviar de nuevo' : 'Enviar al propietario') . '</button>' : '')
         . ((int) $row['envios'] > 0 || $review === 'observaciones' ? $view('', 'rate_review', 'Ver revisión') : '')
-        . $view('propietario', 'visibility', 'Ver como el propietario'),
+        . $view('contrato', 'description', 'Ver mandato')
+        . $view('propietario', 'visibility', 'Ver como el propietario')
+        . ((string) ($row['enlace'] ?? '') !== '' && !$signed ? '<button type="button" class="cqt-secondary cqt-small" data-cma-copy="' . self::e((string) $row['enlace']) . '" data-scm-tip="Copiar enlace" data-scm-tip-detail="Copia el enlace público para enviárselo al propietario por su chat o correo.">' . self::icon('link') . 'Copiar enlace del propietario</button>' : ''),
     ];
 
     // 3. Hoja de cierre (obligatoria)

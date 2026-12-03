@@ -360,6 +360,17 @@
     viewer.querySelector("[data-cma-viewer-close]").focus();
   }
 
+  // Copia el enlace público del propietario (para mandarlo por su chat o correo).
+  function copyLink(button) {
+    var text = button.getAttribute("data-cma-copy") || "";
+    var done = function () { notify("success", "Enlace del propietario copiado."); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { window.prompt("Copia el enlace:", text); });
+    } else {
+      window.prompt("Copia el enlace:", text);
+    }
+  }
+
   // ── Delegación ─────────────────────────────────────
   // Solo cuenta como clic en el fondo si también se presionó ahí: seleccionar texto (copiar, borrar) y soltar afuera no cierra.
   var pressedOn = null;
@@ -373,6 +384,8 @@
     if (taskButton) { event.preventDefault(); openTask(taskButton.getAttribute("data-ticket-pk")); return; }
     var ownerButton = target.closest("[data-cma-send-owner]");
     if (ownerButton) { event.preventDefault(); sendOwner(ownerButton); return; }
+    var copyButton = target.closest("[data-cma-copy]");
+    if (copyButton) { event.preventDefault(); copyLink(copyButton); return; }
     var pdfButton = target.closest("[data-cma-pdf]");
     if (pdfButton) { event.preventDefault(); openPdf(pdfButton); return; }
     var signButton = target.closest("[data-cma-sign]");

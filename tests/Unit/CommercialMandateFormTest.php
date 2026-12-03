@@ -437,6 +437,7 @@ final class CommercialMandateFormTest extends TestCase
     self::assertStringNotContainsString('target="_blank"', $panel, 'Nada lleva a otra página.');
     $send = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_sign' => true, 'can_send' => true, 'flash' => '']);
     self::assertStringContainsString('data-cma-send-owner="' . $id . '" data-ticket-pk="700" data-again="0"', $send, 'Enviar al propietario desde la tarea.');
+    self::assertMatchesRegularExpression('/3\. Enviar mandato para revisión.*?data-cma-mode="contrato">.*?Ver mandato.*?data-cma-copy="[^"]*mandato[^"]*".*?Copiar enlace del propietario/s', $send, 'En la revisión: ver el mandato y copiar el enlace público.');
     self::assertStringContainsString('Así se cierra el negocio', CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => [], 'can_create' => true, 'can_sign' => true, 'flash' => '']), 'Sin mandato, explica los pasos.');
     self::assertStringContainsString('cma-blocked" aria-disabled="true"', $panel);
     self::assertStringContainsString('data-cma-form data-ticket-pk="700"', $panel);
