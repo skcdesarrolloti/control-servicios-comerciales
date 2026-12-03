@@ -420,7 +420,7 @@
             '<textarea name="' + esc(name) + '" rows="4" maxlength="3000" class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30">' + esc(value || "") + "</textarea></label>";
         };
         return '<form data-config-form class="text-left space-y-4">' +
-          '<p class="text-sm text-secondary mb-3 text-left">Aparecen al final de cada cotización que reciben los clientes, bajo <strong>Notas a la presente cotización</strong>. Déjalos vacíos para no mostrarlos.</p>' +
+          '<p class="text-sm text-secondary mb-3 text-left">Aparecen al final de cada cotización que reciben los clientes, bajo <strong>Notas a la presente cotización</strong>. Déjalos vacíos para no mostrarlos. Lo que escribas entre dos asteriscos sale en negrita: <code>**20 % más IVA**</code>.</p>' +
           area("nota_arriendo", "Nota para cotizaciones de arriendo", "Solo sale cuando la cotización es de arriendo, antes de las notas generales.", settings.nota_arriendo) +
           area("notas", "Notas generales", "Salen en todas las cotizaciones.", settings.notas) +
           "</form>";

@@ -351,7 +351,8 @@ final class CommercialQuotesTest extends TestCase
     self::assertStringContainsString('Opción 5', $html);
     self::assertStringContainsString('https://img.example.test/9001.jpg', $html, 'Las fotos van en https.');
     self::assertStringContainsString('Podemos visitar el sábado.', $html);
-    self::assertStringContainsString(CommercialQuotesService::DEFAULT_RENT_NOTE, $html);
+    self::assertStringContainsString('paga <strong>un 20 % más IVA</strong> sobre el valor del canon', $html, 'Lo que va entre ** sale en negrita.');
+    self::assertStringContainsString('<strong>El contrato es por un mínimo de 12 meses.</strong>', $html);
     self::assertStringContainsString('/cotizacion.php?c=' . $result['id'] . '.', $html, 'Lleva el enlace a la vista en línea.');
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $html);
     self::assertStringNotContainsString('Calle secreta', $html, 'La dirección exacta no va en el PDF.');

@@ -72,7 +72,7 @@ final class PublicQuoteView
     if ($quote['notas'] !== []) {
       $html .= '<section class="pq-wrap pq-block pq-notes"><h2>Notas a la presente cotización</h2>';
       foreach ($quote['notas'] as $note) {
-        $html .= '<p class="pq-pre">' . self::e($note) . '</p>';
+        $html .= '<p class="pq-pre">' . QuotePdf::noteHtml($note) . '</p>';
       }
       $html .= '</section>';
     }

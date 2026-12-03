@@ -31,7 +31,8 @@ final class CommercialQuotesService
   public const PER_PAGE = 24;
   public const LIST_PER_PAGE = 25;
   public const DEFAULT_NOTES = 'Esta cotización es informativa: los precios, las condiciones y la disponibilidad de los inmuebles pueden cambiar sin previo aviso hasta la firma del contrato. La información de cada inmueble la entrega su propietario y SKC SuCasa Inmobiliaria la presenta de buena fe. Nuestra gestión es de medio y no de resultado.';
-  public const DEFAULT_RENT_NOTE = 'Al tomar en arriendo un inmueble con SKC SuCasa Inmobiliaria, el arrendatario paga un 20 % adicional sobre el valor del canon por derechos de contrato.';
+  /** Entre ** y ** va en negrita en la vista y el PDF (QuotePdf::noteHtml). */
+  public const DEFAULT_RENT_NOTE = 'Al tomar en arriendo un inmueble con SKC SuCasa Inmobiliaria, el arrendatario paga **un 20 % más IVA** sobre el valor del canon por derechos de contrato. **El contrato es por un mínimo de 12 meses.**';
 
   private CommercialQuotesRepository $repository;
   private Settings $settings;

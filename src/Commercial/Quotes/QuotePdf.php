@@ -142,7 +142,7 @@ final class QuotePdf
     if ($quote['notas'] !== []) {
       $html .= '<section class="qd-block qd-notes"><h2>Notas a la presente cotización</h2>';
       foreach ($quote['notas'] as $note) {
-        $html .= '<p class="qd-pre">' . self::e($note) . '</p>';
+        $html .= '<p class="qd-pre">' . self::noteHtml($note) . '</p>';
       }
       $html .= '</section>';
     }
@@ -285,6 +285,12 @@ final class QuotePdf
   private static function https(string $url): string
   {
     return (string) preg_replace('#^http://#i', 'https://', trim($url));
+  }
+
+  /** Nota de la cotización: texto escapado y lo que va entre ** y ** en negrita (lo que se escribe en Configuración). */
+  public static function noteHtml(string $note): string
+  {
+    return (string) preg_replace('/\*\*(.+?)\*\*/su', '<strong>$1</strong>', self::e($note));
   }
 
   private static function e($value): string
