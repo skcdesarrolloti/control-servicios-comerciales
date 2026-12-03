@@ -311,7 +311,7 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringNotContainsString('data-cma-closing=', $fresh);
 
     // Cierre del negocio: un solo botón (mandato, hoja de cierre y firma por etapas), habilitado con el estudio aprobado.
-    $flow = static fn(int $studies, int $approved, array $mandates = [], ?array $closing = null): ?array => \SCM\Http\Controller\CommercialApiController::closingFlow(100, ['quotes' => [], 'studies' => array_fill(0, $studies, ['_ID' => 5]), 'mandates' => $mandates, 'closing' => $closing], $approved, true);
+    $flow = static fn(int $studies, int $approved, array $mandates = [], ?array $closing = null): ?array => \SCM\Http\Controller\CommercialApiController::closingFlow(100, ['quotes' => [], 'studies' => array_fill(0, $studies, ['_ID' => 5]), 'mandates' => $mandates, 'closing' => $closing], $approved);
     $quoted = $render(['quotes_count'=>1, 'studies_count'=>1, 'closing_flow'=>$flow(1, 0)]);
     self::assertStringContainsString('data-commercial-task-form="study"', $quoted);
     self::assertStringNotContainsString('data-commercial-task-form="mandate"', $quoted, 'Sin estudio aprobado no se abre.');
@@ -327,7 +327,9 @@ final class CommercialPropertyEntryTest extends TestCase
     $mandate = ['_ID' => 7, 'id_ticket' => '100', 'estado' => 'No enviado'];
     $withMandate = $render(['studies_count'=>1, 'studies_approved'=>1, 'mandates_count'=>1, 'closing_flow'=>$flow(1, 1, [$mandate], ['id' => 7, 'hoja' => ['id' => 3, 'estado' => 'Aprobada']])]);
     self::assertStringContainsString('>3/4</span>', $withMandate, 'Estudio, mandato y hoja aprobada.');
-    $other = $flow(0, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]);
+    self::assertNull($flow(0, 0), 'Sin estudio de aseguradora (ni mandato) el botón no sale, aunque el tema sea Arriendo.');
+    self::assertNull($flow(0, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]), 'Un mandato firmado de otro negocio tampoco lo hace salir.');
+    $other = $flow(1, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]);
     self::assertSame([false, 0], [$other['enabled'], $other['done']], 'Un mandato firmado de otro negocio del inmueble no cuenta.');
   }
 

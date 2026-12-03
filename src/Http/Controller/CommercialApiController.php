@@ -366,7 +366,7 @@ final class CommercialApiController
     $detail['studies_approved'] = count(array_filter($progress['studies'], static fn(array $study): bool => self::approvedStudy($study)));
     $detail['mandates_count'] = count($progress['mandates']);
     $detail['closing_mandate'] = $progress['closing'];
-    $detail['closing_flow'] = self::closingFlow($ticketPk, $progress, $detail['studies_approved'], \SCM\Commercial\CommercialTaskTools::allowsTask(\SCM\Commercial\CommercialTaskTools::STUDY, $detail['ticket']));
+    $detail['closing_flow'] = self::closingFlow($ticketPk, $progress, $detail['studies_approved']);
     // Una tarea lleva un solo aviso nuevo: si ya lo tiene, el botón «Aviso nuevo» pasa a «Ver aviso».
     try {
       $detail['new_sign'] = (int) ((new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($detail['ticket'])['id'] ?? 0);
@@ -425,13 +425,13 @@ final class CommercialApiController
   }
 
   /**
-   * Botón Cierre del negocio de Gestión operativa: sale en los temas con estudio (o si ya hay estudios o mandato), se
-   * habilita con el estudio aprobado (o si ya hay mandato) y cuenta sus etapas: estudio aprobado, mandato creado, hoja
+   * Botón Cierre del negocio de Gestión operativa: sale cuando la tarea tiene un estudio de aseguradora (o su mandato),
+   * se habilita con el estudio aprobado (o si ya hay mandato) y cuenta sus etapas: estudio aprobado, mandato creado, hoja
    * de cierre aprobada y firmado. null si no sale.
    * @param array{quotes:list<array<string,mixed>>,studies:list<array<string,mixed>>,mandates:list<array<string,mixed>>,closing:?array<string,mixed>} $progress
    * @return array{enabled:bool,done:int,total:int,next:string}|null
    */
-  public static function closingFlow(int $ticketPk, array $progress, int $approvedStudies, bool $studyTopic): ?array
+  public static function closingFlow(int $ticketPk, array $progress, int $approvedStudies): ?array
   {
     // El mandato de esta tarea: creado desde ella o sus estudios, o uno sin firmar de su inmueble (no uno firmado de
     // otro negocio del mismo inmueble), como CommercialMandatesApiController::taskMandate.
@@ -445,7 +445,8 @@ final class CommercialApiController
       }
     }
     $sameAsClosing = $mandate !== null && (int) ($progress['closing']['id'] ?? 0) === (int) $mandate['_ID'];
-    if (!$studyTopic && $progress['studies'] === [] && $mandate === null) {
+    // Sale desde que la tarea tiene un estudio de aseguradora (o su mandato), en el tema que sea: antes no aporta nada.
+    if ($progress['studies'] === [] && $mandate === null) {
       return null;
     }
     $closing = $sameAsClosing ? (string) ($progress['closing']['hoja']['estado'] ?? '') : '';
