@@ -2403,9 +2403,16 @@
 .scm-task-done-btn .material-symbols-outlined { font-size: 18px; }
 .scm-task-done-btn.is-small { padding: 4px 9px; border-radius: 8px; font-size: 11px; }
 .scm-task-done-btn.is-small .material-symbols-outlined { font-size: 15px; }
-.scm-task-cita-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; font-size: 12px; }
+.scm-task-cancel-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid #fecdd3; border-radius: 10px; background: #fff; color: #be123c;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.scm-task-cancel-btn:hover { background: #fff1f2; }
+.scm-task-cancel-btn .material-symbols-outlined { font-size: 18px; }
+.scm-task-cancel-btn.is-small { padding: 3px 8px; border-radius: 8px; font-size: 11px; }
+.scm-task-cancel-btn.is-small .material-symbols-outlined { font-size: 15px; }
+.scm-task-agenda-detail-actions { gap: 8px; flex-wrap: wrap; }
+.scm-task-cita-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; font-size: 12px; }
 .scm-task-cita-title { flex: 1; min-width: 0; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scm-task-cita-date { flex-shrink: 0; color: #475569; }
+.scm-task-cita-date { flex-shrink: 1; color: #475569; }
 .scm-task-agenda-detail-desc p { margin: 4px 0 0; font-size: 13px; color: #334155; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .scm-task-agenda-detail-wrap { padding-left: 16px; padding-right: 16px; }

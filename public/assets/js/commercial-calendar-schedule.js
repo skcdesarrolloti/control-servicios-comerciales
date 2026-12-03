@@ -106,6 +106,22 @@
     return String((row && row.estado) || "").toLowerCase() === "si";
   }
 
+  // Cancelado: no se hizo (el cliente canceló). No es realizado ni pendiente (CommercialCalendarApi::cancelEvent).
+  function isCancelled(row) {
+    return String((row && row.estado) || "").toLowerCase() === "cancelado";
+  }
+
+  function isClosed(row) {
+    return isDone(row) || isCancelled(row);
+  }
+
+  // Con tiempo de transporte el evento empieza a la hora de salida; la cita es más tarde.
+  function transportText(row) {
+    var meta = (row && row.meta) || {};
+    var minutes = Number(meta.transporte_minutos || 0);
+    return minutes > 0 ? "Salida " + timeLabel(row.fecha_inicio) + " · cita " + String(meta.hora_cita || "") + " (" + minutes + " min de transporte)" : "";
+  }
+
   // Arriendo y venta: sin cotización no se agenda (el servidor también lo valida en CalendarCommercialReport::needsQuote).
   function askQuote(card) {
     var quoteButton = document.querySelector('[data-commercial-task-form="quote"][data-ticket-pk="' + card.getAttribute("data-ticket-pk") + '"]');
@@ -176,8 +192,8 @@
     var start = timeLabel(row.fecha_inicio);
     var end = reminder ? "" : timeLabel(row.fecha_fin);
     var time = start + (end && end !== start ? " – " + end : "");
-    var meta = [row.categoria, linked ? "Esta tarea" : "", isDone(row) ? "Realizado" : ""].filter(Boolean).join(" · ");
-    return '<button type="button" class="scm-task-agenda-chip' + (linked ? " is-task" : "") + (isDone(row) ? " is-done" : "") + '" style="--chip:' + esc(row.color || "#1E3C76") + '" data-agenda-event="' + esc(row.id) + '" aria-label="Ver detalle de ' + esc(row.titulo || "Evento") + '">' +
+    var meta = [row.categoria, linked ? "Esta tarea" : "", isDone(row) ? "Realizado" : "", isCancelled(row) ? "Cancelado" : ""].filter(Boolean).join(" · ");
+    return '<button type="button" class="scm-task-agenda-chip' + (linked ? " is-task" : "") + (isClosed(row) ? " is-done" : "") + '" style="--chip:' + esc(row.color || "#1E3C76") + '" data-agenda-event="' + esc(row.id) + '" aria-label="Ver detalle de ' + esc(row.titulo || "Evento") + '">' +
       '<span class="scm-task-agenda-chip-time">' + esc(time) + (reminder ? " · Recordatorio" : "") + "</span>" +
       "<strong>" + esc(row.titulo || "Evento") + "</strong>" +
       (meta ? "<small>" + esc(meta) + "</small>" : "") +
@@ -192,6 +208,7 @@
 
   function eventStatus(row) {
     if (isDone(row)) return { label: "Realizado", tone: "is-done" };
+    if (isCancelled(row)) return { label: "Cancelado", tone: "is-done" };
     var end = String(row.fecha_fin || row.fecha_inicio || "").replace(" ", "T");
     return end && new Date(end) < new Date() ? { label: "Vencido sin cerrar", tone: "is-late" } : { label: "Pendiente", tone: "is-open" };
   }
@@ -215,6 +232,7 @@
       '<div class="scm-task-agenda-detail-grid">' +
       item("calendar_today", "Fecha", esc(longDate(row.fecha_inicio))) +
       item("schedule", "Hora", esc(start + (end && end !== start ? " – " + end : ""))) +
+      item("directions_car", "Transporte", esc(transportText(row))) +
       item("location_on", "Ubicación", esc(row.ubicacion || "")) +
       item("person", "Funcionario", esc(row.funcionario || employeeName(row.id_empleado))) +
       // id_ticket del evento es el _ID interno: solo se muestra el número visible cuando es esta tarea.
@@ -222,7 +240,8 @@
       "</div>" +
       (String(row.descripcion || "").trim() ? '<div class="scm-task-agenda-detail-desc"><small>Descripción</small><p>' + esc(String(row.descripcion).trim()) + "</p></div>" : "") +
       // El servidor valida que la persona pueda cerrar el evento (el suyo, el que creó o con calendario del equipo).
-      (!reminder && !isDone(row) && String(row.titulo || "") !== "Ocupado" ? '<div class="scm-task-agenda-detail-actions"><button type="button" class="scm-task-done-btn" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar realizado</button></div>' : "") +
+      (!reminder && !isClosed(row) && String(row.titulo || "") !== "Ocupado" ? '<div class="scm-task-agenda-detail-actions"><button type="button" class="scm-task-done-btn" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar realizado</button>' +
+        '<button type="button" class="scm-task-cancel-btn" data-agenda-cancel="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar</button></div>' : "") +
       "</article>";
   }
 
@@ -334,8 +353,14 @@
           });
         }
         popup.addEventListener("click", function (event) {
-          var target = event.target.closest("[data-agenda-owner],[data-agenda-move],[data-agenda-today],[data-agenda-event],[data-agenda-back],[data-agenda-complete]");
+          var target = event.target.closest("[data-agenda-owner],[data-agenda-move],[data-agenda-today],[data-agenda-event],[data-agenda-back],[data-agenda-complete],[data-agenda-cancel]");
           if (!target) return;
+          if (target.hasAttribute("data-agenda-cancel")) {
+            var cancelled = rows.find(function (item) { return String(item.id) === target.getAttribute("data-agenda-cancel"); }) || {};
+            var cancelWeek = state.start;
+            cancelEvent(card, cancelled, function () { openAgenda(card, cancelWeek); });
+            return;
+          }
           if (target.hasAttribute("data-agenda-complete")) {
             var done = rows.find(function (item) { return String(item.id) === target.getAttribute("data-agenda-complete"); }) || {};
             var weekAt = state.start;
@@ -375,6 +400,21 @@
   function completeEvent(card, row, back) {
     if (typeof form.complete !== "function" || !row || !row.id) return;
     form.complete({
+      eventId: String(row.id),
+      title: row.titulo || "",
+      returnTo: back,
+      onSaved: function () {
+        refreshCard(card);
+        app.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true }));
+        if (typeof back === "function") window.setTimeout(back, 80);
+      },
+    });
+  }
+
+  /** Cancela un evento de la tarea que no se hizo (SCMCommercialCalendarForm.cancel): queda el motivo en la tarea. */
+  function cancelEvent(card, row, back) {
+    if (typeof form.cancel !== "function" || !row || !row.id) return;
+    form.cancel({
       eventId: String(row.id),
       title: row.titulo || "",
       returnTo: back,
@@ -430,11 +470,13 @@
         var rows = rowsFrom(json).sort(function (a, b) { return String(a.fecha_inicio).localeCompare(String(b.fecha_inicio)); });
         card.__taskEvents = rows;
         eventsWrap.innerHTML = rows.length
-          ? '<p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Citas agendadas de esta tarea</p>' + rows.slice(0, 4).map(function (row) {
-            return '<div class="scm-task-cita-row"><span class="scm-task-cita-title">' + esc(row.titulo || "Cita") + '</span><span class="scm-task-cita-date">' + esc(String(row.fecha_inicio || "").slice(0, 16)) + "</span>" +
-              '<button type="button" class="scm-task-done-btn is-small" data-commercial-calendar-complete="' + esc(row.id) + '" title="Marcar realizado"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Realizado</button></div>';
+          ? '<p class="text-[11px] font-bold uppercase tracking-wider text-secondary/70">Citas y eventos pendientes de esta tarea</p>' + rows.slice(0, 4).map(function (row) {
+            var transport = transportText(row);
+            return '<div class="scm-task-cita-row"><span class="scm-task-cita-title">' + esc(row.titulo || "Cita") + '</span><span class="scm-task-cita-date">' + esc(String(row.fecha_inicio || "").slice(0, 16)) + (transport ? " · " + esc(transport) : "") + "</span>" +
+              '<button type="button" class="scm-task-done-btn is-small" data-commercial-calendar-complete="' + esc(row.id) + '" title="Marcar realizado"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Realizado</button>' +
+              '<button type="button" class="scm-task-cancel-btn is-small" data-commercial-calendar-cancel="' + esc(row.id) + '" data-scm-tip="Cancelar" data-scm-tip-detail="El evento no se hizo: no queda como realizado ni como pendiente."><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar</button></div>';
           }).join("")
-          : '<p class="text-[11px] text-slate-400">Esta tarea no tiene citas pendientes en el calendario.</p>';
+          : '<p class="text-[11px] text-secondary/70">Esta tarea no tiene citas ni eventos pendientes en el calendario.</p>';
       }).catch(function () {
         eventsWrap.innerHTML = "";
       });
@@ -474,8 +516,13 @@
     if (!target) return;
     var card = target.closest("[data-commercial-calendar-task]");
     if (!card) return;
+    var cancelButton = target.closest("[data-commercial-calendar-cancel]");
     var completeButton = target.closest("[data-commercial-calendar-complete]");
-    if (completeButton) {
+    if (cancelButton) {
+      event.preventDefault();
+      var cancelId = cancelButton.getAttribute("data-commercial-calendar-cancel");
+      cancelEvent(card, (card.__taskEvents || []).find(function (row) { return String(row.id) === cancelId; }) || { id: cancelId });
+    } else if (completeButton) {
       event.preventDefault();
       var id = completeButton.getAttribute("data-commercial-calendar-complete");
       completeEvent(card, (card.__taskEvents || []).find(function (row) { return String(row.id) === id; }) || { id: id });

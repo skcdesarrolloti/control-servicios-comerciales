@@ -251,6 +251,68 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertSame('Si', $this->db->getVar('SELECT fue_trasladado FROM calendario_actividades WHERE id = 10'));
   }
 
+  public function testCancelledEventIsNeitherDoneNorPendingAndLeavesTheReasonInTheTask(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $created = $api->handle('crear_evento', self::event(['id_ticket' => '5', 'es_cita' => 'si', 'titulo' => 'Cita · Tarea #777']));
+    $id = (int) $created['data']['id'];
+
+    self::assertFalse($api->handle('cancelar_evento', ['id_evento' => $id, 'motivo' => '  '])['success'], 'Sin motivo no se cancela.');
+    self::assertSame(403, $api->handle('cancelar_evento', ['id_evento' => 11, 'motivo' => 'x'])['status'], 'El evento de otro funcionario no se cancela.');
+    $cancelled = $api->handle('cancelar_evento', ['id_evento' => $id, 'motivo' => 'El cliente canceló la cita']);
+    self::assertTrue($cancelled['success'], $cancelled['message']);
+    $row = $this->db->getRow('SELECT estado, observacion FROM calendario_actividades WHERE id = ?', [$id]);
+    self::assertSame(['estado' => 'Cancelado', 'observacion' => 'Cancelado: El cliente canceló la cita'], $row);
+    self::assertSame('Sin novedad', $this->db->getVar('SELECT estado_administrativo FROM wp_jet_cct_tickets WHERE _ID = 5'));
+    $history = (string) $this->db->getVar("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = 5 AND respuesta LIKE 'Evento cancelado%'");
+    self::assertStringContainsString('Cita · Tarea #777', $history);
+    self::assertStringContainsString('Motivo: El cliente canceló la cita', $history);
+
+    self::assertFalse($api->handle('cancelar_evento', ['id_evento' => $id, 'motivo' => 'Otra vez'])['success'], 'Ya estaba cancelado.');
+    $done = $api->handle('cambiar_estado', ['id_evento' => $id, 'observacion' => 'Realizado']);
+    self::assertFalse($done['success'], 'Un evento cancelado no se marca realizado.');
+    self::assertSame('Cancelado', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = ?', [$id]));
+    self::assertSame([], $api->handle('filtrar_eventos', ['id_ticket' => 5])['data'], 'No queda entre los pendientes de la tarea.');
+
+    $this->db->insert('calendario_actividades', ['id' => 40, 'titulo' => 'Vieja', 'fecha_inicio' => '2026-01-01 09:00:00', 'fecha_fin' => '2026-01-01 10:00:00', 'id_empleado' => '100', 'id_categoria' => 3]);
+    self::assertSame(['Vieja'], array_column($api->handle('listar_pendientes_vencidos', ['id_empleado' => '100'])['data'], 'titulo'));
+    self::assertTrue($api->handle('cancelar_evento', ['id_evento' => 40, 'motivo' => 'No se sabe si se reprograma'])['success']);
+    self::assertSame([], $api->handle('listar_pendientes_vencidos', ['id_empleado' => '100'])['data'], 'Cancelado no cuenta como vencido ni bloquea.');
+
+    $this->db->update('calendario_actividades', ['estado' => 'Si'], ['id' => 10]);
+    self::assertFalse($api->handle('cancelar_evento', ['id_evento' => 10, 'motivo' => 'x'])['success'], 'Uno realizado no se cancela.');
+  }
+
+  public function testInternalTaskEventsLeaveHistoryAndTransportKeepsTheAppointmentHour(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $day = date('Y-m-d', strtotime('+5 days'));
+    $created = $api->handle('crear_evento', self::event(['id_ticket' => '5', 'es_cita' => 'no', 'titulo' => 'Elaboracion de Contrato · Tarea #777', 'meta' => ['modulo' => 'tarea', 'tipo' => 'evento']]));
+    self::assertTrue($created['success'], $created['message']);
+    $history = (string) $this->db->getVar('SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = 5');
+    self::assertStringStartsWith('Evento agendado: Elaboracion de Contrato · Tarea #777', $history);
+
+    $event = ['fecha_inicio' => $day . ' 15:30:00', 'meta' => ['transporte_minutos' => 30]];
+    self::assertSame($day . ' 16:00:00', CalendarStore::appointmentStart($event), 'Al cliente se le da la hora de la cita, no la de salida.');
+    self::assertSame($day . ' 15:30:00', CalendarStore::appointmentStart(['fecha_inicio' => $day . ' 15:30:00']));
+    self::assertSame(240, CalendarStore::transportMinutes('999'));
+  }
+
+  public function testTaskKeysComeFromThePropertyOnTheWebsite(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => '4501'], ['_ID' => 5]);
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => '4501'], ['_ID' => 6]);
+    foreach (['ubicacion-llaves' => 'Portería', 'contacto-llaves' => 'Don José', 'telefono-llaves' => '3001234567', 'en-donde' => serialize(['Con el propietario'])] as $key => $value) {
+      $this->db->insert('wp_postmeta', ['post_id' => 4501, 'meta_key' => $key, 'meta_value' => $value]);
+    }
+    $keys = $api->handle('llaves_tarea', ['id_ticket' => 5])['data'];
+    self::assertSame(['codigo' => '4501', 'ubicacion' => 'Portería', 'contacto' => 'Don José', 'telefono' => '3001234567', 'donde' => 'Con el propietario'], $keys);
+    self::assertNull($api->handle('llaves_tarea', ['id_ticket' => 6])['data'], 'De una tarea que no ve, nada.');
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => ''], ['_ID' => 5]);
+    self::assertNull($api->handle('llaves_tarea', ['id_ticket' => 5])['data'], 'Sin inmueble no hay llaves.');
+  }
+
   public function testCommercialReportIsRequiredAndClosesTheEvent(): void
   {
     $api = $this->api('9', '100', self::MINE_ONLY);

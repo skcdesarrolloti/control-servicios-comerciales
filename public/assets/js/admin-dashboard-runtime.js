@@ -451,6 +451,7 @@
           if (estado === "programado") return "Programado";
           return "Pendiente";
         }
+        if (estado === "cancelado") return "Cancelado";
         return calendarItemIsDone(row) ? "Realizado" : "Pendiente";
       }
 
@@ -966,7 +967,8 @@
         }
         var todayKey = toDateKey(new Date());
         var pending = rows.filter(function (row) { return !calendarItemIsDone(row); }).length;
-        var done = rows.filter(function (row) { return calendarItemIsDone(row); }).length;
+        // Un evento cancelado no se hizo: no suma como pendiente ni como realizado.
+        var done = rows.filter(function (row) { return calendarItemIsDone(row) && String(row.estado || "").toLowerCase().trim() !== "cancelado"; }).length;
         var todayCount = rows.filter(function (row) { return eventDateKey(row) === todayKey; }).length;
         if (totalEl) totalEl.textContent = String(rows.length || 0);
         if (pendingEl) pendingEl.textContent = String(pending || 0);
@@ -3219,14 +3221,15 @@
       function calendarEventDetailHtml(row) {
         var eventId = String(row.id || row._ID || row.event_id || "").trim();
         var ticket = String(row.id_ticket || row.ticket || "").trim();
-        var isDone = String(row.estado || "").toLowerCase() === "si";
+        var isCancelled = String(row.estado || "").toLowerCase() === "cancelado";
+        var isDone = String(row.estado || "").toLowerCase() === "si" || isCancelled;
         var title = String(row.titulo || row.title || "Evento").trim();
         var location = calendarDetailValue(row, ["ubicacion", "lugar", "direccion"]);
         var description = calendarDetailValue(row, ["descripcion", "observacion", "detalle"]);
         var employee = employeeNameForRow(row);
         var category = categoryNameForRow(row);
         var priority = calendarDetailValue(row, ["prioridad", "nivel_prioridad"]);
-        var statusLabel = isDone ? "Realizado" : "En curso";
+        var statusLabel = isCancelled ? "Cancelado" : (isDone ? "Realizado" : "En curso");
         var progress = isDone ? 100 : 65;
         return '<div class="scm-calendar-event-detail-modern">' +
           '<header class="scm-calendar-event-detail-head">' +
@@ -3248,7 +3251,8 @@
           '</section>' +
           '<footer class="scm-calendar-event-detail-foot">' +
           '<div>' +
-          (eventId && !isDone ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--success" data-scm-calendar-complete-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar como realizado</button>' : '<span class="scm-calendar-modern-done-pill"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Realizado</span>') +
+          (eventId && !isDone ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--success" data-scm-calendar-complete-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar como realizado</button>' : '<span class="scm-calendar-modern-done-pill"><span class="material-symbols-outlined" aria-hidden="true">' + (isCancelled ? "event_busy" : "task_alt") + '</span>' + (isCancelled ? "Cancelado" : "Realizado") + '</span>') +
+          (eventId && !isDone && window.SCMCommercialCalendarForm ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-cancel-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar evento</button>' : "") +
           (eventId ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-reschedule-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">event_repeat</span>Trasladar evento</button>' : "") +
           (eventId ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-edit-event data-event-id="' + escHtml(eventId) + '">Editar evento</button>' : "") +
           '</div>' +
@@ -3475,6 +3479,23 @@
             window.setTimeout(function () {
               openCompleteEventPopup(completeId, {
                 returnTo: function () { openCalendarEventDetailPopup(completeId, { returnTo: options.returnTo }); },
+              });
+            }, 50);
+            return;
+          }
+          var cancelEventBtn = event.target && event.target.closest ? event.target.closest("[data-scm-calendar-cancel-event]") : null;
+          if (cancelEventBtn) {
+            event.preventDefault();
+            var cancelId = cancelEventBtn.getAttribute("data-event-id") || "";
+            var cancelRow = calendarEventById(cancelId) || {};
+            state.navigating = true;
+            window.Swal.close();
+            window.setTimeout(function () {
+              window.SCMCommercialCalendarForm.cancel({
+                eventId: cancelId,
+                title: cancelRow.titulo || "",
+                returnTo: function () { openCalendarEventDetailPopup(cancelId, { returnTo: options.returnTo }); },
+                onSaved: function () { loadEvents(); },
               });
             }, 50);
             return;
@@ -3726,6 +3747,9 @@
         var endValue = timePartFromDateTime(row.fecha_fin);
         var ticket = String(row.id_ticket || "").trim();
         var location = String(row.ubicacion || row.lugar || row.direccion || "").trim();
+        // Panel comercial: los eventos internos de la tarea (contrato, llaves) no son citas con el cliente.
+        var rowMeta = row.meta || {};
+        var citaDefault = !!ticket && rowMeta.tipo !== "evento";
         var html = '<form class="scm-calendar-reschedule-modern scm-calendar-reschedule-form" autocomplete="off">' +
           '<header class="scm-calendar-reschedule-head">' +
           '<div class="scm-calendar-reschedule-title"><span class="scm-calendar-reschedule-icon material-symbols-outlined" aria-hidden="true">update</span><div><h3>Trasladar evento <em>Reprogramaci&oacute;n</em></h3><p>Ajuste de fecha, ventana horaria y sincronizaci&oacute;n con tarea operativo</p></div></div>' +
@@ -3741,7 +3765,7 @@
           '<label><span><i class="material-symbols-outlined" aria-hidden="true">schedule</i>Hora inicio</span><input type="time" name="hora_inicio" required value="' + escHtml(startValue) + '"></label>' +
           '<label><span><i class="material-symbols-outlined" aria-hidden="true">hourglass_bottom</i>Hora fin</span><input type="time" name="hora_fin" required value="' + escHtml(endValue) + '"></label>' +
           '</div>' +
-          '<label class="scm-calendar-reschedule-field"><span><i class="material-symbols-outlined" aria-hidden="true">location_away</i>¿Es cita presencial?<small>Impacta agenda del equipo de campo</small></span><select name="es_cita"><option value="si"' + (ticket ? " selected" : "") + '>Si, requiere presencia en el inmueble</option><option value="no"' + (!ticket ? " selected" : "") + '>No, coordinaci&oacute;n remota / tarea interna</option></select></label>' +
+          '<label class="scm-calendar-reschedule-field"><span><i class="material-symbols-outlined" aria-hidden="true">location_away</i>¿Es cita presencial?<small>Impacta agenda del equipo de campo</small></span><select name="es_cita"><option value="si"' + (citaDefault ? " selected" : "") + '>Si, requiere presencia en el inmueble</option><option value="no"' + (!citaDefault ? " selected" : "") + '>No, coordinaci&oacute;n remota / tarea interna</option></select></label>' +
           '<label class="scm-calendar-reschedule-field"><span><i class="material-symbols-outlined" aria-hidden="true">edit_note</i>Motivo del traslado<b>Requerido para auditor&iacute;a</b></span><textarea name="observacion" rows="3" required placeholder="Explica claramente por qu&eacute; se traslada este evento..."></textarea></label>' +
           '<label class="scm-calendar-reschedule-field scm-calendar-reschedule-message-field" data-scm-calendar-message-field><span><i class="material-symbols-outlined" aria-hidden="true">mark_chat_unread</i>Mensaje para la tarea / cliente<button type="button" data-scm-calendar-template-default>Plantilla por defecto</button></span><textarea name="descripcion" rows="4" placeholder="Este texto se enviar&aacute; al proceso de la tarea si el evento est&aacute; relacionado."></textarea></label>' +
           '<p class="scm-calendar-reschedule-note"><span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>Si es una cita vinculada a tarea, este texto se enviar&aacute; autom&aacute;ticamente como actualizaci&oacute;n por correo y WhatsApp institucional.</p>' +
@@ -3858,6 +3882,8 @@
                   fecha_inicio: payload.fecha_inicio,
                   fecha_fin: payload.fecha_fin,
                   ubicacion: String(row.ubicacion || row.lugar || row.direccion || "").trim(),
+                  // Con tiempo de transporte el evento empieza a la hora de salida: al cliente se le avisa la de la cita.
+                  transporte_minutos: Number(rowMeta.transporte_minutos || 0),
                   es_cita: "si",
                 }];
               }
@@ -4007,6 +4033,7 @@
             '<div class="scm-calendar-pending-modern-actions">' +
             (id && toClose ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--success" data-scm-calendar-complete-event data-event-id="' + escHtml(id) + '">Marcar realizado</button>' : "") +
             (id ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-reschedule-event data-event-id="' + escHtml(id) + '">Reprogramar</button>' : "") +
+            (id && window.SCMCommercialCalendarForm ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-cancel-event data-event-id="' + escHtml(id) + '">Cancelar</button>' : "") +
             (id ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--orange" data-scm-calendar-view-event data-event-id="' + escHtml(id) + '">Gestionar evento<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>' : "") +
             (ticket ? '<button type="button" class="scm-calendar-action-btn scm-calendar-action-btn--ghost" data-scm-calendar-view-ticket data-event-id="' + escHtml(id) + '" data-ticket-id="' + escHtml(ticket) + '">Ver caso</button>' : "") +
             '</div>' +
@@ -4104,6 +4131,15 @@
                   var rescheduleId = rescheduleBtn.getAttribute("data-event-id") || "";
                   window.Swal.close();
                   openRescheduleEventPopup(rescheduleId, { returnTo: reopenPendingPopup });
+                  return;
+                }
+                var cancelPendingBtn = event.target && event.target.closest ? event.target.closest("[data-scm-calendar-cancel-event]") : null;
+                if (cancelPendingBtn) {
+                  event.preventDefault();
+                  var cancelPendingId = cancelPendingBtn.getAttribute("data-event-id") || "";
+                  var cancelPendingRow = calendarPendingRows.find(function (item) { return String(item.id || item._ID || "") === cancelPendingId; }) || {};
+                  window.Swal.close();
+                  window.SCMCommercialCalendarForm.cancel({ eventId: cancelPendingId, title: cancelPendingRow.titulo || "", returnTo: reopenPendingPopup, onSaved: function () { loadEvents(); reopenPendingPopup(); } });
                   return;
                 }
                 var completeBtn = event.target && event.target.closest ? event.target.closest("[data-scm-calendar-complete-event]") : null;

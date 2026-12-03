@@ -19,6 +19,8 @@ final class CalendarStore
   public const REMINDERS = 'calendario_recordatorios';
   public const BLOCKS = 'registro_bloqueos';
   public const ORIGIN = 'control-servicios-comerciales';
+  /** Estado del evento que no se hizo (el cliente canceló): no cuenta como realizado ni como pendiente. Cabe en varchar(10). */
+  public const CANCELLED = 'Cancelado';
 
   /** Días que un evento puede seguir sin cerrar antes de bloquear la creación de otros. */
   private const BLOCK_GRACE_DAYS = 2;
@@ -206,6 +208,68 @@ final class CalendarStore
   public function completeEvent(int $id, string $observation): void
   {
     $this->db->update(self::EVENTS, ['estado' => 'Si', 'observacion' => $observation], ['id' => $id]);
+  }
+
+  /** Solo un evento pendiente: uno realizado no se cancela. */
+  public function cancelEvent(int $id, string $observation): bool
+  {
+    return $this->db->update(self::EVENTS, ['estado' => self::CANCELLED, 'observacion' => $observation], ['id' => $id, 'estado' => 'No']) > 0;
+  }
+
+  /**
+   * Minutos de transporte antes de la cita (meta del evento): el evento empieza a la hora de salida.
+   * @param mixed $minutes
+   */
+  public static function transportMinutes($minutes): int
+  {
+    return max(0, min(240, (int) $minutes));
+  }
+
+  /** Hora de la cita que se le avisa al cliente: el inicio del evento más el tiempo de transporte. @param array<string,mixed> $event */
+  public static function appointmentStart(array $event): string
+  {
+    $start = (string) ($event['fecha_inicio'] ?? '');
+    $minutes = self::transportMinutes(is_array($event['meta'] ?? null) ? ($event['meta']['transporte_minutos'] ?? 0) : 0);
+    $ts = strtotime($start);
+    return $minutes > 0 && $ts !== false ? date('Y-m-d H:i:s', $ts + $minutes * 60) : $start;
+  }
+
+  /** @param array<string,mixed> $event */
+  public static function isCancelled(array $event): bool
+  {
+    return strcasecmp(trim((string) ($event['estado'] ?? '')), self::CANCELLED) === 0;
+  }
+
+  /**
+   * Dónde están las llaves del inmueble: el código del inmueble es el ID de su publicación en la web, que guarda
+   * ubicacion-llaves, contacto-llaves, telefono-llaves y en-donde (lista serializada) como metas.
+   * @return array{ubicacion:string,contacto:string,telefono:string,donde:string}|null
+   */
+  public function propertyKeys(string $code): ?array
+  {
+    if (!ctype_digit(trim($code))) {
+      return null;
+    }
+    $rows = $this->db->getResults(
+      'SELECT `meta_key`, `meta_value` FROM `' . $this->db->table('postmeta') . "` WHERE `post_id` = ? AND `meta_key` IN ('ubicacion-llaves', 'contacto-llaves', 'telefono-llaves', 'en-donde')",
+      [(int) $code]
+    );
+    $meta = [];
+    foreach ($rows as $row) {
+      $meta[(string) $row['meta_key']] = (string) ($row['meta_value'] ?? '');
+    }
+    $where = $meta['en-donde'] ?? '';
+    if (str_starts_with($where, 'a:')) {
+      $list = @unserialize($where, ['allowed_classes' => false]);
+      $where = is_array($list) ? implode(', ', array_filter(array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', $list))) : '';
+    }
+    $keys = [
+      'ubicacion' => trim($meta['ubicacion-llaves'] ?? ''),
+      'contacto' => trim($meta['contacto-llaves'] ?? ''),
+      'telefono' => trim($meta['telefono-llaves'] ?? ''),
+      'donde' => trim($where),
+    ];
+    return implode('', $keys) === '' ? null : $keys;
   }
 
   public function rescheduleEvent(int $id, string $start, string $end, string $observation): void

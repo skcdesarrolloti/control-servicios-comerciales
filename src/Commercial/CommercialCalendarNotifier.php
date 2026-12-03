@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+use SCM\Commercial\Calendar\CalendarStore;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Support\PublicTaskAccess;
@@ -82,8 +83,13 @@ final class CommercialCalendarNotifier
       $location = trim(strip_tags((string) ($appointment['ubicacion'] ?? ''))) ?: trim((string) ($ticket['direccion'] ?? ''));
       $start = trim(strip_tags((string) ($appointment['fecha_inicio'] ?? '')));
       $end = trim(strip_tags((string) ($appointment['fecha_fin'] ?? '')));
-      $dateLabel = $this->dateLabel($start);
-      $timeLabel = $this->timeRangeLabel($start, $end);
+      // Con tiempo de transporte el evento empieza a la hora de salida: el cliente recibe la hora de la cita y el
+      // funcionario, además, la hora a la que debe salir.
+      $citaStart = CalendarStore::appointmentStart(['fecha_inicio' => $start, 'meta' => ['transporte_minutos' => $appointment['transporte_minutos'] ?? 0]]);
+      $dateLabel = $this->dateLabel($citaStart);
+      $timeLabel = $this->timeRangeLabel($citaStart, $end);
+      $startTs = strtotime($start);
+      $employeeTimeLabel = $citaStart !== $start && $startTs !== false ? $timeLabel . ' (salida ' . $this->hourLabel($startTs) . ')' : $timeLabel;
       $baseMeta = [
         'categoria_mensaje' => 'informacion',
         'id_ticket' => $logicalTicket,
@@ -101,14 +107,14 @@ final class CommercialCalendarNotifier
         $employee = $this->employeeRow($employeeId, 'id_empleado');
         $employeeName = $employee['name'] !== '' ? $employee['name'] : 'Funcionario';
         if ($employee['phone'] !== '') {
-          $ok = $this->enqueue($employee['phone'], $employeeName, $this->employeeMessage($employeeName, $category, $reference, $dateLabel, $timeLabel, $location), $baseMeta + [
+          $ok = $this->enqueue($employee['phone'], $employeeName, $this->employeeMessage($employeeName, $category, $reference, $dateLabel, $employeeTimeLabel, $location), $baseMeta + [
             'source_module' => 'calendar_cita_funcionario',
             'campaign_tag' => 'calendar_cita_funcionario',
             'id_funcionario' => is_numeric($employeeId) ? (int) $employeeId : 0,
             'dedupe_key' => 'calendar_cita_funcionario:' . $logicalTicket . ':' . $employeeId . ':' . $start,
             'template_name' => self::TEMPLATE_EMPLOYEE,
             'template_components' => [
-              ['type' => 'body', 'parameters' => $this->textParameters([$employeeName, $category, $reference, $dateLabel, $timeLabel, $location !== '' ? $location : '-'])],
+              ['type' => 'body', 'parameters' => $this->textParameters([$employeeName, $category, $reference, $dateLabel, $employeeTimeLabel, $location !== '' ? $location : '-'])],
               // El funcionario entra con su enlace individual y la tarea se abre en su ventana.
               $button(StaffTaskLink::url($taskId, $employeeId)),
             ],

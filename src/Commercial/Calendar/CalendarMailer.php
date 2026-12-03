@@ -77,6 +77,20 @@ class CalendarMailer
       'evento-realizado-email', 'calendario:evento-realizado:' . $eventId, ['id_evento' => $eventId, 'id_empleado' => $event['id_empleado']]);
   }
 
+  /** El evento no se hizo (el cliente canceló): aviso al responsable con el motivo. @param array<string,mixed> $event */
+  public function eventCancelled(array $event, int $eventId, string $reason): void
+  {
+    $employee = $this->store->employee((string) $event['id_empleado']);
+    if ($employee === null) {
+      return;
+    }
+    $this->sendEmail([(string) ($employee['correo'] ?? '')], 'Evento #' . $eventId . ' de ' . $this->categoryName($event) . ' cancelado', 'Evento cancelado',
+      $this->paragraph('Hola <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong>, el evento <strong>#' . $eventId . '</strong> quedó cancelado: no se realizó y no cuenta como pendiente.')
+        . $this->paragraph('<strong>Motivo:</strong> ' . nl2br(self::e($reason)))
+        . $this->staffDetails($event, $eventId, (string) $event['id_empleado']),
+      'evento-cancelado-email', 'calendario:evento-cancelado:' . $eventId, ['id_evento' => $eventId, 'id_empleado' => $event['id_empleado']]);
+  }
+
   /** @param array<string,mixed> $event */
   public function eventMoved(array $event, int $eventId): void
   {
@@ -98,6 +112,8 @@ class CalendarMailer
       return;
     }
     $employee = $this->store->employee((string) $event['id_empleado']) ?? [];
+    // Con tiempo de transporte el evento empieza a la hora de salida: al cliente se le da la hora de la cita.
+    $event['fecha_inicio'] = CalendarStore::appointmentStart($event);
     $intro = 'Apreciado/a <strong>' . self::e((string) ($ticket['solicitante'] ?? '')) . '</strong>, nuestro funcionario <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong> '
       . ($moved ? 'reprogramó su cita.' : 'le ha agendado una cita.');
     // El cliente siempre va a la vista pública de su tarea (tarea.php), nunca a la página de tickets anterior.

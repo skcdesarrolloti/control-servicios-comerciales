@@ -770,6 +770,12 @@ final class CommercialCallsTest extends TestCase
     self::assertSame('101', StaffTaskLink::verify(substr($staff, strlen('public/index.php?tab=abiertos&ticket_id=')))['employee'] ?? '', 'El funcionario entra con su enlace individual.');
     self::assertStringStartsWith('public/tarea.php?t=', $client);
     self::assertSame($id, PublicTaskAccess::verify(substr($client, strlen('public/tarea.php?t='))), 'El cliente va a la vista pública de su tarea.');
+
+    // Con 30 minutos de transporte el evento empieza a las 10:00 (salida): el cliente recibe la hora de la cita.
+    $sent = [];
+    $notifier->notify([['es_cita' => 'si', 'id_ticket' => (string) $id, 'id_empleado' => '101', 'categoria' => 'Visita', 'fecha_inicio' => '2026-11-25 10:00:00', 'fecha_fin' => '2026-11-25 11:00:00', 'transporte_minutos' => 30]]);
+    self::assertSame('10:30 a. m. a 11:00 a. m. (salida 10:00 a. m.)', $sent[0]['template_components'][0]['parameters'][4]['text']);
+    self::assertSame('10:30 a. m. a 11:00 a. m.', $sent[1]['template_components'][0]['parameters'][4]['text']);
   }
 
   public function testClientReplyReachesAssigneeCopiesAndTaskHistory(): void

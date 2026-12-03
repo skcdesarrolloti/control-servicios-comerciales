@@ -72,6 +72,8 @@ final class CommercialCalendarApi
       'actualizar_evento' => 'updateEvent',
       'trasladar_evento' => 'moveEvent',
       'cambiar_estado' => 'completeEvent',
+      'cancelar_evento' => 'cancelEvent',
+      'llaves_tarea' => 'taskKeys',
       'preparar_reporte_comercial' => 'prepareReport',
       'buscar_inmuebles_reporte' => 'searchReportProperties',
       'actualizar_recordatorio' => 'updateReminder',
@@ -458,6 +460,9 @@ final class CommercialCalendarApi
       return self::fail('El evento y la observación son obligatorios.');
     }
     $event = $this->editableEvent($id);
+    if (CalendarStore::isCancelled($event)) {
+      return self::fail('Este evento está cancelado: trasládalo si al final se va a hacer.');
+    }
     if ($this->reports->isRequired($id)) {
       if (!is_array($input['reporte'] ?? null)) {
         return self::fail('Debes completar el reporte comercial antes de finalizar el evento.', ['requiere_reporte' => true]);
@@ -478,6 +483,55 @@ final class CommercialCalendarApi
     $this->store->completeEvent($id, $observation);
     $this->mailer->eventCompleted($event, $id);
     return self::ok('Evento marcado como realizado');
+  }
+
+  /**
+   * Cancelar: el evento no se hizo (el cliente canceló o no se sabe si habrá nueva fecha). No cuenta como realizado ni
+   * como pendiente vencido, queda en el historial de la tarea y no pide reporte ni cobra transporte.
+   * @param array<string,mixed> $input @return array<string,mixed>
+   */
+  private function cancelEvent(array $input): array
+  {
+    $id = (int) ($input['id_evento'] ?? 0);
+    $reason = trim((string) ($input['motivo'] ?? ''));
+    if ($id <= 0 || $reason === '') {
+      return self::fail('Escribe por qué se cancela el evento.');
+    }
+    $event = $this->editableEvent($id);
+    if (!$this->store->cancelEvent($id, 'Cancelado: ' . $reason)) {
+      return self::fail(CalendarStore::isCancelled($event) ? 'El evento ya estaba cancelado.' : 'Solo se cancela un evento pendiente: este ya está realizado.');
+    }
+    $this->mailer->eventCancelled($event, $id, $reason);
+    $ticket = (int) ($event['id_ticket'] ?? 0);
+    if ($ticket > 0) {
+      try {
+        $this->store->touchTicket($ticket);
+        $when = date('d/m/Y g:i a', (int) strtotime((string) $event['fecha_inicio']));
+        $this->store->addTicketHistory($ticket, (string) $event['id_empleado'], $id, 'Evento cancelado: ' . (string) $event['titulo'] . ' (' . $when . '). Motivo: ' . $reason);
+      } catch (\Throwable $exception) {
+        error_log('[commercial-calendar] tarea del evento cancelado ' . $id . ': ' . $exception->getMessage());
+      }
+    }
+    return self::ok('Evento cancelado. No cuenta como realizado ni como pendiente.');
+  }
+
+  /** Dónde están las llaves del inmueble de la tarea, para agendar la búsqueda de llaves. @param array<string,mixed> $input @return array<string,mixed> */
+  private function taskKeys(array $input): array
+  {
+    $ticket = (int) ($input['id_ticket'] ?? 0);
+    if ($ticket <= 0 || !$this->canSeeTicket($ticket)) {
+      return self::ok('Llaves', null);
+    }
+    $row = $this->store->ticket($ticket) ?? [];
+    foreach (['id_inmueble', 'inmueble'] as $column) {
+      foreach (preg_split('/[,;|]+/', (string) ($row[$column] ?? '')) ?: [] as $code) {
+        $keys = $this->store->propertyKeys(trim($code));
+        if ($keys !== null) {
+          return self::ok('Llaves', ['codigo' => trim($code)] + $keys);
+        }
+      }
+    }
+    return self::ok('Llaves', null);
   }
 
   /** @param array<string,mixed> $input @return array<string,mixed> */
@@ -751,7 +805,10 @@ final class CommercialCalendarApi
       $this->store->touchTicketForEvent($ticket, $this->commercialStatusChange($ticket, (string) ($input['estado_comercial'] ?? '')));
       if (strtolower(trim((string) ($input['es_cita'] ?? ''))) === 'si') {
         $this->store->addTicketHistory($ticket, $employee, $eventId, trim((string) ($input['descripcion'] ?? '')) ?: 'Cita agendada: ' . (string) $input['titulo']);
-        $this->mailer->requesterAppointment(['id_ticket' => $ticket, 'id_empleado' => $employee, 'titulo' => (string) $input['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'ubicacion' => $input['ubicacion'] ?? '', 'id_categoria' => (int) $input['id_categoria']], false);
+        $this->mailer->requesterAppointment(['id_ticket' => $ticket, 'id_empleado' => $employee, 'titulo' => (string) $input['titulo'], 'fecha_inicio' => $start, 'fecha_fin' => $end, 'ubicacion' => $input['ubicacion'] ?? '', 'id_categoria' => (int) $input['id_categoria'], 'meta' => is_array($input['meta'] ?? null) ? $input['meta'] : []], false);
+      } elseif (is_array($input['meta'] ?? null) && ($input['meta']['modulo'] ?? '') === 'tarea') {
+        // Eventos internos agendados desde la tarea (elaboración de contrato, búsqueda de llaves): quedan en su historial.
+        $this->store->addTicketHistory($ticket, $employee, $eventId, 'Evento agendado: ' . (string) $input['titulo'] . ' (' . date('d/m/Y g:i a', (int) strtotime($start)) . ').');
       }
     } catch (\Throwable $exception) {
       error_log('[commercial-calendar] tarea del evento ' . $eventId . ': ' . $exception->getMessage());

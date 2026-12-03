@@ -10,6 +10,8 @@
   if (!app) return;
 
   var DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
+  // Tiempo para llegar a la cita: el evento empieza antes en la agenda, pero al cliente se le avisa la hora de la cita.
+  var TRANSPORT_MINUTES = [0, 15, 30, 45, 60, 90, 120];
   var OFFICES = ["Oficina Corredor", "Oficina Manga"];
   // El servidor aplica el mismo límite (CommercialCalendarApi::CREATE_GRACE_MINUTES).
   var CREATE_GRACE_MINUTES = 60;
@@ -129,16 +131,43 @@
     });
   }
 
-  // Desde una tarea solo se agendan citas con el cliente en estas categorías (por nombre, sin tildes ni mayúsculas), en este orden.
-  var TASK_CATEGORY_PATTERNS = [/^cita con cliente/, /^precaptacion en campo/, /^captacion/];
+  // Desde una tarea se agenda en estas categorías (por nombre, sin tildes ni mayúsculas), en este orden. Las tres primeras son
+  // citas con el cliente (se le avisa); elaboración de contrato y búsqueda de llaves son trabajo interno de la tarea.
+  var TASK_CITA_PATTERNS = [/^cita con cliente/, /^precaptacion en campo/, /^captacion/];
+  var TASK_INTERNAL_PATTERNS = [/^elaboracion de contrato/, /^manejo de avisos y llaves/];
+  // En la tarea la opción se muestra como "Búsqueda de llaves" (taskCategoryLabel).
+  var KEYS_PATTERN = /^(manejo de avisos y llaves|busqueda de llaves)/;
 
   function taskCategories(categories) {
     var picked = [];
-    TASK_CATEGORY_PATTERNS.forEach(function (pattern) {
+    TASK_CITA_PATTERNS.concat(TASK_INTERNAL_PATTERNS).forEach(function (pattern) {
       var match = categories.find(function (row) { return pattern.test(normalized(row.nombre).trim()) && picked.indexOf(row) === -1; });
       if (match) picked.push(match);
     });
     return picked;
+  }
+
+  function isCitaCategory(name) {
+    var text = normalized(name).trim();
+    return TASK_CITA_PATTERNS.some(function (pattern) { return pattern.test(text); });
+  }
+
+  function isKeysCategory(name) {
+    return KEYS_PATTERN.test(normalized(name).trim());
+  }
+
+  // En la tarea, "Manejo de avisos y llaves" es la búsqueda de las llaves del inmueble.
+  function taskCategoryLabel(name) {
+    return isKeysCategory(name) ? "Búsqueda de llaves" : name;
+  }
+
+  function hourLabel(minutes) {
+    var hours = Math.floor(minutes / 60);
+    return (hours % 12 || 12) + ":" + pad(minutes % 60) + (hours < 12 ? " a. m." : " p. m.");
+  }
+
+  function transportOf(form) {
+    return form.elements.transporte_minutos ? Number(form.elements.transporte_minutos.value || 0) : 0;
   }
 
   function citaCategoryId(categories) {
@@ -229,16 +258,19 @@
       '<div class="scm-cal-grid' + (hasResponsible ? " scm-cal-grid--team" : "") + '">' +
       field("Título <b>*</b>", '<input class="scm-input" name="titulo" required maxlength="255" value="' + esc(options.title || "") + '" placeholder="Se completa con la categoría">', "scm-cal-title") +
       field("Categoría <b>*</b>", '<select class="scm-select" name="id_categoria" required><option value="">Selecciona categoría</option>' + categories.map(function (row) {
-        return '<option value="' + esc(row.id) + '">' + esc(row.nombre) + "</option>";
-      }).join("") + "</select>") +
+        return '<option value="' + esc(row.id) + '">' + esc(task ? taskCategoryLabel(row.nombre) : row.nombre) + "</option>";
+      }).join("") + "</select>" + (task ? '<small class="scm-cal-hint" data-form-category-hint></small>' : "")) +
       employeeControlHtml(options, state.employee) +
       "</div>" +
       '<div class="scm-cal-grid scm-cal-grid--3">' +
       field("Fecha", '<input class="scm-input" type="date" name="fecha" required min="' + esc(dateKey(createLimit())) + '" value="' + esc(options.date) + '">') +
-      field("Hora", '<input class="scm-input" type="time" name="hora_inicio" required value="' + esc(start) + '">') +
+      field(task ? "Hora de la cita" : "Hora", '<input class="scm-input" type="time" name="hora_inicio" required value="' + esc(start) + '">') +
       field("Duración", '<select class="scm-select" name="duracion">' + durationOptionsHtml(duration) + "</select>", "scm-cal-only-event") +
       field("Avisar", '<select class="scm-select" name="aviso_minutos_antes"><option value="0">A la hora</option><option value="15">15 min antes</option><option value="30" selected>30 min antes</option><option value="60">1 hora antes</option></select>', "scm-cal-only-reminder") +
       "</div>" +
+      (task ? '<div class="scm-cal-grid">' + field("Tiempo de transporte", '<select class="scm-select" name="transporte_minutos">' + TRANSPORT_MINUTES.map(function (value) {
+        return '<option value="' + value + '">' + (value ? durationLabel(value) + " antes" : "Sin tiempo de transporte") + "</option>";
+      }).join("") + "</select>") + '<p class="scm-cal-hint" data-form-transport-hint>Si debe salir antes, el evento empieza en la agenda a la hora de salida; al cliente se le avisa la hora de la cita.</p></div>' : "") +
       '<div data-commercial-schedule-agenda aria-live="polite"></div>' +
       '<div class="scm-cal-grid scm-cal-only-event' + (options.multiple ? " scm-cal-grid--solo" : "") + '">' +
       "<div>" +
@@ -311,9 +343,13 @@
     var selected = selectedEmployees(form, options);
     if (!selected.length) return fail("Selecciona quién es el responsable.");
     var day = String(fd.get("fecha") || "");
-    var startMinutes = minutesOf(fd.get("hora_inicio"));
+    var citaMinutes = minutesOf(fd.get("hora_inicio"));
+    var transport = kind === "recordatorio" ? 0 : transportOf(form);
+    // Con tiempo de transporte el evento empieza a la hora de salida; la duración se cuenta desde la hora de la cita.
+    var startMinutes = citaMinutes - transport;
+    if (startMinutes < 0) return fail("Con ese tiempo de transporte la salida queda el día anterior. Reduce el tiempo de transporte.");
     if (isBeforeCreateLimit(day, startMinutes)) return fail(CREATE_LIMIT_MESSAGE);
-    var endMinutes = startMinutes + Number(fd.get("duracion") || 60);
+    var endMinutes = citaMinutes + Number(fd.get("duracion") || 60);
     var location = String(fd.get("ubicacion") || "").trim();
     if (kind !== "recordatorio" && !location) return fail("Escribe la ubicación.");
     if (kind !== "recordatorio" && endMinutes >= 24 * 60) return fail("El evento debe terminar el mismo día.");
@@ -324,16 +360,24 @@
       return fail(error.message);
     }
     var ticketId = kind === "recordatorio" ? "" : state.ticketId();
-    var isCita = kind === "cita" && !!ticketId;
+    var category = form.elements.id_categoria.options[form.elements.id_categoria.selectedIndex].text;
+    // Desde la tarea, contrato y llaves son eventos internos: no se avisa al cliente.
+    var isCita = kind === "cita" && !!ticketId && (!options.task || isCitaCategory(category));
     var startText = timeOf(startMinutes) + ":00";
     var endText = timeOf(endMinutes) + ":00";
+    var description = String(fd.get("descripcion") || "");
+    var meta = { origen: "comercial", modulo: options.task ? "tarea" : "calendario", tipo: options.task && !isCita ? "evento" : kind };
+    if (transport > 0) {
+      meta.transporte_minutos = transport;
+      meta.hora_cita = timeOf(citaMinutes);
+      description = (description ? description + "\n" : "") + "Hora de la cita: " + hourLabel(citaMinutes) + " · salida: " + hourLabel(startMinutes) + " (" + durationLabel(transport) + " de transporte)";
+    }
     var base = {
       titulo: String(fd.get("titulo") || "").trim(),
-      descripcion: String(fd.get("descripcion") || ""),
+      descripcion: description,
       id_categoria: String(fd.get("id_categoria") || ""),
-      meta: { origen: "comercial", modulo: options.task ? "tarea" : "calendario", tipo: kind },
+      meta: meta,
     };
-    var category = form.elements.id_categoria.options[form.elements.id_categoria.selectedIndex].text;
     var request;
     window.Swal.resetValidationMessage();
     return Promise.resolve().then(function () {
@@ -373,7 +417,7 @@
       });
     }).then(function (json) {
       if (!json || !json.success) throw new Error((json && json.message) || "No se pudo guardar.");
-      json._appointments = isCita ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, es_cita: "si" }] : [];
+      json._appointments = isCita ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
       return json;
     }).catch(function (error) {
       window.Swal.hideLoading();
@@ -541,6 +585,7 @@
     var titleTouched = !!options.title;
     var agendaRequest = 0;
     var ticketRequest = 0;
+    var keysLoaded = false;
     var tickets = [];
     var comboRoot = popup.querySelector("[data-ticket-combo]");
     var combo = comboRoot ? ticketCombo(comboRoot, onTicket) : null;
@@ -564,6 +609,41 @@
       els.titulo.value = ticket
         ? (options.task ? category || "Cita" : (kind === "cita" ? "Cita" : category || "Evento")) + " · Tarea #" + ticket.number + (ticket.requester ? " · " + ticket.requester : "")
         : category;
+    }
+
+    // En la tarea: la cita avisa al cliente; contrato y llaves no. Con llaves se trae dónde están las del inmueble.
+    function applyTaskCategory() {
+      if (!options.task) return;
+      var category = els.id_categoria.selectedIndex > 0 ? els.id_categoria.options[els.id_categoria.selectedIndex].text : "";
+      var cita = !category || isCitaCategory(category);
+      var hint = popup.querySelector("[data-form-category-hint]");
+      if (hint) hint.textContent = !category ? "" : (cita ? "Se le avisa al cliente por WhatsApp y correo." : "Evento interno de la tarea: no se le avisa al cliente.");
+      var confirm = window.Swal.getConfirmButton();
+      if (confirm) confirm.textContent = cita ? "Agendar cita" : "Crear evento";
+      popup.querySelector("[data-form-title]").textContent = cita ? TITLES.cita : "Nuevo evento de la tarea";
+      if (isKeysCategory(category) && !keysLoaded) {
+        keysLoaded = true;
+        api("llaves_tarea", { id_ticket: options.task.pk }).then(function (json) {
+          var keys = json && json.success ? json.data : null;
+          var lines = keys ? [
+            keys.ubicacion ? "Llaves: " + keys.ubicacion : "",
+            keys.donde ? "En dónde: " + keys.donde : "",
+            keys.contacto || keys.telefono ? "Contacto de llaves: " + [keys.contacto, keys.telefono].filter(Boolean).join(" · ") : "",
+          ].filter(Boolean) : [];
+          if (hint) hint.textContent = lines.length ? "Llaves del inmueble #" + keys.codigo + ": " + lines.join(" · ") : "El inmueble de la tarea no tiene registrado dónde están las llaves.";
+          if (lines.length && els.descripcion.value.indexOf(lines[0]) === -1) els.descripcion.value = (els.descripcion.value ? els.descripcion.value + "\n" : "") + lines.join("\n");
+        }).catch(function () { keysLoaded = false; });
+      }
+    }
+
+    function refreshTransportHint() {
+      var hint = popup.querySelector("[data-form-transport-hint]");
+      if (!hint) return;
+      var cita = minutesOf(els.hora_inicio.value);
+      var transport = transportOf(form);
+      hint.textContent = transport > 0 && !isNaN(cita)
+        ? "Sale a las " + hourLabel(Math.max(0, cita - transport)) + ": el evento ocupa la agenda desde esa hora. Al cliente se le avisa la hora de la cita, " + hourLabel(cita) + "."
+        : "Si debe salir antes, el evento empieza en la agenda a la hora de salida; al cliente se le avisa la hora de la cita.";
     }
 
     function applyKind(isInitial) {
@@ -598,8 +678,8 @@
         wrap.innerHTML = "";
         return;
       }
-      var start = els.hora_inicio.value;
-      var end = timeOf(Math.min(minutesOf(start) + Number(els.duracion.value || 60), 23 * 60 + 59));
+      var start = timeOf(Math.max(0, minutesOf(els.hora_inicio.value) - transportOf(form)));
+      var end = timeOf(Math.min(minutesOf(els.hora_inicio.value) + Number(els.duracion.value || 60), 23 * 60 + 59));
       Promise.all(ids.map(function (id) { return dayEvents(id, day); })).then(function (groups) {
         if (request !== agendaRequest) return;
         var rows = [].concat.apply([], groups);
@@ -653,9 +733,10 @@
     form.addEventListener("change", function (event) {
       var name = event.target.name;
       if (name === "kind") { applyKind(false); refreshAgenda(); }
-      if (name === "id_categoria") autoTitle();
+      if (name === "id_categoria") { autoTitle(); applyTaskCategory(); }
+      if (name === "hora_inicio" || name === "transporte_minutos") refreshTransportHint();
       if (name === "id_empleado" || name === "empleados") { refreshTickets(); refreshAgenda(); }
-      if (name === "fecha" || name === "hora_inicio" || name === "duracion") refreshAgenda();
+      if (name === "fecha" || name === "hora_inicio" || name === "duracion" || name === "transporte_minutos") refreshAgenda();
       if (name === "repetir") {
         popup.querySelector("[data-form-repeat-end]").hidden = !event.target.value;
         popup.querySelector("[data-form-repeat-days]").hidden = event.target.value !== "semanal";
@@ -667,6 +748,8 @@
       if (place) els.ubicacion.value = place.getAttribute("data-form-place");
     });
     applyKind(true);
+    applyTaskCategory();
+    refreshTransportHint();
     refreshTickets();
     refreshAgenda();
   }
@@ -705,7 +788,7 @@
     loadCategories().then(function (categories) {
       if (task) {
         categories = taskCategories(categories);
-        if (!categories.length) throw new Error("No están habilitadas las categorías Cita con cliente, Precaptación en campo ni Captación. Revisa Configuración › Calendario comercial.");
+        if (!categories.length) throw new Error("No están habilitadas las categorías de la tarea (Cita con cliente, Precaptación en campo, Captación, Elaboración de contrato o Manejo de avisos y llaves). Revisa Configuración › Calendario comercial.");
       }
       if (!categories.length) throw new Error("No hay categorías habilitadas para el calendario comercial. Revisa Configuración › Calendario comercial.");
       return window.Swal.fire({
@@ -907,5 +990,62 @@
     });
   }
 
-  window.SCMCommercialCalendarForm = { open: open, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, complete: complete, isBeforeCreateLimit: isBeforeCreateLimit, createLimitMessage: CREATE_LIMIT_MESSAGE };
+  /**
+   * Cancelar un evento que no se hizo (el cliente canceló o no se sabe si habrá nueva fecha): no queda como realizado ni como
+   * pendiente vencido, y en la tarea queda el motivo. Si al final se hace, se traslada. options: { eventId, title, onSaved, returnTo }
+   */
+  function cancel(options) {
+    options = options || {};
+    var eventId = String(options.eventId || "");
+    if (!eventId || !window.Swal) return;
+    var reasons = ["El cliente canceló la cita", "No se sabe si se reprograma", "El cliente no llegó"];
+    window.Swal.fire({
+      title: "",
+      width: 560,
+      showCloseButton: true,
+      showCancelButton: true,
+      confirmButtonText: "Cancelar evento",
+      cancelButtonText: "Volver",
+      focusConfirm: false,
+      customClass: { popup: "scm-calendar-swal-popup scm-calendar-create-swal scm-cal-swal" },
+      html: '<div class="scm-calendar-create-shell scm-cal-shell"><div class="scm-cal-head"><strong>Cancelar el evento #' + esc(eventId) + "</strong><span>" + esc(options.title || "") + "</span></div>" +
+        '<form class="scm-cal-form" data-commercial-cancel-form autocomplete="off">' +
+        '<p class="scm-cal-hint">No queda como realizado ni como pendiente, no pide reporte ni cobra transporte. Si después se hace, trasládalo a la nueva fecha.</p>' +
+        '<div class="scm-cal-chips">' + reasons.map(function (reason) { return '<button type="button" data-cancel-reason="' + esc(reason) + '">' + esc(reason) + "</button>"; }).join("") + "</div>" +
+        field("Motivo <b>*</b>", '<textarea class="scm-textarea" name="motivo" rows="3" required placeholder="Por qué no se hace el evento"></textarea>') +
+        "</form></div>",
+      didOpen: function () {
+        var popup = window.Swal.getPopup();
+        popup.addEventListener("click", function (event) {
+          var chip = event.target.closest("[data-cancel-reason]");
+          if (chip) popup.querySelector('[name="motivo"]').value = chip.getAttribute("data-cancel-reason");
+        });
+      },
+      preConfirm: function () {
+        var reason = String(window.Swal.getPopup().querySelector('[name="motivo"]').value || "").trim();
+        if (!reason) {
+          window.Swal.showValidationMessage("Escribe por qué se cancela el evento.");
+          return false;
+        }
+        window.Swal.showLoading();
+        return api("cancelar_evento", { id_evento: eventId, motivo: reason }).then(function (json) {
+          if (!json || !json.success) throw new Error((json && json.message) || "No se pudo cancelar el evento.");
+          return json;
+        }).catch(function (error) {
+          window.Swal.hideLoading();
+          window.Swal.showValidationMessage(error.message);
+          return false;
+        });
+      },
+    }).then(function (result) {
+      if (!result.isConfirmed || !result.value) {
+        if (typeof options.returnTo === "function") window.setTimeout(options.returnTo, 80);
+        return;
+      }
+      notify("success", result.value.message || "Evento cancelado.");
+      if (typeof options.onSaved === "function") options.onSaved();
+    });
+  }
+
+  window.SCMCommercialCalendarForm = { open: open, cancel: cancel, api: api, rowsFrom: rowsFrom, prepareReport: prepareReport, openReport: openReport, complete: complete, isBeforeCreateLimit: isBeforeCreateLimit, createLimitMessage: CREATE_LIMIT_MESSAGE };
 })();

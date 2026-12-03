@@ -1815,8 +1815,10 @@
     return String((row && (row.id || row._ID || row.event_id || row.id_evento)) || "").trim();
   }
 
+  // Cancelado (el evento no se hizo) tampoco se marca realizado.
   function isCaseCalendarEventDone(row) {
-    return normalizeCalendarText((row && row.estado) || "") === "si";
+    var estado = normalizeCalendarText((row && row.estado) || "");
+    return estado === "si" || estado === "cancelado";
   }
 
   function closeCaseCalendarEventMini(shell) {
@@ -1855,7 +1857,7 @@
       "</div>" +
       (description ? '<div class="scm-case-calendar-event-mini-description"><small>Descripci&oacute;n</small><p>' + escHtml(description).replace(/\n/g, "<br>") + "</p></div>" : "") +
       '<div class="scm-case-calendar-event-mini-actions" data-scm-case-calendar-mini-actions>' +
-      '<span class="scm-case-calendar-event-state-badge' + (isDone ? " is-done" : "") + '" data-scm-case-calendar-event-state>' + (isDone ? "Realizado" : "Pendiente") + "</span>" +
+      '<span class="scm-case-calendar-event-state-badge' + (isDone ? " is-done" : "") + '" data-scm-case-calendar-event-state>' + (isDone ? (normalizeCalendarText(row.estado || "") === "cancelado" ? "Cancelado" : "Realizado") : "Pendiente") + "</span>" +
       (eventId ? '<button type="button" class="scm-case-calendar-transfer-btn" data-scm-case-calendar-transfer-open>Trasladar evento</button>' : "") +
       (eventId && !isDone ? '<button type="button" class="scm-case-calendar-complete-btn" data-scm-case-calendar-complete-open>Marcar realizado</button>' : "") +
       "</div>" +
@@ -1950,7 +1952,8 @@
           fecha_inicio: dateValue + " " + startValue + ":00",
           fecha_fin: dateValue + " " + endValue + ":00",
           observacion: observation,
-          es_cita: ticket ? "si" : "no",
+          // Los eventos internos de la tarea comercial (contrato, llaves) no son citas: no se avisa al cliente.
+          es_cita: ticket && !(row.meta && row.meta.tipo === "evento") ? "si" : "no",
           descripcion: ticket ? buildCaseCalendarRescheduleDescription(title, dateValue, startValue, endValue, observation) : "",
         };
         calendarApiRequest(root, "trasladar_evento", payload).then(function (json) {
@@ -1983,7 +1986,7 @@
               window.Swal.close();
             }, 250);
           }
-          if (ticket) {
+          if (ticket && payload.es_cita === "si") {
             notifyCalendarAppointment(root, [{
               id_ticket: ticket,
               id_empleado: caseCalendarEventDetailValue(row, ["id_empleado", "funcionario_id", "empleado_id"]),
@@ -1992,6 +1995,7 @@
               fecha_inicio: payload.fecha_inicio,
               fecha_fin: payload.fecha_fin,
               ubicacion: location,
+              transporte_minutos: Number((row.meta && row.meta.transporte_minutos) || 0),
               es_cita: "si",
             }]).then(function (result) {
               result = result || {};
