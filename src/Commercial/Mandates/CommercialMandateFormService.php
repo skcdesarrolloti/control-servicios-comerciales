@@ -63,7 +63,12 @@ final class CommercialMandateFormService
   public function initialValues(?array $mandate, string $propertyCode = ''): array
   {
     if ($mandate !== null) {
-      return MandateFields::toForm($mandate);
+      $values = MandateFields::toForm($mandate);
+      // Guardado sin servicios: se eligió «No tiene servicios».
+      if ($values['servicios_publicos'] === []) {
+        $values['servicios_publicos'] = [MandateFields::NO_SERVICES];
+      }
+      return $values;
     }
     $params = $this->calculator->parameters();
     $post = [
@@ -99,7 +104,7 @@ final class CommercialMandateFormService
       'numero_parqueadero' => $v('numero_parqueadero'), 'tiene_deposito' => $siNo($v('deposito')), 'depositos' => $v('depositos'),
       'tiene_vigilancia' => $siNo($v('vigilancia')), 'energia' => $v('luz'), 'agua' => $v('agua'), 'gas' => $v('gas'),
       'precio_canon' => $v('precio_arriendo'), 'precio_administracion' => $v('precio_admin'),
-      'servicios_publicos' => array_values(array_intersect(array_map(static fn(string $name): string => $name === 'Energía' ? 'Energia' : $name, MandateDocument::serviceList($row['servicios_publicos'] ?? '')), array_keys(MandateFields::SERVICES))),
+      'servicios_publicos' => MandateFields::serviceKeys(MandateDocument::serviceList($row['servicios_publicos'] ?? ''), ['Energia' => $v('luz'), 'Agua' => $v('agua'), 'Gas' => $v('gas')]),
     ];
     if ($v('id_copropiedad') !== '') {
       $values += $this->coOwnershipValues((int) $v('id_copropiedad'));
@@ -395,6 +400,9 @@ final class CommercialMandateFormService
       if (trim((string) ($post['pais_' . $i] ?? '')) === '') {
         throw new \InvalidArgumentException('Elige el país del propietario #' . $i . '.');
       }
+    }
+    if (MandateFields::serviceKeys((array) ($post['servicios_publicos'] ?? [])) === [] && !in_array(MandateFields::NO_SERVICES, (array) ($post['servicios_publicos'] ?? []), true)) {
+      throw new \InvalidArgumentException('Marca los servicios del inmueble (Energía, Agua, Gas) o «No tiene servicios».');
     }
     if (MandateCalculator::money($post['precio_canon'] ?? '') <= 0) {
       throw new \InvalidArgumentException('Escribe el canon de arrendamiento.');

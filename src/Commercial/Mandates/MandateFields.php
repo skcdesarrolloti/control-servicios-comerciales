@@ -96,6 +96,33 @@ final class MandateFields
   public const CLASSIFICATIONS = ['1- Sin fecha de entrega definida' => '1- Sin fecha de entrega definida', '2- Cinco (5) dias habiles' => '2- Cinco días hábiles', '3- Dos (2) dias habiles' => '3- Dos días hábiles', '4- Un (1) dia habil' => '4- Un (1) día hábil', '5- Entrega inmediata' => '5- Entrega inmediata'];
   public const DURATIONS = ['3 Meses', '6 Meses', '12 Meses', '14 Meses', '16 Meses', '18 Meses', '24 Meses', '32 Meses', '36 Meses', '48 Meses', '60 Meses'];
   public const SERVICES = ['Energia' => 'Energía', 'Agua' => 'Agua', 'Gas' => 'Gas'];
+  /** Casilla «No tiene servicios»: el formulario exige marcar algún servicio o esta (no se guarda: la lista queda vacía). */
+  public const NO_SERVICES = 'Ninguno';
+
+  /**
+   * Servicios del formulario (claves de SERVICES) desde la lista guardada, sin importar mayúsculas ni tildes ("Luz" y
+   * "Energía" son Energia). Con $accounts (número de cuenta de cada servicio en el inmueble), el que tiene cuenta también
+   * cuenta como disponible.
+   * @param list<string> $names @param array<string,string> $accounts
+   * @return list<string>
+   */
+  public static function serviceKeys(array $names, array $accounts = []): array
+  {
+    $aliases = ['energia' => 'Energia', 'energía' => 'Energia', 'luz' => 'Energia', 'electricidad' => 'Energia', 'agua' => 'Agua', 'acueducto' => 'Agua', 'gas' => 'Gas', 'gas natural' => 'Gas'];
+    $found = [];
+    foreach ($names as $name) {
+      $key = $aliases[mb_strtolower(trim((string) $name), 'UTF-8')] ?? null;
+      if ($key !== null) {
+        $found[$key] = true;
+      }
+    }
+    foreach ($accounts as $key => $account) {
+      if (isset(self::SERVICES[$key]) && trim((string) $account) !== '') {
+        $found[$key] = true;
+      }
+    }
+    return array_values(array_filter(array_keys(self::SERVICES), static fn(string $key): bool => isset($found[$key])));
+  }
 
   /** @var array<string,array<string,bool>> */
   private static array $columns = [];
@@ -187,7 +214,7 @@ final class MandateFields
     foreach (self::agreementFields() as $field) {
       $post[$field] = $v($field);
     }
-    $post['servicios_publicos'] = array_values(array_intersect(array_map(static fn(string $name): string => $name === 'Energía' ? 'Energia' : $name, MandateDocument::serviceList($row['servicios_publicos'] ?? '')), array_keys(self::SERVICES)));
+    $post['servicios_publicos'] = self::serviceKeys(MandateDocument::serviceList($row['servicios_publicos'] ?? ''));
     return $post;
   }
 }

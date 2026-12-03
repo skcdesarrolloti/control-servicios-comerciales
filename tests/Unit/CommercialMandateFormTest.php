@@ -194,6 +194,25 @@ final class CommercialMandateFormTest extends TestCase
     self::assertSame(['2', 'Lilia Granados', 'Davivienda', '1.650.000', '6', ['Energia', 'Agua']], [$form['cantidad_propietarios'], $form['nombre_1'], $form['banco_1'], $form['precio_canon'], $form['forma_pago_garantia_servicios'], $form['servicios_publicos']]);
   }
 
+  public function testServicesComeFromThePropertyAndAreRequired(): void
+  {
+    self::assertSame(['Energia', 'Agua', 'Gas'], MandateFields::serviceKeys(['gas', 'LUZ', ' Agua ']), 'Sin importar mayúsculas; "Luz" es Energía.');
+    self::assertSame(['Energia'], MandateFields::serviceKeys(['Energía']));
+    self::assertSame(['Agua', 'Gas'], MandateFields::serviceKeys([], ['Energia' => '', 'Agua' => '123', 'Gas' => '9']), 'Con número de cuenta en el inmueble, el servicio está.');
+
+    $service = $this->service();
+    try {
+      $service->save($this->post(['servicios_publicos' => []]));
+      self::fail('Sin servicios ni «No tiene servicios» no se guarda.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('No tiene servicios', $error->getMessage());
+    }
+    $id = $service->save($this->post(['servicios_publicos' => [MandateFields::NO_SERVICES]]))['id'];
+    $row = $this->db->getRow('SELECT * FROM wp_jet_cct_contrato_mandato WHERE _ID = ?', [$id]);
+    self::assertSame([], unserialize((string) $row['servicios_publicos']), '«No tiene servicios» guarda la lista vacía.');
+    self::assertSame([MandateFields::NO_SERVICES], $service->initialValues($row)['servicios_publicos'], 'Al editarlo vuelve marcada.');
+  }
+
   public function testTheServerRecalculatesTheGuaranteeCredit(): void
   {
     $calculator = new MandateCalculator(null, self::CONFIG);

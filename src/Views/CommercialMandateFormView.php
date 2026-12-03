@@ -152,8 +152,9 @@ final class CommercialMandateFormView
       . self::input($values, 'banco_copropiedad', 'Banco', ['list' => 'cmf-bancos'])
       . '</div></div>', 'cmf-block');
     $services = is_array($values['servicios_publicos'] ?? null) ? $values['servicios_publicos'] : [];
-    $html .= '<h3>Servicios del inmueble</h3><fieldset class="cst-services"><legend>Servicios disponibles</legend>';
-    foreach (MandateFields::SERVICES as $value => $label) {
+    // Obligatorio: algún servicio o «No tiene servicios» (excluyentes; commercial-mandate-form.js y validate() del servidor).
+    $html .= '<h3>Servicios del inmueble</h3><fieldset class="cst-services" data-cmf-services><legend>Servicios disponibles <em aria-hidden="true">*</em></legend>';
+    foreach (MandateFields::SERVICES + [MandateFields::NO_SERVICES => 'No tiene servicios'] as $value => $label) {
       $html .= '<label class="cqt-check"><input type="checkbox" name="servicios_publicos[]" value="' . self::e($value) . '"' . (in_array($value, $services, true) ? ' checked' : '') . '> ' . self::e($label) . '</label>';
     }
     $html .= '</fieldset><div class="cst-grid">'

@@ -215,6 +215,13 @@
       var heading = steps[current].querySelector("h2");
       if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: false }); }
     }
+    // Marca las casillas de un grupo (name con []) según la lista; un booleano viejo del borrador no marca nada.
+    function checkGroup(name, wanted) {
+      var list = Array.isArray(wanted) ? wanted.map(String) : [];
+      form.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+        if (box.name === name) box.checked = list.indexOf(box.value) >= 0;
+      });
+    }
     function showError(message) {
       if (!error) return;
       error.textContent = message || "";
@@ -234,6 +241,13 @@
           entity.querySelector("[data-cmf-search-input]").focus();
           return false;
         }
+      }
+      // Servicios del inmueble: alguno o «No tiene servicios».
+      var services = steps[index].querySelector("[data-cmf-services]");
+      if (services && !services.querySelector("input:checked")) {
+        showError("Marca los servicios del inmueble (Energía, Agua, Gas) o «No tiene servicios».");
+        services.querySelector("input").focus();
+        return false;
       }
       var controls = steps[index].querySelectorAll("input, select, textarea");
       for (var i = 0; i < controls.length; i++) {
@@ -279,6 +293,15 @@
       var annex = def.querySelector("[data-cmf-quality-annex]");
       if (annex) annex.hidden = select.value === "" || select.value === "Propietario pleno";
     }
+    // «No tiene servicios» y los servicios se excluyen entre sí.
+    form.addEventListener("change", function (event) {
+      var box = event.target;
+      if (!box.matches || !box.matches('[data-cmf-services] input[type="checkbox"]') || !box.checked) return;
+      var none = box.value === "Ninguno";
+      form.querySelectorAll('[data-cmf-services] input[type="checkbox"]').forEach(function (other) {
+        if (other !== box && (none || other.value === "Ninguno")) other.checked = false;
+      });
+    });
     form.querySelectorAll("[data-cmf-quality]").forEach(function (select) {
       select.addEventListener("change", function () { showQuality(select); });
       showQuality(select);
@@ -376,6 +399,8 @@
     }
     function fill(values, index) {
       Object.keys(values || {}).forEach(function (name) {
+        // Listas (servicios del inmueble): marcan sus casillas; sin ninguna, se deja para que la persona elija.
+        if (Array.isArray(values[name])) { if (values[name].length) checkGroup(name + "[]", values[name]); return; }
         var target = index ? name.replace(/_0$/, "_" + index) : name;
         if (field(target) && values[name] !== "") set(target, values[name]);
       });
@@ -493,6 +518,8 @@
         Array.prototype.forEach.call(form.elements, function (el) {
           if (!el.name || el.type === "file" || el.type === "button" || el.type === "submit" || ["id", "ticket_pk", "nonce"].indexOf(el.name) >= 0) return;
           if (el.type === "radio") { if (el.checked) values[el.name] = el.value; return; }
+          // Grupo de casillas (servicios_publicos[]): la lista de las marcadas, no solo la última.
+          if (el.type === "checkbox" && /\[\]$/.test(el.name)) { values[el.name] = (values[el.name] || []).concat(el.checked ? [el.value] : []); return; }
           if (el.type === "checkbox") { values[el.name] = el.checked; return; }
           values[el.name] = el.multiple ? Array.prototype.map.call(el.selectedOptions, function (option) { return option.value; }) : el.value;
         });
@@ -504,6 +531,7 @@
         Object.keys(draft.values || {}).forEach(function (name) {
           var wanted = draft.values[name], el = form.elements[name];
           if (!el) return;
+          if (/\[\]$/.test(name)) { checkGroup(name, wanted); return; }
           if (el instanceof RadioNodeList) { Array.prototype.forEach.call(el, function (radio) { radio.checked = radio.value === wanted; }); return; }
           if (el.type === "checkbox") { el.checked = !!wanted; return; }
           if (el.multiple) { Array.prototype.forEach.call(el.options, function (option) { option.selected = [].concat(wanted).indexOf(option.value) >= 0; }); if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(el); return; }
