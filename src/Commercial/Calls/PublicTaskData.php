@@ -58,7 +58,8 @@ final class PublicTaskData
       . ' ORDER BY `_ID` DESC LIMIT ' . max(1, $limit),
       $keys
     );
-    return self::historyFromRows(array_reverse($rows));
+    // Las imágenes del panel viejo son ID de adjunto de WordPress: el cliente las ve con su URL.
+    return self::historyFromRows(array_reverse(\SCM\Commercial\LegacyAttachmentIds::resolve($db, $rows, 'imagen')));
   }
 
   /**

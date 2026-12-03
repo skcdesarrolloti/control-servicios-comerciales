@@ -365,17 +365,12 @@ final class CommercialCallsNotifier
   }
 
   /**
-   * Botón del correo de tarea retomada. Mientras las tareas no estén habilitadas en el panel, TAREAS_WORDPRESS_URL (en el
-   * .env, la página de la tarea en WordPress, terminada en "=") lo lleva allá con el número de la tarea; sin esa variable,
-   * al enlace individual firmado del panel. Para pasar al panel basta con borrar la variable del .env.
+   * Botón del correo de tarea retomada: siempre el enlace individual firmado del panel (StaffTaskLink), que abre la tarea
+   * en su ventana con la sesión del responsable. Nunca la página de tareas de WordPress.
    * @param array<string,mixed> $task
    */
   public static function resumedTaskUrl(int $id, array $task): string
   {
-    $wordpress = trim((string) getenv('TAREAS_WORDPRESS_URL'));
-    if ($wordpress !== '') {
-      return $wordpress . rawurlencode(trim((string) ($task['id_ticket'] ?? '')) ?: (string) $id);
-    }
     return StaffTaskLink::url($id, (string) ($task['id_empleado'] ?? ''));
   }
 

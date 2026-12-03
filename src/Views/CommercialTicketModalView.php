@@ -30,8 +30,10 @@ final class CommercialTicketModalView
     // Una tarea ya cerrada no muestra "Cerrar Tarea" (sí "Activar" para reabrirla).
     $isClosed = CommercialStatusCatalog::isClosed($status, $generalStatus)
       || in_array(mb_strtolower($status, 'UTF-8'), ['cerrado', 'finalizado'], true);
-    $isPostponedOrClosed = $isClosed || CommercialStatusCatalog::isPostponed($status, $generalStatus)
-      || in_array(mb_strtolower($status, 'UTF-8'), ['postergado', 'aplazado'], true);
+    $isPostponed = !$isClosed && (CommercialStatusCatalog::isPostponed($status, $generalStatus)
+      || in_array(mb_strtolower($status, 'UTF-8'), ['postergado', 'aplazado'], true));
+    $isPostponedOrClosed = $isClosed || $isPostponed;
+    $resumeTs = (int) ($ticket[\SCM\Commercial\CommercialTicketsRepository::RESUME_COLUMN] ?? 0);
     $subject = trim((string) ($ticket['asunto'] ?? '')) ?: 'Tarea comercial';
     $description = trim(wp_strip_all_tags((string) ($ticket['descripcion'] ?? ''), true));
     $requester = trim((string) ($ticket['solicitante'] ?? '')) ?: 'Sin solicitante';
@@ -124,6 +126,7 @@ final class CommercialTicketModalView
             · <span class="font-medium text-on-surface">Código Inmueble: #<?php echo esc_html($propertyCode); ?></span>
           <?php endif; ?>
         </p>
+        <?php echo self::taskAttachments($ticket); ?>
       </div>
       <!-- Quick Action Buttons -->
       <div class="flex flex-wrap items-center gap-2 self-start md:self-auto">
@@ -364,6 +367,9 @@ final class CommercialTicketModalView
           <?php endif; ?>
           <div class="space-y-2 pt-3 border-t border-surface-container">
             <p class="text-[11px] font-semibold text-secondary"><span class="text-on-surface">Estado de la tarea</span> · postergar, trasladar o cerrar</p>
+            <?php if ($isPostponed): ?>
+              <?php echo self::resumeStatus($resumeTs, $policy->canAct('postergar')); ?>
+            <?php endif; ?>
             <div class="grid grid-cols-2 gap-2.5">
               <?php if ($policy->canAct('postergar')): ?>
                 <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="postpone">
@@ -490,6 +496,9 @@ final class CommercialTicketModalView
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
           <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Indica el motivo o justificación de la postergación…', 'Postergar tarea', true, true, self::resumeField()); ?>
+        <?php endif; ?>
+        <?php if ($policy->canAct('postergar') && $isPostponed): ?>
+          <?php echo self::resumeDateForm($pk, $resumeTs); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('activar') && $isPostponedOrClosed): ?>
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
@@ -962,6 +971,58 @@ final class CommercialTicketModalView
     return (string) ob_get_clean();
   }
 
+  /**
+   * En una tarea postergada: hasta cuándo, o que no tiene fecha y por eso no vuelve sola a Nuevo (las postergadas antes de
+   * que Postergar pidiera la fecha). Con permiso de postergar, botón para ponerla o cambiarla (resumeDateForm).
+   */
+  private static function resumeStatus(int $resumeTs, bool $canEdit): string
+  {
+    $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
+    $has = $resumeTs > 0;
+    $label = $has ? \SCM\Http\Controller\CommercialApiController::longDate((new \DateTimeImmutable('@' . $resumeTs))->setTimezone($zone)) : '';
+    $box = $has ? 'border-surface-container bg-surface-container-low' : 'border-amber-200 bg-amber-50';
+    return '<div class="flex items-center justify-between gap-3 rounded-xl border ' . $box . ' px-3 py-2.5" data-commercial-resume-status>'
+      . '<p class="flex items-start gap-1.5 text-xs text-on-surface min-w-0"><span class="material-symbols-outlined text-[16px] ' . ($has ? 'text-primary' : 'text-amber-700') . ' shrink-0" aria-hidden="true">' . ($has ? 'event_upcoming' : 'event_busy') . '</span>'
+      . '<span>' . ($has
+        ? 'Postergada hasta el <strong class="text-[#061D49]">' . esc_html($label) . '</strong>: ese día vuelve sola a Nuevo.'
+        : '<strong class="text-amber-900">Sin fecha para retomar</strong>: no volverá sola a Nuevo hasta que le pongas una.') . '</span></p>'
+      . ($canEdit ? '<button type="button" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#061D49] hover:text-white text-[#1E3C76] border border-[#1E3C76]/25 text-[11px] font-semibold transition-colors cursor-pointer" data-commercial-open-workflow="resume_date"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">edit_calendar</span>' . ($has ? 'Cambiar fecha' : 'Poner fecha') . '</button>' : '')
+      . '</div>';
+  }
+
+  /** Poner o cambiar la fecha para retomar de una tarea ya postergada, sin volver a postergarla ni avisar al cliente. */
+  private static function resumeDateForm(int $pk, int $resumeTs): string
+  {
+    $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
+    $today = new \DateTimeImmutable('today', $zone);
+    $current = $resumeTs > 0 ? (new \DateTimeImmutable('@' . $resumeTs))->setTimezone($zone)->format('Y-m-d') : '';
+    $min = $today->modify('+1 day')->format('Y-m-d');
+    ob_start();
+?>
+    <form class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card space-y-3.5 commercial-workflow-form" data-commercial-workflow-form="resume_date" hidden>
+      <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+        <div>
+          <h3 class="text-sm font-bold text-[#061D49]"><?php echo $resumeTs > 0 ? 'Cambiar fecha para retomar' : 'Poner fecha para retomar'; ?></h3>
+          <p class="text-xs text-secondary">La tarea sigue postergada hasta ese día: a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y al responsable le llega un correo. Al cliente no se le avisa; queda una nota interna.</p>
+        </div>
+        <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario">
+          <span class="material-symbols-outlined text-[16px]">close</span>
+        </button>
+      </div>
+      <input type="hidden" name="ticket_pk" value="<?php echo esc_attr((string) $pk); ?>">
+      <div class="space-y-1">
+        <label class="block text-xs font-semibold text-on-surface" for="commercial-resume-date-only">Retomar la tarea el <em class="text-rose-600">*</em></label>
+        <input type="date" id="commercial-resume-date-only" name="fecha_retomar" required min="<?php echo esc_attr($min); ?>" value="<?php echo esc_attr($current !== '' && $current >= $min ? $current : ''); ?>" class="w-full sm:w-60 text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-2.5 outline-none bg-white text-on-surface">
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <span class="text-xs font-medium text-rose-600 mr-auto commercial-form-message" data-commercial-form-message aria-live="polite"></span>
+        <button type="submit" class="px-5 py-2 bg-[#061D49] hover:bg-[#1E3C76] text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer">Guardar fecha</button>
+      </div>
+    </form>
+<?php
+    return (string) ob_get_clean();
+  }
+
   /** Fecha para retomar la tarea postergada: cualquiera desde mañana (lo valida también el servidor). */
   private static function resumeField(): string
   {
@@ -1226,8 +1287,26 @@ final class CommercialTicketModalView
     return (string) ob_get_clean();
   }
 
+  /**
+   * Fotos, documentos y carpeta de fotos con que se creó la tarea (también las del panel viejo): bajo la descripción.
+   * @param array<string,mixed> $ticket
+   */
+  private static function taskAttachments(array $ticket): string
+  {
+    $html = self::timelineAttachments(['image' => $ticket['imagenes'] ?? '', 'documents' => $ticket['archivos'] ?? ''], '');
+    $folder = trim((string) ($ticket['registro_fotografico'] ?? ''));
+    $folderLink = filter_var($folder, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $folder)
+      ? '<a href="' . esc_url($folder) . '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold transition-colors"><span class="material-symbols-outlined text-[15px] text-secondary">folder_open</span>Registro fotográfico</a>'
+      : '';
+    if ($html === '' && $folderLink === '') {
+      return '';
+    }
+    return '<div class="mt-2" data-commercial-task-attachments><span class="block text-[11px] font-semibold text-secondary mb-1">Adjuntos de la tarea</span>'
+      . $html . ($folderLink !== '' ? '<div class="pt-2">' . $folderLink . '</div>' : '') . '</div>';
+  }
+
   /** @param array<string,mixed> $item */
-  private static function timelineAttachments(array $item): string
+  private static function timelineAttachments(array $item, string $indent = ' pl-8'): string
   {
     $images = self::extractAttachmentUrls($item['image'] ?? '');
     $documents = self::extractHistoryDocuments($item['documents'] ?? '');
@@ -1235,7 +1314,7 @@ final class CommercialTicketModalView
       return '';
     }
 
-    $html = '<div class="space-y-2 pt-2 pl-8">';
+    $html = '<div class="space-y-2 pt-2' . $indent . '">';
     if ($images !== []) {
       $html .= '<div class="flex flex-wrap gap-2">';
       foreach ($images as $url) {
@@ -1295,34 +1374,25 @@ final class CommercialTicketModalView
     return array_values(array_unique($urls));
   }
 
+  /**
+   * URL de un adjunto del historial. Las completas (archivos firmados de los paneles y medios de WordPress del panel
+   * viejo) se usan tal cual; las relativas a file.php, con la base del panel. Igual que el panel inmobiliario
+   * (HistoryPresentationConcern::normalizeHistoryAttachmentUrl). Los ID de WordPress ya llegan como URL
+   * (LegacyAttachmentIds).
+   */
   private static function normalizeHistoryAttachmentUrl(string $url): string
   {
-    $url = trim($url);
-    if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
+    $url = html_entity_decode(trim($url), ENT_QUOTES, 'UTF-8');
+    if ($url === '' || filter_var($url, FILTER_VALIDATE_URL)) {
       return $url;
     }
-
-    $path = (string) parse_url($url, PHP_URL_PATH);
-    if ($path === '' || stripos($path, '/uploads/') === false) {
-      return $url;
+    if (strpos($url, 'file.php?') === 0) {
+      return rtrim((string) SCM_BASE_URL, '/') . '/' . $url;
     }
-
-    $fileName = basename($path);
-    if (!self::isSafeLegacyAttachmentName($fileName)) {
-      return $url;
+    if (strpos($url, '/file.php?') === 0) {
+      return rtrim((string) SCM_BASE_URL, '/') . $url;
     }
-
-    return rtrim((string) SCM_BASE_URL, '/') . '/legacy-file.php?n=' . rawurlencode($fileName);
-  }
-
-  private static function isSafeLegacyAttachmentName(string $fileName): bool
-  {
-    if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/', $fileName)) {
-      return false;
-    }
-
-    $extension = strtolower((string) pathinfo($fileName, PATHINFO_EXTENSION));
-    return in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx'], true);
+    return '';
   }
 
   /** @param mixed $raw @return array<int,array{nombre_archivo:string,archivo:string}> */

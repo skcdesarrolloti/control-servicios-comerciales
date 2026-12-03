@@ -979,6 +979,37 @@ final class CommercialApiController
     JsonResponse::success(['message' => 'Tarea postergada hasta el ' . $label . '.' . $notice, 'refresh' => true]);
   }
 
+  /**
+   * Pone o cambia la fecha para retomar de una tarea que ya está postergada (las de antes de que Postergar la pidiera
+   * quedaron sin fecha y no vuelven solas a Nuevo). No cambia el estado ni avisa al cliente: deja una nota interna.
+   * @param array<string,mixed> $input
+   */
+  public function resumeDateSet(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('postergar', 'No tienes permiso para postergar tareas.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$ticketPk]);
+    if ($task === null || !CommercialStatusCatalog::isPostponed((string) ($task['estado_comercial'] ?? ''), (string) ($task['estado'] ?? ''))) {
+      JsonResponse::error('Solo se pone fecha para retomar a una tarea postergada. Para postergarla, usa Postergar.', 422);
+    }
+    $resume = self::resumeDate((string) ($input['fecha_retomar'] ?? ''));
+    if ($resume === null) {
+      JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
+    }
+    if (!$this->tickets->hasResumeColumn()) {
+      JsonResponse::error('Falta la columna fecha_retomar en la base: php bin/add-task-resume-field.php --aplicar', 500);
+    }
+    $before = (int) ($task[\SCM\Commercial\CommercialTicketsRepository::RESUME_COLUMN] ?? 0);
+    $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
+    $label = self::longDate($resume);
+    $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
+    $previous = $before > 0 ? 'antes: ' . (new \DateTimeImmutable('@' . $before))->setTimezone($zone)->format('d/m/Y') : 'no tenía fecha';
+    $this->workflow->saveNote($ticketPk, 'Fecha para retomar la tarea postergada: ' . $label . ' (' . $previous . '). Ese día vuelve sola a Nuevo. No se avisó al cliente.');
+    JsonResponse::success(['message' => 'La tarea vuelve a Nuevo el ' . $label . '.', 'refresh' => true]);
+  }
+
   /** @param array<string,mixed> $input */
   public function activate(array $input): never
   {

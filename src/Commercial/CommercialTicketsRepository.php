@@ -210,6 +210,12 @@ final class CommercialTicketsRepository
   /** Columna de la fecha para retomar una tarea postergada (bin/add-task-resume-field.php). */
   public const RESUME_COLUMN = 'fecha_retomar';
 
+  /** La columna fecha_retomar ya existe en la base (bin/add-task-resume-field.php). */
+  public function hasResumeColumn(): bool
+  {
+    return $this->schema->columnExists($this->db->table('jet_cct_tickets'), self::RESUME_COLUMN);
+  }
+
   /**
    * Fecha (timestamp) en que se debe retomar una tarea postergada; null la borra (al activarla). Si la columna todavía
    * no existe en la base, no hace nada.
@@ -509,7 +515,8 @@ final class CommercialTicketsRepository
              FROM `{$historyTable}` h
              LEFT JOIN `{$employeesTable}` f
                ON TRIM(f.`id_empleado`) = COALESCE(NULLIF(TRIM(h.`id_empleado`), ''), NULLIF(TRIM(h.`cct_author_id`), ''))
-            WHERE CAST(h.`id_ticket` AS CHAR) IN ({$placeholders}) AND TRIM(COALESCE(h.`respuesta`, '')) <> ''
+            WHERE CAST(h.`id_ticket` AS CHAR) IN ({$placeholders})
+              AND (TRIM(COALESCE(h.`respuesta`, '')) <> '' OR TRIM(COALESCE(h.`imagen`, '')) <> '' OR TRIM(COALESCE(h.`archivos`, '')) NOT IN ('', 'a:0:{}'))
            UNION ALL
            SELECT s.`_ID`, s.`id_ticket`, s.`fecha`, s.`cct_created`,
                   COALESCE(NULLIF(TRIM(s.`nombre`), ''), NULLIF(TRIM(f.`nombre`), ''), 'Sistema') AS `nombre`,
@@ -521,7 +528,7 @@ final class CommercialTicketsRepository
              FROM `{$followUpTable}` s
              LEFT JOIN `{$employeesTable}` f
                ON TRIM(f.`id_empleado`) = COALESCE(NULLIF(TRIM(s.`id_empleado`), ''), NULLIF(TRIM(s.`id_coordinador`), ''), NULLIF(TRIM(s.`cct_author_id`), ''))
-            WHERE CAST(s.`id_ticket` AS CHAR) IN ({$placeholders}) AND TRIM(COALESCE(s.`observacion`, '')) <> ''
+            WHERE CAST(s.`id_ticket` AS CHAR) IN ({$placeholders}) AND (TRIM(COALESCE(s.`observacion`, '')) <> '' OR TRIM(COALESCE(s.`evidencia`, '')) <> '')
            UNION ALL
            SELECT n.`_ID`, n.`id_ticket`, n.`fecha`, n.`cct_created`,
                   COALESCE(NULLIF(TRIM(n.`nombre`), ''), NULLIF(TRIM(f.`nombre`), ''), 'Sistema') AS `nombre`,
@@ -536,9 +543,12 @@ final class CommercialTicketsRepository
             WHERE CAST(n.`id_ticket` AS CHAR) IN ({$placeholders}) AND TRIM(COALESCE(n.`observacion`, '')) <> ''
          ) activity
         ORDER BY activity.`_timestamp` DESC, activity.`_ID` DESC
-        LIMIT 100",
+        LIMIT 300",
       array_merge($keys, $keys, $keys)
     );
+    // Las imágenes del panel viejo están guardadas como ID de adjunto de WordPress: se muestran con su URL.
+    $timeline = LegacyAttachmentIds::resolve($this->db, $timeline, 'image');
+    $ticket = LegacyAttachmentIds::resolve($this->db, [$ticket], 'imagenes')[0];
 
     foreach ($timeline as &$entry) {
       $entry['message'] = self::taskWording((string) ($entry['message'] ?? ''));

@@ -289,6 +289,7 @@ final class CommercialActionRouter
       'commercial_ticket_note' => 'addNote',
       'commercial_ticket_follow_up' => 'followUp',
       'commercial_ticket_postpone' => 'postpone',
+      'commercial_ticket_resume_date' => 'resumeDateSet',
       'commercial_ticket_activate' => 'activate',
       'commercial_ticket_close' => 'close',
       'commercial_reply_guide_save' => 'replyGuideSave',
