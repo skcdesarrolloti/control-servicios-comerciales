@@ -60,6 +60,12 @@ final class CommercialStatusCatalog
         'description' => 'Gestiones que ya terminaron o fueron trasladadas.',
         'statuses' => self::CLOSED,
       ],
+      // Todas las tareas del equipo en cualquier estado: solo para quien ve todo el equipo (CommercialAccessPolicy::DERIVED_VIEWS).
+      'todas' => [
+        'label' => 'Todas',
+        'description' => 'Todas las tareas comerciales del equipo, en cualquier estado: elige un estado o usa los filtros para encontrar la tarea.',
+        'statuses' => self::all(),
+      ],
       'mis_tickets' => [
         'label' => 'Mis tareas',
         'description' => 'Todas las gestiones comerciales asignadas a tu usuario.',

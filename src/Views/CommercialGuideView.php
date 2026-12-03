@@ -34,7 +34,7 @@ final class CommercialGuideView
         <!-- Body -->
         <div class="overflow-y-auto p-space-lg space-y-space-lg flex-1 scm-go-body commercial-guide-body">
           <?php foreach (CommercialStatusCatalog::buckets() as $key => $bucket): ?>
-            <?php if ($key === 'mis_tickets') continue; ?>
+            <?php if (in_array($key, ['mis_tickets', 'todas'], true)) continue; ?>
             <section class="space-y-space-sm commercial-guide-group commercial-guide-group--<?php echo esc_attr($key); ?>">
               <div class="border-b border-surface-container pb-1">
                 <h4 class="font-headline-sm text-[16px] text-on-surface font-semibold"><?php echo esc_html($bucket['label']); ?></h4>

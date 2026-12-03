@@ -862,7 +862,7 @@ final class CommercialDashboardView
    */
   public static function renderTabs(array $views, string $bucket, array $filters, array $tabCounts, string $baseUrl, array $topicHierarchy = [], $policy = null): string
   {
-    $taskViews = ['abiertos', 'mis_tickets', 'postergados', 'cerrados'];
+    $taskViews = ['abiertos', 'mis_tickets', 'postergados', 'cerrados', 'todas'];
     $isTaskActive = in_array($bucket, $taskViews, true);
     $portfolioLinks = self::portfolioLinks($views, $policy);
     // Sin conteo (no se pudo calcular), la entrada conserva su etiqueta.
@@ -876,6 +876,7 @@ final class CommercialDashboardView
     $myCount = (int) ($tabCounts['mis_tickets'] ?? 0);
     $postponedCount = (int) ($tabCounts['postergados'] ?? 0);
     $closedCount = (int) ($tabCounts['cerrados'] ?? 0);
+    $allTasksCount = (int) ($tabCounts['todas'] ?? 0);
 
     ob_start();
 ?>
@@ -1099,6 +1100,16 @@ final class CommercialDashboardView
                   <span class="font-label-sm text-label-sm bg-surface-container px-space-xs py-0.5 rounded text-on-surface font-semibold"><?php echo esc_html(number_format($closedCount)); ?></span>
                 </a>
               <?php endif; ?>
+              <?php /* Solo para quien ve Abiertas, Postergadas y Cerradas de todo el equipo (CommercialAccessPolicy::DERIVED_VIEWS). */ ?>
+              <?php if (in_array('todas', $views, true)): ?>
+                <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="todas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'todas'])); ?>">
+                  <span class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px] text-primary">select_all</span>
+                    <span>Todas las tareas</span>
+                  </span>
+                  <span class="font-label-sm text-label-sm bg-surface-container px-space-xs py-0.5 rounded text-on-surface font-semibold"><?php echo esc_html(number_format($allTasksCount)); ?></span>
+                </a>
+              <?php endif; ?>
               <?php if (in_array('calendario', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('calendario', 'due'))): ?>
                 <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="calendario" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'calendario', 'subtab' => 'due'])); ?>">
                   <span class="flex items-center gap-2">
@@ -1224,6 +1235,15 @@ final class CommercialDashboardView
                 <span>Inmuebles no públicos</span>
               </span>
               <span class="font-label-sm text-[11px] bg-surface-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('no_publicos', 'Cerrados')); ?></span>
+            </a>
+            <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'todos')): ?>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'todos'])); ?>">
+              <span class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] text-primary">apps</span>
+                <span>Todos los inmuebles</span>
+              </span>
+              <span class="font-label-sm text-[11px] bg-surface-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('todos', 'Todos')); ?></span>
             </a>
             <?php endif; ?>
             <div class="my-1 border-t border-surface-container"></div>
@@ -3031,6 +3051,7 @@ final class CommercialDashboardView
       'mis_tickets' => 'Mis Tareas Asignadas',
       'postergados' => 'Tareas Comerciales Postergadas',
       'cerrados' => 'Histórico de Tareas Cerradas',
+      'todas' => 'Todas las Tareas Comerciales',
     ];
     $pageTitle = $titles[$bucket] ?? $bucketDef['label'];
 
@@ -3862,7 +3883,7 @@ final class CommercialDashboardView
     $total = (int) ($result['total'] ?? 0);
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $currentSubtab = trim((string) ($filters['property_subtab'] ?? 'publicos'));
-    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
+    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
     if (!in_array($currentSubtab, $validSubtabs, true)) {
       $currentSubtab = 'publicos';
     }
@@ -3870,7 +3891,7 @@ final class CommercialDashboardView
     $canSeeAll = $policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles');
     $view = self::propertyViews($canSeeAll)[$currentSubtab];
     $canFilterEmployee = $canSeeAll && $currentSubtab !== 'mis_inmuebles';
-    $statusCounts = $currentSubtab === 'mis_inmuebles' && is_array($result['status_counts'] ?? null) ? $result['status_counts'] : [];
+    $statusCounts = in_array($currentSubtab, ['mis_inmuebles', 'todos'], true) && is_array($result['status_counts'] ?? null) ? $result['status_counts'] : [];
 
     $selectedTipo = trim((string) ($filters['tipo_inmueble'] ?? ''));
     $selectedNegocio = trim((string) ($filters['tipo_negocio'] ?? ''));
@@ -3924,7 +3945,7 @@ final class CommercialDashboardView
       </div>
 
       <?php if ($statusCounts !== []): ?>
-        <!-- Mis inmuebles por estado -->
+        <!-- Mis inmuebles / Todos los inmuebles por estado -->
         <nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="<?php echo esc_attr($view['label']); ?> por estado" data-commercial-property-states>
           <?php foreach (['' => array_sum($statusCounts)] + array_diff_key($statusCounts, ['' => 0]) as $statusKey => $statusTotal): ?>
             <?php $statusKey = (string) $statusKey; $isStatusActive = $selectedEstado === $statusKey; ?>
@@ -3946,7 +3967,7 @@ final class CommercialDashboardView
           <input type="hidden" name="tab" value="inmuebles">
           <input type="hidden" name="property_subtab" value="<?php echo esc_attr($currentSubtab); ?>" data-commercial-property-subtab-input>
           <input type="hidden" name="page" value="1" data-commercial-property-page-input>
-          <?php if ($currentSubtab === 'mis_inmuebles' && $selectedEstado !== ''): ?><input type="hidden" name="estado" value="<?php echo esc_attr($selectedEstado); ?>"><?php endif; ?>
+          <?php if (in_array($currentSubtab, ['mis_inmuebles', 'todos'], true) && $selectedEstado !== ''): ?><input type="hidden" name="estado" value="<?php echo esc_attr($selectedEstado); ?>"><?php endif; ?>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
             <!-- Búsqueda libre -->
@@ -4137,6 +4158,7 @@ final class CommercialDashboardView
       'negocio_desistido' => ['label' => $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido', 'icon' => 'undo', 'desc' => 'Inmuebles que volvieron a borrador porque se desistió el negocio de su estudio. Revísalos y publícalos de nuevo.'],
       'solicitudes_propietario' => ['label' => $canSeeAll ? 'Solicitudes del propietario' : 'Solicitudes de mis propietarios', 'icon' => 'contact_mail', 'desc' => 'Lo que piden los propietarios desde su menú: actualizar, cambiar el precio, publicar de nuevo o retirar el inmueble. Al hacer la acción, la solicitud queda atendida.'],
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
+      'todos' => ['label' => 'Todos los inmuebles', 'icon' => 'apps', 'desc' => 'Todo el inventario en cualquier estado: elige un estado o usa los filtros para encontrar el inmueble.'],
       'destacados' => ['label' => $canSeeAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados', 'icon' => 'star', 'desc' => $canSeeAll ? 'Inmuebles destacados y promocionados en los portales.' : 'Tus inmuebles destacados y promocionados en los portales.'],
       'mis_solicitudes' => ['label' => $canSeeAll ? 'Solicitudes por destacar' : 'Mis solicitudes por destacar', 'icon' => 'assignment_turned_in', 'desc' => 'Cupos de destacados por portal y seguimiento de las solicitudes.'],
       'mis_inmuebles' => ['label' => 'Mis inmuebles', 'icon' => 'person_pin', 'desc' => 'Todos los inmuebles asignados a tu gestión, en cualquier estado.'],

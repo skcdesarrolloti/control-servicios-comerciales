@@ -623,8 +623,12 @@ final class CommercialTicketsRepository
   {
     $bucketCounts = [];
     foreach (CommercialStatusCatalog::buckets() as $bucket => $_definition) {
-      $bucketCounts[$bucket] = $this->countByBucket($bucket, $filters);
+      // Todas cuenta lo mismo que el grupo de Mis tareas (cualquier estado): no se repite la consulta.
+      $bucketCounts[$bucket] = $bucket === 'todas' && isset($bucketCounts['mis_tickets'])
+        ? $bucketCounts['mis_tickets']
+        : $this->countByBucket($bucket, $filters);
     }
+    $bucketCounts['todas'] ??= $bucketCounts['mis_tickets'] ?? 0;
     return $bucketCounts;
   }
 
@@ -2104,7 +2108,8 @@ final class CommercialTicketsRepository
   /** @return array{0:array<int,string>,1:array<int,mixed>} */
   private function bucketWhere(string $bucket): array
   {
-    if ($bucket === 'mis_tickets') {
+    // Mis tareas y Todas las tareas: cualquier estado (Mis tareas lo limita luego a la persona).
+    if ($bucket === 'mis_tickets' || $bucket === 'todas') {
       $generalKnown = $this->generalStatusExpression(['nuevo', 'en proceso', 'postergado', 'cerrado']);
       $parts = [
         'TRIM(COALESCE(t.`estado_comercial`, \'\')) IN (' . implode(',', array_fill(0, count(CommercialStatusCatalog::all()), '?')) . ')',

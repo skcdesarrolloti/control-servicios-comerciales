@@ -42,6 +42,38 @@ final class CommercialAccessPolicyTest extends TestCase
     return new CommercialAccessPolicy(new Settings($db), $db, ['13']);
   }
 
+  public function testAllPropertiesAndAllTasksAreOnlyForWhoSeesTheWholeTeam(): void
+  {
+    // Sin alcance de equipo: ni Todos los inmuebles (aunque esté marcado) ni Todas las tareas.
+    $own = $this->policy(['views' => ['inmuebles', 'abiertos', 'postergados', 'cerrados'], 'subviews' => ['inmuebles' => ['publicos', 'todos', 'mis_inmuebles']], 'scope_all' => ['abiertos', 'postergados']]);
+    self::assertFalse($own->canSubview('inmuebles', 'todos'));
+    self::assertTrue($own->canSubview('inmuebles', 'publicos'));
+    self::assertFalse($own->canView('todas'), 'Ve Abiertas y Postergadas del equipo, pero Cerradas solo las suyas.');
+    self::assertFalse($own->canSeeAll('todas'));
+    try {
+      $own->resolveNavigation('inmuebles', ['property_subtab' => 'todos']);
+      self::fail('El servidor no abre Todos los inmuebles sin el alcance de equipo.');
+    } catch (\RuntimeException $exception) {
+      self::assertStringContainsString('subpestaña', $exception->getMessage());
+    }
+
+    $team = $this->policy(['views' => ['inmuebles', 'abiertos', 'postergados', 'cerrados'], 'subviews' => ['inmuebles' => ['publicos', 'todos']], 'scope_all' => ['inmuebles', 'abiertos', 'postergados', 'cerrados']]);
+    self::assertTrue($team->canSubview('inmuebles', 'todos'));
+    self::assertTrue($team->canView('todas'));
+    self::assertTrue($team->canSeeAll('todas'), 'Todas las tareas es del equipo: no se limita al funcionario.');
+    self::assertNotContains('todas', CommercialAccessPolicy::defaultViews(), 'No se marca en Permisos.');
+    $saved = $this->policy(['views' => ['todas'], 'actions' => []]);
+    self::assertFalse($saved->canView('todas'), 'Marcarla a mano no la da.');
+
+    $menu = CommercialDashboardView::renderTabs(['inmuebles', 'abiertos', 'postergados', 'cerrados', 'todas'], 'abiertos', [], ['todas' => 1234, 'inmuebles.todos' => 2878], '', [], $team);
+    self::assertStringContainsString('?tab=todas"', html_entity_decode($menu));
+    self::assertMatchesRegularExpression('/Todas las tareas<\/span>\s*<\/span>\s*<span[^>]*>1,234<\/span>/', $menu);
+    self::assertStringContainsString('property_subtab=todos', html_entity_decode($menu));
+    $ownMenu = CommercialDashboardView::renderTabs(['inmuebles', 'abiertos', 'postergados', 'cerrados'], 'abiertos', [], [], '', [], $own);
+    self::assertStringNotContainsString('tab=todas', html_entity_decode($ownMenu));
+    self::assertStringNotContainsString('property_subtab=todos', html_entity_decode($ownMenu));
+  }
+
   public function testDisabledPropertiesAndMyTasksAreDenied(): void
   {
     $policy = $this->policy(['views' => ['inicio', 'notificaciones'], 'actions' => []]);
@@ -135,7 +167,9 @@ final class CommercialAccessPolicyTest extends TestCase
   {
     $grouped = array_merge(...array_values(CommercialAccessPolicy::VIEW_GROUPS));
     self::assertSame(count($grouped), count(array_unique($grouped)));
-    self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::VIEWS), $grouped);
+    // Las derivadas (Todas las tareas) no se marcan en Permisos: salen del alcance de sus pestañas de origen.
+    self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::VIEWS), array_merge($grouped, array_keys(CommercialAccessPolicy::DERIVED_VIEWS)));
+    self::assertSame([], array_intersect($grouped, array_keys(CommercialAccessPolicy::DERIVED_VIEWS)));
   }
 
   public function testScopeIsPersonalUntilTheCargoIsGivenTheWholeTeam(): void

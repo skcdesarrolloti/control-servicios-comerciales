@@ -26,6 +26,7 @@ final class CommercialAccessPolicy
     'postergados' => 'Tareas postergadas',
     'cerrados' => 'Tareas cerradas',
     'mis_tickets' => 'Mis tareas',
+    'todas' => 'Todas las tareas',
     'actualizaciones' => 'Actualizaciones de inmuebles',
     'avisos' => 'Avisos en fachada',
     'reportes_comerciales' => 'Reportes comerciales',
@@ -122,6 +123,7 @@ final class CommercialAccessPolicy
       'negocio_desistido' => 'Negocio desistido',
       'solicitudes_propietario' => 'Solicitudes del propietario',
       'no_publicos' => 'Inmuebles no públicos',
+      'todos' => 'Todos los inmuebles',
       'destacados' => 'Inmuebles destacados',
       'mis_solicitudes' => 'Solicitudes por destacar',
       'mis_inmuebles' => 'Mis inmuebles',
@@ -220,9 +222,12 @@ final class CommercialAccessPolicy
     'abiertos' => ['Solo sus tareas', 'Tareas de todo el equipo'],
     'postergados' => ['Solo sus tareas', 'Tareas de todo el equipo'],
     'cerrados' => ['Solo sus tareas', 'Tareas de todo el equipo'],
-    'inmuebles' => ['Destacados: solo los suyos', 'Destacados de todo el equipo'],
+    'inmuebles' => ['Solo los suyos en destacados y negocio desistido (sin Todos los inmuebles)', 'Todo el equipo: destacados, negocio desistido y Todos los inmuebles'],
     'notificaciones' => ['Solo sus contactos y su informe', 'Todos los destinatarios e informes'],
   ];
+
+  /** Subpestañas de todo el equipo: solo las abre quien tiene el alcance «todo el equipo» de su pestaña (SCOPED_VIEWS). */
+  public const TEAM_SUBVIEWS = ['inmuebles' => ['todos']];
 
   /** Alcance fijo de las pestañas y subpestañas que no se configura. */
   public const SCOPES = [
@@ -236,9 +241,11 @@ final class CommercialAccessPolicy
     'reportes_comerciales.comisiones_arriendo' => 'Primeros arriendos de todo el equipo',
     'anadir_aviso' => 'Formulario de registro',
     'mis_tickets' => 'Siempre sus tareas, también para administradores',
+    'todas' => 'Tareas de todo el equipo: solo con todo el equipo en Abiertas, Postergadas y Cerradas',
     'inmuebles.publicos' => 'Todo el inventario',
     'inmuebles.pendientes' => 'Todo el inventario',
     'inmuebles.no_publicos' => 'Todo el inventario',
+    'inmuebles.todos' => 'Todo el inventario (solo con Inmuebles de todo el equipo)',
     'inmuebles.mis_solicitudes' => 'Sus solicitudes',
     'inmuebles.mis_inmuebles' => 'Solo sus inmuebles',
     'precaptacion.registrar' => 'Formulario de registro',
@@ -246,11 +253,17 @@ final class CommercialAccessPolicy
     'club_pph.registrar' => 'Formulario de registro',
   ];
 
+  /**
+   * Pestañas que no se marcan en Permisos: las ve quien tiene «todo el equipo» en todas sus pestañas de origen. Todas las
+   * tareas junta Abiertas, Postergadas y Cerradas del equipo, así que solo la ve quien ya ve esas tres del equipo.
+   */
+  public const DERIVED_VIEWS = ['todas' => ['abiertos', 'postergados', 'cerrados']];
+
   /** Pestañas de tareas: ver todo el equipo en alguna permite abrir cualquier tarea comercial. */
   private const TASK_VIEWS = ['inicio', 'abiertos', 'postergados', 'cerrados'];
 
   /** Pestañas con la lista de tareas: sin "Ver detalle de la tarea" el cargo las ve pero no puede abrir ninguna. */
-  public const TASK_LIST_VIEWS = ['abiertos', 'postergados', 'cerrados', 'mis_tickets'];
+  public const TASK_LIST_VIEWS = ['abiertos', 'postergados', 'cerrados', 'mis_tickets', 'todas'];
 
   /**
    * Acciones separadas después de guardar permisos: un cargo guardado antes de que existieran conserva lo que ya podía
@@ -328,7 +341,7 @@ final class CommercialAccessPolicy
   /** Vistas que recibe un cargo sin configuración guardada: todas menos las de OPT_IN_VIEWS. @return array<int,string> */
   public static function defaultViews(): array
   {
-    return array_values(array_diff(array_keys(self::VIEWS), self::OPT_IN_VIEWS));
+    return array_values(array_diff(array_keys(self::VIEWS), self::OPT_IN_VIEWS, array_keys(self::DERIVED_VIEWS)));
   }
 
   private Settings $settings;
@@ -355,6 +368,9 @@ final class CommercialAccessPolicy
     // Mis tareas es siempre personal, también para administradores (SCOPES['mis_tickets']).
     if ($view === 'mis_tickets') {
       return false;
+    }
+    if (isset(self::DERIVED_VIEWS[$view])) {
+      return $this->canView($view);
     }
     if ($this->canManage()) {
       return true;
@@ -392,6 +408,14 @@ final class CommercialAccessPolicy
     if (!array_key_exists($view, self::VIEWS)) {
       return false;
     }
+    if (isset(self::DERIVED_VIEWS[$view])) {
+      foreach (self::DERIVED_VIEWS[$view] as $source) {
+        if (!$this->canSeeAll($source)) {
+          return false;
+        }
+      }
+      return true;
+    }
     if ($this->canManage()) {
       return true;
     }
@@ -409,7 +433,13 @@ final class CommercialAccessPolicy
       return $defaults;
     }
     $permissions = $this->permissions();
-    return $permissions[Auth::userCargo()]['subviews'][$view] ?? $defaults;
+    $allowed = $permissions[Auth::userCargo()]['subviews'][$view] ?? $defaults;
+    // Todos los inmuebles es todo el inventario: solo para quien ve Inmuebles de todo el equipo.
+    // (Se mira el alcance guardado y no canSeeAll, que pasa por canView y volvería aquí.)
+    if ($view === 'inmuebles' && !in_array('inmuebles', $permissions[Auth::userCargo()]['scope_all'] ?? [], true)) {
+      $allowed = array_values(array_diff($allowed, self::TEAM_SUBVIEWS['inmuebles']));
+    }
+    return $allowed;
   }
 
   public function canSubview(string $view, string $subview): bool
@@ -587,7 +617,7 @@ final class CommercialAccessPolicy
         continue;
       }
       $out[$cargo] = [
-        'views' => array_values(array_intersect(array_keys(self::VIEWS), array_map('strval', (array) ($definition['views'] ?? [])))),
+        'views' => array_values(array_intersect(array_diff(array_keys(self::VIEWS), array_keys(self::DERIVED_VIEWS)), array_map('strval', (array) ($definition['views'] ?? [])))),
         'actions' => array_values(array_intersect(array_keys(self::ACTIONS), array_map('strval', (array) ($definition['actions'] ?? [])))),
         'subviews' => [],
         'scope_all' => [],

@@ -1124,7 +1124,7 @@ final class CommercialTicketModalView
       <div class="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-5" data-commercial-guides-pane="estados" hidden>
         <p class="text-xs text-secondary">Así se usa cada estado del flujo comercial. Toca uno para ver sus respuestas guía.</p>
         <?php foreach (CommercialStatusCatalog::buckets() as $bucketKey => $bucket): ?>
-          <?php if ($bucketKey === 'mis_tickets') continue; ?>
+          <?php if (in_array($bucketKey, ['mis_tickets', 'todas'], true)) continue; ?>
           <section class="space-y-2">
             <div class="border-b border-surface-container pb-1">
               <h3 class="text-sm font-bold text-on-surface"><?php echo esc_html($bucket['label']); ?></h3>
