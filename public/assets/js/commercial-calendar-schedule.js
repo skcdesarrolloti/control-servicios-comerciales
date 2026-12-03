@@ -240,7 +240,9 @@
       "</div>" +
       (String(row.descripcion || "").trim() ? '<div class="scm-task-agenda-detail-desc"><small>Descripción</small><p>' + esc(String(row.descripcion).trim()) + "</p></div>" : "") +
       // El servidor valida que la persona pueda cerrar el evento (el suyo, el que creó o con calendario del equipo).
-      (!reminder && !isClosed(row) && String(row.titulo || "") !== "Ocupado" ? '<div class="scm-task-agenda-detail-actions"><button type="button" class="scm-task-done-btn" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar realizado</button>' +
+      // Cancelar también lo que se marcó realizado por error (el servidor lo impide si ya tiene reporte comercial).
+      (!reminder && !isCancelled(row) && String(row.titulo || "") !== "Ocupado" ? '<div class="scm-task-agenda-detail-actions">' +
+        (isDone(row) ? "" : '<button type="button" class="scm-task-done-btn" data-agenda-complete="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar realizado</button>') +
         '<button type="button" class="scm-task-cancel-btn" data-agenda-cancel="' + esc(row.id) + '"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar</button></div>' : "") +
       "</article>";
   }

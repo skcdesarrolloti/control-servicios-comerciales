@@ -291,6 +291,12 @@ final class CalendarCommercialReport
     );
   }
 
+  /** Si el evento ya tiene reporte comercial (con lo que se cobró de transporte). */
+  public function hasReport(int $eventId): bool
+  {
+    return $this->reportFor($eventId) !== null;
+  }
+
   /** @return array<string,mixed>|null */
   private function reportFor(int $eventId): ?array
   {

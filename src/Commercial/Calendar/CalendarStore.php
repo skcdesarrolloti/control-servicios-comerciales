@@ -210,10 +210,14 @@ final class CalendarStore
     $this->db->update(self::EVENTS, ['estado' => 'Si', 'observacion' => $observation], ['id' => $id]);
   }
 
-  /** Solo un evento pendiente: uno realizado no se cancela. */
+  /** Pendiente o marcado realizado por error (el que tiene reporte comercial lo filtra CommercialCalendarApi::cancelEvent). */
   public function cancelEvent(int $id, string $observation): bool
   {
-    return $this->db->update(self::EVENTS, ['estado' => self::CANCELLED, 'observacion' => $observation], ['id' => $id, 'estado' => 'No']) > 0;
+    $changed = 0;
+    foreach (['No', 'Si'] as $status) {
+      $changed += $this->db->update(self::EVENTS, ['estado' => self::CANCELLED, 'observacion' => $observation], ['id' => $id, 'estado' => $status]);
+    }
+    return $changed > 0;
   }
 
   /**

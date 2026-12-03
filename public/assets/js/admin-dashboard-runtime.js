@@ -1140,6 +1140,10 @@
           actions += iconButton(' data-scm-calendar-reschedule-event data-event-id="' + escHtml(id) + '"', "schedule", "Trasladar");
           actions += iconButton(' data-scm-calendar-edit-event data-event-id="' + escHtml(id) + '"', "edit", "Editar");
           if (ticket) actions += iconButton(' data-scm-calendar-view-ticket data-event-id="' + escHtml(id) + '" data-ticket-id="' + escHtml(ticket) + '"', "assignment", "Ver tarea #" + ticket);
+          // Panel comercial: cancelar lo que no se hizo, también si se marcó realizado por error.
+          if (window.SCMCommercialCalendarForm && String(row.estado || "").toLowerCase().trim() !== "cancelado") {
+            actions += iconButton(' data-scm-calendar-cancel-event data-event-id="' + escHtml(id) + '"', "event_busy", "Cancelar evento", "text-slate-400 hover:text-rose-600 hover:bg-rose-50");
+          }
         }
         if (kind === "recordatorio" && id && !isDone) {
           actions += iconButton(' data-scm-calendar-send-reminder data-reminder-id="' + escHtml(id) + '"', "check", "Marcar enviado", "text-slate-400 hover:text-emerald-700 hover:bg-emerald-50");
@@ -3252,7 +3256,7 @@
           '<footer class="scm-calendar-event-detail-foot">' +
           '<div>' +
           (eventId && !isDone ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--success" data-scm-calendar-complete-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Marcar como realizado</button>' : '<span class="scm-calendar-modern-done-pill"><span class="material-symbols-outlined" aria-hidden="true">' + (isCancelled ? "event_busy" : "task_alt") + '</span>' + (isCancelled ? "Cancelado" : "Realizado") + '</span>') +
-          (eventId && !isDone && window.SCMCommercialCalendarForm ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-cancel-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar evento</button>' : "") +
+          (eventId && !isCancelled && window.SCMCommercialCalendarForm ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-cancel-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span>Cancelar evento</button>' : "") +
           (eventId ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-reschedule-event data-event-id="' + escHtml(eventId) + '"><span class="material-symbols-outlined" aria-hidden="true">event_repeat</span>Trasladar evento</button>' : "") +
           (eventId ? '<button type="button" class="scm-calendar-modern-btn scm-calendar-modern-btn--soft" data-scm-calendar-edit-event data-event-id="' + escHtml(eventId) + '">Editar evento</button>' : "") +
           '</div>' +
@@ -5392,6 +5396,13 @@
         if (itemEditBtn && panel.contains(itemEditBtn)) {
           e.preventDefault();
           openCalendarEditPopup(itemEditBtn.getAttribute("data-item-id") || "", itemEditBtn.getAttribute("data-item-kind") || "");
+          return;
+        }
+        var cancelEventBtn = e.target && e.target.closest ? e.target.closest("[data-scm-calendar-cancel-event]") : null;
+        if (cancelEventBtn && panel.contains(cancelEventBtn) && window.SCMCommercialCalendarForm) {
+          e.preventDefault();
+          var cancelEventId = cancelEventBtn.getAttribute("data-event-id") || "";
+          window.SCMCommercialCalendarForm.cancel({ eventId: cancelEventId, title: (calendarEventById(cancelEventId) || {}).titulo || "", onSaved: function () { loadEvents(); } });
           return;
         }
         var completeBtn = e.target && e.target.closest ? e.target.closest("[data-scm-calendar-complete-event]") : null;

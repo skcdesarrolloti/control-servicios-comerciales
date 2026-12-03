@@ -1010,7 +1010,7 @@
       customClass: { popup: "scm-calendar-swal-popup scm-calendar-create-swal scm-cal-swal" },
       html: '<div class="scm-calendar-create-shell scm-cal-shell"><div class="scm-cal-head"><strong>Cancelar el evento #' + esc(eventId) + "</strong><span>" + esc(options.title || "") + "</span></div>" +
         '<form class="scm-cal-form" data-commercial-cancel-form autocomplete="off">' +
-        '<p class="scm-cal-hint">No queda como realizado ni como pendiente, no pide reporte ni cobra transporte. Si después se hace, trasládalo a la nueva fecha.</p>' +
+        '<p class="scm-cal-hint">No queda como realizado ni como pendiente, no pide reporte ni cobra transporte. Sirve también si se marcó realizado por error (salvo que ya tenga reporte comercial). Si después se hace, trasládalo a la nueva fecha.</p>' +
         '<div class="scm-cal-chips">' + reasons.map(function (reason) { return '<button type="button" data-cancel-reason="' + esc(reason) + '">' + esc(reason) + "</button>"; }).join("") + "</div>" +
         field("Motivo <b>*</b>", '<textarea class="scm-textarea" name="motivo" rows="3" required placeholder="Por qué no se hace el evento"></textarea>') +
         "</form></div>",

@@ -498,8 +498,15 @@ final class CommercialCalendarApi
       return self::fail('Escribe por qué se cancela el evento.');
     }
     $event = $this->editableEvent($id);
+    if (CalendarStore::isCancelled($event)) {
+      return self::fail('El evento ya estaba cancelado.');
+    }
+    // Uno marcado realizado por error también se cancela, salvo que ya tenga reporte comercial (transporte cobrado).
+    if ($this->reports->hasReport($id)) {
+      return self::fail('Este evento ya tiene reporte comercial, con lo que se cobró de transporte: no se puede cancelar.');
+    }
     if (!$this->store->cancelEvent($id, 'Cancelado: ' . $reason)) {
-      return self::fail(CalendarStore::isCancelled($event) ? 'El evento ya estaba cancelado.' : 'Solo se cancela un evento pendiente: este ya está realizado.');
+      return self::fail('No se pudo cancelar el evento.');
     }
     $this->mailer->eventCancelled($event, $id, $reason);
     $ticket = (int) ($event['id_ticket'] ?? 0);

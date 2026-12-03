@@ -112,6 +112,16 @@ const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Mang
   await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
   const fromCalendar = calls.filter(c => c.action === 'cancelar_evento').pop();
   assert(fromCalendar.body.motivo === 'No se sabe si se reprograma' && fromCalendar.body.id_evento === '501', 'Cancelar desde el calendario');
+  // Lista del día: un evento marcado realizado por error también se cancela desde su ícono.
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+  events[0].estado = 'Si';
+  await page.goto(endpoint + '?tab=calendario&subtab=mine');
+  await page.locator('[data-scm-calendar-events] [data-scm-calendar-cancel-event][data-event-id="501"]').click();
+  await page.locator('[data-commercial-cancel-form]').waitFor();
+  await page.locator('[data-cancel-reason="El cliente no llegó"]').click();
+  await page.locator('.swal2-confirm').click();
+  await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
+  assert(calls.filter(c => c.action === 'cancelar_evento').pop().body.motivo === 'El cliente no llegó', 'Cancelar desde la lista del día');
   assert(errors.length === 0, 'Errores: ' + errors.join(' | '));
   console.log('OK tarea: categorías, transporte, llaves y cancelar');
   await browser.close();
