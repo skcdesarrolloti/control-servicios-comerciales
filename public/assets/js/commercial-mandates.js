@@ -24,8 +24,9 @@
     return sendRequest(action, data);
   }
   async function sendRequest(action, data) {
-    var body = new FormData();
-    Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
+    // El formulario del mandato llega como FormData (Object.keys de un FormData no trae nada: se mandaría vacío).
+    var body = data instanceof FormData ? data : new FormData();
+    if (!(data instanceof FormData)) Object.keys(data || {}).forEach(function (key) { body.append(key, data[key]); });
     body.set("action", action);
     body.set("nonce", runtime.nonce || "");
     var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body, credentials: "same-origin" });
