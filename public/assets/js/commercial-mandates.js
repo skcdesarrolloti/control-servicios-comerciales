@@ -230,7 +230,16 @@
       .catch(function (error) { notify("error", error.message); });
   }
   function save(form) {
-    if (typeof form.validAll === "function" && !form.validAll()) return;
+    if (typeof form.validAll === "function" && !form.validAll()) {
+      // El formulario saltó al paso con el dato que falta: se dice cuál, para que no parezca que no pasó nada.
+      var missing = form.querySelector("[data-cmf-error]");
+      var focused = document.activeElement;
+      if (window.Swal && missing && missing.textContent) {
+        window.Swal.fire({ icon: "warning", title: "Falta un dato para guardar", text: missing.textContent, confirmButtonText: "Revisar" })
+          .then(function () { if (focused && typeof focused.focus === "function") focused.focus(); });
+      }
+      return;
+    }
     var submit = form.querySelector("[data-cmf-submit]");
     var data = new FormData(form);
     var ticket = data.get("ticket_pk") || "";
@@ -245,7 +254,10 @@
       if (document.querySelector("[data-cma-list]")) refreshList(listPage);
     }).catch(function (error) {
       var box = form.querySelector("[data-cmf-error]");
-      if (box) { box.textContent = error.message; box.hidden = false; box.scrollIntoView({ block: "nearest" }); } else notify("error", error.message);
+      if (box) { box.textContent = error.message; box.hidden = false; box.scrollIntoView({ block: "nearest" }); }
+      // Que nunca pase en silencio: el motivo también sale en una ventana (el recuadro queda al final del formulario).
+      if (window.Swal) window.Swal.fire({ icon: "error", title: "No se guardó el mandato", text: error.message, confirmButtonText: "Entendido" });
+      else if (!box) window.alert("No se guardó el mandato: " + error.message);
     }).finally(function () { submit.disabled = false; });
   }
   // Solo se envía a firma con la hoja de cierre aprobada; la revisión del propietario es opcional y solo se advierte
