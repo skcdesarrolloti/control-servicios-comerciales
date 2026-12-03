@@ -1561,7 +1561,31 @@
         });
       }
 
+      // Mientras se arrastra en la grilla (día o semana), el tooltip va al final de la selección con su inicio, fin y duración.
+      function showSelectionTip(grid, dateKey, startMinutes, endMinutes) {
+        if (!grid || !window.SCMTooltip) return;
+        var min = Math.min(startMinutes, endMinutes);
+        var max = Math.max(startMinutes, endMinutes);
+        var last = null;
+        grid.querySelectorAll("[data-scm-calendar-week-slot]").forEach(function (slot) {
+          if ((slot.getAttribute("data-date") || "") === dateKey && Number(slot.getAttribute("data-end") || 0) === max) last = slot;
+        });
+        if (!last) return;
+        var minutes = max - min;
+        var hours = Math.floor(minutes / 60);
+        var duration = (hours ? hours + " h" : "") + (hours && minutes % 60 ? " " : "") + (minutes % 60 ? (minutes % 60) + " min" : "");
+        window.SCMTooltip.show(last, {
+          title: "Inicio " + timeFromMinutes(min) + " · Fin " + timeFromMinutes(max),
+          detail: calendarDayTitle(dateKey) + " · " + duration,
+        });
+      }
+
+      function hideSelectionTip() {
+        if (window.SCMTooltip) window.SCMTooltip.hide();
+      }
+
       function clearWeekSelection(grid) {
+        hideSelectionTip();
         weekSlotSelection = null;
         if (!grid) return;
         grid.querySelectorAll(".is-selecting").forEach(function (slot) {
@@ -1968,6 +1992,7 @@
             dragging: true,
           };
           updateWeekSelection(grid, weekSlotSelection.date, weekSlotSelection.start, weekSlotSelection.end);
+          showSelectionTip(grid, weekSlotSelection.date, weekSlotSelection.start, weekSlotSelection.end);
           if (slot.setPointerCapture && event.pointerId) {
             try { slot.setPointerCapture(event.pointerId); } catch (err) {}
           }
@@ -1981,10 +2006,12 @@
           weekSlotSelection.dragged = true;
           weekSlotSelection.end = next.end;
           updateWeekSelection(grid, next.date, next.start, next.end);
+          showSelectionTip(grid, next.date, next.start, next.end);
         });
         grid.addEventListener("pointerup", function (event) {
           var selection = weekSlotSelection;
           if (!selection) return;
+          hideSelectionTip();
           var boundary = selection && selection.dragged ? weekBoundaryFromPoint(grid, event, selection.date) : null;
           var finalSelection = boundary
             ? weekSelectionFromBoundary(boundary.date, boundary.minutes, boundary.slotEnd, selection)
