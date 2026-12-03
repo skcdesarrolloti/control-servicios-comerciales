@@ -8,6 +8,7 @@
  * - data-no-scm-tip en un elemento o un contenedor lo deja sin tooltip.
  * Delegado en document: sirve también para lo que se carga después.
  * API: SCMTooltip.show(el, {title, detail, duration}) para avisos cortos junto a un elemento (p. ej. "Captura pegada").
+ * Con {sticky: true} el tooltip no lo cambia el mouse ni el foco hasta SCMTooltip.hide() (p. ej. al arrastrar en el calendario).
  */
 (function () {
   "use strict";
@@ -16,6 +17,7 @@
   var tip = null;
   var current = null;
   var timer = 0;
+  var sticky = false;
   var ICON_CLASSES = ".material-symbols-outlined, .material-symbols-rounded, .material-icons, svg";
   var CLICKABLE = "button, a, [role='button'], summary";
 
@@ -99,6 +101,7 @@
     timer = 0;
     if (current && current !== target) current.removeAttribute("aria-describedby");
     current = target;
+    sticky = !!(options && options.sticky);
     tip.querySelector(".scm-tooltip-title").textContent = text.title;
     var detailEl = tip.querySelector(".scm-tooltip-detail");
     detailEl.textContent = text.detail;
@@ -112,6 +115,7 @@
   }
 
   function hide() {
+    sticky = false;
     window.clearTimeout(timer);
     timer = 0;
     if (current) current.removeAttribute("aria-describedby");
@@ -120,23 +124,24 @@
   }
 
   document.addEventListener("pointerover", function (event) {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || sticky) return;
     var target = targetOf(event);
     if (target && target !== current) show(target);
   });
   document.addEventListener("pointerout", function (event) {
-    if (event.pointerType === "touch" || !current || timer) return;
+    if (event.pointerType === "touch" || !current || timer || sticky) return;
     if (event.relatedTarget && current.contains(event.relatedTarget)) return;
     if (current.contains(event.target)) hide();
   });
   document.addEventListener("focusin", function (event) {
+    if (sticky) return;
     var target = targetOf(event);
     var byKeyboard = true;
     try { byKeyboard = !!target && target.matches(":focus-visible"); } catch (_error) { byKeyboard = !!target; }
     if (target && byKeyboard) show(target);
   });
   document.addEventListener("focusout", function (event) {
-    if (current && current.contains(event.target) && !timer) hide();
+    if (current && current.contains(event.target) && !timer && !sticky) hide();
   });
   // En el celular no hay "pasar el mouse": al tocar se muestra un momento.
   document.addEventListener("touchstart", function (event) {

@@ -1577,6 +1577,8 @@
         window.SCMTooltip.show(last, {
           title: "Inicio " + timeFromMinutes(min) + " · Fin " + timeFromMinutes(max),
           detail: calendarDayTitle(dateKey) + " · " + duration,
+          // Fijo mientras se arrastra: el mouse no lo cambia por el de la casilla donde empezó.
+          sticky: true,
         });
       }
 
