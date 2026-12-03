@@ -139,7 +139,7 @@ final class CommercialMandatesView
     $steps = [
       ['verified_user', 'Estudio de aseguradora aprobado', $study === null ? 'La tarea no tiene un estudio aprobado vigente.' : self::studyText($study)],
       ['edit_document', 'Crea el contrato de mandato','Con el botón Nuevo mandato: tipo de contrato, propietarios, inmueble, valores, garantías y condiciones.'],
-      ['forward_to_inbox', 'Envíaselo al propietario (opcional)', 'Le llega un enlace para leer el contrato y aprobarlo o dejar observaciones.'],
+      ['forward_to_inbox', 'Envía el mandato para revisión (opcional)', 'Al propietario le llega un enlace para leer el contrato y aprobarlo o dejar observaciones.'],
       ['handshake', 'Haz la hoja de cierre', 'Con los datos del negocio. Debe quedar aprobada.'],
       ['draw', 'Envíalo a firma digital', 'Cada propietario lo firma desde su correo y celular. Al firmar todos, queda Firmado con su PDF.'],
     ];
@@ -175,15 +175,15 @@ final class CommercialMandatesView
       'done', 'verified_user', 'Estudio de aseguradora aprobado', '', self::studyText($study),
       $study !== null && $pk > 0 ? '<button type="button" class="cqt-secondary cqt-small" data-commercial-task-form="study" data-ticket-pk="' . $pk . '">' . self::icon('verified_user') . 'Ver estudio</button>' : '',
     ]];
-    // Datos del contrato
+    // Contrato de mandato creado
     $steps[] = [
-      'done', 'edit_document', 'Datos del contrato', '',
+      'done', 'edit_document', 'Contrato de mandato creado', '',
       $signed ? 'Firmado: ya no se puede cambiar.' : 'Revisa que todo esté bien. Puedes corregirlo hasta que se firme; si ya está en firma, el contrato se actualiza solo.',
       ($data['can_create'] && $open ? '<button type="button" class="cqt-secondary cqt-small" data-cma-form data-id="' . $id . '"' . $ticketAttr . '>' . self::icon('edit') . 'Editar datos</button>' : '')
         . $view('contrato', 'description', 'Ver contrato'),
     ];
 
-    // 2. Revisión del propietario (opcional)
+    // Enviar mandato para revisión (opcional)
     [$reviewLabel] = CommercialMandatesService::REVIEW_STATES[$review] ?? [''];
     $reviewHelp = match ($review) {
       'sin_enviar' => 'Envíale el enlace por correo y WhatsApp para que lea el contrato y lo apruebe o deje observaciones. No es obligatorio, pero evita errores al firmar.',
@@ -196,7 +196,7 @@ final class CommercialMandatesView
     };
     $reviewDone = in_array($review, ['aprobado', 'firmado'], true);
     $steps[] = [
-      $reviewDone ? 'done' : (in_array($review, ['observaciones', 'cambio'], true) ? 'warn' : 'optional'), 'forward_to_inbox', 'Revisión del propietario', $reviewLabel . ' · opcional', $reviewHelp,
+      $reviewDone ? 'done' : (in_array($review, ['observaciones', 'cambio'], true) ? 'warn' : 'optional'), 'forward_to_inbox', 'Enviar mandato para revisión', 'Opcional · ' . $reviewLabel, $reviewHelp,
       ($open && ($data['can_send'] ?? false) && !$reviewDone ? '<button type="button" class="' . ($review === 'sin_enviar' || $review === 'cambio' ? 'cqt-primary' : 'cqt-secondary') . ' cqt-small" data-cma-send-owner="' . $id . '"' . $ticketAttr . ' data-again="' . ((int) $row['envios'] > 0 ? '1' : '0') . '">' . self::icon('send') . ((int) $row['envios'] > 0 ? 'Enviar de nuevo' : 'Enviar al propietario') . '</button>' : '')
         . ((int) $row['envios'] > 0 || $review === 'observaciones' ? $view('', 'rate_review', 'Ver revisión') : '')
         . $view('propietario', 'visibility', 'Ver como el propietario'),
