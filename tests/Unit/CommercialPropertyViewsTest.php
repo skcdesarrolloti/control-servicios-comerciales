@@ -319,4 +319,16 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringContainsString('Uso del suelo:', $empty);
     self::assertStringNotContainsString('Ver PDF', $empty);
   }
+  public function testSheetShowsTheMonthlyTotalAndKeepsTheVideoFolded(): void
+  {
+    $sheet = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '950000', 'precio_admin' => '250000', 'video' => 'https://youtu.be/abc123'], false);
+    self::assertMatchesRegularExpression('#Total arriendo \(canon \+ administración\):</span>\s*<strong[^>]*>\$ 1\.200\.000</strong>#u', $sheet);
+    self::assertMatchesRegularExpression('#<details class="[^"]*" data-commercial-property-video>#', $sheet, 'El video va en acordeón cerrado.');
+    self::assertStringNotContainsString('data-commercial-property-video open', $sheet);
+
+    $included = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'precio_arriendo' => '950000', 'precio_admin' => '250000', 'administracion_incluida' => 'Si'], false);
+    self::assertStringContainsString('Total arriendo (administración incluida):', $included);
+    self::assertStringContainsString('$ 950.000</strong>', $included);
+    self::assertStringNotContainsString('Total arriendo', CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '1', 'precio_venta' => '280000000'], false), 'En venta no hay total mensual.');
+  }
 }

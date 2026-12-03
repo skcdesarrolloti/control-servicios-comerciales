@@ -4777,6 +4777,8 @@ final class CommercialDashboardView
     $precioArriendoVal = self::parsePrice($property['precio_arriendo'] ?? null);
     $precioVentaVal = self::parsePrice($property['precio_venta'] ?? null);
     $precioAdminVal = self::parsePrice($property['precio_admin'] ?? null);
+    $adminIncluida = \SCM\Commercial\PropertyWhatsAppText::isYes($property['administracion_incluida'] ?? '');
+    $arriendoTotalVal = $precioArriendoVal + ($adminIncluida ? 0.0 : $precioAdminVal);
 
     $habs = trim((string) ($property['habitaciones'] ?? ''));
     $banos = trim((string) ($property['banos'] ?? ''));
@@ -4885,15 +4887,24 @@ final class CommercialDashboardView
         $videoEmbed = self::videoEmbedUrl($videoUrl);
       ?>
       <?php if ($videoUrl !== ''): ?>
-        <section class="bg-surface-container-low/50 p-5 rounded-2xl border border-surface-container space-y-3">
-          <div class="flex items-center justify-between border-b border-surface-container pb-2">
-            <div class="flex items-center gap-2">
+        <?php // Acordeón cerrado: el video solo ocupa espacio cuando se quiere ver. ?>
+        <details class="group/acc bg-surface-container-low/50 rounded-2xl border border-surface-container" data-commercial-property-video>
+          <summary class="flex items-center justify-between gap-3 p-5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+            <span class="flex items-center gap-2">
               <span class="material-symbols-outlined text-[22px] text-primary">smart_display</span>
-              <div>
+              <span>
                 <span class="text-[10px] uppercase font-bold text-secondary tracking-wider block">Recorrido en Video</span>
-                <h3 class="text-sm font-bold text-on-surface">Mira el inmueble por dentro</h3>
-              </div>
-            </div>
+                <span class="text-sm font-bold text-on-surface block">Mira el inmueble por dentro</span>
+              </span>
+            </span>
+            <span class="flex items-center gap-1 text-xs font-semibold text-primary">
+              <span class="group-open/acc:hidden">Ver video</span>
+              <span class="hidden group-open/acc:inline">Ocultar</span>
+              <span class="material-symbols-outlined text-[20px] transition-transform group-open/acc:rotate-180">expand_more</span>
+            </span>
+          </summary>
+          <div class="px-5 pb-5 space-y-3">
+          <div class="flex justify-end border-t border-surface-container pt-3">
             <a href="<?php echo esc_url($videoUrl); ?>" target="_blank" rel="noopener noreferrer" class="text-xs text-primary hover:underline flex items-center gap-1 font-semibold">
               <span>Abrir original</span>
               <span class="material-symbols-outlined text-[15px]">open_in_new</span>
@@ -4924,7 +4935,8 @@ final class CommercialDashboardView
               </a>
             <?php endif; ?>
           </div>
-        </section>
+          </div>
+        </details>
       <?php endif; ?>
 
       <!-- 2-Column Grid: Valores y Especificaciones -->
@@ -4952,6 +4964,13 @@ final class CommercialDashboardView
               <span class="text-secondary block">Tipo Negocio:</span>
               <strong class="text-on-surface"><?php echo esc_html($tipoNegocio !== '' ? $tipoNegocio : 'No especificado'); ?></strong>
             </div>
+            <?php if ($precioArriendoVal > 0): ?>
+              <?php // Lo que paga el arrendatario cada mes: canon + administración, salvo que la administración esté incluida. ?>
+              <div class="col-span-2 flex items-center justify-between gap-3 rounded-xl bg-primary/10 px-3 py-2.5">
+                <span class="text-on-surface font-semibold">Total arriendo<?php echo $adminIncluida ? ' (administración incluida)' : ($precioAdminVal > 0 ? ' (canon + administración)' : ''); ?>:</span>
+                <strong class="text-base text-primary"><?php echo esc_html(self::formatPrice($arriendoTotalVal)); ?></strong>
+              </div>
+            <?php endif; ?>
           </div>
         </div>
 
