@@ -55,14 +55,14 @@ final class CommercialStudiesTest extends TestCase
     $_SESSION = ['scm_logged_in' => true, 'scm_user_id' => (int) $employee, 'scm_employee_id' => $employee, 'scm_user_cargo' => $cargo, 'scm_user' => 'Prueba'];
   }
 
-  private function service(): CommercialStudiesService
+  private function service(?\SCM\Commercial\Mandates\MandateSignature $signature = null): CommercialStudiesService
   {
     $settings = new Settings($this->db);
     $notifier = new CommercialStudiesNotifier($this->db, $settings,
       function ($to, string $subject, string $html, array $options): void { $this->emails[] = ['to' => $to, 'subject' => $subject, 'html' => $html]; },
       function (string $phone, string $template, array $components, array $options): void { $this->whatsapps[] = ['phone' => $phone, 'template' => $template, 'components' => $components]; }
     );
-    return new CommercialStudiesService(new CommercialStudiesRepository($this->db), $settings, CommercialStudiesDatabase::policy($this->db), $notifier);
+    return new CommercialStudiesService(new CommercialStudiesRepository($this->db), $settings, CommercialStudiesDatabase::policy($this->db), $notifier, $signature);
   }
 
   /** @param array<string,mixed> $override */
@@ -483,6 +483,47 @@ final class CommercialStudiesTest extends TestCase
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('ya está desistido');
     $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'confirmar' => '1']);
+  }
+
+  public function testDesistLeavesTheClosingSheetDesistedAndWithdrawsTheMandateInSignature(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cierres (_ID INTEGER PRIMARY KEY, estado TEXT, id_contrato TEXT, id_estudio_aseguradora TEXT, razon_desistido TEXT, fecha_desistido TEXT, desistido_por TEXT, cct_modified TEXT)');
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_contrato_mandato (_ID INTEGER PRIMARY KEY, estado TEXT, id_esignatures TEXT, id_estudio_aseguradora TEXT, id_hoja_cierre TEXT, estado_hoja_cierre TEXT, cct_modified TEXT)');
+    $id = $this->create()['id'];
+    $this->approve($id);
+    $this->db->insert('wp_jet_cct_contrato_mandato', ['_ID' => 650, 'estado' => 'Enviado', 'id_esignatures' => 'esig-650', 'id_estudio_aseguradora' => (string) $id, 'id_hoja_cierre' => '', 'estado_hoja_cierre' => 'Aprobada']);
+    $this->db->insert('wp_jet_cct_cierres', ['_ID' => 442, 'estado' => 'Aprobada', 'id_contrato' => '650', 'id_estudio_aseguradora' => (string) $id]);
+    // Otro negocio (otro estudio): no se toca.
+    $this->db->insert('wp_jet_cct_contrato_mandato', ['_ID' => 647, 'estado' => 'Enviado', 'id_esignatures' => 'esig-647', 'id_estudio_aseguradora' => '9999', 'id_hoja_cierre' => '', 'estado_hoja_cierre' => 'Aprobada']);
+    $this->db->insert('wp_jet_cct_cierres', ['_ID' => 439, 'estado' => 'Aprobada', 'id_contrato' => '647', 'id_estudio_aseguradora' => '9999']);
+    $calls = [];
+    $signature = new \SCM\Commercial\Mandates\MandateSignature('token', false, static function (string $method, string $path, ?array $body) use (&$calls): array {
+      $calls[] = $method . ' ' . $path;
+      return [];
+    });
+
+    $result = $this->service($signature)->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+
+    $closing = $this->row('jet_cct_cierres', 442);
+    self::assertSame(['Desistida', 'Propietario desistio', 'Consultora Uno'], [$closing['estado'], $closing['razon_desistido'], $closing['desistido_por']]);
+    $mandate = $this->row('jet_cct_contrato_mandato', 650);
+    self::assertSame(['No enviado', 'Desistida'], [$mandate['estado'], $mandate['estado_hoja_cierre']], 'La firma se anuló y el mandato refleja la hoja desistida.');
+    self::assertSame(['POST contracts/esig-650/withdraw'], $calls, 'Solo se anula la firma del mandato de este estudio.');
+    self::assertSame('Aprobada', $this->row('jet_cct_cierres', 439)['estado']);
+    self::assertSame('Enviado', $this->row('jet_cct_contrato_mandato', 647)['estado']);
+    self::assertStringContainsString('la hoja de cierre #442 quedó "Desistida"', $result['message']);
+    self::assertStringContainsString('Se anuló la firma del mandato #650', $result['message']);
+  }
+
+  public function testDesistWarnsWhenTheSignatureCouldNotBeWithdrawn(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_contrato_mandato (_ID INTEGER PRIMARY KEY, estado TEXT, id_esignatures TEXT, id_estudio_aseguradora TEXT, id_hoja_cierre TEXT, estado_hoja_cierre TEXT, cct_modified TEXT)');
+    $id = $this->create()['id'];
+    $this->approve($id);
+    $this->db->insert('wp_jet_cct_contrato_mandato', ['_ID' => 650, 'estado' => 'Enviado', 'id_esignatures' => 'esig-650', 'id_estudio_aseguradora' => (string) $id]);
+    $result = $this->service()->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+    self::assertStringContainsString('No se pudo anular la firma del mandato #650 en eSignatures', $result['message']);
+    self::assertSame('Enviado', $this->row('jet_cct_contrato_mandato', 650)['estado']);
   }
 
   public function testDesistedBusinessListsThePropertyUntilItIsPublishedAgain(): void

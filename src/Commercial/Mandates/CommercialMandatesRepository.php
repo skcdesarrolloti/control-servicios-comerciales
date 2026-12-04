@@ -247,8 +247,8 @@ final class CommercialMandatesRepository
 
   /**
    * Mandatos de una tarea: los creados desde ella (id_ticket, si la columna existe), los de sus estudios de aseguradora
-   * y los de su inmueble creados desde que existe la tarea y no ligados a otra (un mandato viejo del mismo inmueble es
-   * de otro negocio: no sale en una tarea nueva). El más reciente primero.
+   * y los de su inmueble creados desde que existe la tarea y no ligados a otra tarea ni al estudio de otra (un mandato
+   * viejo del mismo inmueble, o el de otro cliente, es de otro negocio: no sale en esta tarea). El más reciente primero.
    * @param list<int> $studies
    * @param string $since Fecha de creación de la tarea (cct_created).
    * @return list<array<string,mixed>>
@@ -278,6 +278,9 @@ final class CommercialMandatesRepository
         $clause .= ' AND m.cct_created >= ?';
         $args[] = trim($since);
       }
+      // Un mandato hecho con el estudio de otra tarea es de ese negocio, aunque sea del mismo inmueble.
+      $clause .= " AND TRIM(COALESCE(m.id_estudio_aseguradora, '')) IN ('', '0'" . str_repeat(', ?', count($studies)) . ')';
+      array_push($args, ...array_map('strval', $studies));
       $where[] = '(' . $clause . ')';
     }
     if ($where === []) {

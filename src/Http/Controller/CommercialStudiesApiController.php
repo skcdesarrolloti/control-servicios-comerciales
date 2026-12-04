@@ -42,7 +42,7 @@ final class CommercialStudiesApiController
     $this->defaultCargos = is_array($config['commercial_employee_cargos'] ?? null) ? $config['commercial_employee_cargos'] : ['1', '6', '9', '10', '11', '12', '13', '14', '17'];
     $this->policy = new CommercialAccessPolicy($settings, $db, $adminCargos);
     $this->tickets = new CommercialTicketsRepository($db);
-    $this->service = $service ?? new CommercialStudiesService(new CommercialStudiesRepository($db), $settings, $this->policy, new CommercialStudiesNotifier($db, $settings));
+    $this->service = $service ?? new CommercialStudiesService(new CommercialStudiesRepository($db), $settings, $this->policy, new CommercialStudiesNotifier($db, $settings), \SCM\Commercial\Mandates\MandateSignature::fromConfig($config));
   }
 
   /** @param array<string,mixed> $input */

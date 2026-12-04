@@ -6,6 +6,7 @@ namespace SCM\Commercial\Studies;
 
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialTaskTools;
+use SCM\Commercial\Mandates\MandateSignature;
 use SCM\Commercial\Quotes\QuoteComparison;
 use SCM\Core\Auth;
 use SCM\Core\Settings;
@@ -94,9 +95,11 @@ final class CommercialStudiesService
   private Settings $settings;
   private CommercialAccessPolicy $policy;
   private ?CommercialStudiesNotifier $notifier;
+  private ?MandateSignature $signature;
 
-  public function __construct(CommercialStudiesRepository $repository, Settings $settings, CommercialAccessPolicy $policy, ?CommercialStudiesNotifier $notifier = null)
+  public function __construct(CommercialStudiesRepository $repository, Settings $settings, CommercialAccessPolicy $policy, ?CommercialStudiesNotifier $notifier = null, ?MandateSignature $signature = null)
   {
+    $this->signature = $signature;
     $this->repository = $repository;
     $this->settings = $settings;
     $this->policy = $policy;
@@ -663,8 +666,10 @@ final class CommercialStudiesService
   /**
    * Desiste el negocio de un estudio aprobado que todavía no se entrega. Copia de ClosingSheetDesist::desist del panel
    * inmobiliario: contrato "No asignado" desistido, inmueble "En borrador", estudio aprobado con el contrato desistido (o de
-   * nuevo "Esperando respuesta" si es cambio de inmueble) y caso de entrega cerrado como desistido. La tarea comercial se
-   * cierra como Desistido, salvo en el cambio de inmueble, que vuelve a "En estudio".
+   * nuevo "Esperando respuesta" si es cambio de inmueble), caso de entrega cerrado como desistido y hoja de cierre
+   * "Desistida" (su mandato lo refleja). La tarea comercial se cierra como Desistido, salvo en el cambio de inmueble, que
+   * vuelve a "En estudio". Si el mandato del estudio estaba en firma, se anula en eSignatures para que el propietario ya
+   * no lo pueda firmar (queda "No enviado", como hace el webhook con un contrato anulado).
    * @param array<string,mixed> $input
    * @return array{id:int,message:string}
    */
@@ -702,6 +707,7 @@ final class CommercialStudiesService
     $deliveryId = (int) ($study['id_ticket_entrega'] ?? 0);
     $delivery = $deliveryId > 0 ? $this->repository->task($deliveryId) : null;
 
+    $closings = [];
     $pdo = $this->repository->database()->pdo();
     $pdo->beginTransaction();
     try {
@@ -737,6 +743,21 @@ final class CommercialStudiesService
       if ($task !== null) {
         $this->moveTask($task, $changeProperty ? self::WAITING : self::DESISTED, $common, $actor, $now, $summary . ($changeProperty ? ' El estudio volvió a "Esperando respuesta" para elegir otro inmueble.' : ''));
       }
+      // 7. Hojas de cierre del estudio: "Desistida", y el mandato lo refleja si es su hoja actual (o no tiene ninguna),
+      //    como ClosingSheetDesist::desist y mirrorMandate del panel inmobiliario.
+      foreach ($this->repository->openClosings($id) as $closing) {
+        $closingId = (int) $closing['_ID'];
+        $this->repository->updateClosing($closingId, [
+          'estado' => 'Desistida', 'razon_desistido' => $reason . ($note !== '' ? ' · ' . $note : ''),
+          'fecha_desistido' => (string) $now, 'desistido_por' => $actor['nombre'], 'cct_modified' => $common['cct_modified'],
+        ]);
+        $closings[] = $closingId;
+        $mandate = $this->repository->mandate((int) ($closing['id_contrato'] ?? 0));
+        $current = trim((string) ($mandate['id_hoja_cierre'] ?? ''));
+        if ($mandate !== null && ($current === '' || $current === (string) $closingId)) {
+          $this->repository->updateMandate((int) $mandate['_ID'], ['estado_hoja_cierre' => 'Desistida', 'cct_modified' => $common['cct_modified']]);
+        }
+      }
       if ($code !== '') {
         $this->repository->insertPropertyHistory($common + [
           'id_inmueble' => $code, 'id_inmueble_data' => (string) $propertyId, 'id_empleado' => $actor['id'], 'funcionario' => $actor['nombre'], 'fecha' => $now,
@@ -751,6 +772,8 @@ final class CommercialStudiesService
       throw $exception;
     }
 
+    [$withdrawn, $pending] = $this->withdrawSignatures($id);
+
     if ($this->notifier !== null) {
       try {
         $this->notifier->businessDesisted($id, $this->repository->find($id) ?? $study, $actor, $reason, $note, $changeProperty, $delivery);
@@ -760,7 +783,36 @@ final class CommercialStudiesService
     }
     return ['id' => $id, 'message' => ($contract !== null ? 'El contrato #' . $contractId . ' quedó desistido, el' : 'El') . ' inmueble volvió a "En borrador"'
       . ', el estudio quedó ' . ($changeProperty ? '"Esperando respuesta" para el cambio de inmueble' : 'aprobado con el negocio desistido')
-      . ($delivery !== null ? ', el caso de entrega #' . $deliveryId . ' se cerró' : '') . ($task !== null ? ' y la tarea #' . (int) $task['_ID'] . ($changeProperty ? ' volvió a "En estudio"' : ' quedó desistida') : '') . '.'];
+      . ($delivery !== null ? ', el caso de entrega #' . $deliveryId . ' se cerró' : '')
+      . ($closings !== [] ? ', la hoja de cierre #' . implode(', #', $closings) . ' quedó "Desistida"' : '')
+      . ($task !== null ? ' y la tarea #' . (int) $task['_ID'] . ($changeProperty ? ' volvió a "En estudio"' : ' quedó desistida') : '') . '.'
+      . ($withdrawn !== [] ? ' Se anuló la firma del mandato #' . implode(', #', $withdrawn) . ': el propietario ya no lo puede firmar.' : '')
+      . ($pending !== [] ? ' No se pudo anular la firma del mandato #' . implode(', #', $pending) . ' en eSignatures: anúlala allá para que el propietario no lo firme.' : '')];
+  }
+
+  /**
+   * Anula en eSignatures los mandatos del estudio que estaban en firma y los deja "No enviado".
+   * @return array{0:list<int>,1:list<int>} Anulados y los que no se pudieron anular.
+   */
+  private function withdrawSignatures(int $studyId): array
+  {
+    $withdrawn = [];
+    $pending = [];
+    foreach ($this->repository->mandatesInSignature($studyId) as $mandate) {
+      $mandateId = (int) $mandate['_ID'];
+      try {
+        if ($this->signature === null) {
+          throw new \RuntimeException('falta ESIGNATURES_TOKEN');
+        }
+        $this->signature->withdraw((string) $mandate['id_esignatures']);
+        $this->repository->updateMandate($mandateId, ['estado' => 'No enviado', 'cct_modified' => date('Y-m-d H:i:s')]);
+        $withdrawn[] = $mandateId;
+      } catch (\Throwable $exception) {
+        error_log('[estudios:desistido] Mandato ' . $mandateId . ': no se pudo anular la firma: ' . $exception->getMessage());
+        $pending[] = $mandateId;
+      }
+    }
+    return [$withdrawn, $pending];
   }
 
   /** @param array<string,mixed> $study */

@@ -374,7 +374,7 @@ final class CommercialStudiesView
   {
     return '<form class="cst-form cst-inline cst-desist" data-cst-form="desist"' . ($panel !== '' ? ' data-cst-panel="' . $panel . '" hidden' : '') . ' novalidate><h3>Desistir el negocio del estudio #' . $id . '</h3>'
       . ($ticketPk > 0 ? '<input type="hidden" name="ticket_pk" value="' . $ticketPk . '">' : '') . '<input type="hidden" name="id" value="' . $id . '">'
-      . '<p class="cst-warning">' . self::icon('warning') . '<span>El contrato "No asignado" queda desistido, el inmueble vuelve a <strong>En borrador</strong>, el caso de entrega se cierra como desistido y la tarea queda desistida. Con <strong>Cambio de inmueble</strong> el estudio vuelve a "Esperando respuesta" para aprobarlo con otro inmueble.</span></p>'
+      . '<p class="cst-warning">' . self::icon('warning') . '<span>El contrato "No asignado" queda desistido, el inmueble vuelve a <strong>En borrador</strong>, el caso de entrega se cierra como desistido, la hoja de cierre queda desistida, si el mandato estaba en firma se anula (el propietario ya no lo puede firmar) y la tarea queda desistida. Con <strong>Cambio de inmueble</strong> el estudio vuelve a "Esperando respuesta" para aprobarlo con otro inmueble.</span></p>'
       . '<div class="cst-grid">' . self::select('motivo', 'Motivo', self::pairs($reasons), '', 'Elige un motivo', true) . '</div>'
       . '<label class="cqt-field"><span>Observación</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label>'
       . '<label class="cqt-check"><input type="checkbox" name="confirmar" value="1" required> Entiendo que esta acción no se puede deshacer desde el panel.</label>'

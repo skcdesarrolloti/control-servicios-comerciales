@@ -144,6 +144,14 @@ final class MandateSignature
     return $body;
   }
 
+  /** Anula en eSignatures un contrato que no se firmó (el negocio se desistió): su enlace de firma deja de servir. */
+  public function withdraw(string $contract): void
+  {
+    if (trim($contract) !== '') {
+      ($this->http)('POST', 'contracts/' . rawurlencode(trim($contract)) . '/withdraw', null);
+    }
+  }
+
   public static function title(int $id, string $property): string
   {
     $property = self::text($property);

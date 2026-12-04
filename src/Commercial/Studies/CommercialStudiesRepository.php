@@ -354,6 +354,52 @@ final class CommercialStudiesRepository
     }
   }
 
+  /**
+   * Hojas de cierre del estudio que siguen en curso (ni desistidas ni con contrato creado).
+   * @return list<array<string,mixed>>
+   */
+  public function openClosings(int $studyId): array
+  {
+    if ($studyId <= 0 || $this->columns->columns('jet_cct_cierres') === []) {
+      return [];
+    }
+    return $this->db->getResults('SELECT `_ID`, `id_contrato`, `estado` FROM `' . $this->db->table('jet_cct_cierres') . "` WHERE CAST(`id_estudio_aseguradora` AS CHAR) = ? AND COALESCE(`estado`, '') NOT IN ('Desistida', 'Realizada')", [(string) $studyId]);
+  }
+
+  /** @param array<string,mixed> $data */
+  public function updateClosing(int $id, array $data): void
+  {
+    if ($this->columns->columns('jet_cct_cierres') !== []) {
+      $this->update('jet_cct_cierres', $id, $data);
+    }
+  }
+
+  /** @return array<string,mixed>|null */
+  public function mandate(int $id): ?array
+  {
+    return $id > 0 && $this->columns->columns('jet_cct_contrato_mandato') !== [] ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_contrato_mandato') . '` WHERE `_ID` = ? LIMIT 1', [$id]) : null;
+  }
+
+  /**
+   * Mandatos hechos con el estudio que están en firma (enviados a eSignatures y sin firmar).
+   * @return list<array<string,mixed>>
+   */
+  public function mandatesInSignature(int $studyId): array
+  {
+    if ($studyId <= 0 || $this->columns->columns('jet_cct_contrato_mandato') === []) {
+      return [];
+    }
+    return $this->db->getResults('SELECT `_ID`, `estado`, `id_esignatures` FROM `' . $this->db->table('jet_cct_contrato_mandato') . "` WHERE CAST(`id_estudio_aseguradora` AS CHAR) = ? AND TRIM(COALESCE(`estado`, '')) = 'Enviado' AND TRIM(COALESCE(`id_esignatures`, '')) <> ''", [(string) $studyId]);
+  }
+
+  /** @param array<string,mixed> $data */
+  public function updateMandate(int $id, array $data): void
+  {
+    if ($this->columns->columns('jet_cct_contrato_mandato') !== []) {
+      $this->update('jet_cct_contrato_mandato', $id, $data);
+    }
+  }
+
   /** @param array<string,mixed> $data */
   public function insertContractHistory(array $data): void
   {
