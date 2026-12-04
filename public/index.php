@@ -22,6 +22,12 @@ if ($mandateRedirect !== null) {
   header('Location: ' . $mandateRedirect, true, 303);
   exit;
 }
+// Enlace individual a una vista (?ir=<firma>, WhatsApp de destacados): igual, abre la vista.
+$panelRedirect = \SCM\Support\StaffPanelLink::redirectFor($scmAuth, $_GET);
+if ($panelRedirect !== null) {
+  header('Location: ' . $panelRedirect, true, 303);
+  exit;
+}
 // Sin sesión, el login vuelve a la misma tarea o pestaña.
 \SCM\Core\Auth::requireLogin(\SCM\Support\StaffTaskLink::loginUrl($_GET));
 

@@ -8,6 +8,7 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
+use SCM\Support\StaffPanelLink;
 use SCM\Support\SharedNotificationsBridge;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 
@@ -32,6 +33,12 @@ final class CommercialHighlights
   public const TEMPLATE_REQUESTED = 'scm_destacado_solicitado_funcionario_v1';
   public const TEMPLATE_RELEASED = 'scm_destacado_liberado_funcionario_v1';
   public const TEMPLATE_ACTIVATED = 'scm_destacado_activado_funcionario_v1';
+  /** Vista que abre el botón de cada WhatsApp (StaffPanelLink, con inicio de sesión). */
+  private const BUTTON_DESTINATION = [
+    self::REQUESTED_EVENT => 'destacados_pendientes',
+    self::RELEASED_EVENT => 'destacados_historial',
+    self::ACTIVATED_EVENT => 'mis_destacados',
+  ];
   /** Panel de portales (portales-sucasa): queda para revisar la actividad de los portales (Promoción › Dashboard portales). */
   public const PORTALS_DASHBOARD_URL = 'https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/dashboard';
   /** Ficha pública del inmueble en la web. */
@@ -425,7 +432,7 @@ final class CommercialHighlights
   /**
    * WhatsApp a los marcados del aviso en Notificaciones internas (si sus copias van por WhatsApp; de entrada sí) y, al
    * liberar, a quien tenía el cupo, que lo recibe siempre. Lleva el contacto de quien hizo la acción en una sola variable
-   * y el botón fijo a la administración de destacados. Nadie recibe el WhatsApp de lo que hizo él mismo.
+   * y el botón con su enlace firmado (inicia su sesión y abre la vista). Nadie recibe el WhatsApp de lo que hizo él mismo.
    * @param array<string,mixed> $property
    * @param list<string> $dedupe
    * @param list<string> $holders id_empleado que lo reciben siempre
@@ -462,8 +469,12 @@ final class CommercialHighlights
           continue;
         }
         $values = array_merge([trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', $code, $place, $portals], $extra, [$contact]);
-        // El botón de las plantillas es estático (la URL fija está en Meta): Meta lo envía tal cual, sin parámetros.
-        $components = [['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)]];
+        // Botón dinámico: en Meta la URL fija termina en index.php?ir={{1}} y aquí va el enlace firmado de la persona, que
+        // inicia su sesión y abre la vista (StaffPanelLink).
+        $components = [
+          ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)],
+          ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => StaffPanelLink::reference(self::BUTTON_DESTINATION[$event], $person['id'])]]],
+        ];
         ($this->whatsapp)($phone, $template, $components, ['source_module' => 'inmuebles-destacados-whatsapp', 'dedupe_key' => $event . ':' . $code . ':' . implode(':', $dedupe) . ':whatsapp:' . $person['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
       }
     } catch (\Throwable $error) {

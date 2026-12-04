@@ -13,6 +13,7 @@ use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Core\Database;
 use SCM\Core\Settings;
+use SCM\Support\StaffPanelLink;
 use SCM\Views\Promotion\HighlightsAdminView;
 
 /** Destacados: cupos, solicitar, cancelar y liberar (CommercialHighlights), con la misma cuenta que portales-sucasa. */
@@ -131,7 +132,10 @@ final class CommercialHighlightsTest extends TestCase
       ['Encargada', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Ubicación · Oportunidad: Sí · Negociable: No', 'Ana Consultora · Correo: ana@x.test · Celular: 3009998877'],
       array_column($this->whatsapps[0]['components'][0]['parameters'], 'text')
     );
-    self::assertCount(1, $this->whatsapps[0]['components'], 'El botón a la administración de destacados es fijo: no lleva parámetros.');
+    // Botón dinámico: el enlace firmado de la persona, que inicia su sesión y abre Por activar.
+    $button = $this->whatsapps[0]['components'][1];
+    self::assertSame(['button', 'url', '0'], [$button['type'], $button['sub_type'], $button['index']]);
+    self::assertSame(['destination' => 'destacados_pendientes', 'employee' => '900'], StaffPanelLink::verify($button['parameters'][0]['text']));
     self::assertStringContainsString('https://panel.test/public/index.php?tab=destacados_portales&amp;dp_tab=pendientes', $this->sent[0]['html'], 'El correo lleva a Promoción › Destacados en portales.');
 
     $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raiz Gold.');
@@ -219,6 +223,7 @@ final class CommercialHighlightsTest extends TestCase
     self::assertCount(1, $this->whatsapps, 'WhatsApp siempre a quien lo pidió.');
     self::assertSame(['+573009998877', CommercialHighlights::TEMPLATE_ACTIVATED], [$this->whatsapps[0]['phone'], $this->whatsapps[0]['template']]);
     self::assertSame(['Ana', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Encargada Destacados · Correo: destacados@x.test · Celular: 3001112233'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
+    self::assertSame('mis_destacados', StaffPanelLink::verify($this->whatsapps[0]['components'][1]['parameters'][0]['text'])['destination'] ?? '', 'Abre Mis destacados de quien lo pidió.');
 
     $this->expectExceptionMessage('La solicitud ya no está pendiente o no existe.');
     $this->highlights()->complete($id, '900', 'Encargada Destacados');
@@ -328,5 +333,30 @@ final class CommercialHighlightsTest extends TestCase
     self::assertStringContainsString(CommercialHighlights::PORTALS_DASHBOARD_URL, HighlightsAdminView::dashboard());
     self::assertArrayHasKey('destacados_administrar', CommercialAccessPolicy::ACTIONS);
     self::assertContains('destacados_administrar', CommercialAccessPolicy::OPT_IN_ACTIONS);
+  }
+
+  public function testPanelLinkIsSignedPerEmployeeAndOnlyOpensKnownViews(): void
+  {
+    $reference = StaffPanelLink::reference('destacados_pendientes', '101');
+    self::assertSame(['destination' => 'destacados_pendientes', 'employee' => '101'], StaffPanelLink::verify($reference));
+    self::assertNull(StaffPanelLink::verify(str_replace('.101.', '.202.', $reference)), 'Otro funcionario no sirve con la misma firma.');
+    self::assertNull(StaffPanelLink::verify(str_replace('destacados_pendientes', 'destacados_activos', $reference)), 'Ni otra vista.');
+    self::assertNull(StaffPanelLink::verify(StaffPanelLink::reference('mis_destacados', '101', time() - 10)), 'Vencido no sirve.');
+    self::assertSame('https://panel.test/public/index.php?tab=inmuebles&property_subtab=mis_inmuebles&destacado=destacados', StaffPanelLink::openUrl('mis_destacados'));
+    self::assertStringStartsWith('https://panel.test/public/index.php?ir=destacados_pendientes.', StaffPanelLink::url('destacados_pendientes', '101'));
+    $this->expectException(\InvalidArgumentException::class);
+    StaffPanelLink::reference('https://otro.test', '101');
+  }
+
+  public function testPanelLinkRedirectsToTheViewOrThroughTheLogin(): void
+  {
+    $auth = new \SCM\Core\Auth($this->db);
+    self::assertNull(StaffPanelLink::redirectFor($auth, ['tab' => 'inmuebles']));
+    self::assertNull(StaffPanelLink::redirectFor($auth, ['ir' => 'otra_vista.1999999999.101.' . str_repeat('a', 64)]), 'Un destino desconocido no se atiende.');
+    $_SESSION = [];
+    $expired = (string) @StaffPanelLink::redirectFor($auth, ['ir' => StaffPanelLink::reference('destacados_pendientes', '101', time() - 10)]);
+    self::assertStringContainsString('/login.php?next=', $expired);
+    self::assertStringContainsString(rawurlencode('dp_tab=pendientes'), $expired, 'El login vuelve a la misma vista.');
+    self::assertSame('https://panel.test/public/index.php?tab=destacados_portales&dp_tab=pendientes', \SCM\Support\StaffTaskLink::nextUrl('tab=destacados_portales&dp_tab=pendientes'));
   }
 }

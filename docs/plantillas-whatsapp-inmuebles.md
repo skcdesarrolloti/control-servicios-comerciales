@@ -181,11 +181,11 @@ Crea las tres plantillas con estas opciones:
 - Idioma **Spanish (COL)** (`es_CO`).
 - Variables de tipo **Número**.
 - Pie de página `SKC SuCasa Inmobiliaria`.
-- Un botón **Ir al sitio web** con URL **Estática** (la de cada plantilla). El panel no le manda datos a ese botón: Meta lo envía tal cual.
+- Un botón **Ir al sitio web** con URL **Dinámica**: la URL fija es `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}` y el panel completa `{{1}}` con el enlace firmado de cada persona (`StaffPanelLink`). Al tocarlo **inicia su sesión** si no la tiene y abre la vista de la plantilla; si el enlace venció (30 días), pasa por el login y vuelve a la misma vista. Los permisos del cargo siguen mandando.
 
 ### `scm_destacado_solicitado_funcionario_v1`
 
-Botón `Abrir destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=destacados_portales` (Promoción › Destacados en portales).
+Botón `Abrir destacados` (dinámico, abre Promoción › Destacados en portales › Por activar): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_pendientes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, hay una solicitud de destacado por activar.
@@ -211,7 +211,7 @@ Ejemplos:
 
 ### `scm_destacado_liberado_funcionario_v1`
 
-Botón `Abrir destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=destacados_portales`.
+Botón `Abrir destacados` (dinámico, abre Promoción › Destacados en portales › Historial): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_historial.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, se liberó un cupo de destacado.
@@ -235,7 +235,7 @@ Ejemplos:
 
 ### `scm_destacado_activado_funcionario_v1`
 
-Botón `Ver mis destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=inmuebles&property_subtab=mis_inmuebles&destacado=destacados` (Mis inmuebles con la píldora Destacados).
+Botón `Ver mis destacados` (dinámico, abre Mis inmuebles con la píldora Destacados): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=mis_destacados.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, tu inmueble ya está destacado.

@@ -22,7 +22,9 @@ final class StaffTaskLink
   public const TTL = 30 * 86400;
   private const EMPLOYEE = '[0-9A-Za-z_-]{1,40}';
   /** Lo único que se conserva al pasar por el login (?next=): nunca una dirección completa. */
-  private const NEXT_KEYS = ['tab', 'ticket_id', 'abrir_tarea', 'abrir_mandato'];
+  private const NEXT_KEYS = ['tab', 'ticket_id', 'abrir_tarea', 'abrir_mandato', 'dp_tab', 'property_subtab', 'destacado'];
+  /** Claves con nombre (no número): la pestaña y los filtros de vista de StaffPanelLink. */
+  private const NAME_KEYS = ['tab', 'dp_tab', 'property_subtab', 'destacado'];
 
   /** Referencia firmada que ata la tarea al funcionario; sin id_empleado válido queda el número de la tarea. */
   public static function reference(int $id, string $employeeId, ?int $expires = null): string
@@ -127,7 +129,7 @@ final class StaffTaskLink
     $keep = [];
     foreach (self::NEXT_KEYS as $key) {
       $value = $query[$key] ?? null;
-      $pattern = $key === 'tab' ? '/^[a-z_]{1,40}$/D' : '/^[1-9][0-9]{0,17}$/D';
+      $pattern = in_array($key, self::NAME_KEYS, true) ? '/^[a-z_]{1,40}$/D' : '/^[1-9][0-9]{0,17}$/D';
       if (is_string($value) && preg_match($pattern, $value) === 1) {
         $keep[$key] = $value;
       }
