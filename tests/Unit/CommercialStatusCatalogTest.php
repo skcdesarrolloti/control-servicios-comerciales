@@ -11,7 +11,11 @@ final class CommercialStatusCatalogTest extends TestCase
 {
   public function testCatalogContainsEveryStatusFromTheCommercialDefinition(): void
   {
-    self::assertCount(23, CommercialStatusCatalog::all());
+    self::assertCount(26, CommercialStatusCatalog::all());
+    // Aplazado es abierto; Postergados solo tiene Postergado (con su fecha para retomar).
+    self::assertSame('abiertos', CommercialStatusCatalog::bucketForStatus('Aplazado'));
+    self::assertSame(['Postergado'], CommercialStatusCatalog::POSTPONED);
+    self::assertTrue(CommercialStatusCatalog::isOpen('Aplazado', 'En proceso'));
     self::assertContains('Pendiente colocar aviso', CommercialStatusCatalog::all());
     self::assertContains('En actividad comercial', CommercialStatusCatalog::all());
   }

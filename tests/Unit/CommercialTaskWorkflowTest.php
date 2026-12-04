@@ -226,10 +226,13 @@ final class CommercialTaskWorkflowTest extends TestCase
     $tickets->setResumeDate(900, null);
     self::assertSame([], $tickets->calendarPostponedTickets());
 
-    // Salir de Postergado por cualquier camino (como Responder con un estado activo) borra la fecha; entre estados postergados, no.
+    // Salir de Postergado por cualquier camino (como Responder con un estado activo, también Aplazado, que es abierto) borra la fecha.
     $tickets->setResumeDate(900, $resume->getTimestamp());
-    $tickets->changeStatus(900, 'Aplazado');
+    $tickets->changeStatus(900, 'Postergado');
     self::assertSame((string) $resume->getTimestamp(), (string) $this->task()['fecha_retomar']);
+    $tickets->changeStatus(900, 'Aplazado');
+    self::assertEmpty($this->task()['fecha_retomar'], 'Aplazado es abierto: ya no se retoma sola.');
+    $tickets->setResumeDate(900, $resume->getTimestamp());
     $tickets->changeStatus(900, 'Contactado');
     self::assertEmpty($this->task()['fecha_retomar'], 'Activada a mano, el script de retomar ya no la toca.');
   }
@@ -350,6 +353,10 @@ final class CommercialTaskWorkflowTest extends TestCase
     $tickets = new CommercialTicketsRepository($this->db);
     $tickets->changeStatus(900, 'Postergado');
     $this->db->update('wp_jet_cct_tickets', ['estado_administrativo' => 'Postergado'], ['_ID' => 900]);
+    // Lo que dejó Postergar queda con la fecha real de hoy: se pasa a antes del 30/11/2026 para que la prueba no dependa del día.
+    foreach (['wp_jet_cct_historial_del_ticket', 'wp_jet_cct_seguimiento_ticket', 'wp_jet_cct_notas_ticket'] as $log) {
+      $this->db->pdo()->exec('UPDATE `' . $log . "` SET `fecha` = " . $at('2026-11-01 08:00') . ", `cct_created` = '2026-11-01 08:00:00'");
+    }
     self::assertTrue($tickets->scheduleResume(900, $at('2026-11-30 08:00'), 'Se programó retomar la tarea el 30/11/2026: ' . $mark . '.'));
     [$notifier] = $this->recorder();
     self::assertSame(1, (new \SCM\Commercial\CommercialPostponedResumer($this->db, new Settings($this->db), $notifier))->run($at('2026-11-30 07:00')));

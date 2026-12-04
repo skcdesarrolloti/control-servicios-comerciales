@@ -31,7 +31,7 @@ final class CommercialTicketModalView
     $isClosed = CommercialStatusCatalog::isClosed($status, $generalStatus)
       || in_array(mb_strtolower($status, 'UTF-8'), ['cerrado', 'finalizado'], true);
     $isPostponed = !$isClosed && (CommercialStatusCatalog::isPostponed($status, $generalStatus)
-      || in_array(mb_strtolower($status, 'UTF-8'), ['postergado', 'aplazado'], true));
+      || mb_strtolower($status, 'UTF-8') === 'postergado');
     $isPostponedOrClosed = $isClosed || $isPostponed;
     $resumeTs = (int) ($ticket[\SCM\Commercial\CommercialTicketsRepository::RESUME_COLUMN] ?? 0);
     $subject = trim((string) ($ticket['asunto'] ?? '')) ?: 'Tarea comercial';

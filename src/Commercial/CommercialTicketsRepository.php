@@ -2141,7 +2141,7 @@ final class CommercialTicketsRepository
     if ($bucket === 'postergados') {
       [$closedWhere, $closedArgs] = $this->commercialStatusWhere(CommercialStatusCatalog::CLOSED);
       $adminPostponed = $this->adminPostponedExpression();
-      $generalPostponed = $this->generalStatusExpression(['postergado', 'aplazado']);
+      $generalPostponed = $this->generalStatusExpression(['postergado']);
       $generalClosed = $this->generalStatusExpression(['cerrado']);
       $postponedParts = [
         'TRIM(COALESCE(t.`estado_comercial`, \'\')) IN (' . implode(',', array_fill(0, count(CommercialStatusCatalog::POSTPONED), '?')) . ')',
@@ -2182,7 +2182,7 @@ final class CommercialTicketsRepository
     if ($generalActive !== '') {
       $where[] = $generalActive;
     }
-    $generalClosedOrPostponed = $this->generalStatusExpression(['cerrado', 'postergado', 'aplazado']);
+    $generalClosedOrPostponed = $this->generalStatusExpression(['cerrado', 'postergado']);
     if ($generalClosedOrPostponed !== '') {
       $where[] = "NOT ({$generalClosedOrPostponed})";
     }
@@ -2222,7 +2222,7 @@ final class CommercialTicketsRepository
     if (!$this->schema->columnExists($table, 'estado_administrativo')) {
       return '';
     }
-    return "LOWER(TRIM(COALESCE(t.`estado_administrativo`, ''))) IN ('postergado','aplazado')";
+    return "LOWER(TRIM(COALESCE(t.`estado_administrativo`, ''))) = 'postergado'";
   }
 
   /** @param array<int,string> $states */

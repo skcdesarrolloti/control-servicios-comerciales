@@ -21,10 +21,11 @@ final class CommercialStatusCatalog
     'En actividad comercial',
     'En ruta',
     'Retocando',
+    // Aplazado es una tarea abierta (sigue en gestión); solo Postergado va a Postergados, con su fecha para retomar.
+    'Aplazado',
   ];
 
   public const POSTPONED = [
-    'Aplazado',
     'Postergado',
   ];
 
@@ -101,7 +102,7 @@ final class CommercialStatusCatalog
       return false;
     }
     $g = mb_strtolower(trim($generalStatus), 'UTF-8');
-    if (in_array($g, ['postergado', 'aplazado'], true)) {
+    if ($g === 'postergado') {
       return true;
     }
     $c = mb_strtolower(trim($commercialStatus), 'UTF-8');
