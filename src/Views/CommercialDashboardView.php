@@ -1650,11 +1650,12 @@ final class CommercialDashboardView
                 <span>Aviso de Pendientes (<?php echo esc_html((string) ($taskOverdue + $propertyPending + $signPending)); ?>)</span>
               </button>
             <?php endif; ?>
-            <?php $freeHighlights = \SCM\Commercial\CommercialHighlights::totals(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [])['available']; ?>
-            <?php if ($freeHighlights > 0): ?>
-              <button type="button" class="flex items-center gap-space-xs bg-primary/10 hover:bg-primary/20 text-on-surface px-space-md py-2.5 rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer" data-commercial-open-advisory="highlight_quotas">
+            <?php $homeHighlightQuotas = is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : []; ?>
+            <?php if ($homeHighlightQuotas !== []): ?>
+              <?php $freeHighlights = \SCM\Commercial\CommercialHighlights::totals($homeHighlightQuotas)['available']; ?>
+              <button type="button" class="flex items-center gap-space-xs <?php echo $freeHighlights > 0 ? 'bg-primary/10 hover:bg-primary/20' : 'bg-surface-container-low hover:bg-surface-container'; ?> text-on-surface px-space-md py-2.5 rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer" data-commercial-open-advisory="highlight_quotas">
                 <span class="material-symbols-outlined text-[18px] text-primary">star</span>
-                <span>Cupos sin asignar (<?php echo esc_html((string) $freeHighlights); ?>)</span>
+                <span>Cupos de destacados (<?php echo esc_html((string) $freeHighlights); ?>)</span>
               </button>
             <?php endif; ?>
             <button type="button" class="flex items-center gap-space-xs bg-surface-container-low hover:bg-surface-container text-on-surface px-space-md py-2.5 rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer" id="btn-open-drawer">
@@ -1935,17 +1936,18 @@ final class CommercialDashboardView
   }
 
   /**
-   * Aviso de Inicio para quien tiene cupos de destacados sin asignar: cuántos tiene, cuántos asignó y cuántos le quedan
-   * por portal. Se abre solo cada vez que entra a Inicio (data-auto-open) hasta que los use todos.
+   * Aviso de Inicio de los cupos de destacados, como los de tareas, inmuebles y avisos: existe para quien puede destacar
+   * (sale con el botón "Cupos de destacados") y se abre solo cada vez que entra a Inicio mientras le queden cupos sin
+   * asignar. Muestra cuántos tiene, cuántos asignó y cuántos le quedan por portal.
    * @param array<string,array<string,mixed>> $quotas CommercialHighlights::quotas
    * @param mixed $policy
    */
   public static function renderHighlightQuotaReminder(array $quotas, string $baseUrl, $policy = null): string
   {
-    $totals = \SCM\Commercial\CommercialHighlights::totals($quotas);
-    if ($totals['available'] <= 0) {
+    if ($quotas === []) {
       return '';
     }
+    $totals = \SCM\Commercial\CommercialHighlights::totals($quotas);
     $free = array_filter($quotas, static fn(array $quota): bool => (int) ($quota['available'] ?? 0) > 0);
     $mine = !$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles');
     $target = self::url($baseUrl, $mine
@@ -1953,7 +1955,7 @@ final class CommercialDashboardView
       : ['tab' => 'inmuebles', 'property_subtab' => 'publicos', 'destacado' => 'no_destacados']);
     ob_start();
 ?>
-    <div class="fixed inset-0 z-50 items-center justify-center p-4 sm:p-6 bg-[#061D49]/50 backdrop-blur-md commercial-modal commercial-advisory-modal" id="commercial-advisory-modal-highlight_quotas" role="dialog" aria-modal="true" aria-labelledby="commercial-advisory-title-highlight_quotas" aria-hidden="true" data-commercial-advisory-modal="highlight_quotas" data-auto-open="1">
+    <div class="fixed inset-0 z-50 items-center justify-center p-4 sm:p-6 bg-[#061D49]/50 backdrop-blur-md commercial-modal commercial-advisory-modal" id="commercial-advisory-modal-highlight_quotas" role="dialog" aria-modal="true" aria-labelledby="commercial-advisory-title-highlight_quotas" aria-hidden="true" data-commercial-advisory-modal="highlight_quotas" data-auto-open="<?php echo $totals['available'] > 0 ? '1' : '0'; ?>">
       <div class="bg-surface-container-lowest w-full max-w-xl rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col relative" role="document">
         <div class="p-6 bg-primary/10 border-b border-primary/10 flex items-center justify-between">
           <div class="flex items-center gap-3">
@@ -1962,7 +1964,7 @@ final class CommercialDashboardView
             </span>
             <div>
               <span class="font-label-sm text-primary uppercase font-bold tracking-wider">Destacados en portales</span>
-              <h2 id="commercial-advisory-title-highlight_quotas" class="font-headline-sm text-headline-sm text-on-surface">Tienes cupos sin asignar</h2>
+              <h2 id="commercial-advisory-title-highlight_quotas" class="font-headline-sm text-headline-sm text-on-surface"><?php echo $totals['available'] > 0 ? 'Tienes cupos sin asignar' : 'Tus cupos de destacados'; ?></h2>
             </div>
           </div>
           <button type="button" class="w-8 h-8 rounded-full bg-surface-container-low hover:bg-surface-container text-secondary flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-advisory aria-label="Cerrar aviso">
@@ -1984,6 +1986,7 @@ final class CommercialDashboardView
               <span class="font-label-sm text-label-sm uppercase font-semibold">Sin asignar</span>
             </div>
           </div>
+          <?php if ($free !== []): ?>
           <ul class="divide-y divide-surface-container rounded-2xl border border-surface-container overflow-hidden" data-highlight-free-portals>
             <?php foreach ($free as $quota): ?>
               <li class="flex items-center justify-between gap-3 px-4 py-2.5 text-body-sm">
@@ -1992,8 +1995,15 @@ final class CommercialDashboardView
               </li>
             <?php endforeach; ?>
           </ul>
+          <?php endif; ?>
           <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+            <?php if ($totals['assigned'] === 0): ?>
+              No tienes cupos de destacados asignados. Pídeselos al encargado de destacados para poder destacar tus inmuebles en los portales.
+            <?php elseif ($totals['available'] === 0): ?>
+              Ya asignaste todos tus cupos de destacados. Si liberas uno, vuelve a quedar disponible para otro inmueble.
+            <?php else: ?>
             Tienes <strong><?php echo esc_html($totals['available'] === 1 ? '1 cupo' : $totals['available'] . ' cupos'); ?> de destacados sin usar</strong>. Destaca tus inmuebles públicos para que salgan primero en los portales: en la tarjeta del inmueble, botón <strong>Destacar</strong> (la estrella).
+            <?php endif; ?>
           </p>
         </div>
         <div class="p-4 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-3">

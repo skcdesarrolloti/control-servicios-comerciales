@@ -8,6 +8,8 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
+use SCM\Support\SharedNotificationsBridge;
+use SCM\Commercial\Calls\CommercialCallsNotifier;
 
 /**
  * Destacados de inmuebles en portales: cupos del funcionario, solicitar, cancelar y liberar. Las tablas son las que
@@ -24,6 +26,8 @@ final class CommercialHighlights
 {
   public const REQUESTED_EVENT = 'destacado_solicitado';
   public const RELEASED_EVENT = 'destacado_liberado';
+  /** WhatsApp al encargado (los marcados del aviso con WhatsApp). Plantilla en docs/plantillas-whatsapp-inmuebles.md. */
+  public const TEMPLATE_REQUESTED = 'scm_destacado_solicitado_funcionario_v1';
 
   /** Razones que se ofrecen al solicitar (valor guardado => texto). */
   public const REASONS = ['Precio' => 'Precio', 'Ubicacion' => 'Ubicación', 'Fotos' => 'Fotos', 'Oportunidad' => 'Oportunidad', 'Rotacion' => 'Rotación'];
@@ -34,13 +38,22 @@ final class CommercialHighlights
   private ?Settings $settings;
   /** @var callable(list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
+  /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
+  private $whatsapp;
 
-  public function __construct(Database $db, ?Settings $settings = null, ?callable $enqueue = null)
+  public function __construct(Database $db, ?Settings $settings = null, ?callable $enqueue = null, ?callable $whatsapp = null)
   {
     $this->db = $db;
     $this->settings = $settings;
     $this->enqueue = $enqueue ?? static function (array $to, string $subject, string $html, array $options) use ($db): void {
       (new EmailQueue($db))->enqueue($to, $subject, $html, $options);
+    };
+    $this->whatsapp = $whatsapp ?? static function (string $phone, string $template, array $components, array $options) use ($db): void {
+      $bridge = new SharedNotificationsBridge($db);
+      $queue = $bridge->queue();
+      if ($queue !== null) {
+        $queue->enqueueWhatsAppOfficialTemplate($phone, $template, $components, $options + ['project_code' => $bridge->projectCode(), 'created_by' => 'control-servicios-comerciales']);
+      }
     };
   }
 
@@ -207,6 +220,7 @@ final class CommercialHighlights
       '¿Oportunidad?' => $opportunity ? 'Sí' : 'No',
       '¿Negociable?' => $negotiable ? 'Sí' : 'No',
     ], $employeeId, []);
+    $this->whatsappRequested($property, $label, self::REASONS[$reason], $opportunity, $negotiable, $employeeId, $employeeName, $requestId);
     return ['message' => 'Solicitud de destacado en ' . $label . ' enviada. El encargado la activa en el portal.', 'request_id' => $requestId];
   }
 
@@ -286,6 +300,46 @@ final class CommercialHighlights
     $labels = implode(', ', array_map(static fn(array $info): string => (string) $info['label'], $released));
     $this->notify(self::RELEASED_EVENT, $property, $labels, $employeeName, [], $employeeId, array_values($holders));
     return 'Cupo de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.';
+  }
+
+  /**
+   * WhatsApp de la solicitud a los marcados en Notificaciones internas › Solicitud de destacado (si sus copias van por
+   * WhatsApp; de entrada sí), con el contacto de quien la pidió. Nadie recibe el de su propia solicitud.
+   * @param array<string,mixed> $property
+   */
+  private function whatsappRequested(array $property, string $portal, string $reason, bool $opportunity, bool $negotiable, string $actorId, string $actorName, int $requestId): void
+  {
+    if ($this->settings === null) {
+      return;
+    }
+    try {
+      $people = (new CommercialInternalNotifications($this->db, $this->settings))->recipients(self::REQUESTED_EVENT, 'whatsapp');
+      if ($people === []) {
+        return;
+      }
+      $actor = $this->db->getRow('SELECT `nombre`, `correo`, `celular` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$actorId]) ?? [];
+      $contact = CommercialCallsNotifier::contactLine(['nombre_empleado' => trim((string) ($actor['nombre'] ?? '')) ?: $actorName, 'correo_empleado' => (string) ($actor['correo'] ?? ''), 'celular_empleado' => (string) ($actor['celular'] ?? '')]);
+      $code = self::codeOf($property);
+      $place = trim(implode(' en ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? ''))]))) ?: 'Inmueble';
+      $detail = $reason . ' · Oportunidad: ' . ($opportunity ? 'Sí' : 'No') . ' · Negociable: ' . ($negotiable ? 'Sí' : 'No');
+      foreach ($people as $person) {
+        if ($person['id'] === $actorId) {
+          continue;
+        }
+        $phone = CommercialCallsNotifier::phone($person['celular'], '57');
+        if ($phone === '') {
+          continue;
+        }
+        $values = [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', $code, $place, $portal, $detail, $contact];
+        $components = [
+          ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)],
+          ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $code]]],
+        ];
+        ($this->whatsapp)($phone, self::TEMPLATE_REQUESTED, $components, ['source_module' => 'inmuebles-destacados-whatsapp', 'dedupe_key' => self::REQUESTED_EVENT . ':' . $requestId . ':whatsapp:' . $person['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados:whatsapp] ' . $error->getMessage());
+    }
   }
 
   /** Cupos usados en el portal por la persona (ver la regla en la descripción de la clase). */

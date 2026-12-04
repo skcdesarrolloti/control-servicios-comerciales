@@ -149,7 +149,12 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringNotContainsString('Proppit', $html, 'Solo lista los portales con cupos libres.');
     self::assertStringContainsString('destacado=no_destacados', html_entity_decode($html));
     $quotas['finca_raiz_gold']['available'] = 0;
-    self::assertSame('', CommercialDashboardView::renderHighlightQuotaReminder($quotas, 'http://x'), 'Sin cupos libres no hay aviso.');
+    $used = CommercialDashboardView::renderHighlightQuotaReminder($quotas, 'http://x');
+    self::assertStringContainsString('data-auto-open="0"', $used, 'Sin cupos libres no se abre solo, pero se puede abrir con su botón.');
+    self::assertStringContainsString('Ya asignaste todos tus cupos', $used);
+    $none = array_map(static fn(array $q): array => ['assigned' => 0, 'used' => 0, 'available' => 0] + $q, $quotas);
+    self::assertStringContainsString('No tienes cupos de destacados asignados', CommercialDashboardView::renderHighlightQuotaReminder($none, 'http://x'));
+    self::assertSame('', CommercialDashboardView::renderHighlightQuotaReminder([], 'http://x'), 'Sin permiso de destacar no hay aviso.');
   }
 
   public function testPortalLinkOnlyBelongsToThePublicView(): void

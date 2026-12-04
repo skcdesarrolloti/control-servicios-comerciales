@@ -18,6 +18,8 @@ final class CommercialHighlightsTest extends TestCase
   private Database $db;
   /** @var list<array{to:list<string>,subject:string,html:string}> */
   private array $sent = [];
+  /** @var list<array{phone:string,template:string,components:list<array<string,mixed>>}> */
+  private array $whatsapps = [];
 
   protected function setUp(): void
   {
@@ -34,9 +36,9 @@ final class CommercialHighlightsTest extends TestCase
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY, cct_status TEXT, cct_author_id INTEGER, cct_created TEXT, cct_modified TEXT, funcion TEXT, valor TEXT, departamento TEXT)');
     $this->db = new Database($pdo);
 
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'activo' => 'Si', 'finca_raiz_gold' => 3, 'proppit_promocionados' => 1]);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'celular' => '3009998877', 'activo' => 'Si', 'finca_raiz_gold' => 3, 'proppit_promocionados' => 1]);
     $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '800', 'nombre' => 'Luis Consultor', 'correo' => 'luis@x.test', 'activo' => 'Si', 'finca_raiz_gold' => 2]);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'activo' => 'Si']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'celular' => '3001112233', 'activo' => 'Si']);
     foreach ([['1', 'Publico', '700', 'Si'], ['2', 'Publico', '800', 'Si'], ['3', 'Publico', '800', 'No'], ['4', 'Arrendado', '700', 'No'], ['5', 'Publico', '700', 'No']] as [$code, $state, $owner, $gold]) {
       $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => (int) $code, 'codigo' => $code, 'estado' => $state, 'id_funcionario' => $owner, 'finca_raiz_gold' => $gold, 'destacado' => $gold, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Cabecera', 'ciudad' => 'Bucaramanga']);
     }
@@ -50,6 +52,8 @@ final class CommercialHighlightsTest extends TestCase
     $settings = new Settings($this->db, true, 'control_servicios_comerciales_config');
     return new CommercialHighlights($this->db, $settings, function (array $to, string $subject, string $html): void {
       $this->sent[] = ['to' => $to, 'subject' => $subject, 'html' => $html];
+    }, function (string $phone, string $template, array $components): void {
+      $this->whatsapps[] = ['phone' => $phone, 'template' => $template, 'components' => $components];
     });
   }
 
@@ -111,6 +115,15 @@ final class CommercialHighlightsTest extends TestCase
     self::assertSame(['destacados@x.test'], $this->sent[0]['to']);
     self::assertSame('Destacar el inmueble #5 en Finca Raiz Gold', $this->sent[0]['subject']);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $this->sent[0]['html']);
+
+    // WhatsApp al encargado (marcado en el aviso), con el contacto de quien lo pidió en una sola variable.
+    self::assertCount(1, $this->whatsapps);
+    self::assertSame(['+573001112233', CommercialHighlights::TEMPLATE_REQUESTED], [$this->whatsapps[0]['phone'], $this->whatsapps[0]['template']]);
+    self::assertSame(
+      ['Encargada', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Ubicación · Oportunidad: Sí · Negociable: No', 'Ana Consultora · Correo: ana@x.test · Celular: 3009998877'],
+      array_column($this->whatsapps[0]['components'][0]['parameters'], 'text')
+    );
+    self::assertSame('5', $this->whatsapps[0]['components'][1]['parameters'][0]['text'], 'El botón abre el inmueble en el panel.');
 
     $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raiz Gold.');
     $this->highlights()->request('5', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
