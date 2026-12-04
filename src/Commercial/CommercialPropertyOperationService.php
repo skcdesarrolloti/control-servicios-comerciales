@@ -182,7 +182,7 @@ final class CommercialPropertyOperationService
   public function publish(int $code): array
   {
     $pdo = $this->db->pdo();
-    $task = null; $taskId = 0; $result = ''; $actor = [];
+    $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = '';
     $pdo->beginTransaction();
     try {
       $context = $this->entry->operationProperty('publicar', $code);
@@ -198,14 +198,18 @@ final class CommercialPropertyOperationService
       $this->db->update($this->db->table('posts'), ['post_status'=>'publish', 'post_modified'=>$date, 'post_modified_gmt'=>gmdate('Y-m-d H:i:s', $now)], ['ID'=>$code]);
       foreach (['estado'=>'Publico', 'fecha-publicado'=>(string) $now, 'publicado-portales'=>'Si', 'destinador-portales'=>'1'] as $key => $value) $this->setMeta($code, $key, $value);
       if ($context['cct']) $this->update('jet_cct_inmuebles', ['estado'=>'Publico', 'fecha_publicacion'=>$now, 'cct_modified'=>$date], ['_ID'=>(int) $context['cct']['_ID']]);
-      $taskId = $context['task_id'];
+      // Volver a publicar (estaba arrendado, vendido…): la tarea de la captación ya se cerró la primera vez, así que no se
+      // toca ni se le repite al cliente la bienvenida.
+      $previous = (string) $context['state'];
+      $republish = CommercialPropertyEntryService::isRepublishState($previous);
+      $taskId = $republish ? 0 : $context['task_id'];
       $task = $taskId > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID`=?', [$taskId]) : null;
       // La tarea de la captación se cierra como en WordPress (Nueva → Captado, Recaptación → Recaptado).
       $captation = mb_strtolower(trim($this->meta($code, 'tipo-captacion') ?: (string) ($context['cct']['tipo_captacion'] ?? '')));
       $result = str_starts_with($captation, 'recapt') ? 'Recaptado' : ($captation === 'nueva' ? 'Captado' : '');
       if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result, 'fecha_actualizacion'=>$now], ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_ticket'=>$task ? $taskId : '', 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
-        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>'El inmueble ha sido publicado.']);
+        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>$republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.']);
       $owner = $this->owner($code, $context['cct']);
       // Hook crear-reporte-publicacion: la respuesta de la tarea que ve el cliente.
       if ($task) $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now, 'id_ticket'=>$taskId, 'id_empleado'=>$actorId, 'nombre'=>$actorName, 'correo'=>(string) ($actor['correo'] ?? ''),
@@ -219,8 +223,8 @@ final class CommercialPropertyOperationService
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $exception;
     }
-    $this->notify('publicar', $code, $actor, 'Publicado en la página web y los portales' . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''));
-    return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ' publicado' . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
+    $this->notify('publicar', $code, $actor, ($republish ? 'Publicado de nuevo (estaba ' . $previous . ') en la página web y los portales' : 'Publicado en la página web y los portales') . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''));
+    return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ($republish ? ' publicado de nuevo' : ' publicado') . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
   }
 
   /**

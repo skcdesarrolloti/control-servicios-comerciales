@@ -276,5 +276,33 @@ final class CommercialPropertyOperationTest extends TestCase
     $public = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'Publico','id_funcionario'=>'101']], $policy);
     self::assertStringContainsString('data-commercial-property-operation="actualizar"', $public);
     self::assertStringNotContainsString('data-commercial-property-operation="editar"', $public);
+    self::assertStringNotContainsString('data-commercial-property-operation="publicar"', $public, 'Un público ya está publicado.');
+    // Arrendado, vendido o no público: se puede publicar de nuevo, pero no editar ni actualizar.
+    $rented = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'Arrendado','id_funcionario'=>'101']], $policy);
+    self::assertStringContainsString('data-commercial-property-operation="publicar"', $rented);
+    self::assertStringNotContainsString('data-commercial-property-operation="editar"', $rented);
+    self::assertStringNotContainsString('data-commercial-property-operation="actualizar"', $rented);
+  }
+
+  public function testARentedPropertyIsPublishedAgainWithoutTouchingItsCaptationTask(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    foreach (['_thumbnail_id'=>'55','video_del_inmueble'=>'https://youtu.be/abcdefghijk'] as $key => $value) $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'Arrendado'], ['post_id'=>$this->code,'meta_key'=>'estado']);
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'Arrendado'], ['codigo'=>(string) $this->code]);
+    $this->db->update('wp_jet_cct_tickets', ['estado'=>'Cerrado','estado_comercial'=>'Captado'], ['_ID'=>100]);
+    $responses = (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_ticket=100');
+
+    $result = $this->operations($this->entry('publicar'))->publish($this->code);
+    self::assertStringContainsString('publicado de nuevo', $result['message']);
+    self::assertStringNotContainsString('tarea', $result['message']);
+    self::assertSame(['Publico','Publico'], [$this->meta('estado'), $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code])]);
+    self::assertSame($responses, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_ticket=100'), 'Al cliente no se le repite la bienvenida en la tarea vieja.');
+    self::assertStringContainsString('estaba Arrendado', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? AND tipo_reporte='Publicado' ORDER BY _ID DESC", [(string) $this->code]));
+    self::assertContains('owner@example.test', array_map(static fn(array $mail) => $mail['to'], $this->mails), 'El propietario sabe que su inmueble está publicado otra vez.');
+
+    // Ya es público: no se vuelve a publicar.
+    $this->expectException(\InvalidArgumentException::class);
+    $this->operations($this->entry('publicar'))->publish($this->code);
   }
 }

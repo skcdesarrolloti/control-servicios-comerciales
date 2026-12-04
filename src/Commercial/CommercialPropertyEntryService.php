@@ -213,6 +213,22 @@ final class CommercialPropertyEntryService
   public const PUBLISHED_STATES = ['Publico', 'Público', 'Publicado'];
 
   /**
+   * ¿Se puede publicar un inmueble en este estado? Los borradores (primera publicación) y los no públicos (arrendado,
+   * vendido, desistido…), que se vuelven a publicar cuando quedan disponibles otra vez. Un público ya está publicado.
+   */
+  public static function canPublishState(string $state): bool
+  {
+    $state = trim($state);
+    return $state === '' || self::isDraftState($state) || self::isRepublishState($state);
+  }
+
+  /** Estado no público: publicarlo es volver a publicarlo (su tarea de captación ya se cerró la primera vez). */
+  public static function isRepublishState(string $state): bool
+  {
+    return in_array(trim($state), CommercialPropertiesRepository::STATUSES_NON_PUBLIC, true);
+  }
+
+  /**
    * Formulario abierto desde el listado de Inmuebles (sin tarea): el código y la operación llegan en cada petición del
    * formulario (y de sus buscadores y fotos) y el controlador los pasa como property_scope. Nunca reemplaza una tarea.
    * @param array<string,mixed> $input
@@ -254,8 +270,8 @@ final class CommercialPropertyEntryService
     if (!$post) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
     $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1' . $this->lock(), [$code]) ?? [];
     $state = trim($this->meta($code, 'estado')) ?: trim((string) ($cct['estado'] ?? ''));
-    $valid = $config['draft'] ? ($state === '' || self::isDraftState($state)) : in_array($state, self::PUBLISHED_STATES, true);
-    if (!$valid) throw new \InvalidArgumentException($config['draft'] ? 'Solo se ' . ($operation === 'editar' ? 'editan' : 'publican') . ' inmuebles en borrador: el #' . $code . ' está en "' . $state . '".' : 'Solo se actualizan inmuebles públicos: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '".');
+    $valid = $operation === 'publicar' ? self::canPublishState($state) : ($config['draft'] ? ($state === '' || self::isDraftState($state)) : in_array($state, self::PUBLISHED_STATES, true));
+    if (!$valid) throw new \InvalidArgumentException($operation === 'publicar' ? 'Solo se publican inmuebles en borrador o no públicos: el #' . $code . ' está en "' . $state . '".' : ($config['draft'] ? 'Solo se editan inmuebles en borrador: el #' . $code . ' está en "' . $state . '".' : 'Solo se actualizan inmuebles públicos: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '".'));
     $assigned = trim($this->meta($code, 'id_empleado')) ?: trim((string) ($cct['id_funcionario'] ?? $post['post_author'] ?? ''));
     if ($taskId <= 0 && !$this->policy->canSeeAll('inmuebles') && $assigned !== trim(Auth::employeeId())) throw new CommercialSignAccessDenied('Solo puedes ' . $config['verb'] . ' tus inmuebles.');
     $linkedTask = $taskId > 0 ? $taskId : $this->linkedTask($code);

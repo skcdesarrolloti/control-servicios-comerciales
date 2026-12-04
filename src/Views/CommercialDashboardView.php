@@ -4445,7 +4445,7 @@ final class CommercialDashboardView
     // Editar y publicar (en borrador) y actualizar (públicos) abren el formulario de ingreso con todo lo guardado.
     $operationButtons = [
       'editar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_editar'), true, 'edit', 'Editar inmueble', 'Corregir los datos del inmueble antes de publicarlo.'],
-      'publicar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_publicar'), true, 'public', 'Publicar inmueble', 'Subir este inmueble al portal web.'],
+      'publicar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_publicar'), true, 'public', 'Publicar inmueble', 'Subir este inmueble al portal web (también uno arrendado, vendido o no público que vuelve a estar disponible).'],
       'actualizar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar'), false, 'edit_note', 'Actualizar inmueble', 'Poner al día el precio, las fotos y los datos del inmueble publicado.'],
     ];
     $canHighlight = !$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar');
@@ -4720,7 +4720,7 @@ final class CommercialDashboardView
             <?php endif; ?>
             <?php $isDraft = \SCM\Commercial\CommercialPropertyEntryService::isDraftState($estado); ?>
             <?php foreach ($operationButtons as $operationKey => [$allowed, $forDraft, $operationIcon, $operationLabel, $operationDetail]): ?>
-              <?php if ($allowed && $isMine && ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true))): ?>
+              <?php if ($allowed && $isMine && ($operationKey === 'publicar' ? ($isDraft || \SCM\Commercial\CommercialPropertyEntryService::isRepublishState($estado)) : ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true)))): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-operation="<?php echo esc_attr($operationKey); ?>" data-property-code="<?php echo esc_attr($codigo); ?>" data-scm-tip="<?php echo esc_attr($operationLabel); ?>" data-scm-tip-detail="<?php echo esc_attr($operationDetail); ?>" aria-label="<?php echo esc_attr($operationLabel . ' #' . $codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]"><?php echo esc_html($operationIcon); ?></span>
               </button>
