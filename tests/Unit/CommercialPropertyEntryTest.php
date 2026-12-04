@@ -453,6 +453,7 @@ final class CommercialPropertyEntryTest extends TestCase
     // Un solo botón en la tarea: Ingresar inmueble pregunta si generar el código adelantado o ingresarlo desde cero.
     self::assertStringNotContainsString('data-commercial-reserve-code', $fresh);
     self::assertStringContainsString('Ingresar inmueble', $fresh);
+    self::assertStringNotContainsString('data-commercial-task-form="sign"', $fresh, 'Sin código en la tarea no hay aviso nuevo: primero Ingresar inmueble.');
     $chooser = CommercialPropertyEntryView::render($this->service, 100);
     self::assertStringContainsString('data-entry-start-choices', $chooser);
     self::assertStringContainsString('data-commercial-reserve-code', $chooser);

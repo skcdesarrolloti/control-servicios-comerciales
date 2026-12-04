@@ -325,9 +325,14 @@ final class CommercialTicketModalView
           ?>
           <?php /* Una tarea lleva un solo aviso nuevo: ya registrado, el botón lo muestra en vez de abrir otro formulario. */ ?>
           <?php $newSign = (int) ($detail['new_sign'] ?? 0); ?>
+          <?php
+            // El aviso nuevo va pegado a un código: sin inmueble vinculado (ni código adelantado), primero Ingresar inmueble.
+            $linkedCode = trim($propertyCode, " \t\n\r\0\x0B\"[]");
+            $hasPropertyCode = (ctype_digit($linkedCode) && (int) $linkedCode > 0) || $draftCode !== '' || (int) ($ticket['id_inmueble_data'] ?? 0) > 0;
+          ?>
           <?php if ($newSign > 0): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-sign-view="<?php echo esc_attr((string) $newSign); ?>" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">photo_library</span><span>Ver aviso nuevo</span></button>
-          <?php elseif ($policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso') && CommercialTaskTools::allowsTask(CommercialTaskTools::SIGN, $ticket)): ?>
+          <?php elseif ($hasPropertyCode && $policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso') && CommercialTaskTools::allowsTask(CommercialTaskTools::SIGN, $ticket)): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-task-form="sign" data-ticket-pk="<?php echo esc_attr((string) $pk); ?>"><span class="material-symbols-outlined text-[16px]">add_photo_alternate</span><span>Aviso nuevo</span></button>
           <?php endif; ?>
           <?php if ($canEnterProperty && $draftCode !== ''): ?>

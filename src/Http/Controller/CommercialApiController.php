@@ -1284,7 +1284,10 @@ final class CommercialApiController
       $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::SIGN, $taskId);
       // Código adelantado creado en WordPress (solo el post): se le crea su fila CCT para que el aviso lo encuentre.
       $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$taskId]);
-      if (is_array($task)) (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config))->ensureDraftRow($task);
+      $entry = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      // El aviso nuevo va pegado a un código: la tarea debe tener su inmueble o su código adelantado.
+      if (!is_array($task) || $entry->linkedCode($task) <= 0) throw new \InvalidArgumentException('Primero ingresa el inmueble o genera su código adelantado con «Ingresar inmueble»: el aviso nuevo se registra con ese código.');
+      $entry->ensureDraftRow($task);
       $service = new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config);
       JsonResponse::success(['html'=>'<div class="commercial-entry-shell">' . \SCM\Views\CommercialSignView::render($service, $this->policy, $service->taskContext($taskId)) . '</div>']);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
