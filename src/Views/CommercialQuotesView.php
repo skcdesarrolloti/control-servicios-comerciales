@@ -184,6 +184,7 @@ final class CommercialQuotesView
     return '<section class="cqt cqt-task cqt-done" data-cqt-done><div class="cqt-done-card">'
       . '<span class="cqt-done-icon">' . self::icon('task_alt') . '</span><h1 tabindex="-1">Cotización #' . $id . ' creada</h1><p>' . self::e($result['message']) . '</p>'
       . '<ul class="cqt-channels">' . implode('', $channels) . '</ul>'
+      . '<p class="cqt-hint">Para saber si le llegó, abre la tarea: en <strong>Avisos enviados</strong> ves el estado del correo y del WhatsApp.</p>'
       . '<div class="cqt-done-actions"><button type="button" class="cqt-primary" data-cqt-view="' . $id . '" data-ticket-pk="' . $ticketPk . '">' . self::icon('visibility') . 'Ver cotización</button>'
       . '<button type="button" class="cqt-secondary" data-cqt-copy="' . self::e($result['url']) . '">' . self::icon('content_copy') . 'Copiar enlace</button>'
       . '<a class="cqt-secondary" href="' . self::e($result['url'] . '&formato=pdf') . '" download="' . self::e(QuotePdf::filename($id)) . '" data-scm-loader-download="' . self::e(QuotePdf::filename($id)) . '" data-scm-loader-title="Generando el PDF" data-scm-loader-detail="Estamos preparando la cotización con las fotos de cada inmueble. Puede tardar unos segundos.">' . self::icon('picture_as_pdf') . 'Descargar PDF</a>'

@@ -281,6 +281,7 @@ final class CommercialActionRouter
     return [
       'commercial_tickets_filter' => 'filterTickets',
       'commercial_ticket_detail' => 'ticketDetail',
+      'commercial_ticket_deliveries' => 'ticketDeliveries',
       'commercial_ticket_analyze' => 'analyzeTicket',
       'commercial_ticket_analysis_delete' => 'deleteAnalysis',
       'commercial_ticket_status' => 'changeStatus',

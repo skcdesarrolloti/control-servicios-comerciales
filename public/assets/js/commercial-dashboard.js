@@ -1198,6 +1198,21 @@
       });
   }
 
+  function refreshDeliveries(button) {
+    var card = button.closest("[data-commercial-deliveries]");
+    if (!card || button.disabled) return;
+    button.disabled = true;
+    request("commercial_ticket_deliveries", { ticket_pk: button.getAttribute("data-ticket-pk") || currentCasePk }).then(function (response) {
+      var holder = document.createElement("div");
+      holder.innerHTML = response.html || "";
+      var fresh = holder.firstElementChild;
+      if (fresh && document.contains(card)) card.replaceWith(fresh);
+    }).catch(function (error) {
+      button.disabled = false;
+      notify("error", error.message || "No se pudo actualizar los avisos.");
+    });
+  }
+
   function openCase(button) {
     if (!caseModal) return;
     currentCasePk = button.getAttribute("data-commercial-open-case") || "";
@@ -2645,6 +2660,13 @@
       if (returnToCase) { leaveEntryForm(function () { loadCase(returnToCase.getAttribute("data-commercial-return-case"), false); }); return; }
       if (workflowButton) {
         openWorkflow(workflowButton);
+        return;
+      }
+      // Avisos enviados: vuelve a pedir el estado de la cola sin recargar la tarea.
+      var deliveriesButton = event.target.closest("[data-commercial-deliveries-refresh]");
+      if (deliveriesButton) {
+        event.preventDefault();
+        refreshDeliveries(deliveriesButton);
         return;
       }
       var assistantButton = event.target.closest("[data-commercial-assistant]");

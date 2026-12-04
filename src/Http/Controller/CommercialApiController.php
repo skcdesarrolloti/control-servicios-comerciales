@@ -368,6 +368,7 @@ final class CommercialApiController
     $detail['mandates_count'] = count($progress['mandates']);
     $detail['closing_mandate'] = $progress['closing'];
     $detail['closing_flow'] = self::closingFlow($ticketPk, $progress, $detail['studies_approved']);
+    $detail['deliveries'] = $this->deliveries($ticketPk, $detail['ticket'], $progress);
     // Una tarea lleva un solo aviso nuevo: si ya lo tiene, el botón «Aviso nuevo» pasa a «Ver aviso».
     try {
       $detail['new_sign'] = (int) ((new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($detail['ticket'])['id'] ?? 0);
@@ -388,6 +389,38 @@ final class CommercialApiController
       ),
     ]);
   }
+  /**
+   * Avisos enviados de la tarea (correo y WhatsApp al cliente, al consultor/a y al equipo), con su estado en la cola.
+   * @param array<string,mixed> $ticket
+   * @param array{quotes:list<array<string,mixed>>,studies:list<array<string,mixed>>} $progress
+   * @return array<string,mixed>
+   */
+  private function deliveries(int $ticketPk, array $ticket, array $progress): array
+  {
+    return (new \SCM\Commercial\TaskDeliveries($this->db))->forTask(
+      $ticketPk,
+      $ticket,
+      array_map(static fn(array $row): int => (int) ($row['_ID'] ?? 0), $progress['quotes']),
+      array_map(static fn(array $row): int => (int) ($row['_ID'] ?? 0), $progress['studies'])
+    );
+  }
+
+  /** Solo la tarjeta de Avisos enviados, para actualizarla sin recargar la tarea. @param array<string,mixed> $input */
+  public function ticketDeliveries(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    try {
+      $ticket = $this->tickets->detail($ticketPk)['ticket'];
+    } catch (\InvalidArgumentException | \RuntimeException $exception) {
+      JsonResponse::error($exception->getMessage(), 404);
+    }
+    $deliveries = $this->deliveries($ticketPk, $ticket, $this->taskProgress($ticketPk, $ticket));
+    JsonResponse::success(['html' => CommercialTicketModalView::deliveriesCard($ticketPk, $deliveries, true)]);
+  }
+
   /**
    * Cotizaciones, estudios de aseguradora y mandatos de la tarea (con la hoja de cierre del más reciente): los usan los
    * botones de Gestión operativa y el asistente. Los mandatos solo si el cargo los puede abrir; la hoja, si puede verla.

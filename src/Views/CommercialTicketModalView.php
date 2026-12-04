@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,string>>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,string>>,deliveries?:array<string,mixed>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -514,6 +514,9 @@ final class CommercialTicketModalView
         <?php endif; ?>
       </div>
 
+      <!-- Avisos enviados: si al cliente, al consultor/a y al equipo les salió el correo y el WhatsApp -->
+      <?php echo self::deliveriesCard($pk, $detail['deliveries'] ?? []); ?>
+
       <!-- Traceability Feed Header with Counter Pills & Feed -->
       <div class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card flex flex-col flex-1">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-surface-container">
@@ -667,6 +670,61 @@ final class CommercialTicketModalView
   </div>
 <?php
     return (string) ob_get_clean();
+  }
+
+  /**
+   * Avisos enviados de la tarea (TaskDeliveries): por evento, a quién, por qué canal y en qué va. Se abre sola si algo
+   * falló; «Actualizar» la vuelve a pedir sin recargar la tarea (commercial-dashboard.js).
+   * @param array<string,mixed> $deliveries
+   */
+  public static function deliveriesCard(int $pk, array $deliveries, bool $open = false): string
+  {
+    $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+    $icon = static fn(string $name, string $class = 'text-[18px]'): string => '<span class="material-symbols-outlined ' . $class . '" aria-hidden="true">' . $name . '</span>';
+    $groups = is_array($deliveries['groups'] ?? null) ? $deliveries['groups'] : [];
+    $counts = (array) ($deliveries['counts'] ?? []) + ['sent' => 0, 'pending' => 0, 'failed' => 0];
+    $failed = (int) $counts['failed'];
+    $pills = '<span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-surface-container text-on-surface">' . (int) $counts['sent'] . ' enviados</span>';
+    if ((int) $counts['pending'] > 0) {
+      $pills .= '<span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant">' . (int) $counts['pending'] . ' en cola</span>';
+    }
+    if ($failed > 0) {
+      $pills .= '<span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-error-container text-on-error-container">' . $failed . ' sin enviar</span>';
+    }
+    $html = '<section class="bg-white rounded-2xl border border-surface-container/80 shadow-card" data-commercial-deliveries data-ticket-pk="' . $pk . '">'
+      . '<details class="group"' . ($open || $failed > 0 ? ' open' : '') . '>'
+      . '<summary class="flex flex-wrap items-center gap-3 p-5 cursor-pointer list-none">'
+      . '<span class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">' . $icon('mark_email_read') . '</span>'
+      . '<span class="min-w-0 flex-1"><span class="text-xs font-bold uppercase tracking-wider text-on-surface block">Avisos enviados</span>'
+      . '<span class="text-xs text-secondary">Si al cliente y al consultor/a les salió el correo y el WhatsApp</span></span>'
+      . '<span class="flex items-center gap-1.5 flex-wrap">' . $pills . '</span>'
+      . $icon('expand_more', 'text-[20px] text-secondary transition-transform group-open:rotate-180')
+      . '</summary><div class="px-5 pb-5 space-y-4">';
+    if (empty($deliveries['available'])) {
+      $html .= '<div class="flex items-center gap-3 p-4 rounded-xl bg-surface-container-low text-sm text-secondary">' . $icon('cloud_off') . 'No se pudo consultar la cola de avisos. Intenta actualizar en un momento.</div>';
+    } elseif ($groups === []) {
+      $html .= '<div class="flex items-center gap-3 p-4 rounded-xl bg-surface-container-low text-sm text-secondary">' . $icon('outgoing_mail') . 'Esta tarea aún no tiene avisos enviados desde el panel.</div>';
+    }
+    foreach ($groups as $group) {
+      $ts = strtotime((string) $group['fecha']);
+      $html .= '<div class="space-y-2"><div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-on-surface">' . $e($group['label']) . '</span>'
+        . '<span class="text-[11px] text-secondary">' . ($ts ? $e(date('d/m/Y g:i a', $ts)) : '') . '</span></div><ul class="space-y-1.5">';
+      foreach ($group['items'] as $item) {
+        $tone = ['sent' => 'bg-surface-container text-on-surface', 'pending' => 'bg-tertiary-fixed text-on-tertiary-fixed-variant', 'failed' => 'bg-error-container text-on-error-container'][$item['tono']] ?? 'bg-surface-container text-on-surface';
+        $stateIcon = ['sent' => 'check_circle', 'pending' => 'schedule', 'failed' => 'error'][$item['tono']] ?? 'info';
+        $html .= '<li class="flex items-start gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant/30">'
+          . '<span class="text-secondary mt-0.5" title="' . $e($item['canal']) . '">' . $icon($item['canal'] === 'Correo' ? 'mail' : 'chat') . '</span>'
+          . '<span class="min-w-0 flex-1"><span class="block text-xs font-semibold text-on-surface">' . $e($item['quien']) . '</span>'
+          . '<span class="block text-[11px] text-secondary break-all">' . $e($item['canal'] . ' · ' . $item['destino']) . '</span>'
+          . ($item['detalle'] !== '' ? '<span class="block text-[11px] ' . ($item['tono'] === 'failed' ? 'text-error' : 'text-secondary') . ' mt-0.5">' . $e($item['detalle']) . '</span>' : '') . '</span>'
+          . '<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full whitespace-nowrap ' . $tone . '">' . $icon($stateIcon, 'text-[14px]') . $e($item['estado']) . '</span></li>';
+      }
+      $html .= '</ul></div>';
+    }
+    return $html . '<div class="flex flex-wrap items-center justify-between gap-3 pt-1">'
+      . '<p class="text-[11px] text-secondary flex-1 min-w-[220px]"><strong>Enviado</strong> quiere decir que el servidor de correo o WhatsApp (Meta) lo recibió para entregarlo. Si un WhatsApp no sale, revisa que el número tenga WhatsApp.</p>'
+      . '<button type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold" data-commercial-deliveries-refresh data-ticket-pk="' . $pk . '">' . $icon('refresh', 'text-[16px]') . 'Actualizar</button>'
+      . '</div></div></details></section>';
   }
 
   /** @param array<int,array<string,mixed>> $analyses */
