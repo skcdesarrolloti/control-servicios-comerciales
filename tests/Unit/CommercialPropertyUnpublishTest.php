@@ -88,15 +88,14 @@ final class CommercialPropertyUnpublishTest extends TestCase
     $this->service()->property('900');
   }
 
-  public function testNeedsThePermissionAndOnlyOwnPropertiesWithoutFullScope(): void
+  public function testNeedsThePermissionAndThenWorksOnAnyProperty(): void
   {
     $_SESSION['scm_user_cargo'] = '9';
     try { $this->service()->property('900'); self::fail('Sin permiso se despublicó.'); } catch (CommercialSignAccessDenied $exception) {}
     $this->db->insert('wp_jet_cct_confi_sistema', ['funcion'=>'control_servicios_comerciales_config','valor'=>json_encode(['commercial_permissions'=>['9'=>['views'=>['inmuebles'],'actions'=>['inmueble_despublicar']]]])]);
     self::assertSame('900', (string) $this->service()->property('900')['codigo'], 'Con el permiso, sus inmuebles sí.');
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'202'], ['codigo'=>'900']);
-    $this->expectException(CommercialSignAccessDenied::class);
-    $this->service()->property('900');
+    self::assertSame('900', (string) $this->service()->property('900')['codigo'], 'Con el permiso, también los de otro consultor/a.');
   }
 
   public function testCardShowsTheButtonOnlyForPublicProperties(): void

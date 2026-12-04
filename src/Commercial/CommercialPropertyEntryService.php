@@ -273,7 +273,7 @@ final class CommercialPropertyEntryService
     $valid = $operation === 'publicar' ? self::canPublishState($state) : ($config['draft'] ? ($state === '' || self::isDraftState($state)) : in_array($state, self::PUBLISHED_STATES, true));
     if (!$valid) throw new \InvalidArgumentException($operation === 'publicar' ? 'Solo se publican inmuebles en borrador o no públicos: el #' . $code . ' está en "' . $state . '".' : ($config['draft'] ? 'Solo se editan inmuebles en borrador: el #' . $code . ' está en "' . $state . '".' : 'Solo se actualizan inmuebles públicos: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '".'));
     $assigned = trim($this->meta($code, 'id_empleado')) ?: trim((string) ($cct['id_funcionario'] ?? $post['post_author'] ?? ''));
-    if ($taskId <= 0 && !$this->policy->canSeeAll('inmuebles') && $assigned !== trim(Auth::employeeId())) throw new CommercialSignAccessDenied('Solo puedes ' . $config['verb'] . ' tus inmuebles.');
+    // Con el permiso de la operación, cualquier inmueble (no solo los propios); el consultor/a no cambia (solo con Transferir).
     $linkedTask = $taskId > 0 ? $taskId : $this->linkedTask($code);
     return ['post'=>$post, 'cct'=>$cct, 'state'=>$state, 'assigned'=>$assigned, 'task'=>$task, 'task_id'=>$linkedTask];
   }

@@ -256,14 +256,17 @@ final class CommercialPropertyOperationTest extends TestCase
     $operations->publish($this->code); // Ya es público.
   }
 
-  public function testEachListingOperationNeedsItsPermissionAndOnlyOwnProperties(): void
+  public function testEachListingOperationNeedsItsPermissionOnAnyPropertyAndKeepsItsConsultant(): void
   {
     // Cargo sin permisos guardados: editar sí (sale del permiso de ingresar), publicar y actualizar no (opcionales).
     self::assertSame((string) $this->code, $this->entry('editar')->task(0)['id_inmueble']);
     try { $this->entry('publicar')->task(0); self::fail('Publicó sin permiso.'); } catch (CommercialSignAccessDenied $exception) {}
+    // Con el permiso, también el inmueble de otro consultor/a; al guardar sigue siendo de ese consultor/a.
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'202'], ['codigo'=>(string) $this->code]);
     $this->db->update('wp_postmeta', ['meta_value'=>'202'], ['post_id'=>$this->code,'meta_key'=>'id_empleado']);
-    try { $this->entry('editar')->task(0); self::fail('Editó un inmueble de otro consultor/a.'); } catch (CommercialSignAccessDenied $exception) { self::assertStringContainsString('tus inmuebles', $exception->getMessage()); }
+    self::assertSame((string) $this->code, $this->entry('editar')->task(0)['id_inmueble']);
+    $this->operations($this->entry('editar'))->save(0, 'editar', $this->code, $this->input(['request_id'=>str_repeat('9',32),'titulo'=>'Editada por otro']));
+    self::assertSame(['202','202'], [$this->meta('id_empleado'), $this->db->getVar('SELECT id_funcionario FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code])], 'Editar no cambia el consultor/a: eso es Transferir.');
   }
 
   public function testCardsShowEditAndPublishForDraftsAndUpdateForPublicOnes(): void

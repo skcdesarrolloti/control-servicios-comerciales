@@ -4449,8 +4449,6 @@ final class CommercialDashboardView
       'actualizar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar'), false, 'edit_note', 'Actualizar inmueble', 'Poner al día el precio, las fotos y los datos del inmueble publicado.'],
     ];
     $canHighlight = !$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar');
-    $statusScopeAll = !$policy instanceof CommercialAccessPolicy || $policy->canSeeAll('inmuebles');
-    $myEmployeeId = trim(Auth::employeeId());
     $secondaryButton = 'w-8 h-8 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/40 transition-all cursor-pointer flex items-center justify-center active:scale-95';
     $statusOptions = (string) json_encode(CommercialPropertiesRepository::EDITABLE_STATUSES, JSON_UNESCAPED_UNICODE);
 
@@ -4706,32 +4704,31 @@ final class CommercialDashboardView
             </span>
           </div>
 
-          <?php $isMine = $statusScopeAll || ($myEmployeeId !== '' && trim((string) ($row['id_funcionario'] ?? '')) === $myEmployeeId); ?>
           <div class="flex items-center gap-1.5 shrink-0">
-            <?php if ($canSeeHistory && $isMine): ?>
+            <?php if ($canSeeHistory): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-history="<?php echo esc_attr($codigo); ?>" data-scm-tip="Historial" data-scm-tip-detail="Ver todo lo que se ha hecho con este inmueble." aria-label="Ver historial del inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">history</span>
               </button>
             <?php endif; ?>
-            <?php if ($canTransfer && $isMine): ?>
+            <?php if ($canTransfer): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-transfer="<?php echo esc_attr($codigo); ?>" data-current-name="<?php echo esc_attr($funcionarioNombre); ?>" data-current-id="<?php echo esc_attr(trim((string) ($row['id_funcionario'] ?? ''))); ?>" data-scm-tip="Transferir" data-scm-tip-detail="Pasar este inmueble a otro funcionario." aria-label="Transferir el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">person_add</span>
               </button>
             <?php endif; ?>
             <?php $isDraft = \SCM\Commercial\CommercialPropertyEntryService::isDraftState($estado); ?>
             <?php foreach ($operationButtons as $operationKey => [$allowed, $forDraft, $operationIcon, $operationLabel, $operationDetail]): ?>
-              <?php if ($allowed && $isMine && ($operationKey === 'publicar' ? ($isDraft || \SCM\Commercial\CommercialPropertyEntryService::isRepublishState($estado)) : ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true)))): ?>
+              <?php if ($allowed && ($operationKey === 'publicar' ? ($isDraft || \SCM\Commercial\CommercialPropertyEntryService::isRepublishState($estado)) : ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true)))): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-operation="<?php echo esc_attr($operationKey); ?>" data-property-code="<?php echo esc_attr($codigo); ?>" data-scm-tip="<?php echo esc_attr($operationLabel); ?>" data-scm-tip-detail="<?php echo esc_attr($operationDetail); ?>" aria-label="<?php echo esc_attr($operationLabel . ' #' . $codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]"><?php echo esc_html($operationIcon); ?></span>
               </button>
               <?php endif; ?>
             <?php endforeach; ?>
-            <?php if ($canUnpublish && $isMine && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
+            <?php if ($canUnpublish && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" data-scm-tip="Despublicar" data-scm-tip-detail="Quitar este inmueble del portal web." aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">unpublished</span>
               </button>
             <?php endif; ?>
-            <?php if ($canChangeStatus && $isMine): ?>
+            <?php if ($canChangeStatus): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-status="<?php echo esc_attr($codigo); ?>" data-current="<?php echo esc_attr($estado); ?>" data-states="<?php echo esc_attr($statusOptions); ?>" data-scm-tip="Cambiar estado" data-scm-tip-detail="Marcarlo como arrendado, vendido, en cierre u otro estado." aria-label="Cambiar el estado del inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
               </button>

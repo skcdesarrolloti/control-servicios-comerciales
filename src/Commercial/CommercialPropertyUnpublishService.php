@@ -59,7 +59,6 @@ final class CommercialPropertyUnpublishService
     $code = trim($code);
     $row = ctype_digit($code) ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo = ? LIMIT 1', [$code]) : null;
     if (!$row) throw new \InvalidArgumentException('No se encontró el inmueble.');
-    if (!$this->policy->canSeeAll('inmuebles') && trim((string) ($row['id_funcionario'] ?? '')) !== trim(Auth::employeeId())) throw new CommercialSignAccessDenied('Solo puedes despublicar tus inmuebles.');
     if (!in_array(trim((string) ($row['estado'] ?? '')), self::PUBLISHED, true)) throw new \InvalidArgumentException('Solo se despublican inmuebles públicos: el #' . $code . ' está en "' . trim((string) ($row['estado'] ?? 'sin estado')) . '".');
     return $row;
   }

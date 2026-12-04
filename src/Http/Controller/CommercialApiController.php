@@ -2155,10 +2155,9 @@ final class CommercialApiController
 
     $employeeId = trim(Auth::employeeId());
     $employeeName = trim(Auth::user()) !== '' ? trim(Auth::user()) : 'Funcionario';
-    $owner = $this->policy->canSeeAll('inmuebles') ? null : $employeeId;
-
     try {
-      $res = (new CommercialPropertiesRepository($this->db))->changeStatus($code, $state, $observation, $employeeId, $employeeName, $owner);
+      // Con el permiso, cualquier inmueble (no solo los propios); el consultor/a del inmueble no cambia.
+      $res = (new CommercialPropertiesRepository($this->db))->changeStatus($code, $state, $observation, $employeeId, $employeeName);
     } catch (\Throwable $error) {
       error_log('[commercial-properties] No se pudo cambiar el estado del inmueble ' . $code . ': ' . $error->getMessage());
       JsonResponse::error('No se pudo cambiar el estado del inmueble.', 500);
@@ -2208,21 +2207,13 @@ final class CommercialApiController
   }
 
   /**
-   * Las acciones sobre un inmueble desde su tarjeta: vista Inmuebles, el permiso de la acción y, quien no ve todo el
-   * inventario, solo sus inmuebles (id_funcionario = su id_empleado).
+   * Las acciones sobre un inmueble desde su tarjeta: vista Inmuebles y el permiso de la acción, sobre cualquier
+   * inmueble (no solo los propios). Ninguna cambia el consultor/a del inmueble: eso solo lo hace Transferir.
    */
   private function authorizePropertyAction(string $action, string $code, string $message): void
   {
     if (!$this->policy->canView('inmuebles') || !$this->policy->canAct($action)) {
       JsonResponse::error($message, 403);
-    }
-    if ($this->policy->canSeeAll('inmuebles')) {
-      return;
-    }
-    $employeeId = trim(Auth::employeeId());
-    $property = (new \SCM\Commercial\CommercialPropertyHistory($this->db))->property($code);
-    if ($employeeId === '' || $property === null || trim((string) ($property['id_funcionario'] ?? '')) !== $employeeId) {
-      JsonResponse::error('Solo puedes hacerlo con tus inmuebles.', 403);
     }
   }
 
@@ -2289,7 +2280,7 @@ final class CommercialApiController
     $this->authorizePropertyAction('inmueble_transferir', $code, 'No tienes permiso para transferir inmuebles.');
     $employeeId = trim(Auth::employeeId());
     try {
-      $res = $this->propertyTransferService()->transfer($code, trim((string) ($input['id_empleado'] ?? '')), $employeeId, $this->policy->canSeeAll('inmuebles') ? null : $employeeId);
+      $res = $this->propertyTransferService()->transfer($code, trim((string) ($input['id_empleado'] ?? '')), $employeeId);
     } catch (\Throwable $error) {
       error_log('[commercial-property-transfer] No se pudo transferir el inmueble ' . $code . ': ' . $error->getMessage());
       JsonResponse::error('No se pudo transferir el inmueble.', 500);
