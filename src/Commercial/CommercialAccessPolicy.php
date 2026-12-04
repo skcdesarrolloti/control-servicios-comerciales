@@ -88,6 +88,7 @@ final class CommercialAccessPolicy
     'inmueble_publicar' => 'Inmuebles: publicar un inmueble en borrador (cierra su tarea y avisa al propietario)',
     'mercado_vista_completa' => 'Calculadora de mercado: estadística completa y tabla de inmuebles',
     'aseo_vista_interna' => 'Calculadora de aseo: costos, márgenes, utilidades y PDF internos',
+    'destacados_administrar' => 'Promoción: activar solicitudes de destacado, asignar cupos por persona, liberar y marcar Premium',
     'promocion_ver_ip' => 'Promoción: ver IP y navegador en logs y actividad de portales',
     'pop_gestionar' => 'Material POP: crear y editar productos, ajustar existencias y registrar entregas',
     'pop_anular' => 'Material POP: anular entregas y archivar o reactivar productos',
@@ -110,7 +111,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -171,6 +172,8 @@ final class CommercialAccessPolicy
     'promocion' => [
       'analitica_web' => 'Analítica web',
       'actividad_portales' => 'Actividad de portales',
+      'destacados_portales' => 'Destacados en portales',
+      'dashboard_portales' => 'Dashboard portales',
       'material_pop' => 'Material POP',
       'redes_sociales' => 'Redes sociales',
       'banco_piezas' => 'Banco de piezas',

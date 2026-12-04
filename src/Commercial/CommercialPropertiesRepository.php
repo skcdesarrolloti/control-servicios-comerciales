@@ -130,6 +130,7 @@ final class CommercialPropertiesRepository
    *   rows: array<int,array<string,mixed>>,
    *   total: int,
    *   status_counts: array<string,int>,
+   *   featured_count: int,
    *   pagination: array{page:int,per_page:int,total_pages:int,total_items:int,from:int,to:int}
    * }
    */
@@ -146,6 +147,7 @@ final class CommercialPropertiesRepository
 
     $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
     $statusCounts = in_array($filters['property_subtab'] ?? '', ['mis_inmuebles', 'todos'], true) ? $this->myStatusCounts($filters, $canSeeAll) : [];
+    $featuredCount = $statusCounts !== [] ? $this->myFeaturedCount($filters, $canSeeAll) : 0;
 
     // Total count
     $totalSql = "SELECT COUNT(*) FROM `{$table}` i {$whereSql}";
@@ -156,6 +158,7 @@ final class CommercialPropertiesRepository
         'rows' => [],
         'total' => 0,
         'status_counts' => $statusCounts,
+        'featured_count' => $featuredCount,
         'pagination' => [
           'page' => $page,
           'per_page' => $perPage,
@@ -206,6 +209,7 @@ final class CommercialPropertiesRepository
       'rows' => $rows,
       'total' => $total,
       'status_counts' => $statusCounts,
+      'featured_count' => $featuredCount,
       'pagination' => [
         'page' => $page,
         'per_page' => $perPage,
@@ -241,6 +245,24 @@ final class CommercialPropertiesRepository
     $known = array_flip(array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, [self::ADVANCE_STATE], self::STATUSES_NON_PUBLIC));
     uksort($counts, static fn($a, $b): int => [$known[$a] ?? PHP_INT_MAX, (string) $a] <=> [$known[$b] ?? PHP_INT_MAX, (string) $b]);
     return array_map('intval', $counts);
+  }
+
+  /**
+   * Píldora Destacados de Mis inmuebles / Todos los inmuebles: cuántos tienen algún destacado activo, con los mismos
+   * filtros salvo el estado y el filtro de destacados.
+   * @param array<string,mixed> $filters
+   */
+  public function myFeaturedCount(array $filters, bool $canSeeAll): int
+  {
+    unset($filters['estado']);
+    $filters['destacado'] = 'destacados';
+    $filters['property_subtab'] = ($filters['property_subtab'] ?? '') === 'todos' ? 'todos' : 'mis_inmuebles';
+    [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
+    try {
+      return (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i' . ($where !== [] ? ' WHERE ' . implode(' AND ', $where) : ''), $args);
+    } catch (\Throwable) {
+      return 0;
+    }
   }
 
   /**

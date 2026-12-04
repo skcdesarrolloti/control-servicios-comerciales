@@ -60,12 +60,14 @@ function daysBetween(from, to) {
     await page.mouse.click(5, 880);
     await page.setViewportSize({ width: 1440, height: 1000 });
     const menuLinks = page.locator('[data-commercial-dropdown-menu="promocion"] a');
-    assert.equal(await menuLinks.count(), 6);
-    assert.match(await menuLinks.nth(5).getAttribute('href'), /[?&]tab=fichas_funcionarios$/);
+    assert.equal(await menuLinks.count(), 10);
+    assert.match(await menuLinks.nth(7).getAttribute('href'), /[?&]tab=fichas_funcionarios$/);
     assert.match(await menuLinks.nth(0).getAttribute('href'), /[?&]tab=analitica_web$/);
     assert.match(await menuLinks.nth(1).getAttribute('href'), /[?&]tab=actividad_portales$/);
-    assert.match(await menuLinks.nth(2).getAttribute('href'), /[?&]tab=material_pop$/);
-    assert.match(await menuLinks.nth(3).getAttribute('href'), /[?&]tab=redes_sociales$/);
+    assert.match(await menuLinks.nth(2).getAttribute('href'), /[?&]tab=destacados_portales$/);
+    assert.match(await menuLinks.nth(3).getAttribute('href'), /[?&]tab=dashboard_portales$/);
+    assert.match(await menuLinks.nth(4).getAttribute('href'), /[?&]tab=material_pop$/);
+    assert.match(await menuLinks.nth(5).getAttribute('href'), /[?&]tab=redes_sociales$/);
     assert.match(await page.locator('[data-commercial-dropdown-menu="promocion"]').innerText(), /Visitas, campañas y medios del sitio/);
     await page.locator('[data-commercial-dropdown-trigger="promocion"]').click();
     await menuLinks.nth(0).click();

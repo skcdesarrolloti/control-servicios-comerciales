@@ -166,23 +166,26 @@ Botón `Atender solicitud` (URL dinámica, el número de la solicitud):
 - Va adjunto al correo de "Inmueble publicado" y como documento en el WhatsApp. Si en algún momento no se puede generar, el enlace abre la página de términos de la web.
 - El texto es el de la página de términos de la web (versión 4.0, 27 de noviembre de 2026). Si cambia la página, se actualizan `VERSION`, `UPDATED` y `sections()` en `src/Commercial/PromotionTermsPdf.php`, y el PDF se vuelve a generar solo.
 
-## Destacados: solicitud y liberación
+## Destacados: solicitud, liberación y activación
 
-Las envía `CommercialHighlights` cuando un funcionario usa los botones **Destacar** o **Liberar destacado** de la tarjeta del inmueble. Son plantillas fijas en el código y siempre están activas. Quien hace la acción no recibe su propio aviso.
+Las envía `CommercialHighlights`. Son plantillas fijas en el código y siempre están activas. Quien hace la acción no recibe su propio aviso.
 
-- **Solicitud:** llega a los marcados en **Configuración › Notificaciones internas › Inmuebles › Solicitud de destacado en un portal** (el encargado de destacados).
-- **Liberación:** llega a quien tenía el cupo, siempre, y a los marcados en **Destacado liberado**.
-- De entrada, los marcados reciben correo y WhatsApp.
+- **Solicitud** (botón **Destacar** de la tarjeta del inmueble): llega a los marcados en **Configuración › Notificaciones internas › Inmuebles › Solicitud de destacado en un portal** (el encargado de destacados).
+- **Liberación** (botón **Liberar destacado** de la tarjeta, o **Liberar** en Promoción › Destacados en portales): llega siempre a quien tenía el cupo y a los marcados en **Destacado liberado**.
+- **Activación** (**Marcar como destacado** en Promoción › Destacados en portales): llega siempre a quien lo pidió y a los marcados en **Destacado activado** (de entrada sin WhatsApp para los marcados). El propietario recibe un correo.
+- De entrada, los marcados de solicitud y liberación reciben correo y WhatsApp.
 
-Crea las dos plantillas con estas opciones:
+Crea las tres plantillas con estas opciones:
 
 - Categoría **Utilidad**.
 - Idioma **Spanish (COL)** (`es_CO`).
 - Variables de tipo **Número**.
 - Pie de página `SKC SuCasa Inmobiliaria`.
-- Un botón **Ir al sitio web** con URL **Estática**, `Abrir destacados`: `https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/property-highlights` (la administración de destacados del panel de portales). El panel no le manda datos a ese botón: Meta lo envía tal cual.
+- Un botón **Ir al sitio web** con URL **Estática** (la de cada plantilla). El panel no le manda datos a ese botón: Meta lo envía tal cual.
 
 ### `scm_destacado_solicitado_funcionario_v1`
+
+Botón `Abrir destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=destacados_portales` (Promoción › Destacados en portales).
 
 ```text
 Hola {{1}}, hay una solicitud de destacado por activar.
@@ -192,7 +195,7 @@ Hola {{1}}, hay una solicitud de destacado por activar.
 *Razón:* {{5}}
 *Lo pidió:* {{6}}
 
-Actívalo en el portal y márcalo como destacado en la administración de destacados.
+Actívalo en el portal y márcalo como destacado en Destacados en portales.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -207,6 +210,8 @@ Ejemplos:
 - `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
 ### `scm_destacado_liberado_funcionario_v1`
+
+Botón `Abrir destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=destacados_portales`.
 
 ```text
 Hola {{1}}, se liberó un cupo de destacado.
@@ -227,3 +232,27 @@ Ejemplos:
 - `{{3}}` Apartamento en Cabecera
 - `{{4}}` Finca Raiz Gold, Proppit
 - `{{5}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
+
+### `scm_destacado_activado_funcionario_v1`
+
+Botón `Ver mis destacados`: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=inmuebles&property_subtab=mis_inmuebles&destacado=destacados` (Mis inmuebles con la píldora Destacados).
+
+```text
+Hola {{1}}, tu inmueble ya está destacado.
+
+*Inmueble:* #{{2}} ({{3}})
+*Portal:* {{4}}
+*Lo activó:* {{5}}
+
+Ya cuenta como uno de tus cupos. Si ya no lo necesitas, libéralo desde la tarjeta del inmueble.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Jocabeth
+- `{{2}}` 84016
+- `{{3}}` Apartamento en Cabecera
+- `{{4}}` Finca Raiz Gold
+- `{{5}}` Laura Gómez · Correo: laura@ejemplo.com · Celular: 3007654321

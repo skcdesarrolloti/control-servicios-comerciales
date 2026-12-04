@@ -12,9 +12,10 @@ use SCM\Support\SharedNotificationsBridge;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 
 /**
- * Destacados de inmuebles en portales: cupos del funcionario, solicitar, cancelar y liberar. Las tablas son las que
- * comparte con portales-sucasa (backend/app/Services/WordPressHighlightService.php) y gestor-destacados; el encargado
- * activa las solicitudes desde allá. La cuenta de cupos sigue la misma regla para que ambos digan lo mismo:
+ * Destacados de inmuebles en portales: cupos del funcionario, solicitar, cancelar, liberar y activar (marcar como
+ * destacada una solicitud). Las tablas son las que comparte con portales-sucasa
+ * (backend/app/Services/WordPressHighlightService.php, de donde se copió completeRequest); el encargado activa las
+ * solicitudes en Promoción › Destacados en portales. La cuenta de cupos sigue la misma regla para que ambos digan lo mismo:
  *  - asignados: la columna del portal en wp_jet_cct_funcionarios;
  *  - usados: inmuebles públicos con el portal activo cuyo cupo es de la persona (quien lo pidió, según la última fila
  *    de wp_jet_cct_inmuebles_destacados de ese portal; si no hay, el consultor/a del inmueble);
@@ -26,11 +27,15 @@ final class CommercialHighlights
 {
   public const REQUESTED_EVENT = 'destacado_solicitado';
   public const RELEASED_EVENT = 'destacado_liberado';
-  /** WhatsApp de solicitar y liberar (plantillas en docs/plantillas-whatsapp-inmuebles.md). */
+  public const ACTIVATED_EVENT = 'destacado_activado';
+  /** WhatsApp de solicitar, liberar y activar (plantillas en docs/plantillas-whatsapp-inmuebles.md). */
   public const TEMPLATE_REQUESTED = 'scm_destacado_solicitado_funcionario_v1';
   public const TEMPLATE_RELEASED = 'scm_destacado_liberado_funcionario_v1';
-  /** Administración de destacados en el panel de portales (portales-sucasa), donde el encargado activa y retira. */
-  public const PORTALS_ADMIN_URL = 'https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/property-highlights';
+  public const TEMPLATE_ACTIVATED = 'scm_destacado_activado_funcionario_v1';
+  /** Panel de portales (portales-sucasa): queda para revisar la actividad de los portales (Promoción › Dashboard portales). */
+  public const PORTALS_DASHBOARD_URL = 'https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/dashboard';
+  /** Ficha pública del inmueble en la web. */
+  public const PUBLIC_PROPERTY_URL = 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-';
 
   /** Razones que se ofrecen al solicitar (valor guardado => texto). */
   public const REASONS = ['Precio' => 'Precio', 'Ubicacion' => 'Ubicación', 'Fotos' => 'Fotos', 'Oportunidad' => 'Oportunidad', 'Rotacion' => 'Rotación'];
@@ -309,6 +314,115 @@ final class CommercialHighlights
   }
 
   /**
+   * Marca como destacada una solicitud pendiente, después de que el encargado la activó en el portal (copia de
+   * portales-sucasa WordPressHighlightService::completeRequest): consume el cupo de quien la pidió, deja la fila del
+   * historial de destacados a su nombre (así el cupo es suyo), marca el portal en el inmueble y avisa al propietario
+   * (correo) y a quien la pidió (correo y WhatsApp, siempre), con copia a los marcados de Notificaciones internas.
+   */
+  public function complete(int $requestId, string $actorId, string $actorName): string
+  {
+    $actorId = trim($actorId);
+    $requests = $this->db->table('skc_destacado_solicitudes');
+    $property = [];
+    $request = [];
+    $label = '';
+    $this->locked(function () use ($requests, $requestId, $actorId, $actorName, &$property, &$request, &$label): void {
+      $forUpdate = $this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+      $request = $requestId > 0 ? ($this->db->getRow("SELECT * FROM `{$requests}` WHERE `id` = ? AND `estado` = 'pendiente' LIMIT 1" . $forUpdate, [$requestId]) ?? []) : [];
+      if ($request === []) {
+        throw new \InvalidArgumentException('La solicitud ya no está pendiente o no existe.');
+      }
+      $portal = (string) ($request['portal'] ?? '');
+      if (!isset(CommercialPropertiesRepository::PORTALS[$portal])) {
+        throw new \InvalidArgumentException('La solicitud tiene un portal de destacado que no es válido.');
+      }
+      $info = CommercialPropertiesRepository::PORTALS[$portal];
+      $label = (string) $info['label'];
+      $property = $this->property((string) ($request['codigo_inmueble'] ?? ''), true) ?? [];
+      if ($property === []) {
+        throw new \InvalidArgumentException('No se encontró el inmueble de la solicitud.');
+      }
+      if (CommercialPropertiesRepository::isAffirmative($property[$info['property_column']] ?? '')) {
+        throw new \InvalidArgumentException('El inmueble ya tiene activo ' . $label . '. Actualiza la lista antes de continuar.');
+      }
+      $requesterId = trim((string) ($request['solicitado_por_id'] ?? ''));
+      $requesterName = trim((string) ($request['solicitado_por_nombre'] ?? '')) ?: 'Funcionario';
+      $assigned = $requesterId !== '' ? (int) $this->db->getVar("SELECT `{$portal}` FROM `" . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$requesterId]) : 0;
+      $used = $this->usedBy($portal, $requesterId);
+      if ($assigned <= 0 || $used >= $assigned) {
+        throw new \InvalidArgumentException('No hay cupos libres de ' . $label . ' para ' . $requesterName . '. Asignados: ' . max(0, $assigned) . ', usados: ' . $used . '.');
+      }
+      $propCode = self::codeOf($property);
+      $history = $this->db->table('jet_cct_inmuebles_destacados');
+      $times = (int) $this->db->getVar("SELECT MAX(CAST(`veces_destacado` AS UNSIGNED)) FROM `{$history}` WHERE `id_inmueble` = ?", [$propCode]) + 1;
+      $now = time();
+      $reason = (string) ($request['razon'] ?? '');
+      $row = [
+        'fecha' => $now,
+        'id_inmueble' => $propCode,
+        'id_empleado' => $requesterId,
+        'empleado' => $requesterName,
+        'cct_author_id' => $requesterId,
+        'cct_created' => date('Y-m-d H:i:s', $now),
+        'observacion_destacado' => self::REASONS[$reason] ?? $reason,
+        'veces_destacado' => (string) $times,
+        'oportunidad' => (string) ($request['oportunidad'] ?? ''),
+        'negociable' => (string) ($request['negociable'] ?? ''),
+      ];
+      foreach (CommercialPropertiesRepository::PORTALS as $key => $other) {
+        $row[$other['history_column']] = $key === $portal ? 'Si' : 'No';
+      }
+      $this->db->insert($history, $row);
+      $this->history($propCode, $requesterId, $requesterName, 'El inmueble quedó destacado en ' . $label . ' para mayor promoción y visibilidad. Lo activó ' . $actorName . '.', $now);
+      $this->db->update($requests, ['estado' => 'destacado', 'completado_por_id' => $actorId, 'completado_por_nombre' => $actorName, 'completed_at' => date('Y-m-d H:i:s', $now)], ['id' => (int) $request['id']]);
+      $others = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$requests}` WHERE `codigo_inmueble` = ? AND `estado` = 'pendiente'", [$propCode]);
+      $this->db->update($this->db->table('jet_cct_inmuebles'), [
+        $info['property_column'] => 'Si',
+        'destacado' => 'Si',
+        'fecha_destacado' => $now,
+        'oportunidad' => (string) ($request['oportunidad'] ?? ''),
+        'negociable' => (string) ($request['negociable'] ?? ''),
+        'marcado_destacado' => $others > 0 ? 'Si' : 'No',
+      ], ['_ID' => (int) $property['_ID']]);
+    });
+
+    $requesterId = trim((string) ($request['solicitado_por_id'] ?? ''));
+    $requesterName = trim((string) ($request['solicitado_por_nombre'] ?? '')) ?: 'Funcionario';
+    $this->ownerNotice($property, $requesterName);
+    $this->notify(self::ACTIVATED_EVENT, $property, $label, $actorName, ['Lo pidió' => $requesterName], $actorId, $requesterId !== '' ? [$requesterId] : []);
+    $this->whatsapp(self::ACTIVATED_EVENT, self::TEMPLATE_ACTIVATED, $property, $label, [(string) $requestId], $actorId, $actorName, $requesterId !== '' ? [$requesterId] : [], []);
+    return 'El inmueble #' . self::codeOf($property) . ' quedó destacado en ' . $label . ' con el cupo de ' . $requesterName . '.';
+  }
+
+  /** Correo al propietario: su inmueble quedó destacado, con el botón a su ficha en la web. @param array<string,mixed> $property */
+  private function ownerNotice(array $property, string $consultant): void
+  {
+    if ($this->settings === null) {
+      return;
+    }
+    try {
+      $ownerId = trim((string) ($property['id_propietario'] ?? ''));
+      $owner = $ownerId !== '' ? ($this->db->getRow('SELECT `nombre`, `correo` FROM `' . $this->db->table('jet_cct_propietarios') . '` WHERE `id_propietario` = ? LIMIT 1', [$ownerId]) ?? []) : [];
+      $email = trim((string) ($owner['correo'] ?? ''));
+      if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return;
+      }
+      $code = self::codeOf($property);
+      $name = trim((string) ($property['propietario'] ?? '')) ?: (trim((string) ($owner['nombre'] ?? '')) ?: 'propietario/a');
+      $e = static fn(string $value): string => EmailTemplate::e($value);
+      $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
+      $body = $p('Apreciado/a <b>' . $e($name) . '</b>,')
+        . $p('Su inmueble <b>#' . $e($code) . '</b> quedó destacado en nuestros portales para lograr mayor visibilidad.')
+        . $p('Su consultor/a asignado es <b>' . $e($consultant) . '</b>.')
+        . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Su inmueble está destacado', $body . '<div style="text-align:center;">' . EmailTemplate::buttons([['url' => self::PUBLIC_PROPERTY_URL . rawurlencode($code), 'label' => 'Ver el inmueble']]) . '</div>'));
+      ($this->enqueue)([$email], 'Su inmueble #' . $code . ' está destacado', $html, ['source_module' => 'inmuebles-destacados', 'provider' => 'email_smtp', 'dedupe_key' => 'destacado_propietario:' . $code . ':' . date('YmdHi')]);
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados] propietario: ' . $error->getMessage());
+    }
+  }
+
+  /**
    * WhatsApp a los marcados del aviso en Notificaciones internas (si sus copias van por WhatsApp; de entrada sí) y, al
    * liberar, a quien tenía el cupo, que lo recibe siempre. Lleva el contacto de quien hizo la acción en una sola variable
    * y el botón fijo a la administración de destacados. Nadie recibe el WhatsApp de lo que hizo él mismo.
@@ -348,7 +462,7 @@ final class CommercialHighlights
           continue;
         }
         $values = array_merge([trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', $code, $place, $portals], $extra, [$contact]);
-        // El botón "Abrir destacados" es estático (PORTALS_ADMIN_URL): Meta lo envía tal cual, sin parámetros.
+        // El botón de las plantillas es estático (la URL fija está en Meta): Meta lo envía tal cual, sin parámetros.
         $components = [['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)]];
         ($this->whatsapp)($phone, $template, $components, ['source_module' => 'inmuebles-destacados-whatsapp', 'dedupe_key' => $event . ':' . $code . ':' . implode(':', $dedupe) . ':whatsapp:' . $person['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
       }
@@ -514,21 +628,27 @@ final class CommercialHighlights
       $e = static fn(string $value): string => EmailTemplate::e($value);
       $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
       $place = trim(implode(', ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? '')), trim((string) ($property['ciudad'] ?? ''))])));
-      $requested = $event === self::REQUESTED_EVENT;
-      $title = $requested ? 'Solicitud de destacado' : 'Destacado liberado';
-      $subject = ($requested ? 'Destacar el inmueble #' : 'Retirar destacado del inmueble #') . $code . ' en ' . $portals;
-      $body = $p(($requested ? '<b>' . $e($by) . '</b> pidió destacar el inmueble <b>#' : '<b>' . $e($by) . '</b> liberó el cupo de destacado del inmueble <b>#') . $e($code) . '</b>' . ($place !== '' ? ' (' . $e($place) . ')' : '') . ' en <b>' . $e($portals) . '</b>.');
+      $what = [
+        self::REQUESTED_EVENT => ['Solicitud de destacado', 'Destacar el inmueble #', ' pidió destacar el inmueble ', 'Actívalo en el portal y márcalo como destacado en Promoción › Destacados en portales.', 'pendientes'],
+        self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo del portal para que el cupo quede libre también allá.', 'historial'],
+        self::ACTIVATED_EVENT => ['Destacado activado', 'Inmueble destacado: #', ' activó el destacado del inmueble ', 'Ya cuenta como uno de los cupos de quien lo pidió. Si deja de necesitarse, se libera desde la tarjeta del inmueble.', 'activos'],
+      ][$event];
+      [$title, $subjectStart, $verb, $next, $tab] = $what;
+      $subject = $subjectStart . $code . ' en ' . $portals;
+      $body = $p('<b>' . $e($by) . '</b>' . $e($verb) . '<b>#' . $e($code) . '</b>' . ($place !== '' ? ' (' . $e($place) . ')' : '') . ' en <b>' . $e($portals) . '</b>.');
       foreach ($details as $name => $value) {
         $body .= $p($e($name) . ' <b>' . $e($value) . '</b>');
       }
-      $body .= $p($requested ? 'Actívalo en el portal y márcalo como destacado en la administración de destacados del panel de portales.' : 'Retíralo del portal para que el cupo quede libre también allá.');
+      $body .= $p($e($next));
       $body .= $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
       $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';
-      $buttons = [['url' => self::PORTALS_ADMIN_URL, 'label' => 'Abrir administración de destacados']];
+      $buttons = [];
       if ($base !== '') {
-        $buttons[] = ['url' => $base . '/?tab=inmuebles&property_subtab=todos&busqueda=' . rawurlencode($code), 'label' => 'Ver el inmueble en el panel'];
+        // La administración de destacados vive en el panel (Promoción › Destacados en portales).
+        $buttons[] = ['url' => $base . '/index.php?tab=destacados_portales&dp_tab=' . $tab, 'label' => 'Abrir destacados en portales'];
+        $buttons[] = ['url' => $base . '/index.php?tab=inmuebles&property_subtab=todos&busqueda=' . rawurlencode($code), 'label' => 'Ver el inmueble en el panel'];
       }
-      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
+      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . ($buttons !== [] ? '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>' : '')));
       ($this->enqueue)($emails, $subject, $html, ['source_module' => 'inmuebles-destacados', 'provider' => 'email_smtp', 'dedupe_key' => $event . ':' . $code . ':' . md5($portals) . ':' . date('YmdHi')]);
     } catch (\Throwable $error) {
       error_log('[commercial-destacados] ' . $event . ': ' . $error->getMessage());

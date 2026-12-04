@@ -6,11 +6,14 @@ namespace Tests\Unit;
 
 use PDO;
 use PHPUnit\Framework\TestCase;
+use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialHighlights;
+use SCM\Commercial\CommercialHighlightsAdmin;
 use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Core\Database;
 use SCM\Core\Settings;
+use SCM\Views\Promotion\HighlightsAdminView;
 
 /** Destacados: cupos, solicitar, cancelar y liberar (CommercialHighlights), con la misma cuenta que portales-sucasa. */
 final class CommercialHighlightsTest extends TestCase
@@ -23,27 +26,32 @@ final class CommercialHighlightsTest extends TestCase
 
   protected function setUp(): void
   {
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $portalColumns = implode(', ', array_map(static fn(array $p): string => '`' . $p['property_column'] . '` TEXT', CommercialPropertiesRepository::PORTALS));
     $quotaColumns = implode(', ', array_map(static fn(string $k): string => "`{$k}` INTEGER DEFAULT 0", array_keys(CommercialPropertiesRepository::PORTALS)));
     $historyColumns = implode(', ', array_map(static fn(array $p): string => '`' . $p['history_column'] . '` TEXT', CommercialPropertiesRepository::PORTALS));
-    $pdo->exec("CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY, codigo TEXT, estado TEXT, id_funcionario TEXT, tipo_inmueble TEXT, barrio TEXT, ciudad TEXT, destacado TEXT, marcado_destacado TEXT, fecha_destacado INTEGER, promocion_premium TEXT, {$portalColumns})");
-    $pdo->exec("CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, {$quotaColumns})");
-    $pdo->exec('CREATE TABLE wp_skc_destacado_solicitudes (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo_inmueble TEXT, inmueble_id INTEGER, portal TEXT, razon TEXT, oportunidad TEXT, negociable TEXT, estado TEXT, solicitado_por_id TEXT, solicitado_por_nombre TEXT, quota_consumida TEXT, requested_at TEXT)');
-    $pdo->exec("CREATE TABLE wp_jet_cct_inmuebles_destacados (_ID INTEGER PRIMARY KEY, id_inmueble TEXT, id_empleado TEXT, {$historyColumns})");
+    $pdo->exec("CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY, codigo TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, direccion TEXT, barrio TEXT, ciudad TEXT, estrato TEXT, destacado TEXT, marcado_destacado TEXT, fecha_destacado INTEGER, promocion_premium TEXT, oportunidad TEXT, negociable TEXT, propietario TEXT, id_propietario TEXT, {$portalColumns})");
+    $pdo->exec("CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY, id_empleado TEXT, id_cargo TEXT, rol TEXT, gestion TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, {$quotaColumns})");
+    $pdo->exec('CREATE TABLE wp_skc_destacado_solicitudes (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo_inmueble TEXT, inmueble_id INTEGER, portal TEXT, razon TEXT, oportunidad TEXT, negociable TEXT, estado TEXT, solicitado_por_id TEXT, solicitado_por_nombre TEXT, quota_consumida TEXT, requested_at TEXT, completado_por_id TEXT, completado_por_nombre TEXT, completed_at TEXT)');
+    $pdo->exec("CREATE TABLE wp_jet_cct_inmuebles_destacados (_ID INTEGER PRIMARY KEY, fecha INTEGER, id_inmueble TEXT, id_empleado TEXT, empleado TEXT, observacion_destacado TEXT, veces_destacado TEXT, oportunidad TEXT, negociable TEXT, cct_author_id TEXT, cct_created TEXT, {$historyColumns})");
     $pdo->exec('CREATE TABLE wp_jet_cct_historial_del_inmueble (_ID INTEGER PRIMARY KEY, fecha INTEGER, id_inmueble TEXT, id_empleado TEXT, funcionario TEXT, tipo_reporte TEXT, observacion TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY, cct_status TEXT, cct_author_id INTEGER, cct_created TEXT, cct_modified TEXT, funcion TEXT, valor TEXT, departamento TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_propietarios (_ID INTEGER PRIMARY KEY, id_propietario TEXT, nombre TEXT, correo TEXT)');
+    $pdo->exec('CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT)');
+    $pdo->exec('CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_reportes_comerciales (_ID INTEGER PRIMARY KEY, cct_status TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, cct_author_id TEXT, cct_created TEXT)');
     $this->db = new Database($pdo);
 
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'celular' => '3009998877', 'activo' => 'Si', 'finca_raiz_gold' => 3, 'proppit_promocionados' => 1]);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '800', 'nombre' => 'Luis Consultor', 'correo' => 'luis@x.test', 'activo' => 'Si', 'finca_raiz_gold' => 2]);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'celular' => '3001112233', 'activo' => 'Si']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'id_cargo' => '11', 'rol' => 'Consultor', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'celular' => '3009998877', 'activo' => 'Si', 'finca_raiz_gold' => 3, 'proppit_promocionados' => 1]);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '800', 'id_cargo' => '13', 'rol' => 'Consultor', 'nombre' => 'Luis Consultor', 'correo' => 'luis@x.test', 'activo' => 'Si', 'finca_raiz_gold' => 2]);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'id_cargo' => '4', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'celular' => '3001112233', 'activo' => 'Si']);
     foreach ([['1', 'Publico', '700', 'Si'], ['2', 'Publico', '800', 'Si'], ['3', 'Publico', '800', 'No'], ['4', 'Arrendado', '700', 'No'], ['5', 'Publico', '700', 'No']] as [$code, $state, $owner, $gold]) {
       $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => (int) $code, 'codigo' => $code, 'estado' => $state, 'id_funcionario' => $owner, 'finca_raiz_gold' => $gold, 'destacado' => $gold, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Cabecera', 'ciudad' => 'Bucaramanga']);
     }
     // El inmueble 2 es de Luis, pero su cupo Gold lo pidió Ana: es de Ana (como en portales-sucasa).
-    $this->db->insert('wp_jet_cct_inmuebles_destacados', ['id_inmueble' => '2', 'id_empleado' => '700', 'finca_raiz_gold' => 'Si']);
+    $this->db->insert('wp_jet_cct_inmuebles_destacados', ['id_inmueble' => '2', 'id_empleado' => '700', 'empleado' => 'Ana Consultora', 'fecha' => 1764000000, 'veces_destacado' => '1', 'observacion_destacado' => 'Precio', 'finca_raiz_gold' => 'Si']);
     $this->db->insert('wp_jet_cct_confi_sistema', ['funcion' => 'control_servicios_comerciales_config', 'valor' => (string) json_encode(['settings' => [CommercialInternalNotifications::SETTING => ['destacado_solicitado' => ['900'], 'destacado_liberado' => ['900']]]])]);
   }
 
@@ -124,7 +132,7 @@ final class CommercialHighlightsTest extends TestCase
       array_column($this->whatsapps[0]['components'][0]['parameters'], 'text')
     );
     self::assertCount(1, $this->whatsapps[0]['components'], 'El botón a la administración de destacados es fijo: no lleva parámetros.');
-    self::assertStringContainsString(CommercialHighlights::PORTALS_ADMIN_URL, $this->sent[0]['html']);
+    self::assertStringContainsString('https://panel.test/public/index.php?tab=destacados_portales&amp;dp_tab=pendientes', $this->sent[0]['html'], 'El correo lleva a Promoción › Destacados en portales.');
 
     $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raiz Gold.');
     $this->highlights()->request('5', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
@@ -185,5 +193,140 @@ final class CommercialHighlightsTest extends TestCase
     self::assertSame(['assigned' => 4, 'in_use' => 2, 'available' => 2], $options['totals']);
     self::assertSame(array_keys(CommercialHighlights::REASONS), array_column($options['reasons'], 'value'));
     self::assertFalse($this->highlights()->options('4', '700')['publico']);
+  }
+  public function testCompletingConsumesTheRequesterQuotaAndTellsThem(): void
+  {
+    $this->db->update('wp_jet_cct_inmuebles', ['id_propietario' => 'P1', 'propietario' => 'Marta Dueña'], ['_ID' => 5]);
+    $this->db->insert('wp_jet_cct_propietarios', ['id_propietario' => 'P1', 'nombre' => 'Marta', 'correo' => 'marta@x.test']);
+    $this->highlights()->request('5', 'finca_raiz_gold', 'Ubicacion', true, false, '700', 'Ana Consultora');
+    $id = (int) $this->db->getVar('SELECT id FROM wp_skc_destacado_solicitudes');
+    $this->sent = $this->whatsapps = [];
+
+    $message = $this->highlights()->complete($id, '900', 'Encargada Destacados');
+    self::assertSame('El inmueble #5 quedó destacado en Finca Raiz Gold con el cupo de Ana Consultora.', $message);
+    $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '5'");
+    self::assertSame(['Si', 'Si', 'No', 'Si', 'No'], [$property['finca_raiz_gold'], $property['destacado'], $property['marcado_destacado'], $property['oportunidad'], $property['negociable']]);
+    $history = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles_destacados WHERE id_inmueble = '5'");
+    self::assertSame(['700', 'Ana Consultora', 'Ubicación', '1', 'Si', 'No'], [$history['id_empleado'], $history['empleado'], $history['observacion_destacado'], $history['veces_destacado'], $history['finca_raiz_gold'], $history['proppit_promocionados']]);
+    $request = $this->db->getRow('SELECT * FROM wp_skc_destacado_solicitudes');
+    self::assertSame(['destacado', '900', 'Encargada Destacados'], [$request['estado'], $request['completado_por_id'], $request['completado_por_nombre']]);
+    $quota = $this->highlights()->quotas('700')['finca_raiz_gold'];
+    self::assertSame([3, 0, 0], [$quota['used'], $quota['pending'], $quota['available']], 'El cupo queda usado, ya no pendiente.');
+
+    self::assertSame([['marta@x.test'], ['ana@x.test']], array_column($this->sent, 'to'), 'Correo al propietario y a quien lo pidió.');
+    self::assertStringContainsString('Su consultor/a asignado es <b>Ana Consultora</b>', $this->sent[0]['html']);
+    self::assertStringContainsString('https://sucasainmobiliaria.com.co/inmuebles/inmueble-5', $this->sent[0]['html']);
+    self::assertCount(1, $this->whatsapps, 'WhatsApp siempre a quien lo pidió.');
+    self::assertSame(['+573009998877', CommercialHighlights::TEMPLATE_ACTIVATED], [$this->whatsapps[0]['phone'], $this->whatsapps[0]['template']]);
+    self::assertSame(['Ana', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Encargada Destacados · Correo: destacados@x.test · Celular: 3001112233'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
+
+    $this->expectExceptionMessage('La solicitud ya no está pendiente o no existe.');
+    $this->highlights()->complete($id, '900', 'Encargada Destacados');
+  }
+
+  public function testCompletingNeedsAFreeQuotaOfTheRequester(): void
+  {
+    $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => '3', 'portal' => 'proppit_promocionados', 'estado' => 'pendiente', 'solicitado_por_id' => '800', 'solicitado_por_nombre' => 'Luis Consultor']);
+    $this->expectExceptionMessage('No hay cupos libres de Proppit para Luis Consultor. Asignados: 0, usados: 0.');
+    $this->highlights()->complete((int) $this->db->getVar('SELECT id FROM wp_skc_destacado_solicitudes'), '900', 'Encargada Destacados');
+  }
+
+  public function testAdministrationListsRequestsActiveQuotasAndHistory(): void
+  {
+    $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
+    $this->highlights()->request('3', 'finca_raiz_gold', 'Precio', false, true, '800', 'Luis Consultor');
+    $filters = CommercialHighlightsAdmin::filters(['dp_tab' => 'pendientes']);
+    $pending = $admin->pending($filters);
+    self::assertSame(1, $pending['total']);
+    self::assertSame(['3', 'Finca Raiz Gold', 'Precio', 'Luis Consultor'], [$pending['rows'][0]['codigo_inmueble'], $pending['rows'][0]['portal_label'], $pending['rows'][0]['razon_label'], $pending['rows'][0]['solicitado_por_nombre']]);
+    self::assertSame(0, $admin->pending(CommercialHighlightsAdmin::filters(['dp_portal' => 'proppit_promocionados']))['total']);
+
+    $active = $admin->active(CommercialHighlightsAdmin::filters(['dp_tab' => 'activos']));
+    self::assertSame(['2', '1'], array_column($active['rows'], 'codigo'));
+    self::assertSame('Ana Consultora', $active['rows'][0]['portals'][0]['holder'], 'El cupo Gold del 2 es de quien lo pidió.');
+
+    $board = $admin->quotaBoard(['q' => '']);
+    self::assertSame(['Ana Consultora', 'Luis Consultor'], array_column($board['employees'], 'nombre'), 'Solo los cargos con cupos (la encargada no).');
+    self::assertSame(['assigned' => 3, 'used' => 2, 'pending' => 0, 'available' => 1], array_intersect_key($board['employees'][0]['portals']['finca_raiz_gold'], array_flip(['assigned', 'used', 'pending', 'available'])));
+    self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1]));
+
+    $history = $admin->history(CommercialHighlightsAdmin::filters(['dp_tab' => 'historial', 'dp_funcionario' => '700']));
+    self::assertSame(1, $history['total']);
+    self::assertSame(['Finca Raiz Gold'], $history['rows'][0]['portals']);
+    self::assertSame(['pendientes' => 1, 'activos' => 2, 'cupos' => 2, 'historial' => 1, 'premium' => 0], $admin->counts());
+  }
+
+  public function testQuotasRespectTheGeneralLimit(): void
+  {
+    $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion' => 'finca_raiz_gold', 'valor' => '6']);
+    try {
+      $admin->updateQuotas('800', ['finca_raiz_gold' => '4']);
+      self::fail('Debía rechazar pasar el límite general.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertSame('Finca Raiz Gold pasa el límite general: quedarían 7 de 6 cupos asignados.', $error->getMessage());
+    }
+    self::assertSame('Cupos de Luis Consultor guardados.', $admin->updateQuotas('800', ['finca_raiz_gold' => '3', 'proppit_promocionados' => '2']));
+    self::assertSame(['3', '2'], array_map('strval', array_values($this->db->getRow("SELECT finca_raiz_gold, proppit_promocionados FROM wp_jet_cct_funcionarios WHERE id_empleado = '800'"))));
+    foreach ([['800', ['finca_raiz_gold' => '-1'], 'Los cupos de Finca Raiz Gold deben ser un número entre 0 y 10000.'], ['900', ['finca_raiz_gold' => '1'], 'No se encontró la persona activa con cupos de destacados.']] as [$who, $values, $message]) {
+      try {
+        $admin->updateQuotas($who, $values);
+        self::fail('Debía rechazar: ' . $message);
+      } catch (\InvalidArgumentException $error) {
+        self::assertSame($message, $error->getMessage());
+      }
+    }
+  }
+
+  public function testPremiumMarksTheWebAndKeepsReports(): void
+  {
+    $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
+    $this->db->update('wp_jet_cct_inmuebles', ['estrato' => '5'], ['_ID' => 5]);
+    $this->db->update('wp_jet_cct_inmuebles', ['estrato' => '3'], ['_ID' => 3]);
+    $this->db->insert('wp_posts', ['ID' => 5, 'post_type' => 'inmuebles']);
+    $this->db->insert('wp_posts', ['ID' => 3, 'post_type' => 'inmuebles']);
+    self::assertSame(1, $admin->premium(CommercialHighlightsAdmin::filters([]))['total'], 'Solo públicos de estratos 4, 5 y 6.');
+
+    self::assertSame('Inmueble #5 marcado como Premium.', $admin->togglePremium('5', true, '900', 'Encargada Destacados'));
+    self::assertSame('Si', $this->db->getVar("SELECT promocion_premium FROM wp_jet_cct_inmuebles WHERE codigo = '5'"));
+    self::assertSame('Si', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id = 5 AND meta_key = 'inmueble-premium'"));
+    $admin->togglePremium('5', false, '900', 'Encargada Destacados');
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_postmeta WHERE post_id = 5"), 'Actualiza la meta, no la repite.');
+    self::assertSame('No', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id = 5"));
+    try {
+      $admin->togglePremium('3', true, '900', 'Encargada Destacados');
+      self::fail('Estrato 3 no puede ser Premium.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertSame('Solo los inmuebles públicos de estratos 4, 5 y 6 pueden ser Premium.', $error->getMessage());
+    }
+
+    $admin->togglePremium('5', true, '900', 'Encargada Destacados');
+    self::assertStringContainsString('#5', $admin->addReport('5', 'Visita', 'Visita con cliente interesado en comprar.', '2026-12-03', '900', 'Encargada Destacados'));
+    $reports = $admin->reports('5');
+    self::assertSame([1, 1, 'Visita', '2026-12-03'], [count($reports['rows']), $reports['visitas'], $reports['rows'][0]['tipo'], $reports['rows'][0]['fecha']]);
+    self::assertSame('900', $this->db->getVar('SELECT cct_author_id FROM wp_jet_cct_reportes_comerciales'));
+    $this->expectExceptionMessage('La observación debe tener entre 10 y 3.000 caracteres.');
+    $admin->addReport('5', 'Visita', 'Corta', '2026-12-03', '900', 'Encargada Destacados');
+  }
+
+  public function testTheAdministrationViewShowsActionsOnlyWithThePermission(): void
+  {
+    $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
+    $this->highlights()->request('3', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
+    foreach (['pendientes' => 'data-highlight-admin-complete', 'activos' => 'data-commercial-release-highlight', 'cupos' => 'data-highlight-admin-quotas'] as $tab => $button) {
+      $filters = CommercialHighlightsAdmin::filters(['dp_tab' => $tab]);
+      $data = $tab === 'pendientes' ? $admin->pending($filters) : ($tab === 'activos' ? $admin->active($filters) : $admin->quotaBoard($filters));
+      $context = ['filters' => $filters, 'counts' => $admin->counts(), 'employees' => [], 'data' => $data, 'error' => '', 'can_admin' => true];
+      $html = HighlightsAdminView::render($context, '/public');
+      self::assertStringContainsString($button, $html, $tab);
+      self::assertStringContainsString('<h1 class="text-xl sm:text-2xl font-bold text-on-surface">Destacados en portales</h1>', $html);
+      self::assertStringContainsString('dp_tab=' . $tab . '" aria-current="page"', $html);
+      $readOnly = HighlightsAdminView::render(['can_admin' => false] + $context, '/public');
+      self::assertStringNotContainsString($button, $readOnly, $tab . ' sin permiso');
+      self::assertStringContainsString('Solo consulta', $readOnly);
+    }
+    self::assertStringContainsString(CommercialHighlights::PORTALS_DASHBOARD_URL, HighlightsAdminView::dashboard());
+    self::assertArrayHasKey('destacados_administrar', CommercialAccessPolicy::ACTIONS);
+    self::assertContains('destacados_administrar', CommercialAccessPolicy::OPT_IN_ACTIONS);
   }
 }

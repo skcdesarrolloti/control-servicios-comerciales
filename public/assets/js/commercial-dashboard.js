@@ -421,6 +421,94 @@
     });
   }
 
+  // Promoción › Destacados en portales (HighlightsAdminView): activar solicitudes, cupos por persona, Premium y reportes.
+  // Copia de portales-sucasa panel/src/pages/property-highlights.js con los popups de Destacar.
+  var highlightCancel = '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>';
+  var highlightField = "w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2.5 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none";
+
+  function highlightAdminForm(icon, title, detail, body, submitLabel, submitIcon, wide) {
+    return '<form class="bg-white w-full ' + (wide ? "max-w-2xl" : "max-w-md") + ' rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]">' +
+      highlightHeader(icon, title, detail) +
+      '<div class="px-6 py-5 space-y-4 overflow-y-auto">' + body + '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p></div>' +
+      '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' + highlightCancel +
+      (submitLabel ? '<button type="submit" class="px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit><span class="material-symbols-outlined text-[15px]">' + submitIcon + "</span><span>" + escapeHtml(submitLabel) + "</span></button>" : "") +
+      "</footer></form>";
+  }
+
+  function openHighlightComplete(button) {
+    var id = button.getAttribute("data-highlight-admin-complete") || "";
+    var code = button.getAttribute("data-code") || "", portal = button.getAttribute("data-portal") || "", who = button.getAttribute("data-requester") || "quien lo pidió";
+    var dialog = highlightDialog("activar", highlightAdminForm("star", "Marcar como destacado el inmueble #" + code,
+      "Confirma solo si ya lo activaste en " + portal + ".",
+      '<p class="text-sm text-on-surface leading-relaxed">Se descuenta un cupo de <strong>' + escapeHtml(who) + "</strong>, el inmueble queda destacado en <strong>" + escapeHtml(portal) + "</strong> y se les avisa a quien lo pidió y al propietario. Esto no lo activa en el portal: hazlo allá primero.</p>",
+      "Marcar como destacado", "star"));
+    highlightBind(dialog, button, function () { return request("commercial_highlight_complete", { request_id: id }); });
+  }
+
+  function openHighlightQuotas(button) {
+    var id = button.getAttribute("data-highlight-admin-quotas") || "", name = button.getAttribute("data-name") || "";
+    var quotas = {};
+    try { quotas = JSON.parse(button.getAttribute("data-quotas") || "{}") || {}; } catch (e) { quotas = {}; }
+    var rows = Object.keys(quotas).map(function (key) {
+      var q = quotas[key] || {};
+      return '<label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border border-surface-container bg-white">' +
+        '<span class="min-w-0"><span class="block text-xs font-bold text-on-surface">' + escapeHtml(q.label || key) + '</span><span class="block text-[11px] text-secondary">En uso: ' + (Number(q.in_use) || 0) + "</span></span>" +
+        '<input type="number" min="0" max="10000" step="1" required name="cupos[' + escapeHtml(key) + ']" value="' + (Number(q.assigned) || 0) + '" data-in-use="' + (Number(q.in_use) || 0) + '" class="w-20 shrink-0 text-right rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none"></label>';
+    }).join("");
+    var dialog = highlightDialog("cupos", highlightAdminForm("group", "Cupos de " + name,
+      "Cuántos inmuebles puede tener destacados al mismo tiempo en cada portal.",
+      '<div class="grid gap-2 sm:grid-cols-2">' + rows + '</div><p class="text-[11px] text-secondary" data-quota-warning></p>',
+      "Guardar cupos", "save", true));
+    var warning = dialog.querySelector("[data-quota-warning]");
+    dialog.addEventListener("input", function () {
+      var below = Array.prototype.filter.call(dialog.querySelectorAll("input[data-in-use]"), function (input) { return Number(input.value) < Number(input.getAttribute("data-in-use")); });
+      warning.textContent = below.length ? "Atención: en " + below.length + (below.length === 1 ? " portal queda" : " portales quedan") + " con menos cupos que los que ya están en uso. No se quita ningún destacado, pero no podrá pedir más hasta liberar." : "";
+    });
+    highlightBind(dialog, button, function (body) { body.set("id_empleado", id); return request("commercial_highlight_quotas_save", body); });
+  }
+
+  function openHighlightPremium(button) {
+    var code = button.getAttribute("data-highlight-admin-premium") || "", on = button.getAttribute("data-enable") === "Si";
+    var dialog = highlightDialog("premium", highlightAdminForm("workspace_premium", (on ? "Marcar Premium" : "Retirar Premium") + " · #" + code,
+      on ? "El inmueble sale como Premium también en la web." : "El inmueble vuelve a Estándar también en la web.",
+      '<p class="text-sm text-on-surface leading-relaxed">' + (on ? "Solo pueden ser Premium los inmuebles públicos de estratos 4, 5 y 6. Queda en el historial del inmueble." : "Se conservan sus reportes y queda en el historial del inmueble.") + "</p>",
+      on ? "Marcar Premium" : "Retirar Premium", on ? "workspace_premium" : "remove_moderator"));
+    highlightBind(dialog, button, function () { return request("commercial_highlight_premium", { codigo: code, activo: on ? "Si" : "No" }); });
+  }
+
+  function openHighlightReports(button) {
+    var code = button.getAttribute("data-highlight-admin-reports") || "";
+    if (!code || button.disabled) return;
+    button.disabled = true;
+    request("commercial_highlight_premium_reports", { codigo: code }).then(function (data) {
+      var rows = (data.rows || []).map(function (row) {
+        return '<li class="p-3 rounded-2xl border border-surface-container bg-white space-y-1"><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span class="px-2 py-0.5 rounded-full bg-surface-container font-semibold text-on-surface">' + escapeHtml(row.tipo) + '</span><span class="text-secondary">' + escapeHtml(String(row.fecha || "").split("-").reverse().join("/")) + " · " + escapeHtml(row.funcionario) + '</span></div><p class="text-xs text-on-surface whitespace-pre-line">' + escapeHtml(row.observacion) + "</p></li>";
+      }).join("");
+      var canAdd = data.can_add && data.es_premium;
+      var types = (data.tipos || []).map(function (t) { return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + "</option>"; }).join("");
+      var today = new Date(); today = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+      var form = canAdd ? '<fieldset class="space-y-3 p-4 rounded-2xl bg-surface-container-low"><legend class="text-xs font-bold text-on-surface px-1">Registrar actividad</legend>' +
+          '<div class="grid gap-3 sm:grid-cols-2"><label class="block text-xs font-bold text-on-surface">Tipo *<select name="tipo" required class="mt-1.5 ' + highlightField + '"><option value="">Selecciona</option>' + types + "</select></label>" +
+          '<label class="block text-xs font-bold text-on-surface">Fecha *<input type="date" name="fecha" required max="' + today + '" value="' + today + '" class="mt-1.5 ' + highlightField + '"></label></div>' +
+          '<label class="block text-xs font-bold text-on-surface">Observación *<textarea name="observacion" required minlength="10" maxlength="3000" rows="3" class="mt-1.5 ' + highlightField + '" placeholder="Qué se hizo y con qué resultado"></textarea></label></fieldset>'
+        : (data.es_premium ? "" : '<p class="text-xs text-secondary">Solo se registran reportes de los inmuebles Premium.</p>');
+      var dialog = highlightDialog("reportes", highlightAdminForm("fact_check", "Reportes del inmueble #" + (data.codigo || code),
+        (data.rows || []).length + " actividades registradas · " + (Number(data.visitas) || 0) + " visitas.",
+        form + (rows ? '<ul class="space-y-2">' + rows + "</ul>" : '<p class="text-xs text-secondary">Aún no tiene reportes.</p>'),
+        canAdd ? "Registrar reporte" : "", "add", true));
+      if (canAdd) {
+        highlightBind(dialog, button, function (body) { body.set("codigo", code); return request("commercial_highlight_premium_report_add", body); });
+      } else {
+        var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };
+        dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-highlight-cancel]")) close(); });
+        dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); close(); } });
+        dialog.querySelector("form").addEventListener("submit", function (event) { event.preventDefault(); });
+        var cancel = dialog.querySelector("[data-highlight-cancel]"); cancel.textContent = "Cerrar"; cancel.focus();
+      }
+    }).catch(function (err) { notify("error", (err && err.message) || "No se pudieron cargar los reportes."); })
+      .then(function () { button.disabled = false; });
+  }
+
   function escapeHtml(value) {
     return String(value || "")
       .replace(/&/g, "&amp;")
@@ -887,7 +975,7 @@
   // dentro de su grupo del menú (CommercialAccessPolicy::SUBVIEWS de herramientas y promocion).
   function topTabFor(tab) {
     if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "generador_utm", "plan_estrategico"].indexOf(tab) >= 0) return "herramientas";
-    if (["analitica_web", "actividad_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
+    if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
@@ -2426,6 +2514,15 @@
     if (releaseBtn) {
       event.preventDefault();
       openReleaseDialog(releaseBtn);
+      return;
+    }
+    var highlightAdmin = event.target.closest("[data-highlight-admin-complete], [data-highlight-admin-quotas], [data-highlight-admin-premium], [data-highlight-admin-reports]");
+    if (highlightAdmin) {
+      event.preventDefault();
+      if (highlightAdmin.hasAttribute("data-highlight-admin-complete")) openHighlightComplete(highlightAdmin);
+      else if (highlightAdmin.hasAttribute("data-highlight-admin-quotas")) openHighlightQuotas(highlightAdmin);
+      else if (highlightAdmin.hasAttribute("data-highlight-admin-premium")) openHighlightPremium(highlightAdmin);
+      else openHighlightReports(highlightAdmin);
       return;
     }
 

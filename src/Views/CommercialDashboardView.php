@@ -954,7 +954,7 @@ final class CommercialDashboardView
                     <span class="material-symbols-outlined text-[18px] text-tertiary" aria-hidden="true"><?php echo esc_html($portfolioLink['icon']); ?></span>
                     <span><?php echo esc_html($portfolioLink['label']); ?></span>
                   </span>
-                  <?php $portfolioCount = $portfolioLink['tab'] === 'mis_tickets' ? $myCount : ($portfolioLink['tab'] === 'inmuebles' ? ($tabCounts['inmuebles.mis_inmuebles'] ?? null) : null); ?>
+                  <?php $portfolioCount = $portfolioLink['tab'] === 'mis_tickets' ? $myCount : ($portfolioLink['tab'] === 'inmuebles' && !isset($portfolioLink['params']['destacado']) ? ($tabCounts['inmuebles.mis_inmuebles'] ?? null) : null); ?>
                   <?php if ($portfolioCount !== null): ?>
                     <span class="font-label-sm text-label-sm bg-primary-container px-space-xs py-0.5 rounded text-on-surface font-semibold"><?php echo esc_html(number_format($portfolioCount)); ?></span>
                   <?php endif; ?>
@@ -1569,6 +1569,7 @@ final class CommercialDashboardView
     $links = [
       ['tab' => 'mis_tickets', 'label' => 'Mis tareas', 'icon' => 'assignment_ind', 'params' => []],
       ['tab' => 'inmuebles', 'label' => 'Mis inmuebles', 'icon' => 'person_pin', 'params' => ['property_subtab' => 'mis_inmuebles']],
+      ['tab' => 'inmuebles', 'label' => 'Mis destacados', 'icon' => 'star', 'params' => ['property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados']],
       ['tab' => 'precaptacion', 'label' => 'Mis precaptaciones', 'icon' => 'add_home_work', 'params' => ['subtab' => 'mias']],
       ['tab' => 'cotizaciones', 'label' => 'Mis cotizaciones', 'icon' => 'request_quote', 'params' => ['portafolio' => '1']],
       ['tab' => 'estudios', 'label' => 'Mis estudios', 'icon' => 'verified_user', 'params' => ['portafolio' => '1']],
@@ -4054,12 +4055,19 @@ final class CommercialDashboardView
         <!-- Mis inmuebles / Todos los inmuebles por estado -->
         <nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="<?php echo esc_attr($view['label']); ?> por estado" data-commercial-property-states>
           <?php foreach (['' => array_sum($statusCounts)] + array_diff_key($statusCounts, ['' => 0]) as $statusKey => $statusTotal): ?>
-            <?php $statusKey = (string) $statusKey; $isStatusActive = $selectedEstado === $statusKey; ?>
-            <a href="<?php echo esc_url(self::url($baseUrl, array_merge($filters, ['tab' => 'inmuebles', 'property_subtab' => $currentSubtab, 'estado' => $statusKey, 'page' => 1]))); ?>" data-commercial-filter-link <?php echo $isStatusActive ? 'aria-current="true"' : ''; ?> class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $isStatusActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
+            <?php $statusKey = (string) $statusKey; $isStatusActive = $selectedEstado === $statusKey && $selectedDestacado !== 'destacados'; ?>
+            <a href="<?php echo esc_url(self::url($baseUrl, array_merge($filters, ['tab' => 'inmuebles', 'property_subtab' => $currentSubtab, 'estado' => $statusKey, 'destacado' => $selectedDestacado === 'destacados' ? '' : $selectedDestacado, 'page' => 1]))); ?>" data-commercial-filter-link <?php echo $isStatusActive ? 'aria-current="true"' : ''; ?> class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $isStatusActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
               <span><?php echo esc_html($statusKey === '' ? 'Todos' : ($statusKey === 'Publico' ? 'Público' : $statusKey)); ?></span>
               <span class="px-2 py-0.5 rounded-full text-label-sm <?php echo $isStatusActive ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html(number_format((int) $statusTotal)); ?></span>
             </a>
           <?php endforeach; ?>
+          <?php $isFeaturedActive = $selectedDestacado === 'destacados' && $selectedEstado === ''; $featuredTotal = (int) ($result['featured_count'] ?? 0); ?>
+          <!-- Destacados: los que tienen algún destacado activo en los portales (o Premium), en cualquier estado -->
+          <a href="<?php echo esc_url(self::url($baseUrl, array_merge($filters, ['tab' => 'inmuebles', 'property_subtab' => $currentSubtab, 'estado' => '', 'destacado' => 'destacados', 'page' => 1]))); ?>" data-commercial-filter-link data-commercial-property-featured <?php echo $isFeaturedActive ? 'aria-current="true"' : ''; ?> class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $isFeaturedActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">star</span>
+            <span>Destacados</span>
+            <span class="px-2 py-0.5 rounded-full text-label-sm <?php echo $isFeaturedActive ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html(number_format($featuredTotal)); ?></span>
+          </a>
         </nav>
       <?php endif; ?>
 
@@ -5609,6 +5617,8 @@ final class CommercialDashboardView
   private const PROMOTION_MENU = [
     'analitica_web' => ['monitoring', 'Visitas, campañas y medios del sitio'],
     'actividad_portales' => ['login', 'Ingresos y menús de los portales de clientes'],
+    'destacados_portales' => ['star', 'Activar solicitudes, cupos por persona y Premium'],
+    'dashboard_portales' => ['dashboard', 'Panel de portales: publicación y sincronización'],
     'material_pop' => ['inventory_2', 'Existencias, entregas y movimientos de souvenirs'],
     'redes_sociales' => ['share', 'Instagram, Facebook, YouTube, TikTok y publicidad'],
     'banco_piezas' => ['palette', 'Artes de marca, su estado e impacto'],
@@ -5654,7 +5664,7 @@ final class CommercialDashboardView
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
-    'Promoción' => ['promocion_ver_ip', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar'],
+    'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar'],
   ];
 
   /** @param array<int,string> $employeeCargoIds */

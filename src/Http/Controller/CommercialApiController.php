@@ -2145,11 +2145,101 @@ final class CommercialApiController
   public function releaseHighlight(array $input): never
   {
     $this->verify($input);
-    $this->authorizeHighlights();
+    // Libera quien gestiona destacados desde la tarjeta o quien los administra en Promoción › Destacados en portales.
+    if (!$this->canAdministerHighlights()) {
+      $this->authorizeHighlights();
+    }
     [$employeeId, $employeeName] = $this->highlightActor();
     try {
       $message = (new CommercialHighlights($this->db, $this->settings))->release(trim((string) ($input['codigo'] ?? '')), trim((string) ($input['portal'] ?? '')), $employeeId, $employeeName);
     } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
+  }
+
+  /** Promoción › Destacados en portales con el permiso de administrar (activar, cupos, liberar y Premium). */
+  private function canAdministerHighlights(): bool
+  {
+    return $this->policy->canView('promocion') && $this->policy->canSubview('promocion', 'destacados_portales') && $this->policy->canAct('destacados_administrar');
+  }
+
+  private function authorizeHighlightAdmin(): void
+  {
+    if (!$this->canAdministerHighlights()) {
+      JsonResponse::error('No tienes permiso para administrar los destacados.', 403);
+    }
+  }
+
+  /**
+   * Marca como destacada una solicitud que el encargado ya activó en el portal.
+   * @param array<string,mixed> $input
+   */
+  public function completeHighlight(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new CommercialHighlights($this->db, $this->settings))->complete((int) ($input['request_id'] ?? 0), $employeeId, $employeeName);
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
+  }
+
+  /** @param array<string,mixed> $input id_empleado y cupos[portal] */
+  public function saveHighlightQuotas(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    $values = is_array($input['cupos'] ?? null) ? $input['cupos'] : [];
+    try {
+      $message = (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->updateQuotas(trim((string) ($input['id_empleado'] ?? '')), $values);
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
+  }
+
+  /** @param array<string,mixed> $input codigo y activo (Si/No) */
+  public function toggleHighlightPremium(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->togglePremium(trim((string) ($input['codigo'] ?? '')), ($input['activo'] ?? '') === 'Si', $employeeId, $employeeName);
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
+  }
+
+  /** Reportes de un inmueble Premium: los ve quien abre la vista; registrar pide el permiso de administrar. @param array<string,mixed> $input */
+  public function highlightPremiumReports(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canView('promocion') || !$this->policy->canSubview('promocion', 'destacados_portales')) {
+      JsonResponse::error('No tienes acceso a Destacados en portales.', 403);
+    }
+    try {
+      $data = (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->reports(trim((string) ($input['codigo'] ?? '')));
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok($data + ['can_add' => $this->canAdministerHighlights()]);
+  }
+
+  /** @param array<string,mixed> $input codigo, tipo, observacion, fecha (AAAA-MM-DD) */
+  public function addHighlightPremiumReport(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->addReport(trim((string) ($input['codigo'] ?? '')), trim((string) ($input['tipo'] ?? '')), (string) ($input['observacion'] ?? ''), trim((string) ($input['fecha'] ?? '')), $employeeId, $employeeName);
+    } catch (\InvalidArgumentException $error) {
       JsonResponse::error($error->getMessage(), 422);
     }
     JsonResponse::ok(['message' => $message]);

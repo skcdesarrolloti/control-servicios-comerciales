@@ -165,6 +165,18 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringNotContainsString('Ver Portal Web', $this->page('mis_inmuebles', $policy));
   }
 
+  public function testMyPropertiesHaveAFeaturedPill(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $result = ['rows' => [], 'total' => 3, 'pagination' => [], 'status_counts' => ['Publico' => 2, 'Vendido' => 1], 'featured_count' => 1];
+    $html = CommercialDashboardView::renderPropertiesPage($result, ['property_subtab' => 'mis_inmuebles'], [], $policy, 'http://x');
+    self::assertMatchesRegularExpression('/href="[^"]*property_subtab=mis_inmuebles[^"]*destacado=destacados[^"]*"[^>]*data-commercial-property-featured/', $html);
+    self::assertMatchesRegularExpression('/data-commercial-property-featured\s+class[^>]*>\s*<span[^>]*>star<\/span>\s*<span>Destacados<\/span>\s*<span[^>]*>1<\/span>/', $html);
+    $featured = CommercialDashboardView::renderPropertiesPage($result, ['property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'], [], $policy, 'http://x');
+    self::assertStringContainsString('data-commercial-property-featured aria-current="true"', $featured, 'Con el filtro de destacados se marca su píldora.');
+    self::assertDoesNotMatchRegularExpression('/aria-current="true" class[^>]*>\s*<span>Todos<\/span>/', $featured, 'Y no la de Todos.');
+  }
+
   public function testMobileMenuListsTheViewsTheCargoCanOpen(): void
   {
     [, $policy] = CommercialNotificationsFixture::make(true);
@@ -173,7 +185,8 @@ final class CommercialPropertyViewsTest extends TestCase
     foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true]) as $title) {
       self::assertStringContainsString('>' . $title . '</a>', $mobile);
     }
-    self::assertSame(1, substr_count($mobile, 'property_subtab=mis_inmuebles'), 'Mis inmuebles sale una vez, en Mi portafolio.');
+    self::assertSame(1, substr_count($mobile, 'property_subtab=mis_inmuebles"'), 'Mis inmuebles sale una vez, en Mi portafolio.');
+    self::assertStringContainsString('property_subtab=mis_inmuebles&amp;destacado=destacados">Mis destacados</a>', $mobile, 'Mi portafolio lleva a Mis inmuebles con el filtro de destacados.');
 
     $_SESSION['scm_user_cargo'] = '9';
     $_SESSION['scm_employee_id'] = '900';
