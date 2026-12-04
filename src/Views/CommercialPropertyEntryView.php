@@ -161,7 +161,8 @@ final class CommercialPropertyEntryView
     $input = static fn(string $name, string $label, string $type = 'text', bool $required = true, string $extra = ''): string => '<div><label for="cpe-building-' . $name . '">' . $e($label) . ($required ? ' *' : '') . '</label><input id="cpe-building-' . $name . '" type="' . $type . '" data-building-field="' . $name . '"' . ($required ? ' data-building-required' : '') . $extra . '></div>';
     ob_start(); ?>
     <div class="csg-full" data-building-block hidden>
-      <label for="cpe-building-search">Copropiedad *</label>
+      <label for="cpe-building-search">Copropiedad (opcional)</label>
+      <p class="csg-help">Si la conoces, búscala o regístrala: trae los horarios y zonas sociales. Si no tienes sus datos, sigue sin ella.</p>
       <input type="hidden" name="id_copropiedad" value="<?php echo $e($building['id'] ?? ''); ?>" data-building-id>
       <div class="cpe-owner" data-building-picker data-ticket-pk="<?php echo $e($taskId); ?>">
         <div class="cpe-owner-selected" data-building-selected<?php echo $building ? '' : ' hidden'; ?>>

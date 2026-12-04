@@ -80,9 +80,10 @@ final class CommercialPropertyBuildingTest extends TestCase
     $buildings->search(200, 'torres');
   }
 
-  public function testHorizontalPropertyRequiresTheBuildingAndLinksIt(): void
+  public function testHorizontalPropertyLinksTheBuildingOnlyIfChosen(): void
   {
-    try { $this->entry->validate(100, $this->property()); self::fail('Se aceptó propiedad horizontal sin copropiedad.'); }
+    self::assertSame('', $this->entry->validate(100, $this->property())['id_copropiedad'], 'La copropiedad es opcional: sin sus datos el inmueble se guarda igual.');
+    try { $this->entry->validate(100, $this->property(['id_copropiedad'=>'999'])); self::fail('Se aceptó una copropiedad que no existe.'); }
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('copropiedad', $exception->getMessage()); }
     $data = $this->entry->validate(100, $this->property(['id_copropiedad'=>'5']));
     self::assertSame('5', $data['id_copropiedad']);

@@ -591,12 +591,13 @@ final class CommercialPropertyEntryService
     $data['presenta-aviso'] = $draftCode > 0 && $this->signInstalled($draftCode) ? 'Si' : 'No';
     // Si el aviso nuevo ya se montó, ¿Desea aviso? es «Sí» y no se cambia (el formulario lo muestra bloqueado).
     if ($data['presenta-aviso'] === 'Si' && array_key_exists('desea_aviso', $data)) $data['desea_aviso'] = 'Si';
-    // Propiedad horizontal: la copropiedad se elige o se registra (CommercialPropertyBuildingService) y da el nombre del conjunto.
+    // Propiedad horizontal: la copropiedad es opcional (no se frena el ingreso ni la actualización por no tener sus datos).
+    // Si se elige o se registra (CommercialPropertyBuildingService) se enlaza y da el nombre del conjunto.
     $data['id_copropiedad'] = '';
-    if (($data['pertenece_regimen'] ?? '') === 'Si') {
-      $buildingId = trim((string) (is_scalar($input['id_copropiedad'] ?? null) ? $input['id_copropiedad'] : ''));
+    $buildingId = trim((string) (is_scalar($input['id_copropiedad'] ?? null) ? $input['id_copropiedad'] : ''));
+    if (($data['pertenece_regimen'] ?? '') === 'Si' && $buildingId !== '') {
       $building = ctype_digit($buildingId) ? $this->buildings()->find((int) $buildingId) : null;
-      if ($building === null) throw new \InvalidArgumentException('Busca la copropiedad del inmueble o regístrala.');
+      if ($building === null) throw new \InvalidArgumentException('La copropiedad elegida ya no existe: búscala de nuevo o deja el campo vacío.');
       $data['id_copropiedad'] = $building['id'];
       if (($data['nombre_del_conjunto'] ?? '') === '') $data['nombre_del_conjunto'] = $building['nombre'];
     }

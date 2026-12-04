@@ -97,7 +97,6 @@
     });
   }
   function invalidField(root, container) {
-    if (buildingMissing(root, container)) return true;
     var invalid = Array.from(container.querySelectorAll("input,select,textarea")).find(function (node) { return node.willValidate && !node.validity.valid; });
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
@@ -566,15 +565,6 @@
       var status = root.querySelector("[data-property-save-status]");
       status.textContent = data.message || "Llenamos los horarios de " + building.nombre + ". Revísalos por si cambiaron.";
     }).catch(function () {});
-  }
-  function buildingMissing(root, container) {
-    var block = root.querySelector("[data-building-block]");
-    if (!block || block.hidden || !container.contains(block) || root.querySelector("[data-building-id]").value) return false;
-    step(root, block.closest("[data-entry-panel]").dataset.entryPanel);
-    var search = block.querySelector("[data-building-search]");
-    error(root, "El inmueble pertenece a propiedad horizontal: busca la copropiedad o regístrala.", search);
-    if (search && search.offsetParent) search.focus();
-    return true;
   }
   async function saveBuilding(picker) {
     var box = picker.querySelector("[data-building-error]"), button = picker.querySelector("[data-building-save]"), values = { ticket_pk: picker.dataset.ticketPk };
