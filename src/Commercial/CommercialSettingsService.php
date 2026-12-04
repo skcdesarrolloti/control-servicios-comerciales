@@ -129,8 +129,9 @@ final class CommercialSettingsService
         'cargo_ids' => $calendar->calendarCargos(),
         'cargo_options' => $this->policy->cargoOptions(),
       ],
-      // Zonas lejanas del reporte comercial (moto, zona industrial): su valor por trayecto.
-      'transporte_zonas' => ['zones' => CalendarTransportZones::all($this->settings), 'base' => (int) $this->systemValue('valor_transporte')],
+      // Zonas lejanas del reporte comercial (moto, zona industrial): barrios de Ubicaciones y su valor por trayecto.
+      'transporte_zonas' => ['zones' => CalendarTransportZones::all($this->settings), 'base' => (int) $this->systemValue('valor_transporte')]
+        + ($section === 'transporte_zonas' ? ['barrios' => CalendarTransportZones::barrioOptions($this->db)] : []),
       'notificaciones_internas' => $section === 'notificaciones_internas' ? $this->internalNotifications() : [],
       'tiempos' => ['topics' => $topics],
       'cotizaciones' => \SCM\Commercial\Quotes\CommercialQuotesService::settingsFrom($this->settings),
@@ -310,7 +311,7 @@ final class CommercialSettingsService
       case 'calendario':
         return $this->saveCalendar($data);
       case 'transporte_zonas':
-        $zones = CalendarTransportZones::save($this->settings, array_values(array_filter((array) ($data['zones'] ?? []), 'is_array')), Auth::userId());
+        $zones = CalendarTransportZones::save($this->settings, array_values(array_filter((array) ($data['zones'] ?? []), 'is_array')), Auth::userId(), array_column(CalendarTransportZones::barrioOptions($this->db), 'id'));
         $this->lastResult = ['zones' => $zones];
         return 'Zonas lejanas guardadas (' . count($zones) . ').';
       case 'notificaciones_internas':

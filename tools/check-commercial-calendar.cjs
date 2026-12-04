@@ -63,7 +63,7 @@ async function closeSwal(page) {
       crear_item_calendario: { id: 901, aviso_programado: true, google_pendiente: false },
       crear_recordatorios: { creados: 3, aviso_programado: true },
       obtener_tickets_funcionario: [{ _ID: '1', id_ticket: '1', solicitante: 'Laura Gómez', direccion: 'Calle 25 #20-10', estado_comercial: 'Contactado' }],
-      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, zonas: [{ id: 'z0000abcd', nombre: 'Mamonal', valor: 12000 }], inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9' }] } : { habilitado: false },
+      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, zonas: [{ id: 'z0000abcd', nombre: 'Mamonal', valor: 12000 }], inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9', barrio: 'Mamonal', zona: 'z0000abcd' }] } : { habilitado: false },
       cambiar_estado: { google_pendiente: false },
     }[action] ?? [];
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
@@ -133,6 +133,16 @@ async function closeSwal(page) {
   const zoneRow = page.locator('[data-zone-rows] [data-zone-row]').last();
   await zoneRow.locator('[data-field="nombre"]').fill('Zona prueba ' + Date.now());
   await zoneRow.locator('[data-field="valor"]').fill('15000');
+  // Los barrios salen de Ubicaciones (selección múltiple con burbujas).
+  const barrio = await zoneRow.locator('[data-field="barrios"]').evaluate(select => {
+    const option = select.options[0];
+    if (!option) return '';
+    option.selected = true;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return option.textContent;
+  });
+  assert(barrio, 'La zona no ofrece los barrios de Ubicaciones');
+  await zoneRow.locator('.scm-ms-chips', { hasText: barrio }).waitFor();
   assert((await zoneRow.locator('[data-zone-round]').textContent()).includes('$30.000'), 'No calcula ida y vuelta de la zona');
   await page.locator('.swal2-confirm').click();
   await page.locator('[data-config-status]:has-text("Zonas lejanas guardadas")').waitFor();
@@ -474,10 +484,14 @@ async function closeSwal(page) {
   await page.locator('[data-commercial-report-form] label:has-text("Sí, ida y vuelta")').click();
   assert(await page.locator('[data-report-zone]').isHidden(), 'La zona lejana sigue visible con el transporte normal');
   await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption('4501');
+  // El inmueble es de un barrio de la zona: la zona lejana se elige sola.
+  assert(await page.locator('[name="transporte"][value="zona"]').isChecked(), 'El barrio del inmueble no eligió la zona lejana');
+  assert(await page.locator('[name="zona"]').inputValue() === 'z0000abcd', 'No quedó la zona del barrio');
+  assert((await page.locator('[data-report-zone-hint]').textContent()).includes('Mamonal'), 'No dice el barrio de la zona');
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-report-form]'));
   const closed = calls.filter(call => call.action === 'cambiar_estado').pop();
-  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'ida_vuelta' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
+  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'zona' && closed.body.reporte.zona === 'z0000abcd' && closed.body.reporte.trayecto === 'ida_vuelta' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
 
   assert(!external.length, 'Sigue llamando a la app externa: ' + external.join(', '));
   assert(!calls.some(call => /google/.test(call.action)), 'Sigue consultando Google Calendar');

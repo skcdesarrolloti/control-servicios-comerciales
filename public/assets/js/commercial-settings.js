@@ -241,22 +241,33 @@
       title: "Transporte por zona",
       html: function (settings) {
         var money = function (value) { return "$" + Number(value || 0).toLocaleString("es-CO"); };
-        function line(zone) {
-          return '<tr data-zone-row data-id="' + esc(zone.id || "") + '">' +
-            '<td class="py-1.5 px-2"><input data-field="nombre" value="' + esc(zone.nombre || "") + '" maxlength="80" required placeholder="Ej.: Mamonal / zona industrial" class="w-full px-2 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm" aria-label="Zona"></td>' +
-            '<td class="py-1.5 px-2 text-right"><input data-field="valor" type="number" min="1" max="1000000" step="1" required value="' + esc(zone.valor ? String(zone.valor) : "") + '" class="w-32 px-2 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-right" aria-label="Valor por trayecto"></td>' +
-            '<td class="py-1.5 px-2 text-right text-xs text-secondary whitespace-nowrap" data-zone-round>' + (zone.valor ? money(zone.valor * 2) : "—") + "</td>" +
-            '<td class="py-1.5 px-2 text-right"><button type="button" data-zone-remove class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">Quitar</button></td></tr>';
+        var barrios = settings.barrios || [];
+        // Repetidos en varias ciudades llevan la ciudad para distinguirlos.
+        var counts = {};
+        barrios.forEach(function (row) { counts[row.nombre] = (counts[row.nombre] || 0) + 1; });
+        function card(zone) {
+          var picked = (zone.barrios || []).map(String);
+          return '<div data-zone-row data-id="' + esc(zone.id || "") + '" class="rounded-2xl border border-surface-container bg-surface-container-lowest p-3 space-y-2">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-end">' +
+            '<label class="block text-xs font-semibold text-on-surface">Zona<input data-field="nombre" value="' + esc(zone.nombre || "") + '" maxlength="80" required placeholder="Ej.: Zona norte" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-normal"></label>' +
+            '<label class="block text-xs font-semibold text-on-surface">Valor por trayecto<input data-field="valor" type="number" min="1" max="1000000" step="1" required value="' + esc(zone.valor ? String(zone.valor) : "") + '" class="mt-1 block w-36 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-right font-normal"></label>' +
+            '<div class="text-xs text-secondary pb-2 whitespace-nowrap">Ida y vuelta <strong class="text-on-surface" data-zone-round>' + (zone.valor ? money(zone.valor * 2) : "—") + "</strong></div>" +
+            '<button type="button" data-zone-remove class="px-2 py-2 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">Quitar</button></div>' +
+            '<label class="block text-xs font-semibold text-on-surface">Barrios de la zona<select multiple data-field="barrios" class="mt-1 w-full">' +
+            barrios.map(function (row) {
+              return '<option value="' + esc(String(row.id)) + '"' + (picked.indexOf(String(row.id)) !== -1 ? " selected" : "") + ">" + esc(row.nombre + (counts[row.nombre] > 1 && row.ciudad ? " (" + row.ciudad + ")" : "")) + "</option>";
+            }).join("") + "</select></label></div>";
         }
         var zones = settings.zones || [];
         return '<form data-config-form class="text-left space-y-3">' +
-          intro("Zonas donde el transporte normal no alcanza (hay que tomar moto: zona norte, Mamonal, zonas industriales…). Al finalizar una cita con reporte comercial la persona elige <strong>Zona lejana</strong>, la zona y si fue un trayecto o ida y vuelta; el valor sale de esta lista y la zona queda escrita en el reporte para quien paga. " +
+          intro("Zonas donde el transporte normal no alcanza (hay que tomar moto: zona norte, Mamonal, zonas industriales…). Cada zona agrupa <strong>barrios de Ubicaciones</strong> y tiene su valor por trayecto; un barrio va en una sola zona. " +
+            "Al finalizar una cita con reporte comercial, si el inmueble es de uno de esos barrios la zona se elige sola; la persona dice si fue un trayecto o ida y vuelta, y la zona queda escrita en el reporte para quien paga. " +
             "El transporte normal es de <strong>" + money(settings.base) + "</strong> por trayecto (Inmuebles › Avisos en fachada).") +
-          '<div class="border border-surface-container rounded-xl overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2">Zona</th><th class="py-2 px-2 text-right">Valor por trayecto</th><th class="py-2 px-2 text-right">Ida y vuelta</th><th></th></tr></thead>' +
-          '<tbody data-zone-rows class="divide-y divide-surface-container">' + zones.map(line).join("") + "</tbody></table>" +
-          '<p data-zone-empty class="text-sm text-secondary px-3 py-4"' + (zones.length ? " hidden" : "") + ">Sin zonas lejanas: al cerrar la cita solo se ofrece el transporte normal.</p></div>" +
+          (barrios.length ? "" : '<p class="text-sm text-rose-700">No se pudieron consultar los barrios de Ubicaciones.</p>') +
+          '<div data-zone-rows class="space-y-3">' + zones.map(card).join("") + "</div>" +
+          '<p data-zone-empty class="text-sm text-secondary px-3 py-4 rounded-2xl border border-surface-container"' + (zones.length ? " hidden" : "") + ">Sin zonas lejanas: al cerrar la cita solo se ofrece el transporte normal.</p>" +
           '<button type="button" data-zone-add class="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold">Agregar zona</button>' +
-          "<template data-zone-template>" + line({}) + "</template></form>";
+          "<template data-zone-template>" + card({}) + "</template></form>";
       },
       bind: function (pane) {
         var body = pane.querySelector("[data-zone-rows]");
@@ -284,11 +295,18 @@
         });
       },
       collect: function (form) {
-        return {
-          zones: Array.prototype.map.call(form.querySelectorAll("[data-zone-rows] [data-zone-row]"), function (row) {
-            return { id: row.getAttribute("data-id") || "", nombre: row.querySelector('[data-field="nombre"]').value.trim(), valor: row.querySelector('[data-field="valor"]').value };
-          }),
-        };
+        var owner = {};
+        var zones = Array.prototype.map.call(form.querySelectorAll("[data-zone-rows] [data-zone-row]"), function (row) {
+          var name = row.querySelector('[data-field="nombre"]').value.trim();
+          var select = row.querySelector('[data-field="barrios"]');
+          var barrios = Array.prototype.filter.call(select.options, function (option) { return option.selected; }).map(function (option) {
+            if (owner[option.value] && owner[option.value] !== name) throw new Error("El barrio " + option.textContent + " está en " + owner[option.value] + " y en " + name + ": déjalo en una sola zona.");
+            owner[option.value] = name;
+            return option.value;
+          });
+          return { id: row.getAttribute("data-id") || "", nombre: name, valor: row.querySelector('[data-field="valor"]').value, barrios: barrios };
+        });
+        return { zones: zones };
       },
     },
     // Mismo diseño que Permisos del panel: se elige el aviso (como el cargo) y su tarjeta muestra los funcionarios activos.

@@ -8,6 +8,7 @@ use SCM\Commercial\CommercialTaskTools;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
+use SCM\Support\SchemaInspector;
 
 /**
  * Reporte comercial que se llena al cerrar un evento. Lógica traída de calendario/backend/models/ReporteComercial.php:
@@ -142,8 +143,8 @@ final class CalendarCommercialReport
       'valor_transporte' => $transport,
       'valor_maximo' => $transport * 2,
       // Zonas lejanas (moto, zona industrial): valor por trayecto de Configuración › Transporte por zona.
-      'zonas' => CalendarTransportZones::all($this->settings),
-      'inmuebles' => $this->taskProperties($ticketId),
+      'zonas' => array_map(static fn(array $zone): array => ['id' => $zone['id'], 'nombre' => $zone['nombre'], 'valor' => $zone['valor']], CalendarTransportZones::all($this->settings)),
+      'inmuebles' => $this->withZones($this->taskProperties($ticketId)),
       // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
       'solo_tarea' => $this->taskOnlyIds($event) !== null,
     ];
@@ -170,7 +171,21 @@ final class CalendarCommercialReport
     $where = "(CAST(p.`ID` AS CHAR) LIKE ? ESCAPE '!' OR COALESCE(i.`codigo`, '') LIKE ? ESCAPE '!' OR p.`post_title` LIKE ? ESCAPE '!' OR COALESCE(i.`direccion`, '') LIKE ? ESCAPE '!')";
     $rows = $this->properties($where, [$like, $like, $like, $like], 'CASE WHEN CAST(p.`ID` AS CHAR) = ? OR i.`codigo` = ? THEN 0 ELSE 1 END, p.`post_title` ASC', [$term, $term], 20);
     $quotes = $this->quoteMap((int) ($event['id_ticket'] ?? 0));
-    return array_map(static fn(array $row): array => self::normalizeProperty($row, $quotes[(string) $row['id']] ?? ''), $rows);
+    return $this->withZones(array_map(static fn(array $row): array => self::normalizeProperty($row, $quotes[(string) $row['id']] ?? ''), $rows));
+  }
+
+  /**
+   * Cada inmueble con la zona lejana de su barrio (o vacío): el formulario la elige sola y el servidor la exige.
+   * @param array<int,array<string,string>> $rows @return array<int,array<string,string>>
+   */
+  private function withZones(array $rows): array
+  {
+    $zones = CalendarTransportZones::all($this->settings);
+    if ($zones === [] || $rows === []) {
+      return array_map(static fn(array $row): array => $row + ['zona' => ''], $rows);
+    }
+    $barrios = CalendarTransportZones::barrioOptions($this->db);
+    return array_map(static fn(array $row): array => $row + ['zona' => CalendarTransportZones::zoneFor($zones, $barrios, $row['barrio'] ?? '', $row['ciudad'] ?? '')], $rows);
   }
 
   /**
@@ -209,7 +224,7 @@ final class CalendarCommercialReport
       if (!in_array($type, self::TYPES, true)) {
         throw new \InvalidArgumentException('El tipo de reporte no es válido.');
       }
-      [$value, $zoneNote] = $this->transportCharge($report);
+      $choice = (string) ($report['transporte'] ?? '');
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
       if (($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
@@ -228,6 +243,13 @@ final class CalendarCommercialReport
         $property = self::normalizeProperty($found[0], '');
         $quoteId = $this->resolveQuote((int) ($event['id_ticket'] ?? 0), $propertyId, trim((string) ($report['id_cotizacion'] ?? '')));
       }
+      // Un inmueble de un barrio de zona lejana se cobra con esa zona, no con otra.
+      $propertyZone = $property !== null ? ($this->withZones([$property])[0]['zona'] ?? '') : '';
+      if ($choice === 'zona' && $propertyZone !== '' && trim((string) ($report['zona'] ?? '')) !== $propertyZone) {
+        $zone = CalendarTransportZones::find($this->settings, $propertyZone);
+        throw new \InvalidArgumentException('El barrio del inmueble está en la zona ' . ($zone['nombre'] ?? '') . ': cóbralo con esa zona.');
+      }
+      [$value, $zoneNote] = $this->transportCharge($report);
 
       $now = (new \DateTimeImmutable('now', new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE)))->format('Y-m-d H:i:s');
       $ts = time();
@@ -498,15 +520,25 @@ final class CalendarCommercialReport
   {
     $posts = $this->db->table('posts');
     $meta = $this->db->table('postmeta');
+    // Barrio y ciudad del inmueble para su zona lejana (si la tabla tiene esas columnas).
+    $location = '';
+    $group = '';
+    $schema = new SchemaInspector($this->db);
+    foreach (['barrio', 'ciudad'] as $column) {
+      if ($schema->columnExists($this->db->table('jet_cct_inmuebles'), $column)) {
+        $location .= ", COALESCE(i.`{$column}`, '') AS {$column}";
+        $group .= ", i.`{$column}`";
+      }
+    }
     return $this->db->getResults(
       "SELECT p.`ID` AS id, p.`post_title` AS titulo, COALESCE(i.`codigo`, CAST(p.`ID` AS CHAR)) AS codigo, COALESCE(i.`direccion`, '') AS direccion,
-              COALESCE(i.`id_contrato_arrendamiento`, '') AS id_contrato, COALESCE(oe.`meta_value`, '') AS correo_propietario, COALESCE(onm.`meta_value`, '') AS propietario
+              COALESCE(i.`id_contrato_arrendamiento`, '') AS id_contrato, COALESCE(oe.`meta_value`, '') AS correo_propietario, COALESCE(onm.`meta_value`, '') AS propietario{$location}
          FROM `{$posts}` p
          LEFT JOIN `" . $this->db->table('jet_cct_inmuebles') . "` i ON i.`codigo` = CAST(p.`ID` AS CHAR)
          LEFT JOIN `{$meta}` oe ON oe.`post_id` = p.`ID` AND oe.`meta_key` = 'email-propietario'
          LEFT JOIN `{$meta}` onm ON onm.`post_id` = p.`ID` AND onm.`meta_key` = 'propietario'
         WHERE p.`post_type` = 'inmuebles' AND p.`post_status` <> 'trash' AND {$where}
-        GROUP BY p.`ID`, p.`post_title`, i.`codigo`, i.`direccion`, i.`id_contrato_arrendamiento`, oe.`meta_value`, onm.`meta_value`
+        GROUP BY p.`ID`, p.`post_title`, i.`codigo`, i.`direccion`, i.`id_contrato_arrendamiento`, oe.`meta_value`, onm.`meta_value`{$group}
         ORDER BY {$order}
         LIMIT " . $limit,
       array_merge($args, $orderArgs)
@@ -525,6 +557,8 @@ final class CalendarCommercialReport
       'id_cotizacion' => $quoteId,
       'correo_propietario' => (string) ($row['correo_propietario'] ?? ''),
       'propietario' => (string) ($row['propietario'] ?? ''),
+      'barrio' => (string) ($row['barrio'] ?? ''),
+      'ciudad' => (string) ($row['ciudad'] ?? ''),
     ];
   }
 }

@@ -853,7 +853,7 @@
         '<fieldset class="scm-seg-field"><span>Trayecto <b>*</b></span><div class="scm-cal-chips scm-cal-days">' +
         '<label><input type="radio" name="trayecto" value="ida"><span data-zone-trip="1">Un trayecto</span></label>' +
         '<label><input type="radio" name="trayecto" value="ida_vuelta"><span data-zone-trip="2">Ida y vuelta</span></label></div></fieldset>' +
-        '<small class="scm-cal-hint">La zona queda escrita en el reporte para quien paga.</small></div>' : "");
+        '<small class="scm-cal-hint" data-report-zone-hint>La zona queda escrita en el reporte para quien paga.</small></div>' : "");
   }
 
   function openReport(options) {
@@ -908,6 +908,25 @@
           };
           popup.querySelectorAll('[name="transporte"]').forEach(function (input) { input.addEventListener("change", syncZone); });
           zoneSelect.addEventListener("change", syncZone);
+          // El inmueble de un barrio de zona lejana trae la zona elegida (el servidor no acepta otra para ese inmueble).
+          var zoneHint = zoneBox.querySelector("[data-report-zone-hint]");
+          var propertySelect = popup.querySelector('[name="id_inmueble"]');
+          var applyPropertyZone = function () {
+            var row = known[propertySelect.value];
+            var zone = row && row.zona ? row.zona : "";
+            Array.prototype.forEach.call(zoneSelect.options, function (option) { option.disabled = !!zone && option.value !== "" && option.value !== zone; });
+            if (zone) {
+              zoneSelect.value = zone;
+              var radio = popup.querySelector('[name="transporte"][value="zona"]');
+              if (radio) radio.checked = true;
+              zoneHint.textContent = "El barrio del inmueble (" + (row.barrio || "") + ") está en esta zona. Queda escrita en el reporte para quien paga.";
+            } else {
+              zoneHint.textContent = "La zona queda escrita en el reporte para quien paga.";
+            }
+            syncZone();
+          };
+          propertySelect.addEventListener("change", applyPropertyZone);
+          applyPropertyZone();
         }
         if (!search) return;
         search.addEventListener("input", function () {
@@ -922,6 +941,7 @@
               rows.forEach(function (row) { known[String(row.id)] = row; });
               select.innerHTML = optionsHtml();
               select.value = current || (rows[0] ? String(rows[0].id) : "");
+              select.dispatchEvent(new Event("change"));
               status.textContent = rows.length ? rows.length + " inmueble(s) encontrado(s)." : "No se encontraron inmuebles.";
             }).catch(function () { status.textContent = "No se pudo buscar."; });
           }, 300);

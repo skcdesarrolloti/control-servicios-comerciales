@@ -61,7 +61,8 @@ final class CommercialCalendarApiTest extends TestCase
       'wp_jet_cct_reportes_comerciales' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, id_ticket TEXT, id_cotizacion TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, sucursal TEXT, fecha_realizado INTEGER, fue_pagado TEXT, id_contrato TEXT, exportado TEXT, id_evento TEXT',
       'wp_jet_cct_historial_del_inmueble' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmuebles_cotizados TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT, id_ticket TEXT, id_inmueble_data TEXT',
       'wp_jet_cct_cotizacion_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_ticket INTEGER, inmuebles TEXT',
-      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT, id_ticket TEXT',
+      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT, id_ticket TEXT, barrio TEXT, ciudad TEXT',
+      'wp_jet_cct_barrios' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, barrio TEXT, ciudad TEXT',
       'wp_jet_cct_cargos' => '_ID INTEGER PRIMARY KEY, nombre_cargo TEXT',
       'wp_options' => 'option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT',
       'wp_posts' => 'ID INTEGER PRIMARY KEY, post_title TEXT, post_type TEXT, post_status TEXT',
@@ -391,13 +392,22 @@ final class CommercialCalendarApiTest extends TestCase
 
   public function testFarZoneChargesItsConfiguredValueAndNamesTheZone(): void
   {
-    $zones = [['id' => 'z0000abcd', 'nombre' => 'Mamonal', 'valor' => 12000]];
+    $zones = [['id' => 'z0000abcd', 'nombre' => 'Zona industrial', 'valor' => 12000, 'barrios' => [1]], ['id' => 'z0000beef', 'nombre' => 'Zona norte', 'valor' => 10000, 'barrios' => [2]]];
     $api = $this->api('9', '100', self::MINE_ONLY, [CalendarTransportZones::SETTING => $zones]);
+    foreach ([[1, 'Mamonal', 'Cartagena'], [2, 'Barcelona de Indias', 'Cartagena'], [3, 'Mamonal', 'Turbaco']] as [$id, $name, $city]) {
+      $this->db->insert('wp_jet_cct_barrios', ['_ID' => $id, 'barrio' => $name, 'ciudad' => $city]);
+    }
     $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Bodega', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
-    self::assertSame($zones, $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data']['zonas']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '4501', 'direccion' => 'Km 5', 'barrio' => 'mamonal', 'ciudad' => 'Cartagena']);
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data'];
+    self::assertSame([['id' => 'z0000abcd', 'nombre' => 'Zona industrial', 'valor' => 12000], ['id' => 'z0000beef', 'nombre' => 'Zona norte', 'valor' => 10000]], $prepared['zonas']);
+    self::assertSame('z0000abcd', $api->handle('buscar_inmuebles_reporte', ['id_evento' => 10, 'termino' => 'Bodega'])['data'][0]['zona'], 'El barrio del inmueble trae su zona.');
 
     $base = ['tipo_reporte' => 'Visita', 'transporte' => 'zona', 'id_inmueble' => '4501', 'valor' => 999999];
+    $this->db->update('wp_jet_cct_inmuebles', ['barrio' => 'Crespo'], ['codigo' => '4501']);
     self::assertStringContainsString('zona lejana', $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z9999ffff', 'trayecto' => 'ida']])['message'], 'Una zona que no existe no se cobra.');
+    $this->db->update('wp_jet_cct_inmuebles', ['barrio' => 'mamonal'], ['codigo' => '4501']);
+    self::assertStringContainsString('Zona industrial', $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z0000beef', 'trayecto' => 'ida']])['message'], 'El inmueble de un barrio de zona no se cobra con otra zona.');
     self::assertStringContainsString('trayecto', $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z0000abcd']])['message']);
     self::assertSame('No', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'));
 
@@ -405,20 +415,31 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertTrue($done['success'], $done['message']);
     $row = $this->db->getRow('SELECT valor, observacion FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']);
     self::assertSame(24000, (int) $row['valor'], 'Ida y vuelta: dos trayectos de la zona, no lo que mande el navegador.');
-    self::assertSame('Hecho · Transporte zona lejana: Mamonal (ida y vuelta, $24.000)', $row['observacion']);
+    self::assertSame('Hecho · Transporte zona lejana: Zona industrial (ida y vuelta, $24.000)', $row['observacion']);
     self::assertSame('Hecho', $this->db->getVar('SELECT observacion FROM calendario_actividades WHERE id = 10'), 'El evento guarda la observación tal cual.');
+  }
+
+  public function testZoneMatchesTheBarrioOfTheSameCity(): void
+  {
+    $zones = [['id' => 'z0000abcd', 'nombre' => 'Zona industrial', 'valor' => 12000, 'barrios' => [1]]];
+    $barrios = [['id' => 1, 'nombre' => 'Mamonal', 'ciudad' => 'Cartagena'], ['id' => 3, 'nombre' => 'Mamonal', 'ciudad' => 'Turbaco']];
+    self::assertSame('z0000abcd', CalendarTransportZones::zoneFor($zones, $barrios, ' MAMONAL ', 'cartagena'));
+    self::assertSame('z0000abcd', CalendarTransportZones::zoneFor($zones, $barrios, 'Mamonal'), 'Sin ciudad, basta el nombre.');
+    self::assertSame('', CalendarTransportZones::zoneFor($zones, $barrios, 'Mamonal', 'Turbaco'), 'El de otra ciudad no es de la zona.');
+    self::assertSame('', CalendarTransportZones::zoneFor($zones, $barrios, ''));
   }
 
   public function testTransportZonesAreSavedWithStableIdsAndValidated(): void
   {
     $this->api('9', '100');
-    $saved = CalendarTransportZones::save($this->settings, [['nombre' => '  Zona   norte ', 'valor' => '15.000'], ['id' => 'z0000abcd', 'nombre' => 'Mamonal', 'valor' => 12000]], 7);
+    $saved = CalendarTransportZones::save($this->settings, [['nombre' => '  Zona   norte ', 'valor' => '15.000', 'barrios' => ['2', '9']], ['id' => 'z0000abcd', 'nombre' => 'Mamonal', 'valor' => 12000, 'barrios' => [1]]], 7, [1, 2]);
     self::assertSame('Zona norte', $saved[0]['nombre']);
     self::assertSame(15000, $saved[0]['valor']);
+    self::assertSame([2], $saved[0]['barrios'], 'Solo barrios que existen en Ubicaciones.');
     self::assertMatchesRegularExpression('/^z[0-9a-f]{8}$/', $saved[0]['id']);
     self::assertSame('z0000abcd', $saved[1]['id'], 'Renombrar no cambia el id.');
     self::assertSame($saved, CalendarTransportZones::all(new Settings($this->db)));
-    foreach ([[['nombre' => 'A', 'valor' => 1000], ['nombre' => 'a', 'valor' => 2000]], [['nombre' => 'B', 'valor' => 0]], [['nombre' => '', 'valor' => 1000]]] as $invalid) {
+    foreach ([[['nombre' => 'A', 'valor' => 1000], ['nombre' => 'a', 'valor' => 2000]], [['nombre' => 'B', 'valor' => 0]], [['nombre' => '', 'valor' => 1000]], [['nombre' => 'C', 'valor' => 1000, 'barrios' => [1]], ['nombre' => 'D', 'valor' => 1000, 'barrios' => [1]]]] as $invalid) {
       try {
         CalendarTransportZones::save($this->settings, $invalid, 7);
         self::fail('Debió rechazar ' . json_encode($invalid));
