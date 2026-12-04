@@ -114,6 +114,7 @@ final class CommercialCallsService
         'tarea' => $task,
         'tarea_estado' => $task > 0 ? ($tasks[(string) $task] ?? '') : '',
         'editable' => $this->policy->canAct('llamadas_editar') && $this->canAccess($row, $me, $team),
+        'borrable' => $this->policy->canAct('llamadas_eliminar') && self::taskId($row) === 0 && $this->canAccess($row, $me, $team),
         'solicitudes' => (int) ($row['_solicitudes'] ?? 1),
       ];
     }, $result['rows']);
@@ -305,6 +306,48 @@ final class CommercialCallsService
     }
     $next = ($current === null ? ($data['merece_ticket'] ?? '') === 'Si' : $nowDeserves) && $this->policy->canAct('llamadas_tarea') ? 'task' : 'list';
     return ['id' => $id, 'next' => $next, 'message' => $current === null ? 'Llamada registrada.' : 'Llamada actualizada.'];
+  }
+
+  /**
+   * Borra una llamada registrada por error. Solo sin tarea (la tarea ya la heredó) y con su permiso; queda en el registro
+   * de errores del servidor con todos sus datos, por si hay que recuperarla.
+   * @param array<string,mixed> $input
+   * @return array{message:string,history:int}
+   */
+  public function delete(array $input): array
+  {
+    $this->requireAct('llamadas_eliminar', 'No tienes permiso para borrar llamadas.');
+    $me = $this->requireMe();
+    $id = (int) ($input['id'] ?? 0);
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $call = $this->accessible($id, true);
+      $task = self::taskId($call);
+      if ($task > 0) {
+        throw new \InvalidArgumentException('Esta llamada ya tiene la tarea #' . $task . ': no se puede borrar.');
+      }
+      $this->repository->delete($id);
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+      }
+      throw $exception;
+    }
+    error_log('[llamadas:borrada] por ' . $me . ' · ' . json_encode($call, JSON_UNESCAPED_UNICODE));
+    // Si el contacto tiene otras solicitudes, su historial sigue abierto con ellas.
+    $history = 0;
+    $digits = CommercialCallsRepository::digits((string) ($call['celular'] ?? ''));
+    if (strlen($digits) >= 7) {
+      foreach ($this->repository->contactCalls($digits) as $other) {
+        if ($this->canAccess($other, $me, $this->seesTeam())) {
+          $history = (int) $other['_ID'];
+          break;
+        }
+      }
+    }
+    return ['message' => 'Llamada #' . $id . ' borrada.', 'history' => $history];
   }
 
   /**
@@ -813,6 +856,7 @@ final class CommercialCallsService
         'propia' => $mine,
         // Igual que en la tabla: quien puede editar la llamada puede crearle su tarea desde el historial.
         'editable' => $mine && $this->policy->canAct('llamadas_editar'),
+        'borrable' => $mine && $task === 0 && $this->policy->canAct('llamadas_eliminar'),
       ];
     }
     foreach ($tasks as $task) {
@@ -821,7 +865,7 @@ final class CommercialCallsService
           'tipo' => 'Tarea sin llamada', 'id' => (int) $task['_ID'], 'ts' => (int) ($task['fecha'] ?? 0), 'fecha' => self::dateLabel($task['fecha'] ?? 0),
           'medio' => (string) ($task['medio'] ?? ''), 'tema' => (string) ($task['tema_ayuda'] ?? ''),
           'responsable' => $names[trim((string) ($task['id_empleado'] ?? ''))] ?? '',
-          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false,
+          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
         ];
       }
     }

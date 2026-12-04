@@ -77,6 +77,10 @@
 .ccl-history-date { font-size:13px; color:var(--ccl-muted); }
 .ccl-history-top strong { color:var(--ccl-navy); }
 .ccl-medio { margin-left:auto; padding:2px 10px; border-radius:999px; background:#fff1cc; color:#6b4700; font-size:12px; font-weight:700; }
+.ccl-history-tools { display:inline-flex; gap:2px; }
+.ccl-history-tools .ccl-icon { width:36px; height:36px; flex-basis:36px; }
+.ccl-icon.is-danger { color:#ba1a1a; }
+.ccl-icon.is-danger:hover { background:#ffdad6; }
 .ccl-history-meta { margin:4px 0 0; font-size:13px; color:var(--ccl-muted); }
 .ccl-history-text { margin:6px 0 0; font-size:14px; white-space:pre-line; overflow-wrap:anywhere; }
 #commercial-call-modal .ccl-history .ccl-task { margin-top:6px; }

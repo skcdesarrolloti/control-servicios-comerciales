@@ -56,8 +56,9 @@ final class CommercialAccessPolicy
     'eliminar_notificacion' => 'Eliminar notificaciones comerciales (solo administradores)',
     'editar_actor' => 'Editar datos de actores y registros relacionados',
     'llamadas_crear' => 'Registrar llamadas y nuevas solicitudes de un contacto',
-    'llamadas_editar' => 'Editar llamadas (el medio no se puede cambiar)',
+    'llamadas_editar' => 'Editar llamadas (sin tarea también el medio y si merece tarea)',
     'llamadas_tarea' => 'Crear tarea desde una llamada',
+    'llamadas_eliminar' => 'Borrar llamadas sin tarea registradas por error',
     'cotizacion_crear' => 'Crear y enviar cotizaciones de inmuebles desde una tarea',
     'estudio_crear' => 'Estudios de aseguradora: crear y editar desde una tarea',
     'estudio_responder' => 'Estudios de aseguradora: registrar la respuesta (aprobar crea el caso de entrega y el contrato por entregar)',
@@ -108,7 +109,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total

@@ -398,6 +398,31 @@ final class CommercialCallsTest extends TestCase
     self::assertSame('No', $this->row($id)['merece_ticket'], 'Sin tarea también se devuelve a que no.');
   }
 
+  public function testDeletingACallNeedsPermissionAndNoTask(): void
+  {
+    $first = $this->create(['merece_ticket' => 'No']);
+    $wrong = $this->create(['merece_ticket' => 'No', 'medio' => 'Aviso']);
+    self::assertStringNotContainsString('data-ccl-delete', CommercialCallsView::history($this->service()->history(['id' => (string) $wrong]), CommercialCallsDatabase::policy($this->db)));
+    try {
+      $this->service()->delete(['id' => (string) $wrong]);
+      self::fail('Sin el permiso no se borra.');
+    } catch (\RuntimeException $exception) {
+      self::assertStringContainsString('permiso', $exception->getMessage());
+    }
+    $this->login('101', '13');
+    $history = CommercialCallsView::history($this->service()->history(['id' => (string) $wrong]), CommercialCallsDatabase::policy($this->db));
+    self::assertStringContainsString('data-ccl-delete="' . $wrong . '"', $history);
+    self::assertStringContainsString('data-ccl-edit="' . $wrong . '"', $history, 'Desde el historial también se edita.');
+    $result = $this->service()->delete(['id' => (string) $wrong]);
+    self::assertSame([], $this->row($wrong));
+    self::assertSame($first, $result['history'], 'Sigue el historial con la otra solicitud.');
+    $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $first, 'merece_ticket' => 'Si']));
+    $this->service()->createTask($this->taskInput($first));
+    self::assertStringNotContainsString('data-ccl-delete', CommercialCallsView::history($this->service()->history(['id' => (string) $first]), CommercialCallsDatabase::policy($this->db)));
+    $this->expectExceptionMessage('ya tiene la tarea');
+    $this->service()->delete(['id' => (string) $first]);
+  }
+
   public function testSaveOffersTaskOnlyWhenItDeservesOne(): void
   {
     self::assertSame('task', $this->service()->save(CommercialCallsDatabase::validInput())['next']);

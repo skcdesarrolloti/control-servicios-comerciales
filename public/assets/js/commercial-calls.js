@@ -553,6 +553,29 @@
     trigger.remove();
   }
 
+  // Borrar una llamada sin tarea registrada por error: confirma, borra y deja abierto el historial del contacto si le quedan solicitudes.
+  var historyReturn = "";
+  function removeCall(button) {
+    var id = button.getAttribute("data-ccl-delete");
+    var inHistory = !!button.closest("#commercial-call-modal");
+    var ask = window.Swal
+      ? window.Swal.fire({ title: "¿Borrar la llamada #" + id + "?", text: "Úsalo solo si se registró por error. Se borra del listado, del historial del contacto y de las estadísticas, y no se puede deshacer.", icon: "warning", showCancelButton: true, confirmButtonText: "Sí, borrar", cancelButtonText: "Cancelar", confirmButtonColor: "#ba1a1a" }).then(function (answer) { return answer.isConfirmed; })
+      : Promise.resolve(window.confirm("¿Borrar la llamada #" + id + "? No se puede deshacer."));
+    ask.then(function (ok) {
+      if (!ok) return;
+      button.disabled = true;
+      return request("commercial_calls_delete", { id: id }).then(function (result) {
+        notify("success", result.message);
+        refresh(1);
+        if (inHistory && result.history) open("commercial_calls_history", { id: result.history });
+        else if (inHistory) closeModal();
+      });
+    }).catch(function (error) {
+      button.disabled = false;
+      notify("error", error.message);
+    });
+  }
+
   document.addEventListener("click", function (event) {
     var compose = event.target.closest("[data-ccl-compose]");
     if (compose) {
@@ -575,7 +598,7 @@
       else smartFill(smartButton);
       return;
     }
-    var target = event.target.closest("[data-ccl-new],[data-ccl-edit],[data-ccl-repeat],[data-ccl-history],[data-ccl-task],[data-ccl-close],[data-ccl-state],[data-ccl-toggle],[data-ccl-page-to],[data-ccl-clear]");
+    var target = event.target.closest("[data-ccl-new],[data-ccl-delete],[data-ccl-edit],[data-ccl-repeat],[data-ccl-history],[data-ccl-task],[data-ccl-close],[data-ccl-state],[data-ccl-toggle],[data-ccl-page-to],[data-ccl-clear]");
     if (!target) {
       // Abrir una tarea desde el historial la muestra en su propio modal.
       if (event.target.closest("#commercial-call-modal [data-commercial-open-case]")) closeModal();
@@ -583,7 +606,9 @@
     }
     if (target.hasAttribute("data-ccl-close")) return closeModal();
     if (target.hasAttribute("data-ccl-new")) return void open("commercial_calls_form", {});
-    if (target.hasAttribute("data-ccl-edit")) return void open("commercial_calls_form", { id: target.getAttribute("data-ccl-edit") });
+    if (target.hasAttribute("data-ccl-delete")) return void removeCall(target);
+    // Editar desde el historial vuelve al historial al guardar.
+    if (target.hasAttribute("data-ccl-edit")) { historyReturn = target.closest("#commercial-call-modal") ? target.getAttribute("data-ccl-edit") : ""; return void open("commercial_calls_form", { id: target.getAttribute("data-ccl-edit") }); }
     if (target.hasAttribute("data-ccl-repeat")) return void open("commercial_calls_form", { desde_llamada: target.getAttribute("data-ccl-repeat") });
     if (target.hasAttribute("data-ccl-history")) return void open("commercial_calls_history", { id: target.getAttribute("data-ccl-history") });
     // Desde la tabla (data-ccl-pick) el servidor pregunta de qué solicitud si hay varias sin tarea.
@@ -616,7 +641,10 @@
         notify("success", result.message);
         refresh(1);
         // El barrio escogido pasa a la tarea aunque la tabla de llamadas no tenga esa columna.
+        var back = historyReturn;
+        historyReturn = "";
         if (result.next === "task") open("commercial_calls_task_form", { id: result.id, barrio: value(saved, "barrio") });
+        else if (back) open("commercial_calls_history", { id: back });
         else closeModal();
       });
       return;

@@ -67,6 +67,12 @@ final class CommercialCallsApiController
   }
 
   /** @param array<string,mixed> $input */
+  public function delete(array $input): never
+  {
+    $this->guarded($input, fn(): array => $this->service->delete($input));
+  }
+
+  /** @param array<string,mixed> $input */
   public function taskForm(array $input): never
   {
     $this->guarded($input, function () use ($input): array {

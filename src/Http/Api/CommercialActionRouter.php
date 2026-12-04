@@ -88,6 +88,7 @@ final class CommercialActionRouter
     'commercial_calls_list' => 'list',
     'commercial_calls_form' => 'form',
     'commercial_calls_save' => 'save',
+    'commercial_calls_delete' => 'delete',
     'commercial_calls_task_form' => 'taskForm',
     'commercial_calls_task_save' => 'taskSave',
     'commercial_calls_history' => 'history',

@@ -99,6 +99,9 @@ final class CommercialCallsView
       if ($row['editable']) {
         $actions .= '<button type="button" class="ccl-icon" data-ccl-edit="' . $id . '" aria-label="Editar llamada de ' . self::e($row['cliente']) . '" title="Editar llamada"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>';
       }
+      if (!empty($row['borrable'])) {
+        $actions .= self::deleteButton($id, (string) $row['cliente']);
+      }
       if ($canCreate) {
         $actions .= '<button type="button" class="ccl-icon" data-ccl-repeat="' . $id . '" aria-label="Nueva solicitud de ' . self::e($row['cliente']) . '" title="Nueva solicitud de este contacto"><span class="material-symbols-outlined" aria-hidden="true">add_call</span></button>';
       }
@@ -368,6 +371,12 @@ final class CommercialCallsView
     return $html . '</ol></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button></footer>';
   }
 
+  /** Borrar una llamada sin tarea registrada por error (commercial-calls.js pide confirmación). */
+  private static function deleteButton(int $id, string $contact): string
+  {
+    return '<button type="button" class="ccl-icon is-danger" data-ccl-delete="' . $id . '" aria-label="Borrar llamada #' . $id . ($contact !== '' ? ' de ' . self::e($contact) : '') . '" title="Borrar llamada" data-scm-tip="Borrar llamada" data-scm-tip-detail="Bórrala si se registró por error. Solo se puede mientras no tenga tarea."><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>';
+  }
+
   /** @param array<string,mixed> $history */
   public static function history(array $history, CommercialAccessPolicy $policy): string
   {
@@ -387,7 +396,15 @@ final class CommercialCallsView
           // Cada solicitud sin tarea se la puede crear aquí, sin dudar de cuál es.
           ? '<button type="button" class="ccl-task-button" data-ccl-task="' . (int) $item['id'] . '">Crear tarea</button><span class="ccl-muted">Sin tarea</span>'
           : '<span class="ccl-muted">Sin tarea</span>'));
-      $html .= '<li><div class="ccl-history-top"><span class="ccl-history-date">' . self::e($item['fecha'] ?: 'Sin fecha') . '</span><strong>' . self::e($item['tema'] ?: $item['tipo']) . '</strong><span class="ccl-medio">' . self::e($item['medio'] ?: 'Sin medio') . '</span></div>'
+      // Editar y borrar cada llamada desde aquí (borrar solo sin tarea), igual que en la tabla.
+      $tools = '';
+      if ($item['tipo'] === 'Llamada' && !empty($item['editable'])) {
+        $tools .= '<button type="button" class="ccl-icon" data-ccl-edit="' . (int) $item['id'] . '" aria-label="Editar llamada del ' . self::e($item['fecha']) . '" title="Editar llamada"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>';
+      }
+      if (!empty($item['borrable'])) {
+        $tools .= self::deleteButton((int) $item['id'], (string) ($history['contact']['cliente'] ?? ''));
+      }
+      $html .= '<li><div class="ccl-history-top"><span class="ccl-history-date">' . self::e($item['fecha'] ?: 'Sin fecha') . '</span><strong>' . self::e($item['tema'] ?: $item['tipo']) . '</strong><span class="ccl-medio">' . self::e($item['medio'] ?: 'Sin medio') . '</span>' . ($tools !== '' ? '<span class="ccl-history-tools">' . $tools . '</span>' : '') . '</div>'
         . '<p class="ccl-history-meta">' . self::e($item['tipo']) . ' · ' . self::e($item['responsable'] ?: 'Sin asignar') . ($item['aliado'] !== '' ? ' · Aliado: ' . self::e($item['aliado']) : '') . '</p>'
         . ($item['descripcion'] !== '' ? '<p class="ccl-history-text">' . self::e($item['descripcion']) . '</p>' : '')
         . '<div class="ccl-task">' . $task . '</div></li>';

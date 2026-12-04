@@ -206,6 +206,11 @@ final class CommercialCallsRepository
     $this->db->update($this->calls(), $this->existing('jet_cct_cct_llamadas', $data), ['_ID' => $id]);
   }
 
+  public function delete(int $id): void
+  {
+    $this->db->delete($this->calls(), ['_ID' => $id]);
+  }
+
   /** Solo dígitos: así se compara un contacto aunque el celular se haya escrito con espacios o guiones. */
   public static function digits(string $phone): string
   {
