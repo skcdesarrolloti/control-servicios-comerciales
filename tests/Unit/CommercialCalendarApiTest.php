@@ -8,6 +8,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\Calendar\CalendarMailer;
 use SCM\Commercial\Calendar\CalendarStore;
+use SCM\Commercial\Calendar\CalendarTransportZones;
 use SCM\Commercial\Calendar\CommercialCalendarApi;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialSettingsService;
@@ -386,6 +387,45 @@ final class CommercialCalendarApiTest extends TestCase
     $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Apartamento', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
     self::assertTrue($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => $choice, 'id_inmueble' => '4501']])['success']);
     self::assertSame($expected, (int) $this->db->getVar('SELECT valor FROM wp_jet_cct_reportes_comerciales'));
+  }
+
+  public function testFarZoneChargesItsConfiguredValueAndNamesTheZone(): void
+  {
+    $zones = [['id' => 'z0000abcd', 'nombre' => 'Mamonal', 'valor' => 12000]];
+    $api = $this->api('9', '100', self::MINE_ONLY, [CalendarTransportZones::SETTING => $zones]);
+    $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Bodega', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    self::assertSame($zones, $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data']['zonas']);
+
+    $base = ['tipo_reporte' => 'Visita', 'transporte' => 'zona', 'id_inmueble' => '4501', 'valor' => 999999];
+    self::assertStringContainsString('zona lejana', $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z9999ffff', 'trayecto' => 'ida']])['message'], 'Una zona que no existe no se cobra.');
+    self::assertStringContainsString('trayecto', $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z0000abcd']])['message']);
+    self::assertSame('No', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'));
+
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Hecho', 'reporte' => $base + ['zona' => 'z0000abcd', 'trayecto' => 'ida_vuelta']]);
+    self::assertTrue($done['success'], $done['message']);
+    $row = $this->db->getRow('SELECT valor, observacion FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']);
+    self::assertSame(24000, (int) $row['valor'], 'Ida y vuelta: dos trayectos de la zona, no lo que mande el navegador.');
+    self::assertSame('Hecho · Transporte zona lejana: Mamonal (ida y vuelta, $24.000)', $row['observacion']);
+    self::assertSame('Hecho', $this->db->getVar('SELECT observacion FROM calendario_actividades WHERE id = 10'), 'El evento guarda la observación tal cual.');
+  }
+
+  public function testTransportZonesAreSavedWithStableIdsAndValidated(): void
+  {
+    $this->api('9', '100');
+    $saved = CalendarTransportZones::save($this->settings, [['nombre' => '  Zona   norte ', 'valor' => '15.000'], ['id' => 'z0000abcd', 'nombre' => 'Mamonal', 'valor' => 12000]], 7);
+    self::assertSame('Zona norte', $saved[0]['nombre']);
+    self::assertSame(15000, $saved[0]['valor']);
+    self::assertMatchesRegularExpression('/^z[0-9a-f]{8}$/', $saved[0]['id']);
+    self::assertSame('z0000abcd', $saved[1]['id'], 'Renombrar no cambia el id.');
+    self::assertSame($saved, CalendarTransportZones::all(new Settings($this->db)));
+    foreach ([[['nombre' => 'A', 'valor' => 1000], ['nombre' => 'a', 'valor' => 2000]], [['nombre' => 'B', 'valor' => 0]], [['nombre' => '', 'valor' => 1000]]] as $invalid) {
+      try {
+        CalendarTransportZones::save($this->settings, $invalid, 7);
+        self::fail('Debió rechazar ' . json_encode($invalid));
+      } catch (\InvalidArgumentException) {
+        self::assertCount(2, CalendarTransportZones::all(new Settings($this->db)), 'Lo inválido no se guarda.');
+      }
+    }
   }
 
   public function testTransportCannotBeChargedWithoutConfiguredValue(): void

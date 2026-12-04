@@ -105,6 +105,15 @@ final class CommercialSettingsServiceTest extends TestCase
     self::assertSame(['alerta' => 50, 'vencido' => 60], CommercialSettingsService::propertyUpdateLimits($this->settings)['arriendo']);
   }
 
+  public function testTransportZonesSectionLoadsAndSaves(): void
+  {
+    $service = $this->service();
+    self::assertContains('transporte_zonas', CommercialSettingsService::SECTIONS);
+    self::assertStringContainsString('(1)', $service->save('transporte_zonas', ['zones' => [['nombre' => 'Zona norte', 'valor' => '20000']]]));
+    $zones = \SCM\Commercial\Calendar\CalendarTransportZones::all($this->settings);
+    self::assertSame(['Zona norte', 20000], [$zones[0]['nombre'], $zones[0]['valor']]);
+  }
+
   public function testHighlightQuotasAndUnknownSection(): void
   {
     $service = $this->service();

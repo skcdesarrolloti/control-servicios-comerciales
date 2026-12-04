@@ -235,6 +235,62 @@
         app.setAttribute("data-scm-runtime", JSON.stringify(runtime));
       },
     },
+    // Zonas lejanas del reporte comercial (CalendarTransportZones): donde toca tomar moto, el valor por trayecto de la zona
+    // reemplaza al transporte normal al cerrar la cita. El servidor pone el valor; el navegador solo elige la zona.
+    transporte_zonas: {
+      title: "Transporte por zona",
+      html: function (settings) {
+        var money = function (value) { return "$" + Number(value || 0).toLocaleString("es-CO"); };
+        function line(zone) {
+          return '<tr data-zone-row data-id="' + esc(zone.id || "") + '">' +
+            '<td class="py-1.5 px-2"><input data-field="nombre" value="' + esc(zone.nombre || "") + '" maxlength="80" required placeholder="Ej.: Mamonal / zona industrial" class="w-full px-2 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm" aria-label="Zona"></td>' +
+            '<td class="py-1.5 px-2 text-right"><input data-field="valor" type="number" min="1" max="1000000" step="1" required value="' + esc(zone.valor ? String(zone.valor) : "") + '" class="w-32 px-2 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-right" aria-label="Valor por trayecto"></td>' +
+            '<td class="py-1.5 px-2 text-right text-xs text-secondary whitespace-nowrap" data-zone-round>' + (zone.valor ? money(zone.valor * 2) : "—") + "</td>" +
+            '<td class="py-1.5 px-2 text-right"><button type="button" data-zone-remove class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">Quitar</button></td></tr>';
+        }
+        var zones = settings.zones || [];
+        return '<form data-config-form class="text-left space-y-3">' +
+          intro("Zonas donde el transporte normal no alcanza (hay que tomar moto: zona norte, Mamonal, zonas industriales…). Al finalizar una cita con reporte comercial la persona elige <strong>Zona lejana</strong>, la zona y si fue un trayecto o ida y vuelta; el valor sale de esta lista y la zona queda escrita en el reporte para quien paga. " +
+            "El transporte normal es de <strong>" + money(settings.base) + "</strong> por trayecto (Inmuebles › Avisos en fachada).") +
+          '<div class="border border-surface-container rounded-xl overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2">Zona</th><th class="py-2 px-2 text-right">Valor por trayecto</th><th class="py-2 px-2 text-right">Ida y vuelta</th><th></th></tr></thead>' +
+          '<tbody data-zone-rows class="divide-y divide-surface-container">' + zones.map(line).join("") + "</tbody></table>" +
+          '<p data-zone-empty class="text-sm text-secondary px-3 py-4"' + (zones.length ? " hidden" : "") + ">Sin zonas lejanas: al cerrar la cita solo se ofrece el transporte normal.</p></div>" +
+          '<button type="button" data-zone-add class="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold">Agregar zona</button>' +
+          "<template data-zone-template>" + line({}) + "</template></form>";
+      },
+      bind: function (pane) {
+        var body = pane.querySelector("[data-zone-rows]");
+        var empty = pane.querySelector("[data-zone-empty]");
+        var sync = function () { empty.hidden = body.querySelectorAll("[data-zone-row]").length > 0; };
+        pane.querySelector("[data-zone-add]").addEventListener("click", function () {
+          body.insertAdjacentHTML("beforeend", pane.querySelector("[data-zone-template]").innerHTML);
+          sync();
+          var rows = body.querySelectorAll("[data-zone-row]");
+          rows[rows.length - 1].querySelector('[data-field="nombre"]').focus();
+        });
+        body.addEventListener("click", function (event) {
+          var remove = event.target.closest("[data-zone-remove]");
+          if (!remove) return;
+          var row = remove.closest("[data-zone-row]");
+          var name = row.querySelector('[data-field="nombre"]').value || "esta zona";
+          if (row.getAttribute("data-id") && !window.confirm("¿Quitar " + name + "? Los reportes ya guardados no cambian. Se aplica al guardar.")) return;
+          row.remove();
+          sync();
+        });
+        body.addEventListener("input", function (event) {
+          if (!event.target.matches('[data-field="valor"]')) return;
+          var value = Number(event.target.value || 0);
+          event.target.closest("[data-zone-row]").querySelector("[data-zone-round]").textContent = value > 0 ? "$" + (value * 2).toLocaleString("es-CO") : "—";
+        });
+      },
+      collect: function (form) {
+        return {
+          zones: Array.prototype.map.call(form.querySelectorAll("[data-zone-rows] [data-zone-row]"), function (row) {
+            return { id: row.getAttribute("data-id") || "", nombre: row.querySelector('[data-field="nombre"]').value.trim(), valor: row.querySelector('[data-field="valor"]').value };
+          }),
+        };
+      },
+    },
     // Mismo diseño que Permisos del panel: se elige el aviso (como el cargo) y su tarjeta muestra los funcionarios activos.
     // Todas las tarjetas siguen en el formulario (ocultas), así Guardar envía todos los avisos de una vez.
     notificaciones_internas: {
@@ -1588,7 +1644,7 @@
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
-    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
+    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },

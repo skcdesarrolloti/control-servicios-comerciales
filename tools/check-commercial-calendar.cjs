@@ -63,7 +63,7 @@ async function closeSwal(page) {
       crear_item_calendario: { id: 901, aviso_programado: true, google_pendiente: false },
       crear_recordatorios: { creados: 3, aviso_programado: true },
       obtener_tickets_funcionario: [{ _ID: '1', id_ticket: '1', solicitante: 'Laura Gómez', direccion: 'Calle 25 #20-10', estado_comercial: 'Contactado' }],
-      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9' }] } : { habilitado: false },
+      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, zonas: [{ id: 'z0000abcd', nombre: 'Mamonal', valor: 12000 }], inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9' }] } : { habilitado: false },
       cambiar_estado: { google_pendiente: false },
     }[action] ?? [];
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
@@ -124,6 +124,19 @@ async function closeSwal(page) {
     assert(await page.locator(`[data-config-pane="${section}"]`).isVisible(), `Guardar cerró el popup de ${section}`);
     await closeConfig(page);
   }
+
+  // Configuración → Actividades → Transporte por zona: agregar una zona lejana con su valor por trayecto.
+  await page.locator('#commercial-config-trigger').click();
+  await page.locator('[data-commercial-config-action="actividades"]').click();
+  await page.locator('[data-config-tab="transporte_zonas"]').click();
+  await page.locator('[data-config-pane="transporte_zonas"] [data-zone-add]').click();
+  const zoneRow = page.locator('[data-zone-rows] [data-zone-row]').last();
+  await zoneRow.locator('[data-field="nombre"]').fill('Zona prueba ' + Date.now());
+  await zoneRow.locator('[data-field="valor"]').fill('15000');
+  assert((await zoneRow.locator('[data-zone-round]').textContent()).includes('$30.000'), 'No calcula ida y vuelta de la zona');
+  await page.locator('.swal2-confirm').click();
+  await page.locator('[data-config-status]:has-text("Zonas lejanas guardadas")').waitFor();
+  await closeConfig(page);
 
   // Configuración → Inmuebles → Ubicaciones: lista con píldoras, editor dentro del popup y guardado sin botón Guardar.
   await page.locator('#commercial-config-trigger').click();
@@ -443,13 +456,23 @@ async function closeSwal(page) {
   await page.waitForFunction(() => document.querySelector('[data-scm-calendar-total]').textContent === '2');
   await page.locator('[data-scm-calendar-events] [data-scm-calendar-complete-event]').first().click();
   await page.locator('[data-commercial-report-form]').waitFor();
-  assert(await page.locator('[data-commercial-report-form] [name="transporte"]').count() === 3, 'No pregunta por el cobro de transporte');
+  assert(await page.locator('[data-commercial-report-form] [name="transporte"]').count() === 4, 'No pregunta por el cobro de transporte (con zona lejana)');
   assert((await page.locator('[data-commercial-report-form]').textContent()).includes('$8.000'), 'No muestra el valor configurado de transporte');
   await page.locator('.swal2-confirm').click();
   await page.locator('.swal2-validation-message:has-text("cobrar transporte")').waitFor();
-  await page.locator('[data-commercial-report-form] label:has-text("ida y vuelta")').click();
+  // Zona lejana: pide la zona y el trayecto, muestra el valor de la zona y solo envía la elección.
+  assert(await page.locator('[data-report-zone]').isHidden(), 'La zona lejana se ve sin elegirla');
+  await page.locator('[data-commercial-report-form] [name="transporte"][value="zona"]').check();
+  await page.locator('[data-report-zone]').waitFor();
+  await page.locator('.swal2-confirm').click();
+  await page.locator('.swal2-validation-message:has-text("Elige la zona lejana")').waitFor();
+  await page.locator('[data-commercial-report-form] [name="zona"]').selectOption('z0000abcd');
+  assert((await page.locator('[data-report-zone]').textContent()).includes('$24.000'), 'No muestra ida y vuelta de la zona');
+  await page.locator('[data-report-zone] label:has-text("Ida y vuelta")').click();
   await page.locator('.swal2-confirm').click();
   await page.locator('.swal2-validation-message:has-text("Debes seleccionar un inmueble")').waitFor();
+  await page.locator('[data-commercial-report-form] label:has-text("Sí, ida y vuelta")').click();
+  assert(await page.locator('[data-report-zone]').isHidden(), 'La zona lejana sigue visible con el transporte normal');
   await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption('4501');
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-report-form]'));

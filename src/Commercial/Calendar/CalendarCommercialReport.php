@@ -6,6 +6,7 @@ namespace SCM\Commercial\Calendar;
 
 use SCM\Commercial\CommercialTaskTools;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
 
 /**
@@ -23,10 +24,12 @@ final class CalendarCommercialReport
   private const COMMERCIAL_WORDS = ['comercial', 'promocion', 'captacion', 'avaluo', 'precaptador', 'precaptacion'];
 
   private Database $db;
+  private ?Settings $settings;
 
-  public function __construct(Database $db)
+  public function __construct(Database $db, ?Settings $settings = null)
   {
     $this->db = $db;
+    $this->settings = $settings;
   }
 
   /**
@@ -138,6 +141,8 @@ final class CalendarCommercialReport
       'inmueble_obligatorio' => $this->propertyRequired($event),
       'valor_transporte' => $transport,
       'valor_maximo' => $transport * 2,
+      // Zonas lejanas (moto, zona industrial): valor por trayecto de Configuración › Transporte por zona.
+      'zonas' => CalendarTransportZones::all($this->settings),
       'inmuebles' => $this->taskProperties($ticketId),
       // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
       'solo_tarea' => $this->taskOnlyIds($event) !== null,
@@ -204,7 +209,7 @@ final class CalendarCommercialReport
       if (!in_array($type, self::TYPES, true)) {
         throw new \InvalidArgumentException('El tipo de reporte no es válido.');
       }
-      $value = self::transportCharge((string) ($report['transporte'] ?? ''), $this->transportValue());
+      [$value, $zoneNote] = $this->transportCharge($report);
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
       if (($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
@@ -228,7 +233,7 @@ final class CalendarCommercialReport
       $ts = time();
       $ticketValue = (int) ($event['id_ticket'] ?? 0) > 0 ? (string) $event['id_ticket'] : '';
       $this->db->insert($this->db->table('jet_cct_reportes_comerciales'), [
-        'cct_status' => 'publish', 'id_inmueble' => $property['id'] ?? '', 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation, 'valor' => $value,
+        'cct_status' => 'publish', 'id_inmueble' => $property['id'] ?? '', 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation . $zoneNote, 'valor' => $value,
         'funcionario' => (string) $event['funcionario'], 'id_empleado' => (string) $event['id_empleado'], 'id_ticket' => $ticketValue, 'id_cotizacion' => $quoteId,
         'cct_author_id' => (string) $event['id_empleado'], 'cct_created' => $now, 'cct_modified' => $now, 'sucursal' => trim((string) ($event['id_sucursal'] ?? '')),
         'fecha_realizado' => $ts, 'fue_pagado' => 'No', 'id_contrato' => $property['id_contrato'] ?? '', 'exportado' => 'No', 'id_evento' => (string) $event['id'],
@@ -263,19 +268,39 @@ final class CalendarCommercialReport
     ];
   }
 
-  /** Lo que se cobra sale de `valor_transporte`, la misma fila del panel inmobiliario; el navegador solo elige la opción. */
-  private static function transportCharge(string $choice, int $base): int
+  /**
+   * Lo que se cobra sale de `valor_transporte` (la misma fila del panel inmobiliario) o, en una zona lejana, del valor por
+   * trayecto de la zona; el navegador solo elige la opción. La zona queda escrita en la observación del reporte para que
+   * quien paga vea de dónde sale el valor.
+   * @param array<string,mixed> $report
+   * @return array{0:int,1:string} Valor y nota para la observación del reporte.
+   */
+  private function transportCharge(array $report): array
   {
+    $choice = (string) ($report['transporte'] ?? '');
     if ($choice === 'no') {
-      return 0;
+      return [0, ''];
+    }
+    if ($choice === 'zona') {
+      $zone = CalendarTransportZones::find($this->settings, trim((string) ($report['zona'] ?? '')));
+      if ($zone === null) {
+        throw new \InvalidArgumentException('Elige la zona lejana: la que llegó ya no está en la configuración.');
+      }
+      $trip = (string) ($report['trayecto'] ?? '');
+      if (!in_array($trip, ['ida', 'ida_vuelta'], true)) {
+        throw new \InvalidArgumentException('Indica si en la zona lejana fue un trayecto o ida y vuelta.');
+      }
+      $value = $trip === 'ida' ? $zone['valor'] : $zone['valor'] * 2;
+      return [$value, ' · Transporte zona lejana: ' . $zone['nombre'] . ' (' . ($trip === 'ida' ? 'un trayecto' : 'ida y vuelta') . ', $' . number_format($value, 0, ',', '.') . ')'];
     }
     if (!in_array($choice, ['ida', 'ida_vuelta'], true)) {
       throw new \InvalidArgumentException('Indica si deseas cobrar transporte.');
     }
+    $base = $this->transportValue();
     if ($base <= 0) {
       throw new \InvalidArgumentException('El valor de transporte no está configurado.');
     }
-    return $choice === 'ida' ? $base : $base * 2;
+    return [$choice === 'ida' ? $base : $base * 2, ''];
   }
 
   /** @return array<string,mixed>|null */

@@ -6,6 +6,7 @@ namespace SCM\Commercial;
 
 use SCM\Commercial\Calendar\CalendarCategoryPanels;
 use SCM\Commercial\Calendar\CalendarStore;
+use SCM\Commercial\Calendar\CalendarTransportZones;
 use SCM\Commercial\Medios\MedioCatalog;
 use SCM\Commercial\Medios\MedioResolver;
 use SCM\Commercial\Promotion\Analytics\TrackerAnalyticsConfig;
@@ -58,7 +59,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -128,6 +129,8 @@ final class CommercialSettingsService
         'cargo_ids' => $calendar->calendarCargos(),
         'cargo_options' => $this->policy->cargoOptions(),
       ],
+      // Zonas lejanas del reporte comercial (moto, zona industrial): su valor por trayecto.
+      'transporte_zonas' => ['zones' => CalendarTransportZones::all($this->settings), 'base' => (int) $this->systemValue('valor_transporte')],
       'notificaciones_internas' => $section === 'notificaciones_internas' ? $this->internalNotifications() : [],
       'tiempos' => ['topics' => $topics],
       'cotizaciones' => \SCM\Commercial\Quotes\CommercialQuotesService::settingsFrom($this->settings),
@@ -306,6 +309,10 @@ final class CommercialSettingsService
     switch ($section) {
       case 'calendario':
         return $this->saveCalendar($data);
+      case 'transporte_zonas':
+        $zones = CalendarTransportZones::save($this->settings, array_values(array_filter((array) ($data['zones'] ?? []), 'is_array')), Auth::userId());
+        $this->lastResult = ['zones' => $zones];
+        return 'Zonas lejanas guardadas (' . count($zones) . ').';
       case 'notificaciones_internas':
         (new CommercialInternalNotifications($this->db, $this->settings))->save((array) ($data['events'] ?? []), isset($data['channels']) ? (array) $data['channels'] : null);
         return 'Notificaciones internas guardadas.';

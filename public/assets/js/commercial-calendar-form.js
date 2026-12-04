@@ -832,16 +832,28 @@
     return "#" + (row.codigo || row.id) + " · " + (row.titulo || "Inmueble") + (row.direccion ? " · " + row.direccion : "");
   }
 
-  function transportQuestionHtml(base) {
-    var money = function (value) { return "$" + value.toLocaleString("es-CO"); };
+  function transportMoney(value) { return "$" + Number(value || 0).toLocaleString("es-CO"); }
+
+  // Zonas lejanas (Configuración › Transporte por zona): donde toca tomar moto se elige la zona y el trayecto; el valor lo
+  // pone el servidor con la configuración.
+  function transportQuestionHtml(base, zones) {
     var options = [{ value: "no", label: "No" }];
     if (base > 0) {
-      options.push({ value: "ida", label: "Sí, un trayecto · " + money(base) });
-      options.push({ value: "ida_vuelta", label: "Sí, ida y vuelta · " + money(base * 2) });
+      options.push({ value: "ida", label: "Sí, un trayecto · " + transportMoney(base) });
+      options.push({ value: "ida_vuelta", label: "Sí, ida y vuelta · " + transportMoney(base * 2) });
     }
+    if (zones.length) options.push({ value: "zona", label: "Zona lejana (moto)" });
     return '<fieldset class="scm-seg-field"><span>¿Deseas cobrar transporte? <b>*</b></span><div class="scm-cal-chips scm-cal-days">' + options.map(function (option) {
       return '<label><input type="radio" name="transporte" value="' + option.value + '"><span>' + esc(option.label) + "</span></label>";
-    }).join("") + "</div></fieldset>";
+    }).join("") + "</div></fieldset>" +
+      (zones.length ? '<div data-report-zone hidden>' +
+        field("Zona lejana <b>*</b>", '<select class="scm-select" name="zona"><option value="">Selecciona la zona</option>' + zones.map(function (zone) {
+          return '<option value="' + esc(zone.id) + '" data-valor="' + esc(String(zone.valor)) + '">' + esc(zone.nombre) + " · " + esc(transportMoney(zone.valor)) + " por trayecto</option>";
+        }).join("") + "</select>") +
+        '<fieldset class="scm-seg-field"><span>Trayecto <b>*</b></span><div class="scm-cal-chips scm-cal-days">' +
+        '<label><input type="radio" name="trayecto" value="ida"><span data-zone-trip="1">Un trayecto</span></label>' +
+        '<label><input type="radio" name="trayecto" value="ida_vuelta"><span data-zone-trip="2">Ida y vuelta</span></label></div></fieldset>' +
+        '<small class="scm-cal-hint">La zona queda escrita en el reporte para quien paga.</small></div>' : "");
   }
 
   function openReport(options) {
@@ -872,7 +884,7 @@
           : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
             '<small class="scm-cal-hint" data-report-status>Primero aparecen los inmuebles cotizados en la tarea.</small>') +
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
-        transportQuestionHtml(Number(report.valor_transporte || 0)) +
+        transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
         field("Resultado de la actividad <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" required>Realizado</textarea>') +
         "</form></div>",
       didOpen: function () {
@@ -881,6 +893,22 @@
         var status = popup.querySelector("[data-report-status]");
         var select = popup.querySelector('[name="id_inmueble"]');
         var timer = 0;
+        var zoneBox = popup.querySelector("[data-report-zone]");
+        if (zoneBox) {
+          var zoneSelect = zoneBox.querySelector('[name="zona"]');
+          var syncZone = function () {
+            var picked = popup.querySelector('[name="transporte"]:checked');
+            zoneBox.hidden = !picked || picked.value !== "zona";
+            var option = zoneSelect.options[zoneSelect.selectedIndex];
+            var value = option ? Number(option.getAttribute("data-valor") || 0) : 0;
+            zoneBox.querySelectorAll("[data-zone-trip]").forEach(function (label) {
+              var times = Number(label.getAttribute("data-zone-trip"));
+              label.textContent = (times === 1 ? "Un trayecto" : "Ida y vuelta") + (value ? " · " + transportMoney(value * times) : "");
+            });
+          };
+          popup.querySelectorAll('[name="transporte"]').forEach(function (input) { input.addEventListener("change", syncZone); });
+          zoneSelect.addEventListener("change", syncZone);
+        }
         if (!search) return;
         search.addEventListener("input", function () {
           window.clearTimeout(timer);
@@ -908,6 +936,10 @@
           window.Swal.showValidationMessage("Indica si deseas cobrar transporte.");
           return false;
         }
+        if (fd.get("transporte") === "zona" && (!fd.get("zona") || !fd.get("trayecto"))) {
+          window.Swal.showValidationMessage("Elige la zona lejana y si fue un trayecto o ida y vuelta.");
+          return false;
+        }
         if ((fd.get("tipo_reporte") === "Visita" || report.inmueble_obligatorio) && !propertyId) {
           window.Swal.showValidationMessage("Debes seleccionar un inmueble.");
           return false;
@@ -919,6 +951,8 @@
           reporte: {
             tipo_reporte: String(fd.get("tipo_reporte") || ""),
             transporte: String(fd.get("transporte")),
+            zona: fd.get("transporte") === "zona" ? String(fd.get("zona") || "") : "",
+            trayecto: fd.get("transporte") === "zona" ? String(fd.get("trayecto") || "") : "",
             id_inmueble: propertyId,
             id_cotizacion: known[propertyId] ? known[propertyId].id_cotizacion : "",
           },

@@ -43,7 +43,7 @@ final class CommercialCalendarApi
     $this->calendar = new CommercialCalendarService($db, $settings, $policy, $config);
     $this->tickets = new CommercialTicketsRepository($db);
     $this->mailer = $mailer ?? new CalendarMailer($this->store, $config);
-    $this->reports = new CalendarCommercialReport($db);
+    $this->reports = new CalendarCommercialReport($db, $settings);
   }
 
   /**
