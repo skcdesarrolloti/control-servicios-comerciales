@@ -154,8 +154,18 @@ final class CommercialMandatesApiController
         break;
       }
     }
+    // Desistir negocio desde la ventana: el estudio aprobado que todavía no se entrega, con el permiso de desistir.
+    $desist = 0;
+    if ($this->policy->canAct(\SCM\Commercial\Studies\CommercialStudiesService::ACTION_DESIST)) {
+      foreach ($context['studies'] as $study) {
+        if (\SCM\Commercial\Studies\CommercialStudiesService::desistable($study)) {
+          $desist = (int) $study['_ID'];
+          break;
+        }
+      }
+    }
     return ['html' => CommercialMandatesView::taskPanel([
-      'estudio' => $approved,
+      'estudio' => $approved, 'desistir' => $desist,
       'ticket' => $pk, 'asunto' => trim((string) ($context['task']['asunto'] ?? '')),
       'rows' => array_map(fn(array $row): array => $this->service->summary($row), $rows),
       'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'can_send' => $this->service->canSend(), 'flash' => $flash,

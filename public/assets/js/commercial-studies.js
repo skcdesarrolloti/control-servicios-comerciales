@@ -176,7 +176,16 @@
         if (flash) { flash.setAttribute("tabindex", "-1"); flash.focus({ preventScroll: false }); }
       }
       // En la tarea, el listado de fondo se actualiza; en la pestaña Estudios basta recargar la tabla.
-      if (dialog) { closeDialog(); refreshList(currentPage()); }
+      if (dialog) {
+        var desistedTask = kind === "desist" ? String(data.get("ticket_pk") || "") : "";
+        closeDialog();
+        refreshList(currentPage());
+        // Desde Cierre del negocio: la ventana se vuelve a abrir con todo desistido y el listado de fondo se actualiza.
+        if (desistedTask) {
+          document.dispatchEvent(new CustomEvent("scm:business-desisted", { detail: { ticketPk: desistedTask } }));
+          app.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: desistedTask } }));
+        }
+      }
       else app.dispatchEvent(new CustomEvent("scm:task-updated"));
     }).catch(function (error) {
       showError(form, error.message);
@@ -436,7 +445,9 @@
   function openDialog(button, action, id, label, wide) {
     returnFocus = button;
     button.disabled = true;
-    request(action, { id: id }).then(function (result) {
+    var params = { id: id };
+    if (button.getAttribute("data-ticket-pk")) params.ticket_pk = button.getAttribute("data-ticket-pk");
+    request(action, params).then(function (result) {
       closeDialog();
       var dialog = document.createElement("div");
       dialog.id = "cst-dialog";

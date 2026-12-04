@@ -97,7 +97,7 @@ final class CommercialMandatesView
   /**
    * Ventana del popup de la tarea (Gestión operativa › Contrato de mandato): los mandatos de la tarea con su revisión y
    * sus acciones, y "Nuevo mandato".
-   * @param array{ticket:int,asunto:string,rows:list<array<string,mixed>>,can_create:bool,can_sign:bool,can_closing?:bool,flash:string} $data
+   * @param array{ticket:int,asunto:string,rows:list<array<string,mixed>>,can_create:bool,can_sign:bool,can_closing?:bool,desistir?:int,flash:string} $data
    */
   public static function taskPanel(array $data): string
   {
@@ -111,8 +111,9 @@ final class CommercialMandatesView
       . ($data['flash'] !== '' ? '<p class="cma-flash" role="status">' . self::e($data['flash']) . '</p>' : '')
       // Una tarea tiene un solo mandato: con uno, se edita ese (el servidor tampoco deja crear otro).
       . (($data['can_new'] ?? $data['can_create']) ? '<p class="cma-new"><button type="button" class="cqt-primary" data-cma-form data-ticket-pk="' . $pk . '">' . self::icon('add') . 'Nuevo mandato</button></p>' : '');
+    $desist = self::desistBox((int) ($data['desistir'] ?? 0), $pk);
     if ($data['rows'] === []) {
-      return $html . self::guide($data['estudio'] ?? null) . '</div></section>';
+      return $html . self::guide($data['estudio'] ?? null) . $desist . '</div></section>';
     }
     $html .= '<div class="cma-cards">';
     foreach ($data['rows'] as $row) {
@@ -120,7 +121,22 @@ final class CommercialMandatesView
         . '<p>' . self::e($row['propietarios'] !== [] ? implode(', ', $row['propietarios']) : 'Sin propietario') . ($row['inmueble'] !== '' ? ' · Inmueble #' . self::e($row['inmueble']) : '') . ($row['canon'] !== '' ? ' · Canon ' . self::e($row['canon']) : '') . '</p>'
         . self::route($row, $data, $pk) . '</article>';
     }
-    return $html . '</div></div></section>';
+    return $html . '</div>' . $desist . '</div></section>';
+  }
+
+  /**
+   * "¿El negocio no sigue?": abre el formulario de desistir del estudio (motivo, observación y confirmación) y desiste
+   * todo el proceso (CommercialStudiesService::desist). Solo con un estudio aprobado sin entregar y el permiso.
+   */
+  private static function desistBox(int $study, int $pk): string
+  {
+    if ($study <= 0) {
+      return '';
+    }
+    return '<aside class="cst-card cma-desist"><span class="scm-head-icon cma-desist-icon" aria-hidden="true">' . self::icon('block') . '</span>'
+      . '<div><strong>¿El negocio no sigue?</strong><p>Si el propietario o el arrendatario desistieron, elige el motivo y se desiste todo el proceso: el estudio #' . $study
+      . ', el contrato de arrendamiento sin número, la hoja de cierre, la firma del mandato (si estaba enviada) y el caso de entrega. El inmueble vuelve a "En borrador".</p></div>'
+      . '<button type="button" class="cqt-secondary cst-danger" data-cst-desist="' . $study . '" data-ticket-pk="' . $pk . '">' . self::icon('block') . 'Desistir negocio</button></aside>';
   }
 
   /** Estudio aprobado de la tarea, como texto de su etapa. @param array{id:int,aseguradora:string,solicitud:string}|null $study */

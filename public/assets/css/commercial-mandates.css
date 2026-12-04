@@ -174,3 +174,10 @@
 .cma-guide .cma-step-help { margin-top:3px; font-size:13px; color:var(--scm-muted, #4b5d8c); }
 .cma-guide p { margin:0; }
 @media (max-width:640px) { .cma-step { grid-template-columns:30px minmax(0,1fr); gap:10px; } .cma-step-dot { width:30px; height:30px; } .cma-step:not(:last-child)::before { left:14px; top:30px; } }
+
+/* ¿El negocio no sigue? (Desistir negocio en Cierre del negocio) */
+.cma-desist { display:flex; align-items:center; gap:14px; margin-top:16px; }
+.cma-desist > div { flex:1; min-width:0; }
+.cma-desist p { margin:2px 0 0; font-size:13px; }
+.cma-desist .cma-desist-icon { flex:0 0 40px; width:40px; height:40px; border-radius:12px; background:#fdecea; color:#b3261e; }
+@media (max-width:640px) { .cma-desist { flex-direction:column; align-items:flex-start; } }

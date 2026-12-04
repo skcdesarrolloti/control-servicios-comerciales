@@ -189,11 +189,13 @@ final class CommercialStudiesApiController
   {
     $this->guarded($input, function () use ($input): array {
       $id = (int) ($input['id'] ?? 0);
-      $study = $this->service->studyFor($id);
+      // Desde Cierre del negocio llega la tarea: debe ser de la persona y del estudio.
+      $pk = (int) ($input['ticket_pk'] ?? 0) > 0 ? $this->taskPk($input) : 0;
+      $study = $this->service->studyFor($id, $pk);
       if (!$this->service->canDesist() || !CommercialStudiesService::desistable($study)) {
         throw new \RuntimeException('Este negocio no se puede desistir.');
       }
-      return ['html' => CommercialStudiesView::desistForm($id, $this->service->desistReasons(), 0)];
+      return ['html' => CommercialStudiesView::desistForm($id, $this->service->desistReasons(), $pk)];
     });
   }
 

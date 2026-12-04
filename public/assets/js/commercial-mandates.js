@@ -240,6 +240,11 @@
       if (ticket) showInCase(result.html); else showInDialog(result.html);
     }).catch(function (error) { notify("error", error.message); }).finally(function () { button.disabled = false; });
   }
+  // Negocio desistido desde Cierre del negocio (commercial-studies.js): la ventana muestra el estado nuevo.
+  document.addEventListener("scm:business-desisted", function (event) {
+    var ticket = event.detail && event.detail.ticketPk;
+    if (ticket && document.querySelector('[data-cma-task][data-ticket-pk="' + ticket + '"]')) openTask(ticket);
+  });
   function openTask(ticket, flash) {
     request("commercial_mandate_task", { ticket_pk: ticket }).then(function (result) { showInCase(result.html); if (flash) notify("success", flash); })
       .catch(function (error) { notify("error", error.message); });

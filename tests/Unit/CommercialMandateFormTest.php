@@ -452,6 +452,11 @@ final class CommercialMandateFormTest extends TestCase
     self::assertStringNotContainsString('Nuevo mandato', $one, 'Con su mandato, la tarea no ofrece crear otro.');
     self::assertStringContainsString('data-cma-form data-id="' . $id . '"', $one, 'Ese sí se puede editar.');
     self::assertStringContainsString('<div class="cma-task-body">', $one);
+    // Desistir negocio: con un estudio que se puede desistir, abre su formulario (motivo y confirmación) desde la ventana.
+    $desist = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => array_map([$mandates, 'summary'], $rows), 'can_create' => true, 'can_sign' => true, 'desistir' => 621, 'flash' => '']);
+    self::assertMatchesRegularExpression('/¿El negocio no sigue\?.*?data-cst-desist="621" data-ticket-pk="700">.*?Desistir negocio/s', $desist);
+    self::assertStringContainsString('data-cst-desist="621"', CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => [], 'can_create' => true, 'can_sign' => true, 'desistir' => 621, 'flash' => '']), 'También sin mandato.');
+    self::assertStringNotContainsString('data-cst-desist', $one, 'Sin estudio que desistir (o sin permiso) no sale.');
   }
 
   public function testSigningNeedsAnApprovedClosingSheetAndTheOwnersReviewIsOptional(): void
