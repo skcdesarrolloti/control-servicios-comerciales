@@ -1219,6 +1219,15 @@ final class CommercialDashboardView
               <span class="font-label-sm text-[11px] bg-error-container text-error px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('negocio_desistido', 'Por publicar')); ?></span>
             </a>
             <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'adelantados')): ?>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'adelantados'])); ?>">
+              <span class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] text-primary">pin</span>
+                <span><?php echo $canSeeAll ? 'Códigos adelantados' : 'Mis códigos adelantados'; ?></span>
+              </span>
+              <span class="font-label-sm text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('adelantados', 'Por completar')); ?></span>
+            </a>
+            <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'solicitudes_propietario')): ?>
             <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'solicitudes_propietario'])); ?>">
               <span class="flex items-center gap-2">
@@ -3980,7 +3989,7 @@ final class CommercialDashboardView
     $total = (int) ($result['total'] ?? 0);
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $currentSubtab = trim((string) ($filters['property_subtab'] ?? 'publicos'));
-    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
+    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
     if (!in_array($currentSubtab, $validSubtabs, true)) {
       $currentSubtab = 'publicos';
     }
@@ -4261,6 +4270,7 @@ final class CommercialDashboardView
       'publicos' => ['label' => 'Inmuebles públicos', 'icon' => 'public', 'desc' => 'Los inmuebles activos en el portal web.'],
       'pendientes' => ['label' => 'Pendientes por publicar', 'icon' => 'pending_actions', 'desc' => 'Inmuebles en borrador o en revisión, antes de salir al portal.'],
       'negocio_desistido' => ['label' => $canSeeAll ? 'Negocio desistido' : 'Mis inmuebles con negocio desistido', 'icon' => 'undo', 'desc' => 'Inmuebles que volvieron a borrador porque se desistió el negocio de su estudio. Revísalos y publícalos de nuevo.'],
+      'adelantados' => ['label' => $canSeeAll ? 'Códigos adelantados' : 'Mis códigos adelantados', 'icon' => 'pin', 'desc' => 'Códigos reservados antes de tener la información del inmueble. Continúa el ingreso, registra el aviso nuevo o elimina el código si la captación se desistió.'],
       'solicitudes_propietario' => ['label' => $canSeeAll ? 'Solicitudes del propietario' : 'Solicitudes de mis propietarios', 'icon' => 'contact_mail', 'desc' => 'Lo que piden los propietarios desde su menú: actualizar, cambiar el precio, publicar de nuevo o retirar el inmueble. Al hacer la acción, la solicitud queda atendida.'],
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
       'todos' => ['label' => 'Todos los inmuebles', 'icon' => 'apps', 'desc' => 'Todo el inventario en cualquier estado: elige un estado o usa los filtros para encontrar el inmueble.'],
@@ -4581,6 +4591,13 @@ final class CommercialDashboardView
       'actualizar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar'), false, 'edit_note', 'Actualizar inmueble', 'Poner al día el precio, las fotos y los datos del inmueble publicado.'],
     ];
     $canHighlight = !$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar');
+    // Códigos adelantados: continuar el ingreso y el aviso nuevo van por su tarea; eliminarlo, con su permiso y solo los
+    // propios salvo con Inmuebles de todo el equipo (el servidor lo valida igual).
+    $canEnterProperty = !$policy instanceof CommercialAccessPolicy || ($policy->canAct('ver_ticket') && $policy->canAct('ingresar_inmueble'));
+    $canNewSign = !$policy instanceof CommercialAccessPolicy || ($policy->canAct('ver_ticket') && $policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso'));
+    $canDiscard = !$policy instanceof CommercialAccessPolicy || $policy->canAct(\SCM\Commercial\CommercialPropertyEntryService::DISCARD_ACTION);
+    $discardAll = !$policy instanceof CommercialAccessPolicy || $policy->canSeeAll('inmuebles');
+    $myEmployeeId = trim(\SCM\Core\Auth::employeeId());
     $secondaryButton = 'w-8 h-8 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/40 transition-all cursor-pointer flex items-center justify-center active:scale-95';
     $statusOptions = (string) json_encode(CommercialPropertiesRepository::EDITABLE_STATUSES, JSON_UNESCAPED_UNICODE);
 
@@ -4592,6 +4609,8 @@ final class CommercialDashboardView
         $codigo = (string) $id;
       }
       $tipoInmueble = trim((string) ($row['tipo_inmueble'] ?? 'Inmueble'));
+      $isAdvance = CommercialPropertiesRepository::isAdvanceRow($row);
+      $advanceTask = $isAdvance ? (int) preg_replace('/\D+/', '', (string) ($row['id_ticket'] ?? '')) : 0;
       $tipoNegocio = trim((string) ($row['tipo_negocio'] ?? ''));
       $destinacion = trim((string) ($row['destinacion'] ?? ''));
       $estado = trim((string) ($row['estado'] ?? 'Publico'));
@@ -4671,7 +4690,7 @@ final class CommercialDashboardView
         $businessBadgeClass = 'bg-[#1E3C76]/85 text-white';
       }
 
-      $title =$tipoInmueble . ($barrio !== '' ? " en {$barrio}" : '');
+      $title = ($isAdvance && $tipoInmueble === '' ? 'Código adelantado' : $tipoInmueble) . ($barrio !== '' ? " en {$barrio}" : '');
       $initials = self::initials($funcionarioNombre);
 ?>
       <article class="group bg-surface-container-lowest rounded-2xl border border-surface-container overflow-hidden shadow-xs hover:shadow-lg hover:border-outline-variant/60 transition-all duration-300 flex flex-col" data-commercial-property-card="<?php echo esc_attr($codigo); ?>">
@@ -4690,7 +4709,7 @@ final class CommercialDashboardView
             <!-- Badges Superpuestos -->
             <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
               <span class="px-2 py-0.5 rounded-md font-bold text-[10px] uppercase tracking-wider <?php echo esc_attr($statusBadgeClass); ?>">
-                <?php echo esc_html($estado); ?>
+                <?php echo esc_html($isAdvance ? 'Código adelantado' : $estado); ?>
               </span>
               <?php if ($tipoNegocio !== ''): ?>
                 <span class="px-2 py-0.5 rounded-md font-semibold text-[10px] backdrop-blur-xs <?php echo esc_attr($businessBadgeClass); ?>">
@@ -4807,6 +4826,18 @@ final class CommercialDashboardView
           </div>
         <?php endif; ?>
 
+        <?php if ($isAdvance): ?>
+          <!-- Código adelantado: falta la información del inmueble -->
+          <?php $reservedAt = trim((string) ($row['cct_created'] ?? '')); $hasSign = (int) ($row['aviso_nuevo'] ?? 0) > 0; ?>
+          <div class="mx-4 mb-2.5 p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-xs text-on-surface flex items-start gap-2" data-commercial-advance-note>
+            <span class="material-symbols-outlined text-[16px] shrink-0 text-primary" aria-hidden="true">pin</span>
+            <span>
+              <b>Código adelantado<?php echo $reservedAt !== '' && strtotime($reservedAt) ? ' desde el ' . esc_html(date('Y-m-d', (int) strtotime($reservedAt))) : ''; ?></b><?php echo $advanceTask > 0 ? ' · tarea #' . esc_html((string) $advanceTask) : ' · sin tarea'; ?>.
+              Falta completar la información del inmueble. <?php echo $hasSign ? 'Aviso nuevo registrado.' : 'Sin aviso nuevo.'; ?>
+            </span>
+          </div>
+        <?php endif; ?>
+
         <!-- Pie de Tarjeta: Funcionario y Acciones -->
         <div class="p-4 pt-2.5 border-t border-surface-container bg-surface-container-lowest/50 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
@@ -4829,8 +4860,25 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[16px]">person_add</span>
               </button>
             <?php endif; ?>
+            <?php if ($isAdvance && $advanceTask > 0 && $canEnterProperty): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-advance="property" data-ticket-pk="<?php echo esc_attr((string) $advanceTask); ?>" data-property-code="<?php echo esc_attr($codigo); ?>" data-scm-tip="Continuar ingreso" data-scm-tip-detail="Completar la información del inmueble de este código, desde su tarea." aria-label="Continuar el ingreso del código #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px]">edit_document</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($isAdvance && $advanceTask > 0 && $canNewSign && (int) ($row['aviso_nuevo'] ?? 0) === 0): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-advance="sign" data-ticket-pk="<?php echo esc_attr((string) $advanceTask); ?>" data-scm-tip="Aviso nuevo" data-scm-tip-detail="Registrar el aviso que se pegó en el inmueble de este código." aria-label="Registrar el aviso nuevo del código #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($isAdvance && $canDiscard && ($discardAll || ($myEmployeeId !== '' && trim((string) ($row['id_funcionario'] ?? '')) === $myEmployeeId)) && \SCM\Commercial\CommercialPropertyEntryService::isDiscardable($estado, '', (string) ($row['fecha_publicacion'] ?? ''))): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-discard="<?php echo esc_attr($codigo); ?>" data-ticket-pk="<?php echo esc_attr($advanceTask > 0 ? (string) $advanceTask : ''); ?>" data-scm-tip="Eliminar código" data-scm-tip-detail="Quitar este código adelantado si la captación se desistió. Pide el motivo." aria-label="Eliminar el código adelantado #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px] text-rose-600">delete</span>
+              </button>
+            <?php endif; ?>
             <?php $isDraft = \SCM\Commercial\CommercialPropertyEntryService::isDraftState($estado); ?>
             <?php foreach ($operationButtons as $operationKey => [$allowed, $forDraft, $operationIcon, $operationLabel, $operationDetail]): ?>
+              <?php // Un código adelantado no se publica sin su información, y con tarea se completa con Continuar ingreso. ?>
+              <?php if ($isAdvance && ($operationKey === 'publicar' || $advanceTask > 0)) continue; ?>
               <?php if ($allowed && ($operationKey === 'publicar' ? ($isDraft || \SCM\Commercial\CommercialPropertyEntryService::isRepublishState($estado)) : ($forDraft ? $isDraft : in_array($estado, \SCM\Commercial\CommercialPropertyEntryService::PUBLISHED_STATES, true)))): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-operation="<?php echo esc_attr($operationKey); ?>" data-property-code="<?php echo esc_attr($codigo); ?>" data-scm-tip="<?php echo esc_attr($operationLabel); ?>" data-scm-tip-detail="<?php echo esc_attr($operationDetail); ?>" aria-label="<?php echo esc_attr($operationLabel . ' #' . $codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]"><?php echo esc_html($operationIcon); ?></span>
@@ -5604,7 +5652,7 @@ final class CommercialDashboardView
     'Contratos de mandato' => ['mandato_crear', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
-    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
+    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar'],
   ];

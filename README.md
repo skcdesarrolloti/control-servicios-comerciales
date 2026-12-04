@@ -402,6 +402,16 @@ el formulario abre con ese código fijo, trae su multimedia y lo que dejó el av
 El borrador se reconoce por el estado del post, así que los códigos adelantados creados en
 WordPress (solo post, sin fila CCT) también muestran **Completar inmueble #código**; al abrir
 **Aviso nuevo** desde la tarea se les crea su fila en `jet_cct_inmuebles` para que el aviso los encuentre.
+Si la captación se desiste, **Eliminar código** (en la tarea, junto a **Completar inmueble #código**, y en la
+tarjeta del código; permiso `inmueble_eliminar_adelantado`, que sale de `ingresar_inmueble`) pide el motivo y
+saca del inventario el código que nunca se publicó: el post va a la papelera, se borran su fila CCT y su
+relación con el funcionario, la tarea queda sin inmueble (puede reservar otro) y el motivo queda en el
+historial del inmueble y en una nota interna de la tarea. Los avisos ya registrados se conservan. Cada
+quien elimina los suyos; con Inmuebles de todo el equipo, cualquiera.
+**Inmuebles › Códigos adelantados** lista los códigos en borrador sin la información del inmueble (sin tipo
+de inmueble), con **Continuar ingreso** y **Aviso nuevo** (abren el formulario de su tarea) y **Eliminar
+código**; sin alcance de equipo, solo los propios. En **Mis inmuebles** tienen su píldora **Adelantados**
+y no se repiten en **En borrador**.
 Una tarea cerrada no muestra **Cerrar Tarea** (sí **Activar** para reabrirla).
 La tarea también muestra **Multimedia del inmueble** cuando ya tiene un inmueble asociado.
 Este paso usa el permiso `ingresar_inmueble` y comprueba la asignación de la tarea y

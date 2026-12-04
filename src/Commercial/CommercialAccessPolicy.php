@@ -83,6 +83,7 @@ final class CommercialAccessPolicy
     'inmueble_transferir' => 'Inmuebles: transferir el inmueble a otro funcionario',
     'inmueble_despublicar' => 'Inmuebles: despublicar un inmueble público (arrendado, vendido, desistido, ocupado o vetado) con su motivo y evidencia',
     'inmueble_editar' => 'Inmuebles: editar un inmueble en borrador desde el listado',
+    'inmueble_eliminar_adelantado' => 'Inmuebles: eliminar códigos adelantados que nunca se publicaron, con su motivo (los suyos, o todos si ve Inmuebles del equipo)',
     'inmueble_actualizar' => 'Inmuebles: actualizar un inmueble público (avisa al propietario)',
     'inmueble_publicar' => 'Inmuebles: publicar un inmueble en borrador (cierra su tarea y avisa al propietario)',
     'mercado_vista_completa' => 'Calculadora de mercado: estadística completa y tabla de inmuebles',
@@ -122,6 +123,7 @@ final class CommercialAccessPolicy
       'publicos' => 'Inmuebles públicos',
       'pendientes' => 'Pendientes por publicar',
       'negocio_desistido' => 'Negocio desistido',
+      'adelantados' => 'Códigos adelantados',
       'solicitudes_propietario' => 'Solicitudes del propietario',
       'no_publicos' => 'Inmuebles no públicos',
       'todos' => 'Todos los inmuebles',
@@ -276,6 +278,7 @@ final class CommercialAccessPolicy
     'tarea_exportar' => ['view:abiertos', 'view:postergados', 'view:cerrados', 'view:mis_tickets'],
     'inmueble_multimedia' => ['ingresar_inmueble'],
     'inmueble_editar' => ['ingresar_inmueble'],
+    'inmueble_eliminar_adelantado' => ['ingresar_inmueble'],
     'destacados_gestionar' => ['view:inmuebles'],
   ];
 
@@ -285,6 +288,7 @@ final class CommercialAccessPolicy
    */
   private const INHERITED_SUBVIEWS = [
     'club_pph.registrar' => 'pph_registrar',
+    'inmuebles.adelantados' => 'ingresar_inmueble',
   ];
 
   /** Claves anteriores de las herramientas: los permisos guardados y los enlaces viejos siguen funcionando. */

@@ -272,7 +272,7 @@ final class CommercialPropertyOperationTest extends TestCase
   public function testCardsShowEditAndPublishForDraftsAndUpdateForPublicOnes(): void
   {
     $policy = new CommercialAccessPolicy(new Settings($this->db, false, 'control_servicios_comerciales_config'), $this->db, ['9']);
-    $draft = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'En borrador','id_funcionario'=>'101']], $policy);
+    $draft = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'En borrador','tipo_inmueble'=>'Casa','id_funcionario'=>'101']], $policy);
     self::assertStringContainsString('data-commercial-property-operation="editar"', $draft);
     self::assertStringContainsString('data-commercial-property-operation="publicar"', $draft);
     self::assertStringNotContainsString('data-commercial-property-operation="actualizar"', $draft);

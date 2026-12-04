@@ -1304,6 +1304,53 @@
     });
   }
 
+  // Códigos adelantados (Inmuebles): Continuar ingreso y Aviso nuevo abren el formulario de su tarea, en la ventana de
+  // la tarea (con «Volver a la tarea»), igual que desde la tarea.
+  function openAdvanceTaskForm(button) {
+    var kind = button.getAttribute("data-commercial-property-advance");
+    var ticketPk = button.getAttribute("data-ticket-pk") || "";
+    if (!caseModal || !ticketPk || (kind !== "property" && kind !== "sign")) return;
+    var opener = document.createElement("button");
+    opener.setAttribute("data-commercial-task-form", kind);
+    opener.setAttribute("data-ticket-pk", ticketPk);
+    if (kind === "property") opener.setAttribute("data-property-code", button.getAttribute("data-property-code") || "");
+    lastFocused = button; currentCasePk = ticketPk;
+    showCaseModal(true);
+    loadTaskForm(opener);
+  }
+
+  // Eliminar código adelantado (captación desistida): pide el motivo, saca el código del inventario y deja la tarea sin
+  // inmueble. Desde la tarea vuelve a abrirla; desde Inmuebles recarga el listado.
+  function discardAdvanceCode(button) {
+    var code = button.getAttribute("data-commercial-property-discard") || "";
+    var ticketPk = button.getAttribute("data-ticket-pk") || "";
+    if (!code || button.disabled) return;
+    confirmInPanel({
+      icon: "delete",
+      title: "¿Eliminar el código adelantado #" + code + "?",
+      text: "Úsalo cuando la captación se desistió. El código sale del inventario y la tarea queda sin inmueble (si se retoma, puedes reservar otro). Los avisos ya registrados con el código se conservan y el motivo queda en el historial.",
+      confirm: "Eliminar código",
+      reason: { label: "Motivo", placeholder: "Ej.: el propietario desistió de la captación" },
+    }).then(function (reason) {
+      if (!reason || !document.contains(button)) return;
+      button.disabled = true;
+      return request("commercial_property_discard_code", { codigo: code, motivo: reason }).then(function (response) {
+        notify("success", response.message || "Código adelantado eliminado.");
+        if (ticketPk && currentCasePk === ticketPk && caseModal && caseModal.contains(button)) {
+          root.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: ticketPk } }));
+          loadCase(ticketPk, false);
+          return;
+        }
+        var card = button.closest("[data-commercial-property-card]");
+        if (card) card.remove();
+        window.setTimeout(function () { window.location.reload(); }, 900);
+      });
+    }).catch(function (error) {
+      button.disabled = false;
+      notify("error", error.message || "No se pudo eliminar el código adelantado.");
+    });
+  }
+
   root.addEventListener("scm:task-updated", function () { loadTickets(window.location.href, { history: false, focus: false }); });
   // Un módulo (Promoción) pide abrir otra pantalla del panel sin recargar la página: detail.url y detail.replace.
   root.addEventListener("scm:load-tab", function (event) {
@@ -1810,6 +1857,9 @@
             '<h3 class="text-base font-bold text-[#061D49] leading-tight" id="commercial-confirm-title">' + escapeHtml(options.title || "¿Confirmas?") + '</h3>' +
             '<p class="text-xs text-secondary mt-1.5 leading-relaxed">' + escapeHtml(options.text || "") + '</p>' +
             (options.quote ? '<blockquote class="mt-3 px-3 py-2 rounded-xl bg-surface-container-low border border-surface-container text-xs text-secondary line-clamp-3">' + escapeHtml(options.quote) + '</blockquote>' : "") +
+            (options.reason ? '<label class="block mt-3 text-xs font-bold text-on-surface">' + escapeHtml(options.reason.label || "Motivo") +
+              '<textarea rows="3" maxlength="1000" class="mt-1.5 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs font-normal text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary" placeholder="' + escapeHtml(options.reason.placeholder || "") + '" data-commercial-confirm-reason></textarea></label>' +
+              '<p class="mt-1 text-[11px] text-rose-600" data-commercial-confirm-error hidden></p>' : "") +
           '</div>' +
         '</div>' +
         '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
@@ -1819,7 +1869,9 @@
       '</div>';
     document.body.appendChild(dialog);
     var ok = dialog.querySelector("[data-commercial-confirm-ok]");
-    ok.focus();
+    // Con options.reason el diálogo pide el motivo (obligatorio) y la promesa devuelve ese texto en vez de true.
+    var reasonField = dialog.querySelector("[data-commercial-confirm-reason]");
+    (reasonField || ok).focus();
     return new Promise(function (resolve) {
       var finish = function (value) {
         dialog.remove();
@@ -1827,7 +1879,18 @@
         resolve(value);
       };
       dialog.addEventListener("click", function (event) {
-        if (event.target.closest("[data-commercial-confirm-ok]")) finish(true);
+        if (event.target.closest("[data-commercial-confirm-ok]")) {
+          if (!reasonField) { finish(true); return; }
+          var reason = reasonField.value.trim();
+          var error = dialog.querySelector("[data-commercial-confirm-error]");
+          if (reason.length < 5) {
+            error.textContent = "Escribe el motivo (mínimo 5 caracteres).";
+            error.hidden = false;
+            reasonField.focus();
+            return;
+          }
+          finish(reason);
+        }
         else if (event.target === dialog || event.target.closest("[data-commercial-confirm-cancel]")) finish(false);
       });
       dialog.addEventListener("keydown", function (event) {
@@ -2309,6 +2372,18 @@
     if (transferBtn) {
       event.preventDefault();
       openPropertyTransferPopup(transferBtn);
+      return;
+    }
+    var discardBtn = event.target.closest("[data-commercial-property-discard]");
+    if (discardBtn) {
+      event.preventDefault();
+      discardAdvanceCode(discardBtn);
+      return;
+    }
+    var advanceBtn = event.target.closest("[data-commercial-property-advance]");
+    if (advanceBtn && caseModal) {
+      event.preventDefault();
+      openAdvanceTaskForm(advanceBtn);
       return;
     }
     var operationBtn = event.target.closest("[data-commercial-property-operation]");

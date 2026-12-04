@@ -82,6 +82,16 @@ final class CommercialPropertiesRepository
   private const DESISTED_STUDY_SQL = "LOWER(TRIM(COALESCE(e.`estado_contrato`, ''))) = 'desistido'"
     . " OR (TRIM(COALESCE(e.`estado`, '')) <> 'Desistido' AND TRIM(COALESCE(e.`razon_desistido`, '')) <> '')";
 
+  /**
+   * Código adelantado: código reservado (desde la tarea o con el formulario de WordPress) que sigue en borrador sin la
+   * información del inmueble (sin tipo de inmueble, como CommercialPropertyEntryService::isEntered). Al completarlo deja
+   * de serlo y queda como un borrador más.
+   */
+  public const ADVANCE_SQL = "(TRIM(COALESCE(i.`estado`, '')) IN ('En borrador', 'Codigo adelantado', 'Código adelantado') AND TRIM(COALESCE(i.`tipo_inmueble`, '')) = '')";
+
+  /** Píldora de Mis inmuebles y Todos los inmuebles para los códigos adelantados (no es un estado del inmueble). */
+  public const ADVANCE_STATE = 'Adelantados';
+
   /** Opciones de "Ordenar por" en los listados de inmuebles; '' es el orden de siempre (destacados primero). */
   public const SORTS = [
     '' => 'Destacados primero',
@@ -163,6 +173,8 @@ final class CommercialPropertiesRepository
       $offset = ($page - 1) * $perPage;
     }
 
+    // Códigos adelantados: los más recientes primero (no tienen destacados ni precio).
+    $advanceOrder = ($filters['property_subtab'] ?? '') === 'adelantados' && trim((string) ($filters['orden'] ?? '')) === '';
     // Negocio desistido: el motivo y la fecha del último negocio desistido de cada inmueble.
     $desisted = '';
     if (($filters['property_subtab'] ?? '') === 'negocio_desistido') {
@@ -177,7 +189,7 @@ final class CommercialPropertiesRepository
          LEFT JOIN `{$funcionarios}` f 
                 ON (TRIM(COALESCE(i.`id_funcionario`, '')) <> '' AND TRIM(f.`id_empleado`) = TRIM(i.`id_funcionario`))
              {$whereSql}
-          ORDER BY " . self::orderSql($filters) . "
+          ORDER BY " . self::orderSql($advanceOrder ? ['orden' => 'codigo_desc'] + $filters : $filters) . "
              LIMIT {$perPage} OFFSET {$offset}";
 
     $rows = $this->db->getResults($sql, $args);
@@ -185,6 +197,7 @@ final class CommercialPropertiesRepository
     // Batch resolve cover photos
     $rows = $this->attachPhotoUrls($rows);
     $rows = $this->attachAdminIncluded($rows);
+    $rows = $this->attachAdvanceInfo($rows);
 
     $from = $offset + 1;
     $to = min($total, $offset + count($rows));
@@ -218,13 +231,14 @@ final class CommercialPropertiesRepository
     [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
     $table = $this->db->table('jet_cct_inmuebles');
     $rows = $this->db->getResults(
-      "SELECT TRIM(COALESCE(i.`estado`, '')) AS estado, COUNT(*) AS total FROM `{$table}` i"
+      // Los códigos adelantados van en su propia píldora (Adelantados), no en En borrador.
+      'SELECT CASE WHEN ' . self::ADVANCE_SQL . " THEN '" . self::ADVANCE_STATE . "' ELSE TRIM(COALESCE(i.`estado`, '')) END AS estado, COUNT(*) AS total FROM `{$table}` i"
       . ($where !== [] ? ' WHERE ' . implode(' AND ', $where) : '')
-      . " GROUP BY TRIM(COALESCE(i.`estado`, ''))",
+      . ' GROUP BY CASE WHEN ' . self::ADVANCE_SQL . " THEN '" . self::ADVANCE_STATE . "' ELSE TRIM(COALESCE(i.`estado`, '')) END",
       $args
     );
     $counts = array_column($rows, 'total', 'estado');
-    $known = array_flip(array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, self::STATUSES_NON_PUBLIC));
+    $known = array_flip(array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, [self::ADVANCE_STATE], self::STATUSES_NON_PUBLIC));
     uksort($counts, static fn($a, $b): int => [$known[$a] ?? PHP_INT_MAX, (string) $a] <=> [$known[$b] ?? PHP_INT_MAX, (string) $b]);
     return array_map('intval', $counts);
   }
@@ -240,10 +254,11 @@ final class CommercialPropertiesRepository
     $table = $this->db->table('jet_cct_inmuebles');
     [$myWhere, $myArgs] = $this->buildMyScopeClauses();
     $featured = $canSeeAll ? self::FEATURED_SQL : '(' . self::FEATURED_SQL . " AND {$myWhere})";
+    $advance = $canSeeAll ? self::ADVANCE_SQL : '(' . self::ADVANCE_SQL . " AND {$myWhere})";
     $publicIn = implode(',', array_fill(0, count(self::STATUSES_PUBLIC), '?'));
     $pendingIn = implode(',', array_fill(0, count(self::STATUSES_PENDING), '?'));
     $nonPublicIn = implode(',', array_fill(0, count(self::STATUSES_NON_PUBLIC), '?'));
-    $args = array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, self::STATUSES_NON_PUBLIC, $canSeeAll ? [] : $myArgs, $myArgs);
+    $args = array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, self::STATUSES_NON_PUBLIC, $canSeeAll ? [] : $myArgs, $myArgs, $canSeeAll ? [] : $myArgs);
 
     try {
       $row = $this->db->getRow(
@@ -252,6 +267,7 @@ final class CommercialPropertiesRepository
                 SUM(CASE WHEN TRIM(i.`estado`) IN ({$nonPublicIn}) THEN 1 ELSE 0 END) AS no_publicos,
                 SUM(CASE WHEN {$featured} THEN 1 ELSE 0 END) AS destacados,
                 SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles,
+                SUM(CASE WHEN {$advance} THEN 1 ELSE 0 END) AS adelantados,
                 COUNT(*) AS todos
            FROM `{$table}` i",
         $args
@@ -268,6 +284,7 @@ final class CommercialPropertiesRepository
       'inmuebles.destacados' => (int) ($row['destacados'] ?? 0),
       'inmuebles.mis_solicitudes' => $this->countUserPendingRequests(trim(Auth::employeeId())),
       'inmuebles.mis_inmuebles' => (int) ($row['mis_inmuebles'] ?? 0),
+      'inmuebles.adelantados' => (int) ($row['adelantados'] ?? 0),
       // Todo el inventario solo lo abre quien ve Inmuebles de todo el equipo (la vista sin ese alcance no muestra nada).
       'inmuebles.todos' => $canSeeAll ? (int) ($row['todos'] ?? 0) : 0,
     ] + $this->desistedCount($canSeeAll);
@@ -566,6 +583,49 @@ final class CommercialPropertiesRepository
     return $rows;
   }
 
+  /** ¿La fila es un código adelantado? La misma condición de ADVANCE_SQL. @param array<string,mixed> $row */
+  public static function isAdvanceRow(array $row): bool
+  {
+    return CommercialPropertyEntryService::isDraftState((string) ($row['estado'] ?? '')) && trim((string) ($row['tipo_inmueble'] ?? '')) === '';
+  }
+
+  /**
+   * Códigos adelantados del listado: `es_adelantado` y, si ya se registró, el aviso nuevo del código (`aviso_nuevo`, su _ID
+   * en Avisos), para que la tarjeta ofrezca Aviso nuevo solo cuando falta. Sin la tabla de avisos, la tarjeta lo ofrece.
+   * @param array<int,array<string,mixed>> $rows
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachAdvanceInfo(array $rows): array
+  {
+    $codes = [];
+    foreach ($rows as &$row) {
+      $row['es_adelantado'] = self::isAdvanceRow($row) ? 1 : 0;
+      if ($row['es_adelantado'] === 1 && trim((string) ($row['codigo'] ?? '')) !== '') {
+        $codes[] = trim((string) $row['codigo']);
+      }
+    }
+    unset($row);
+    if ($codes === []) {
+      return $rows;
+    }
+    $signs = [];
+    try {
+      $in = implode(',', array_fill(0, count($codes), '?'));
+      foreach ($this->db->getResults('SELECT TRIM(CAST(`id_inmueble` AS CHAR)) AS codigo, MAX(`_ID`) AS id FROM `' . $this->db->table('jet_cct_retoques') . "` WHERE TRIM(CAST(`id_inmueble` AS CHAR)) IN ({$in}) AND `tipo_aviso` = 'Nuevo' GROUP BY TRIM(CAST(`id_inmueble` AS CHAR))", $codes) as $sign) {
+        $signs[(string) $sign['codigo']] = (int) $sign['id'];
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudieron leer los avisos de los códigos adelantados: ' . $error->getMessage());
+    }
+    foreach ($rows as &$row) {
+      if ($row['es_adelantado'] === 1) {
+        $row['aviso_nuevo'] = $signs[trim((string) ($row['codigo'] ?? ''))] ?? 0;
+      }
+    }
+    unset($row);
+    return $rows;
+  }
+
   /**
    * "Administración incluida" está en el post del inmueble (meta administracion-incluida, post_id = código), no en
    * jet_cct_inmuebles: se trae en una sola consulta para todas las filas (texto de WhatsApp de la tarjeta y la ficha).
@@ -744,6 +804,14 @@ final class CommercialPropertiesRepository
           $where[] = $myWhere !== '' ? "({$myWhere})" : '1 = 0';
           $args = array_merge($args, $myWhere !== '' ? $myArgs : []);
         }
+      } elseif ($subtab === 'adelantados') {
+        $where[] = self::ADVANCE_SQL;
+        // Sin alcance de equipo, solo los suyos (por su id_empleado); si no se sabe quién es, nada.
+        if (!$canSeeAll) {
+          [$myWhere, $myArgs] = $this->buildMyScopeClauses();
+          $where[] = "({$myWhere})";
+          $args = array_merge($args, $myArgs);
+        }
       } elseif ($subtab === 'destacados') {
         $where[] = self::FEATURED_SQL;
         if (!$canSeeAll) {
@@ -853,9 +921,15 @@ final class CommercialPropertiesRepository
     }
 
     $estado = trim((string) ($filters['estado'] ?? ''));
-    if ($estado !== '') {
+    if ($estado === self::ADVANCE_STATE) {
+      $where[] = self::ADVANCE_SQL;
+    } elseif ($estado !== '') {
       $where[] = 'TRIM(i.`estado`) = ?';
       $args[] = $estado;
+      // En borrador (la píldora) no repite los códigos adelantados, que tienen la suya.
+      if (CommercialPropertyEntryService::isDraftState($estado)) {
+        $where[] = 'NOT ' . self::ADVANCE_SQL;
+      }
     }
 
     $funcionarioId = trim((string) ($filters['id_funcionario'] ?? ''));

@@ -927,6 +927,81 @@ final class CommercialPropertyEntryService
     return array_filter($this->savedValues($code) + ['presenta-aviso'=>$this->signInstalled($code) ? 'Si' : 'No'], static fn($value): bool => $value !== '' && $value !== []);
   }
 
+  /** Permiso para eliminar códigos adelantados (CommercialAccessPolicy::ACTIONS). */
+  public const DISCARD_ACTION = 'inmueble_eliminar_adelantado';
+
+  /** ¿Se puede eliminar este código? En borrador y nunca publicado (ni el post ni la fecha de publicación del CCT). */
+  public static function isDiscardable(string $state, string $postStatus, string $publishedAt): bool
+  {
+    return (trim($state) === '' || self::isDraftState($state)) && $postStatus !== 'publish' && trim($publishedAt) === '';
+  }
+
+  /**
+   * Eliminar código adelantado (la captación se desistió): el código que nunca se publicó sale del inventario. El post va
+   * a la papelera (como en WordPress), su fila CCT y su relación con el funcionario se borran, la tarea queda sin inmueble
+   * (si se retoma puede reservar otro) y el motivo queda en el historial del inmueble y en una nota interna de la tarea.
+   * Los avisos ya registrados con el código se conservan. Lo hace el consultor/a asignado o quien ve Inmuebles del equipo.
+   * @return array{id_inmueble:int,tasks:list<int>,message:string}
+   */
+  public function discardAdvanceCode(int $code, string $reason): array
+  {
+    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct(self::DISCARD_ACTION)) throw new CommercialSignAccessDenied('No tienes permiso para eliminar códigos adelantados.');
+    $reason = trim(preg_replace('/\s+/u', ' ', strip_tags($reason)) ?? '');
+    if (mb_strlen($reason) < 5) throw new \InvalidArgumentException('Escribe por qué se elimina el código (por ejemplo, el propietario desistió de la captación).');
+    $reason = mb_substr($reason, 0, 1000);
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $post = $code > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('posts') . '` WHERE ID=? AND post_type=?' . $this->lock(), [$code,'inmuebles']) : null;
+      if (!$post || ($post['post_status'] ?? '') === 'trash') throw new \InvalidArgumentException('No se encontró el código #' . $code . ' (puede que ya se haya eliminado).');
+      $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1' . $this->lock(), [$code]) ?? [];
+      $state = trim($this->meta($code, 'estado')) ?: trim((string) ($cct['estado'] ?? ''));
+      if (!self::isDiscardable($state, (string) ($post['post_status'] ?? ''), (string) ($cct['fecha_publicacion'] ?? ''))) {
+        throw new \InvalidArgumentException('Solo se eliminan códigos en borrador que nunca se publicaron: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '". Cambia su estado o despublícalo.');
+      }
+      $assigned = trim($this->meta($code, 'id_empleado')) ?: trim((string) ($cct['id_funcionario'] ?? $post['post_author'] ?? ''));
+      $me = trim(Auth::employeeId());
+      if (!$this->policy->canSeeAll('inmuebles') && ($me === '' || $assigned !== $me)) throw new CommercialSignAccessDenied('El código #' . $code . ' está asignado a otro consultor/a.');
+      $employee = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE _ID=?', [Auth::userId()]) ?? [];
+      $author = trim((string) ($employee['id_empleado'] ?? '')) ?: $me;
+      $name = trim((string) ($employee['nombre'] ?? '')) ?: 'Funcionario ' . $author;
+      $now = time(); $date = date('Y-m-d H:i:s');
+      $propertyId = (int) ($cct['_ID'] ?? 0);
+
+      // Tareas con este código (por el código o por la fila CCT): quedan sin inmueble.
+      $tickets = $this->db->table('jet_cct_tickets');
+      $candidates = array_map('intval', $this->db->getCol('SELECT _ID FROM `' . $tickets . '` WHERE TRIM(CAST(id_inmueble AS CHAR)) IN (?,?,?)' . ($propertyId > 0 ? ' OR id_inmueble_data=?' : ''), array_merge([(string) $code, '"' . $code . '"', '[' . $code . ']'], $propertyId > 0 ? [$propertyId] : [])));
+      if (($linked = $this->linkedTask($code)) > 0) $candidates[] = $linked;
+      $tasks = [];
+      foreach (array_unique($candidates) as $taskId) {
+        $task = $this->db->getRow('SELECT * FROM `' . $tickets . '` WHERE _ID=?' . $this->lock(), [$taskId]);
+        if (!$task || $this->linkedCode($task) !== $code) continue;
+        $this->update('jet_cct_tickets', ['id_inmueble'=>'','id_inmueble_data'=>0,'fecha_actualizacion'=>$now], ['_ID'=>$taskId]);
+        $tasks[] = $taskId;
+      }
+
+      $this->update('posts', ['post_status'=>'trash','post_modified'=>$date,'post_modified_gmt'=>gmdate('Y-m-d H:i:s')], ['ID'=>$code]);
+      $this->setMeta($code, '_wp_trash_meta_status', (string) ($post['post_status'] ?? 'private'));
+      $this->setMeta($code, '_wp_trash_meta_time', $now);
+      if ($propertyId > 0) $this->db->delete($this->db->table('jet_cct_inmuebles'), ['_ID'=>$propertyId]);
+      $this->db->delete($this->db->table('jet_rel_941'), ['child_object_id'=>$code]);
+
+      $common = ['cct_status'=>'publish','cct_author_id'=>$author,'cct_created'=>$date,'cct_modified'=>$date];
+      $trace = 'Código adelantado #' . $code . ' eliminado por ' . $name . ($tasks !== [] ? ' (tarea #' . implode(', #', $tasks) . ')' : '') . '. Motivo: ' . $reason;
+      $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$tasks[0] ?? '','id_inmueble'=>$code,'id_empleado'=>$author,'funcionario'=>$name,'tipo_reporte'=>'Código adelantado eliminado','observacion'=>$trace]);
+      $hasNotes = false;
+      try { $hasNotes = $this->columns('jet_cct_notas_ticket') !== []; } catch (\Throwable) {}
+      if ($tasks !== [] && $hasNotes) {
+        foreach ($tasks as $taskId) $this->insert('jet_cct_notas_ticket', $common + ['id_ticket'=>$taskId,'fecha'=>$now,'nombre'=>$name,'id_empleado'=>$author,'observacion'=>$trace . ' La tarea quedó sin inmueble: si la captación se retoma, se puede reservar otro código.']);
+      }
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      throw $exception;
+    }
+    return ['id_inmueble'=>$code,'tasks'=>$tasks,'message'=>'Código adelantado #' . $code . ' eliminado.' . ($tasks !== [] ? ' La tarea #' . implode(', #', $tasks) . ' quedó sin inmueble: si la captación se retoma, puedes reservar otro código.' : '')];
+  }
+
   /**
    * Código adelantado desde la tarea: reserva el código del inmueble (post privado "En borrador", como el formulario
    * "Añadir codigo adelantado" de JetFormBuilder, y además su fila CCT) y lo vincula a la tarea, para poder registrar

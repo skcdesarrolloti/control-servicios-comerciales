@@ -1533,6 +1533,20 @@ final class CommercialApiController
     }
   }
 
+  /** Eliminar código adelantado (captación desistida): desde la tarea o desde Inmuebles › Códigos adelantados. */
+  public function propertyDiscardCode(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->config);
+      JsonResponse::success($service->discardAdvanceCode((int) ($input['codigo'] ?? 0), is_scalar($input['motivo'] ?? null) ? (string) $input['motivo'] : ''));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
+      JsonResponse::error($exception->getMessage(), 403);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
   public function propertyEntrySave(array $input): never
   {
     $this->verify($input);
@@ -2299,7 +2313,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

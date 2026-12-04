@@ -526,4 +526,58 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue'));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE codigo=800'));
   }
+  public function testAdvanceCodeIsDiscardedWithItsReasonAndTheTaskCanReserveAnother(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>''], ['_ID'=>100]);
+    $code = $this->service->reserve(100)['id_inmueble'];
+    $propertyId = (int) $this->db->getVar('SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]);
+    try { $this->service->discardAdvanceCode($code, 'no'); self::fail('Se eliminó sin motivo.'); } catch (\InvalidArgumentException $exception) {}
+
+    $result = $this->service->discardAdvanceCode($code, 'El propietario desistió de la captación');
+    self::assertSame([100], $result['tasks']);
+    self::assertStringContainsString('Código adelantado #' . $code . ' eliminado', $result['message']);
+    self::assertSame('trash', $this->db->getVar('SELECT post_status FROM wp_posts WHERE ID=?', [$code]));
+    self::assertSame('private', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='_wp_trash_meta_status'", [$code]));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE _ID=?', [$propertyId]), 'Sale del inventario.');
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_rel_941 WHERE child_object_id=?', [$code]));
+    $task = $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID=100');
+    self::assertSame('', (string) $task['id_inmueble']);
+    self::assertSame(0, (int) $task['id_inmueble_data']);
+    $trace = (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? AND tipo_reporte='Código adelantado eliminado'", [$code]);
+    self::assertStringContainsString('Motivo: El propietario desistió de la captación', $trace);
+
+    // La tarea vuelve a poder reservar otro código, y el eliminado ya no se elimina de nuevo.
+    self::assertNotSame($code, $this->service->reserve(100)['id_inmueble']);
+    $this->expectException(\InvalidArgumentException::class);
+    $this->service->discardAdvanceCode($code, 'Segundo intento de eliminar');
+  }
+
+  public function testOnlyNeverPublishedDraftsOfTheConsultantAreDiscarded(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>''], ['_ID'=>100]);
+    $code = $this->service->reserve(100)['id_inmueble'];
+    $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'202'], ['codigo'=>$code]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'202'], ['post_id'=>$code,'meta_key'=>'id_empleado']);
+    try { $this->service->discardAdvanceCode($code, 'Captación desistida'); self::fail('Eliminó el código de otro consultor/a.'); } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {}
+    $this->db->update('wp_postmeta', ['meta_value'=>'101'], ['post_id'=>$code,'meta_key'=>'id_empleado']);
+    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN fecha_publicacion TEXT');
+    $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario'=>'101','fecha_publicacion'=>'2026-10-01'], ['codigo'=>$code]);
+    try { $this->service->discardAdvanceCode($code, 'Captación desistida'); self::fail('Eliminó un inmueble que ya se publicó.'); } catch (\InvalidArgumentException $exception) {}
+    self::assertSame('private', $this->db->getVar('SELECT post_status FROM wp_posts WHERE ID=?', [$code]));
+    self::assertFalse(CommercialPropertyEntryService::isDiscardable('Publico', 'publish', ''));
+    self::assertTrue(CommercialPropertyEntryService::isDiscardable('En borrador', 'private', ''));
+  }
+
+  public function testTaskWithAnAdvanceCodeOffersToDiscardItUntilItIsCompleted(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>''], ['_ID'=>100]);
+    $code = $this->service->reserve(100)['id_inmueble'];
+    $task = $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID=100');
+    $render = fn(array $property): string => CommercialTicketModalView::render(['ticket'=>['_scm_inmueble_data'=>$property] + $task,'timeline'=>[],'draft_code'=>$code], $this->policy, []);
+    $html = $render($this->db->getRow('SELECT * FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+    self::assertStringContainsString('data-commercial-property-discard="' . $code . '"', $html);
+    self::assertStringContainsString('Eliminar código', $html);
+    $entered = $render(['tipo_inmueble'=>'Casa'] + $this->db->getRow('SELECT * FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+    self::assertStringNotContainsString('data-commercial-property-discard', $entered, 'Con la información ingresada ya no es un código adelantado.');
+  }
 }

@@ -17,6 +17,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'publicos' => 'Inmuebles públicos',
     'pendientes' => 'Pendientes por publicar',
     'negocio_desistido' => 'Negocio desistido',
+    'adelantados' => 'Códigos adelantados',
     'solicitudes_propietario' => 'Solicitudes del propietario',
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',
@@ -185,12 +186,12 @@ final class CommercialPropertyViewsTest extends TestCase
   {
     [$db, $policy] = CommercialNotificationsFixture::make(true);
     $pdo = $db->pdo();
-    foreach (['estado', 'codigo', 'promocion_premium', 'destacado', 'mercado_libre_destacado', 'ciencuadras_destacado', 'ciencuadras_ascendido', 'finca_raiz_silver', 'finca_raiz_gold', 'finca_raiz_black', 'proppit_promocionado'] as $column) {
+    foreach (['estado', 'codigo', 'tipo_inmueble', 'promocion_premium', 'destacado', 'mercado_libre_destacado', 'ciencuadras_destacado', 'ciencuadras_ascendido', 'finca_raiz_silver', 'finca_raiz_gold', 'finca_raiz_black', 'proppit_promocionado'] as $column) {
       $pdo->exec("ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN `{$column}` TEXT");
     }
     $pdo->exec("DELETE FROM wp_jet_cct_inmuebles");
     foreach ([['999', 'Publico', 'No'], ['999', 'En borrador', 'No'], ['999', 'Arrendado', 'Si'], ['900', 'Publico', 'Si'], ['900', 'Publico', 'No'], ['900', 'En borrador', 'No'], ['900', 'Arrendado', 'No']] as [$employee, $status, $featured]) {
-      $db->insert('wp_jet_cct_inmuebles', ['id_funcionario' => $employee, 'estado' => $status, 'destacado' => $featured]);
+      $db->insert('wp_jet_cct_inmuebles', ['id_funcionario' => $employee, 'estado' => $status, 'destacado' => $featured, 'tipo_inmueble' => 'Casa']);
     }
     $pdo->exec('CREATE TABLE wp_skc_destacado_solicitudes (solicitado_por_id TEXT, estado TEXT)');
     $db->insert('wp_skc_destacado_solicitudes', ['solicitado_por_id' => '999', 'estado' => 'pendiente']);
@@ -213,7 +214,7 @@ final class CommercialPropertyViewsTest extends TestCase
       $_SESSION['scm_user_cargo'] = $cargo;
       $_SESSION['scm_employee_id'] = $employee;
       $counts = $repository->menuCounts($canSeeAll);
-      foreach (['publicos', 'pendientes', 'no_publicos', 'destacados', 'mis_inmuebles', 'todos'] as $subtab) {
+      foreach (['publicos', 'pendientes', 'adelantados', 'no_publicos', 'destacados', 'mis_inmuebles', 'todos'] as $subtab) {
         self::assertSame($viewTotal($subtab, $canSeeAll), $counts["inmuebles.{$subtab}"], "{$subtab} para el empleado {$employee}");
       }
     }
@@ -268,6 +269,51 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertSame($expected, $repository->myStatusCounts([], true));
     self::assertSame($expected, $repository->myStatusCounts([], false), 'Es de la persona para cualquier cargo.');
     self::assertSame($expected, $repository->myStatusCounts(['estado' => 'Arrendado'], true), 'El estado elegido no cambia los conteos de las pestañas.');
+  }
+
+  public function testAdvanceCodesHaveTheirOwnViewAndTabInMyProperties(): void
+  {
+    [$db] = $this->inventory();
+    // Códigos adelantados: en borrador y sin la información del inmueble (sin tipo). Uno de la sesión (999) y uno de 900.
+    $db->insert('wp_jet_cct_inmuebles', ['id_funcionario' => '999', 'estado' => 'En borrador', 'destacado' => 'No', 'codigo' => '501', 'tipo_inmueble' => '']);
+    $db->insert('wp_jet_cct_inmuebles', ['id_funcionario' => '900', 'estado' => 'En borrador', 'destacado' => 'No', 'codigo' => '502']);
+    $repository = new CommercialPropertiesRepository($db);
+
+    self::assertSame(2, $repository->menuCounts(true)['inmuebles.adelantados']);
+    self::assertSame(1, $repository->menuCounts(false)['inmuebles.adelantados'], 'Sin alcance de equipo, solo los suyos.');
+    $where = new \ReflectionMethod(CommercialPropertiesRepository::class, 'buildWhereClauses');
+    $codes = static function (array $filters, bool $canSeeAll) use ($db, $repository, $where): array {
+      [$clauses, $args] = $where->invoke($repository, $filters, $canSeeAll);
+      return array_map('strval', $db->getCol('SELECT i.codigo FROM wp_jet_cct_inmuebles i WHERE ' . implode(' AND ', $clauses) . ' ORDER BY i.codigo', $args));
+    };
+    self::assertSame(['501', '502'], $codes(['property_subtab' => 'adelantados'], true));
+    self::assertSame(['501'], $codes(['property_subtab' => 'adelantados'], false));
+
+    // Mis inmuebles: su propia pestaña, sin repetirlos en En borrador.
+    self::assertSame(['Publico' => 1, 'En borrador' => 1, 'Adelantados' => 1, 'Arrendado' => 1], $repository->myStatusCounts([], true));
+    self::assertSame(['501'], $codes(['property_subtab' => 'mis_inmuebles', 'estado' => 'Adelantados'], true));
+    self::assertCount(1, $codes(['property_subtab' => 'mis_inmuebles', 'estado' => 'En borrador'], true));
+    self::assertNotContains('501', $codes(['property_subtab' => 'mis_inmuebles', 'estado' => 'En borrador'], true));
+  }
+
+  public function testAdvanceCodeCardOffersToContinueTheEntryTheSignAndToDiscardIt(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $row = ['_ID' => 7, 'codigo' => '501', 'estado' => 'En borrador', 'tipo_inmueble' => '', 'id_ticket' => '44', 'id_funcionario' => '999', 'cct_created' => '2026-12-01 10:00:00', 'aviso_nuevo' => 0];
+    $card = CommercialDashboardView::renderPropertyCards([$row], $policy, 'adelantados');
+    self::assertStringContainsString('data-commercial-advance-note', $card);
+    self::assertStringContainsString('data-commercial-property-advance="property" data-ticket-pk="44"', $card);
+    self::assertStringContainsString('data-commercial-property-advance="sign" data-ticket-pk="44"', $card);
+    self::assertStringContainsString('data-commercial-property-discard="501"', $card);
+    self::assertStringNotContainsString('data-commercial-property-operation="publicar"', $card, 'Sin su información no se publica.');
+
+    $signed = CommercialDashboardView::renderPropertyCards([['aviso_nuevo' => 9] + $row], $policy, 'adelantados');
+    self::assertStringNotContainsString('data-commercial-property-advance="sign"', $signed, 'Una tarea lleva un solo aviso nuevo.');
+    self::assertStringContainsString('Aviso nuevo registrado', $signed);
+
+    $entered = CommercialDashboardView::renderPropertyCards([['tipo_inmueble' => 'Casa'] + $row], $policy, 'pendientes');
+    self::assertStringNotContainsString('data-commercial-property-discard', $entered);
+    self::assertStringNotContainsString('data-commercial-advance-note', $entered);
   }
 
   public function testMyPropertiesAreSeparatedByStatus(): void
