@@ -175,6 +175,8 @@ Las envía `CommercialHighlights`. Son plantillas fijas en el código y siempre 
 - **Activación** (**Marcar como destacado** en Promoción › Destacados en portales): llega siempre a quien lo pidió y a los marcados en **Destacado activado** (de entrada sin WhatsApp para los marcados). El propietario recibe un correo.
 - De entrada, los marcados de solicitud y liberación reciben correo y WhatsApp.
 
+Meta clasificó la primera redacción como **Marketing**. Esta versión está escrita como gestión interna (solicitud, estado, registro), sin palabras promocionales, para que pase como **Utilidad**. Las variables y su orden no cambiaron.
+
 Crea las tres plantillas con estas opciones:
 
 - Categoría **Utilidad**.
@@ -185,17 +187,18 @@ Crea las tres plantillas con estas opciones:
 
 ### `scm_destacado_solicitado_funcionario_v1`
 
-Botón `Abrir destacados` (dinámico, abre Promoción › Destacados en portales › Por activar): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_pendientes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Ver solicitud` (dinámico, abre Promoción › Destacados en portales › Por activar): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_pendientes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
-Hola {{1}}, hay una solicitud de destacado por activar.
+Hola {{1}}, se registró una solicitud interna que requiere tu gestión.
 
-*Inmueble:* #{{2}} ({{3}})
+*Tipo:* Destacado en portal
+*Código del inmueble:* {{2}} ({{3}})
 *Portal:* {{4}}
-*Razón:* {{5}}
-*Lo pidió:* {{6}}
+*Motivo:* {{5}}
+*Solicitado por:* {{6}}
 
-Actívalo en el portal y márcalo como destacado en Destacados en portales.
+Para completarla, haz el ajuste en el portal y marca la solicitud como atendida en el panel.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -206,21 +209,22 @@ Ejemplos:
 - `{{2}}` 84016
 - `{{3}}` Apartamento en Cabecera
 - `{{4}}` Finca Raiz Gold
-- `{{5}}` Ubicación · Oportunidad: Sí · Negociable: No
+- `{{5}}` Ubicación · Oportunidad: Sí · Negociable: No (en Meta, como ejemplo, basta `Ubicación`)
 - `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
 ### `scm_destacado_liberado_funcionario_v1`
 
-Botón `Abrir destacados` (dinámico, abre Promoción › Destacados en portales › Historial): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_historial.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Ver registro` (dinámico, abre Promoción › Destacados en portales › Historial): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_historial.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
-Hola {{1}}, se liberó un cupo de destacado.
+Hola {{1}}, se actualizó el estado de un cupo asignado en un portal.
 
-*Inmueble:* #{{2}} ({{3}})
+*Código del inmueble:* {{2}} ({{3}})
 *Portal:* {{4}}
-*Lo liberó:* {{5}}
+*Nuevo estado:* Cupo liberado
+*Registrado por:* {{5}}
 
-Si administras los destacados, retíralo del portal para que el cupo quede libre también allá.
+Si te corresponde, haz el retiro en el portal para que el registro coincida en los dos sistemas.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -235,16 +239,17 @@ Ejemplos:
 
 ### `scm_destacado_activado_funcionario_v1`
 
-Botón `Ver mis destacados` (dinámico, abre Mis inmuebles con la píldora Destacados): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=mis_destacados.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Ver estado` (dinámico, abre Mis inmuebles con la píldora Destacados): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=mis_destacados.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
-Hola {{1}}, tu inmueble ya está destacado.
+Hola {{1}}, tu solicitud interna fue atendida.
 
-*Inmueble:* #{{2}} ({{3}})
+*Código del inmueble:* {{2}} ({{3}})
 *Portal:* {{4}}
-*Lo activó:* {{5}}
+*Nuevo estado:* Activo, descontado de tus cupos
+*Atendida por:* {{5}}
 
-Ya cuenta como uno de tus cupos. Si ya no lo necesitas, libéralo desde la tarjeta del inmueble.
+Si ya no lo necesitas, puedes liberar el cupo desde la tarjeta del inmueble en el panel.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
