@@ -603,6 +603,48 @@ final class CommercialPropertiesRepository
       }
     }
     unset($row);
+    return $this->attachRentIva($rows, $codes);
+  }
+
+  /**
+   * IVA del canon, como la web (sucasa-inmuebles-premium, Property::financial_amounts): aplica si el post del inmueble
+   * tiene la destinación comercial (término 122 de `destinacion`) y su meta `responsable-iva` es "Si". Queda en
+   * `iva_canon` ("Si"/"No") para PropertyWhatsAppText::rentAmounts; si no se puede leer, las filas quedan como estaban.
+   * @param array<int,array<string,mixed>> $rows
+   * @param array<string,int> $codes
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachRentIva(array $rows, array $codes): array
+  {
+    try {
+      $in = implode(',', array_fill(0, count($codes), '?'));
+      $postmeta = $this->db->table('postmeta');
+      $responsible = [];
+      foreach ($this->db->getResults("SELECT `post_id`, `meta_value` FROM `{$postmeta}` WHERE `meta_key` = 'responsable-iva' AND `post_id` IN ({$in})", array_values($codes)) as $item) {
+        if (PropertyWhatsAppText::isYes($item['meta_value'] ?? '')) {
+          $responsible[(string) (int) ($item['post_id'] ?? 0)] = true;
+        }
+      }
+      $commercial = [];
+      if ($responsible !== []) {
+        $relations = $this->db->table('term_relationships');
+        $taxonomy = $this->db->table('term_taxonomy');
+        $args = array_merge([PropertyWhatsAppText::COMMERCIAL_DESTINATION_TERM], array_values($codes));
+        foreach ($this->db->getCol("SELECT r.`object_id` FROM `{$relations}` r JOIN `{$taxonomy}` tt ON tt.`term_taxonomy_id` = r.`term_taxonomy_id` WHERE tt.`taxonomy` = 'destinacion' AND tt.`term_id` = ? AND r.`object_id` IN ({$in})", $args) as $id) {
+          $commercial[(string) (int) $id] = true;
+        }
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudo leer el IVA del canon: ' . $error->getMessage());
+      return $rows;
+    }
+    foreach ($rows as &$row) {
+      $code = trim((string) ($row['codigo'] ?? ''));
+      if (isset($codes[$code])) {
+        $row['iva_canon'] = isset($responsible[$code], $commercial[$code]) ? 'Si' : 'No';
+      }
+    }
+    unset($row);
     return $rows;
   }
 

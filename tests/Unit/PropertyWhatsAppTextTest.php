@@ -27,7 +27,7 @@ final class PropertyWhatsAppTextTest extends TestCase
       'habitaciones' => '2', 'banos' => '2', 'parqueaderos' => '0', 'area_construida' => '52', 'precio_arriendo' => '840.000', 'precio_admin' => '160000',
     ];
     self::assertSame(
-      "🏡 Apto en arriendo COD 120100\n\n📍 Ubicado Villa Rosita\n[2] habitaciones | [2] baños | [N/A] parqueadero(s) | [52] m²\n\n💰 Canon: \$840.000\n🏢 Administración: \$160.000\n✅ Total: \$1.000.000",
+      "🏡 Apto en arriendo COD 120100\n\n📍 Ubicado Villa Rosita\n[2] habitaciones | [2] baños | [N/A] parqueadero(s) | [52] m²\n\n💰 Canon: \$840.000\n🏢 Administración: \$160.000\n✅ Total mensual: $1.000.000",
       PropertyWhatsAppText::build($row, 'arriendo')
     );
   }
@@ -48,11 +48,44 @@ final class PropertyWhatsAppTextTest extends TestCase
   {
     $row = ['codigo' => '7', 'tipo_inmueble' => 'Apartamento', 'precio_arriendo' => '1.500.000', 'precio_admin' => '200.000', 'administracion_incluida' => 'a:1:{i:0;s:2:"Si";}'];
     $text = PropertyWhatsAppText::build($row, 'arriendo');
-    self::assertStringContainsString("💰 Canon: \$1.500.000\n🏢 Administración: incluida\n✅ Total: \$1.500.000", $text);
+    self::assertStringContainsString("💰 Canon: \$1.500.000\n🏢 Administración: incluida\n✅ Total mensual: $1.500.000", $text);
 
     $noAdmin = PropertyWhatsAppText::build(['codigo' => '7', 'precio_arriendo' => '900000', 'precio_admin' => '0'], 'arriendo');
     self::assertStringNotContainsString('Administración', $noAdmin);
-    self::assertStringContainsString('✅ Total: $900.000', $noAdmin);
+    self::assertStringContainsString('✅ Total mensual: $900.000', $noAdmin);
+  }
+
+  public function testCommercialRentWithIvaShowsItAndAddsItToTheTotalLikeTheWeb(): void
+  {
+    $row = ['codigo' => '16088', 'tipo_inmueble' => 'Local', 'tipo_negocio' => 'Arriendo/Venta', 'barrio' => 'Getsemani', 'banos' => '1', 'area_construida' => '100', 'precio_arriendo' => '6000000', 'precio_venta' => '1500000000', 'precio_admin' => '0', 'iva_canon' => 'Si'];
+    $text = PropertyWhatsAppText::build($row, 'arriendo');
+    self::assertStringContainsString("💰 Canon: \$6.000.000\n🧾 IVA (19 %): \$1.140.000\n✅ Total mensual: \$7.140.000", $text);
+    self::assertSame(['canon' => 6000000.0, 'admin' => 0.0, 'admin_included' => false, 'iva' => 1140000.0, 'total' => 7140000.0], PropertyWhatsAppText::rentAmounts($row));
+
+    $withAdmin = PropertyWhatsAppText::build(['precio_arriendo' => '1000000', 'precio_admin' => '200000', 'iva_canon' => 'Si'], 'arriendo');
+    self::assertStringContainsString("🧾 IVA (19 %): \$190.000\n🏢 Administración: \$200.000\n✅ Total mensual: \$1.390.000", $withAdmin, 'El IVA es sobre el canon, no sobre la administración.');
+    self::assertStringNotContainsString('IVA', PropertyWhatsAppText::build(['precio_arriendo' => '1000000', 'iva_canon' => 'No'], 'arriendo'));
+    self::assertStringNotContainsString('IVA', PropertyWhatsAppText::build($row, 'venta'), 'La venta no lleva IVA del canon.');
+
+    $sheet = CommercialDashboardView::renderPropertyDetailModalContent($row, false);
+    self::assertStringContainsString('IVA del canon (19 %):', $sheet);
+    self::assertStringContainsString('$ 1.140.000', $sheet);
+    self::assertMatchesRegularExpression('#Total arriendo mensual \(canon \+ IVA\):</span>\s*<strong[^>]*>\$ 7\.140\.000</strong>#u', $sheet);
+    self::assertStringContainsString('Sin administración', $sheet);
+  }
+
+  public function testTheListingReadsRentIvaFromTheCommercialDestinationAndVatResponsible(): void
+  {
+    $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
+    $pdo->exec('CREATE TABLE wp_term_relationships (object_id INTEGER, term_taxonomy_id INTEGER)');
+    $pdo->exec('CREATE TABLE wp_term_taxonomy (term_taxonomy_id INTEGER PRIMARY KEY, term_id INTEGER, taxonomy TEXT)');
+    $pdo->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (201, 'responsable-iva', 'Si'), (202, 'responsable-iva', 'Si'), (203, 'responsable-iva', 'No')");
+    $pdo->exec("INSERT INTO wp_term_taxonomy VALUES (50, 122, 'destinacion'), (51, 121, 'destinacion')");
+    $pdo->exec('INSERT INTO wp_term_relationships VALUES (201, 50), (202, 51), (203, 50)');
+    $repository = new CommercialPropertiesRepository(new Database($pdo));
+    $rows = (new \ReflectionMethod($repository, 'attachAdminIncluded'))->invoke($repository, [['codigo' => '201'], ['codigo' => '202'], ['codigo' => '203']]);
+    self::assertSame(['Si', 'No', 'No'], array_column($rows, 'iva_canon'), 'Solo comercial (122) y responsable de IVA.');
   }
 
   public function testMissingDataIsLeftOutInsteadOfWrittenEmpty(): void

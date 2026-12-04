@@ -15,6 +15,10 @@ use SCM\Views\CommercialDashboardView;
 final class PropertyWhatsAppText
 {
   public const KINDS = ['arriendo' => 'Texto arriendo', 'venta' => 'Texto venta'];
+  /** IVA sobre el canon de los inmuebles comerciales responsables de IVA (el mismo 19 % de la web). */
+  public const IVA_RATE = 19;
+  /** Término de la taxonomía `destinacion` que es comercial (la web usa el mismo). */
+  public const COMMERCIAL_DESTINATION_TERM = 122;
   public const MISSING = ['arriendo' => 'Falta el canon', 'venta' => 'Falta el valor de venta'];
   /** Nombres cortos del tipo de inmueble; los demás van tal cual. */
   private const SHORT_TYPES = ['apartamento' => 'Apto'];
@@ -84,18 +88,41 @@ final class PropertyWhatsAppText
       $lines[] = '✅ Valor Comercial: ' . self::money($price);
       return implode("\n", $lines);
     }
-    $admin = CommercialDashboardView::parsePrice($row['precio_admin'] ?? $row['precio_administracion'] ?? null);
-    $lines[] = '💰 Canon: ' . self::money($price);
-    if (self::isYes($row['administracion_incluida'] ?? '')) {
-      $lines[] = '🏢 Administración: incluida';
-      $admin = 0.0;
-    } elseif ($admin > 0) {
-      $lines[] = '🏢 Administración: ' . self::money($admin);
-    } else {
-      $admin = 0.0;
+    $rent = self::rentAmounts($row);
+    $lines[] = '💰 Canon: ' . self::money($rent['canon']);
+    if ($rent['iva'] > 0) {
+      $lines[] = '🧾 IVA (' . self::IVA_RATE . ' %): ' . self::money($rent['iva']);
     }
-    $lines[] = '✅ Total: ' . self::money($price + $admin);
+    if ($rent['admin_included']) {
+      $lines[] = '🏢 Administración: incluida';
+    } elseif ($rent['admin'] > 0) {
+      $lines[] = '🏢 Administración: ' . self::money($rent['admin']);
+    }
+    $lines[] = '✅ Total mensual: ' . self::money($rent['total']);
     return implode("\n", $lines);
+  }
+
+  /**
+   * Lo que paga el arrendatario cada mes, igual que la ficha de la web (sucasa-inmuebles-premium,
+   * Property::financial_amounts): canon + administración (salvo incluida) + IVA del 19 % sobre el canon cuando el
+   * inmueble es de destinación comercial y su propietario es responsable de IVA (`iva_canon`, que pone
+   * CommercialPropertiesRepository).
+   * @param array<string,mixed> $row
+   * @return array{canon:float,admin:float,admin_included:bool,iva:float,total:float}
+   */
+  public static function rentAmounts(array $row): array
+  {
+    $canon = self::price($row, 'arriendo');
+    $admin = CommercialDashboardView::parsePrice($row['precio_admin'] ?? $row['precio_administracion'] ?? null);
+    $included = self::isYes($row['administracion_incluida'] ?? '');
+    $iva = $canon > 0 && self::isYes($row['iva_canon'] ?? '') ? round($canon * self::IVA_RATE / 100) : 0.0;
+    return [
+      'canon' => $canon,
+      'admin' => $included ? 0.0 : $admin,
+      'admin_included' => $included,
+      'iva' => $iva,
+      'total' => $canon > 0 ? $canon + ($included ? 0.0 : $admin) + $iva : 0.0,
+    ];
   }
 
   /** "$840.000". */

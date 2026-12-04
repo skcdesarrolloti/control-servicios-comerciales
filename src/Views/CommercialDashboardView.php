@@ -4603,10 +4603,9 @@ final class CommercialDashboardView
       $precioArriendoVal = self::parsePrice($row['precio_arriendo'] ?? null);
       $precioVentaVal = self::parsePrice($row['precio_venta'] ?? null);
       $precioAdminVal = self::parsePrice($row['precio_admin'] ?? null);
-      // La tarjeta muestra el valor completo: en arriendo, canon + administración (salvo incluida), como el total del
-      // texto de WhatsApp; la venta no suma administración. El desglose queda en la ficha.
-      $adminIncluida = \SCM\Commercial\PropertyWhatsAppText::isYes($row['administracion_incluida'] ?? '');
-      $arriendoTotalVal = $precioArriendoVal > 0 ? $precioArriendoVal + ($adminIncluida ? 0.0 : $precioAdminVal) : 0.0;
+      // La tarjeta muestra el valor completo: en arriendo, canon + administración (salvo incluida) + IVA del canon si
+      // aplica, como la web y el texto de WhatsApp; la venta no suma administración. El desglose queda en la ficha.
+      $arriendoTotalVal = \SCM\Commercial\PropertyWhatsAppText::rentAmounts($row)['total'];
 
       $habs = trim((string) ($row['habitaciones'] ?? ''));
       $banos = trim((string) ($row['banos'] ?? ''));
@@ -4933,8 +4932,13 @@ final class CommercialDashboardView
     $precioArriendoVal = self::parsePrice($property['precio_arriendo'] ?? null);
     $precioVentaVal = self::parsePrice($property['precio_venta'] ?? null);
     $precioAdminVal = self::parsePrice($property['precio_admin'] ?? null);
-    $adminIncluida = \SCM\Commercial\PropertyWhatsAppText::isYes($property['administracion_incluida'] ?? '');
-    $arriendoTotalVal = $precioArriendoVal + ($adminIncluida ? 0.0 : $precioAdminVal);
+    $rentAmounts = \SCM\Commercial\PropertyWhatsAppText::rentAmounts($property);
+    $adminIncluida = $rentAmounts['admin_included'];
+    $ivaCanonVal = $rentAmounts['iva'];
+    $arriendoTotalVal = $rentAmounts['total'];
+    // Qué suma el total, para el rótulo: "canon + IVA + administración" o "administración incluida".
+    $totalParts = array_merge(['canon'], $ivaCanonVal > 0 ? ['IVA'] : [], !$adminIncluida && $precioAdminVal > 0 ? ['administración'] : []);
+    $totalNote = $adminIncluida ? ($ivaCanonVal > 0 ? 'canon + IVA, administración incluida' : 'administración incluida') : (count($totalParts) > 1 ? implode(' + ', $totalParts) : '');
 
     $habs = trim((string) ($property['habitaciones'] ?? ''));
     $banos = trim((string) ($property['banos'] ?? ''));
@@ -5114,16 +5118,24 @@ final class CommercialDashboardView
             </div>
             <div>
               <span class="text-secondary block">Administración:</span>
-              <strong class="text-on-surface"><?php echo $precioAdminVal > 0 ? esc_html(self::formatPrice($precioAdminVal)) : 'Incluida o $0'; ?></strong>
+              <strong class="text-on-surface"><?php echo $adminIncluida ? 'Incluida en el canon' : ($precioAdminVal > 0 ? esc_html(self::formatPrice($precioAdminVal)) : 'Sin administración'); ?></strong>
             </div>
             <div>
               <span class="text-secondary block">Tipo Negocio:</span>
               <strong class="text-on-surface"><?php echo esc_html($tipoNegocio !== '' ? $tipoNegocio : 'No especificado'); ?></strong>
             </div>
+            <?php if ($ivaCanonVal > 0): ?>
+              <?php // Inmueble comercial con propietario responsable de IVA: 19 % sobre el canon, como la web. ?>
+              <div class="col-span-2">
+                <span class="text-secondary block">IVA del canon (<?php echo (int) \SCM\Commercial\PropertyWhatsAppText::IVA_RATE; ?> %):</span>
+                <strong class="text-sm text-on-surface"><?php echo esc_html(self::formatPrice($ivaCanonVal)); ?></strong>
+                <span class="text-[11px] text-secondary block">Inmueble comercial con propietario responsable de IVA.</span>
+              </div>
+            <?php endif; ?>
             <?php if ($precioArriendoVal > 0): ?>
-              <?php // Lo que paga el arrendatario cada mes: canon + administración, salvo que la administración esté incluida. ?>
+              <?php // Lo que paga el arrendatario cada mes: canon + administración (salvo incluida) + IVA del canon si aplica. ?>
               <div class="col-span-2 flex items-center justify-between gap-3 rounded-xl bg-primary/10 px-3 py-2.5">
-                <span class="text-on-surface font-semibold">Total arriendo<?php echo $adminIncluida ? ' (administración incluida)' : ($precioAdminVal > 0 ? ' (canon + administración)' : ''); ?>:</span>
+                <span class="text-on-surface font-semibold">Total arriendo mensual<?php echo $totalNote !== '' ? ' (' . esc_html($totalNote) . ')' : ''; ?>:</span>
                 <strong class="text-base text-primary"><?php echo esc_html(self::formatPrice($arriendoTotalVal)); ?></strong>
               </div>
             <?php endif; ?>
