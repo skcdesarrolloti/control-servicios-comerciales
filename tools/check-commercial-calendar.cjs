@@ -480,7 +480,7 @@ async function closeSwal(page) {
   assert((await page.locator('[data-report-zone]').textContent()).includes('$24.000'), 'No muestra ida y vuelta de la zona');
   await page.locator('[data-report-zone] label:has-text("Ida y vuelta")').click();
   await page.locator('.swal2-confirm').click();
-  await page.locator('.swal2-validation-message:has-text("Debes seleccionar un inmueble")').waitFor();
+  await page.locator('.swal2-validation-message:has-text("debes seleccionar el inmueble")').waitFor();
   await page.locator('[data-commercial-report-form] label:has-text("Sí, ida y vuelta")').click();
   assert(await page.locator('[data-report-zone]').isHidden(), 'La zona lejana sigue visible con el transporte normal');
   await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption('4501');

@@ -226,7 +226,8 @@ final class CalendarCommercialReport
       }
       $choice = (string) ($report['transporte'] ?? '');
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
-      if (($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
+      // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
+      if ($choice !== 'no' && ($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
       }
       $allowed = $this->taskOnlyIds($event);

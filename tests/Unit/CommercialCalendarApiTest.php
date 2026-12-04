@@ -360,7 +360,7 @@ final class CommercialCalendarApiTest extends TestCase
 
     $unanswered = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Listo', 'reporte' => ['tipo_reporte' => 'Visita', 'id_inmueble' => '4501']]);
     self::assertStringContainsString('cobrar transporte', $unanswered['message']);
-    self::assertFalse($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Listo', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'no', 'id_inmueble' => '']])['success'], 'Falta el inmueble');
+    self::assertFalse($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Listo', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => '']])['success'], 'Para cobrar transporte falta el inmueble');
     self::assertSame('No', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'));
 
     $found = $api->handle('buscar_inmuebles_reporte', ['id_evento' => 10, 'termino' => 'Manga']);
@@ -447,6 +447,15 @@ final class CommercialCalendarApiTest extends TestCase
         self::assertCount(2, CalendarTransportZones::all(new Settings($this->db)), 'Lo inválido no se guarda.');
       }
     }
+  }
+
+  public function testVisitWithoutTransportClosesWithoutProperty(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Cliente no pidió cobro', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'no', 'id_inmueble' => '']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    self::assertSame(['0', ''], array_map('strval', array_values($this->db->getRow('SELECT valor, id_inmueble FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']) ?? [])));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'), 'Sin inmueble no hay historial del inmueble.');
   }
 
   public function testTransportCannotBeChargedWithoutConfiguredValue(): void

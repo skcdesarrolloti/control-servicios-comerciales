@@ -884,6 +884,7 @@
           : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
             '<small class="scm-cal-hint" data-report-status>Primero aparecen los inmuebles cotizados en la tarea.</small>') +
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
+        '<small class="scm-cal-hint">Obligatorio solo si cobras transporte.</small>' +
         transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
         field("Resultado de la actividad <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" required>Realizado</textarea>') +
         "</form></div>",
@@ -960,8 +961,9 @@
           window.Swal.showValidationMessage("Elige la zona lejana y si fue un trayecto o ida y vuelta.");
           return false;
         }
-        if ((fd.get("tipo_reporte") === "Visita" || report.inmueble_obligatorio) && !propertyId) {
-          window.Swal.showValidationMessage("Debes seleccionar un inmueble.");
+        // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
+        if (fd.get("transporte") !== "no" && (fd.get("tipo_reporte") === "Visita" || report.inmueble_obligatorio) && !propertyId) {
+          window.Swal.showValidationMessage("Para cobrar transporte debes seleccionar el inmueble.");
           return false;
         }
         window.Swal.showLoading();
