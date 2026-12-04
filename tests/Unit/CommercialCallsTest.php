@@ -98,15 +98,43 @@ final class CommercialCallsTest extends TestCase
     $this->create(['medio' => '']);
   }
 
-  public function testEditNeverChangesMedioNorDate(): void
+  public function testEditFixesMedioOnlyWithoutTaskAndNeverTheDate(): void
   {
     $id = $this->create();
     $before = $this->row($id);
+    $form = CommercialCallsView::form($this->service()->formData(['id' => (string) $id]), $this->service()->options());
+    self::assertStringContainsString('<select name="medio"', $form, 'Sin tarea, el medio se puede corregir.');
     $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'medio' => 'Aviso', 'fecha' => '2020-01-01', 'cliente' => 'Laura Editada']));
     $after = $this->row($id);
-    self::assertSame('Referido', $after['medio']);
+    self::assertSame('Aviso', $after['medio']);
     self::assertSame($before['fecha'], $after['fecha']);
     self::assertSame('Laura Editada', $after['cliente']);
+    $this->service()->createTask($this->taskInput($id));
+    $form = CommercialCallsView::form($this->service()->formData(['id' => (string) $id]), $this->service()->options());
+    self::assertStringNotContainsString('<select name="medio"', $form, 'Con tarea, el medio queda fijo.');
+    self::assertStringNotContainsString('<select name="merece_ticket"', $form);
+    $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'medio' => 'Referido', 'merece_ticket' => 'No']));
+    self::assertSame('Aviso', $this->row($id)['medio']);
+    self::assertSame('Si', $this->row($id)['merece_ticket']);
+  }
+
+  public function testFixingMedioAwayFromClubPphDropsThePartner(): void
+  {
+    $id = $this->create(['medio' => 'Club PPH', 'tarjeta_pph' => 'TAR-1', 'merece_ticket' => 'No']);
+    self::assertSame('1', $this->row($id)['id_pph']);
+    $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'medio' => 'Club PPH', 'merece_ticket' => 'No']));
+    self::assertSame('1', $this->row($id)['id_pph'], 'Sin cambiar el medio, conserva su aliado.');
+    $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'medio' => 'Aviso', 'merece_ticket' => 'No']));
+    $row = $this->row($id);
+    self::assertSame('Aviso', $row['medio']);
+    self::assertSame('', $row['id_pph']);
+    self::assertSame('', $row['tarjeta_pph']);
+    try {
+      $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'medio' => 'Club PPH', 'merece_ticket' => 'No']));
+      self::fail('Pasar a Club PPH pide la tarjeta del aliado.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('tarjeta', $exception->getMessage());
+    }
   }
 
   public function testEditOnlyChangesPersonalData(): void
@@ -115,9 +143,10 @@ final class CommercialCallsTest extends TestCase
     $before = $this->row($id);
     $result = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'tema_ayuda' => 'Venta', 'presupuesto' => '9', 'descripcion' => 'Cambio', 'merece_ticket' => 'No', 'id_empleado' => '202', 'comisionista' => 'Si', 'cliente' => 'Nombre Corregido', 'email' => 'nuevo@example.test', 'usuario_wsp' => 'nuevo']));
     $after = $this->row($id);
-    foreach (['tema_ayuda', 'presupuesto', 'descripcion', 'merece_ticket', 'id_empleado', 'comisionista', 'medio'] as $field) {
+    foreach (['tema_ayuda', 'presupuesto', 'descripcion', 'id_empleado', 'comisionista', 'medio'] as $field) {
       self::assertSame($before[$field], $after[$field], $field);
     }
+    self::assertSame('No', $after['merece_ticket'], 'Sin tarea, si merece o no tarea se corrige.');
     self::assertSame('Nombre Corregido', $after['cliente']);
     self::assertSame('nuevo@example.test', $after['email']);
     self::assertSame('nuevo', $after['usuario_wsp']);
@@ -227,13 +256,12 @@ final class CommercialCallsTest extends TestCase
     self::assertSame(['Vivienda', '', '', ''], [$row['destinacion'], $row['uso'], $row['factores_importantes'], $row['precio']]);
   }
 
-  public function testOldCallWithoutMedioCanBeCompletedOnce(): void
+  public function testOldCallWithoutMedioCanBeCompleted(): void
   {
-    $this->db->insert('wp_jet_cct_cct_llamadas', ['_ID' => 50, 'id_empleado' => '101', 'cct_author_id' => '101', 'cliente' => 'Antigua', 'celular' => '3005556666', 'medio' => '']);
-    $this->service()->save(CommercialCallsDatabase::validInput(['id' => '50', 'celular' => '3005556666', 'medio' => 'Aviso']));
+    $this->db->insert('wp_jet_cct_cct_llamadas', ['_ID' => 50, 'id_empleado' => '101', 'cct_author_id' => '101', 'cliente' => 'Antigua', 'celular' => '3005556666', 'medio' => '', 'merece_ticket' => '']);
+    $this->service()->save(['id' => '50', 'cliente' => 'Antigua', 'celular' => '3005556666', 'medio' => 'Aviso', 'email' => '', 'indicativo' => '']);
     self::assertSame('Aviso', $this->row(50)['medio']);
-    $this->service()->save(CommercialCallsDatabase::validInput(['id' => '50', 'celular' => '3005556666', 'medio' => 'Referido']));
-    self::assertSame('Aviso', $this->row(50)['medio']);
+    self::assertSame('', $this->row(50)['merece_ticket'], 'Sin elegir, una antigua sin definir sigue igual.');
   }
 
   public function testClubPphRequiresActiveUniqueCardAndStoresPartner(): void
@@ -353,21 +381,21 @@ final class CommercialCallsTest extends TestCase
     $this->service()->createTask($this->taskInput($id));
   }
 
-  public function testEditingCanMarkThatACallNowDeservesATask(): void
+  public function testEditingACallWithoutTaskChangesWhetherItDeservesOne(): void
   {
     $id = $this->create(['merece_ticket' => 'No']);
     $form = CommercialCallsView::form($this->service()->formData(['id' => (string) $id]), $this->service()->options());
-    self::assertStringContainsString('name="ahora_merece"', $form);
-    $plain = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'merece_ticket' => 'Si']));
-    self::assertSame('list', $plain['next']);
-    self::assertSame('No', $this->row($id)['merece_ticket'], 'Sin marcar la casilla no cambia.');
-    $marked = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'ahora_merece' => 'Si']));
-    self::assertSame('task', $marked['next'], 'Al marcarla se abre su tarea.');
+    self::assertStringContainsString('<select name="merece_ticket"', $form);
+    $same = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'merece_ticket' => 'No']));
+    self::assertSame('list', $same['next']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_clientes'));
+    $marked = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'merece_ticket' => 'Si']));
+    self::assertSame('task', $marked['next'], 'Al pasar a que sí, se abre su tarea.');
     self::assertSame('Si', $this->row($id)['merece_ticket']);
-    $form = CommercialCallsView::form($this->service()->formData(['id' => (string) $id]), $this->service()->options());
-    self::assertStringNotContainsString('name="ahora_merece"', $form, 'Ya la merece: no se puede devolver a que no.');
-    $deserved = $this->create(['medio' => 'Aviso']);
-    self::assertStringNotContainsString('name="ahora_merece"', CommercialCallsView::form($this->service()->formData(['id' => (string) $deserved]), $this->service()->options()));
+    self::assertNotSame('', $this->row($id)['id_cliente'], 'Como al registrarla, queda el cliente de arriendo.');
+    $back = $this->service()->save(CommercialCallsDatabase::validInput(['id' => (string) $id, 'merece_ticket' => 'No']));
+    self::assertSame('list', $back['next']);
+    self::assertSame('No', $this->row($id)['merece_ticket'], 'Sin tarea también se devuelve a que no.');
   }
 
   public function testSaveOffersTaskOnlyWhenItDeservesOne(): void
@@ -487,6 +515,7 @@ final class CommercialCallsTest extends TestCase
   {
     $service = $this->service();
     $id = $this->create();
+    $service->createTask($this->taskInput($id));
     $html = CommercialCallsView::form($service->formData(['id' => (string) $id]), $service->options());
     self::assertStringContainsString('Medio: Referido', $html);
     self::assertStringNotContainsString('name="medio"', $html);

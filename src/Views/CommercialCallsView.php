@@ -186,19 +186,25 @@ final class CommercialCallsView
     $yesNo = ['Si', 'No'];
     $editing = $mode === 'edit';
     $savedMedio = $v('medio');
-    $lockedMedio = $editing && $savedMedio !== '';
+    // Sin tarea, el medio y si merece tarea se pueden corregir; con tarea quedan fijos (la tarea ya los heredó).
+    $correctable = $editing && !empty($data['can_correct']);
+    $lockedMedio = $editing && $savedMedio !== '' && !$correctable;
     $pph = (string) $options['pph_medio'];
     $hasPartner = !in_array($v('id_pph'), ['', '0'], true);
-    $titles = ['new' => ['Registrar llamada', 'Registra el contacto y el medio por el que llegó.'], 'repeat' => ['Nueva solicitud', 'Ya conocemos a este contacto. Elige el medio por el que llegó esta vez.'], 'edit' => ['Editar llamada #' . (int) ($call['_ID'] ?? 0), 'Aquí solo se corrigen los datos personales del contacto.']];
+    $titles = ['new' => ['Registrar llamada', 'Registra el contacto y el medio por el que llegó.'], 'repeat' => ['Nueva solicitud', 'Ya conocemos a este contacto. Elige el medio por el que llegó esta vez.'], 'edit' => ['Editar llamada #' . (int) ($call['_ID'] ?? 0), $correctable ? 'Corrige los datos del contacto, el medio y si merece tarea.' : 'Aquí solo se corrigen los datos personales del contacto.']];
     [$title, $subtitle] = $titles[$mode];
     $origin = '';
     if ($lockedMedio) {
-      $origin = '<div class="ccl-locked"><span class="material-symbols-outlined" aria-hidden="true">lock</span><div><strong>Medio: ' . self::e($savedMedio) . '</strong><p>El medio, el motivo, el inmueble y la asignación son de esta solicitud. Si algo de eso cambia, usa <strong>Nueva solicitud</strong> y quedará en su historial.</p></div></div>';
+      $origin = '<div class="ccl-locked"><span class="material-symbols-outlined" aria-hidden="true">lock</span><div><strong>Medio: ' . self::e($savedMedio) . '</strong><p>Esta llamada ya tiene su tarea, que heredó el medio: queda fijo. El motivo, el inmueble y la asignación son de esta solicitud. Si algo de eso cambia, usa <strong>Nueva solicitud</strong> y quedará en su historial.</p></div></div>';
+    } elseif ($correctable) {
+      $origin = '<div class="ccl-grid">' . self::selectField('medio', 'Medio', $options['medios'], $savedMedio, $savedMedio !== '')
+        . self::selectField('merece_ticket', '¿Merece tarea?', $yesNo, $v('merece_ticket'), $v('merece_ticket') !== '') . '</div>'
+        . '<p class="ccl-hint">Corrige el medio solo si se registró mal: si la persona volvió por otro medio, usa <strong>Nueva solicitud</strong>. Si pasa a merecer tarea, al guardar se abre su tarea. El motivo, el inmueble y la asignación no cambian aquí.</p>';
     } else {
-      $origin = self::selectField('medio', 'Medio', $options['medios'], '', !$editing) . '<p class="ccl-hint">Revísalo bien: una vez guardado no se puede cambiar.</p>';
+      $origin = self::selectField('medio', 'Medio', $options['medios'], '', !$editing) . '<p class="ccl-hint">Revísalo bien: después de crear su tarea no se puede cambiar.</p>';
     }
-    if ($lockedMedio && $hasPartner) {
-      $origin .= '<p class="ccl-partner-box"><span class="material-symbols-outlined" aria-hidden="true">loyalty</span>Aliado Club PPH: <strong>' . self::e(trim($v('nombre_pph') . ' · ' . $v('tarjeta_pph'), ' ·')) . '</strong></p>';
+    if ($hasPartner && ($lockedMedio || $correctable)) {
+      $origin .= '<p class="ccl-partner-box"' . ($correctable ? ' data-ccl-pph' : '') . '><span class="material-symbols-outlined" aria-hidden="true">loyalty</span>Aliado Club PPH: <strong>' . self::e(trim($v('nombre_pph') . ' · ' . $v('tarjeta_pph'), ' ·')) . '</strong></p>';
     } elseif (!$hasPartner) {
       $origin .= '<div class="ccl-card" data-ccl-pph' . ($savedMedio === $pph ? '' : ' hidden') . '><label class="ccl-field"><span>Tarjeta del aliado Club PPH' . ($editing ? '' : ' <em aria-hidden="true">*</em>') . '</span><input type="text" name="tarjeta_pph" value="" autocomplete="off"></label><p class="ccl-hint" data-ccl-card-result role="status">El aliado queda ligado a este cliente para poder sumarle los puntos.</p></div>';
     }
@@ -220,11 +226,6 @@ final class CommercialCallsView
       . '<h3>Origen</h3><div class="ccl-origin">' . $origin . '</div>';
     if ($editing) {
       $repeat = !empty($data['can_repeat']) ? '<button type="button" class="ccl-secondary" data-ccl-repeat="' . (int) $call['_ID'] . '">Nueva solicitud</button>' : '';
-      // Sin tarea y marcada que no la merece: se puede cambiar a que sí (nunca al revés), si sigue siendo la misma solicitud.
-      if (!empty($data['can_mark'])) {
-        $html .= '<h3>Tarea</h3><fieldset class="ccl-checks"><label><input type="checkbox" name="ahora_merece" value="Si"><span>Ahora sí merece tarea</span></label></fieldset>'
-          . '<p class="ccl-hint">Márcalo solo si es la misma solicitud (mismo motivo, inmueble y medio); al guardar se abre su tarea. Si el cliente pide algo distinto, usa <strong>Nueva solicitud</strong>.</p>';
-      }
       return $html . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
     }
     $money = 'inputmode="numeric" autocomplete="off" data-ccl-money';

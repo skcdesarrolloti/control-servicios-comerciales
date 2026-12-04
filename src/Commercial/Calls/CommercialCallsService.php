@@ -15,8 +15,9 @@ use SCM\Core\Settings;
 /**
  * Reglas del módulo Llamadas (Actividades comerciales).
  *
- * - El medio se elige al registrar la llamada y no se puede cambiar: las estadísticas cuentan por medio. Si la persona
- *   vuelve por otro medio es otra solicitud: una llamada nueva, con su medio y su tarea, que queda en el historial del contacto.
+ * - El medio se elige al registrar la llamada. Mientras no tenga tarea se puede corregir (si se registró mal), igual que si
+ *   merece o no tarea; con tarea queda fijo porque la tarea ya lo heredó. Si la persona vuelve por otro medio es otra
+ *   solicitud: una llamada nueva, con su medio y su tarea, que queda en el historial del contacto.
  * - Si viene del Club PPH se pide la tarjeta del aliado. Aliado y tarjeta quedan en la llamada y en la tarea, con
  *   `bandera` = No, que es como el proceso de puntos sabe que ese cliente dado todavía no sumó.
  * - La tarea hereda el medio de su llamada y una llamada solo crea una tarea.
@@ -214,7 +215,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_mark' => $this->canMarkDeserved($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => self::correctable($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -231,12 +232,12 @@ final class CommercialCallsService
   }
 
   /**
-   * Al editar, una llamada sin tarea marcada que no la merece puede pasar a merecerla (misma solicitud); nunca al revés.
+   * Al editar, una llamada sin tarea permite corregir su medio y si merece o no tarea; con tarea quedan fijos.
    * @param array<string,mixed> $call
    */
-  private function canMarkDeserved(array $call): bool
+  private static function correctable(array $call): bool
   {
-    return trim((string) ($call['merece_ticket'] ?? '')) === 'No' && self::taskId($call) === 0 && $this->policy->canAct('llamadas_tarea');
+    return self::taskId($call) === 0;
   }
 
   /** Si el contacto ya mereció tarea: alguna llamada suya la mereció o ya tiene una tarea. */
@@ -287,9 +288,11 @@ final class CommercialCallsService
           $this->repository->update($id, ['id_cliente' => (string) $clientId]);
         }
       } else {
-        $nowDeserves = ($input['ahora_merece'] ?? '') === 'Si' && $this->canMarkDeserved($current);
-        if ($nowDeserves) {
-          $data['merece_ticket'] = 'Si';
+        // Pasar a que sí merece tarea abre su tarea al guardar.
+        $nowDeserves = ($data['merece_ticket'] ?? '') === 'Si' && trim((string) ($current['merece_ticket'] ?? '')) !== 'Si';
+        $topic = trim((string) ($current['tema_ayuda'] ?? ''));
+        if ($nowDeserves && isset(self::CLIENT_TOPICS[$topic]) && trim((string) ($current['id_cliente'] ?? '')) === '') {
+          $data['id_cliente'] = (string) $this->ensureClient($id, $data + ['tema_ayuda' => $topic], $me);
         }
         $this->repository->update($id, $data);
       }
@@ -354,7 +357,12 @@ final class CommercialCallsService
       'usuario_wsp' => $text('usuario_wsp'),
     ];
     if ($current !== null) {
-      return $contact + $this->originFields($input, $current, $options);
+      $contact += $this->originFields($input, $current, $options);
+      // Sin tarea se corrige si merece o no tarea; si viene vacío (llamada antigua sin definir) no cambia.
+      if (self::correctable($current) && $text('merece_ticket') !== '') {
+        $contact['merece_ticket'] = $yesNo('merece_ticket', 'si merece tarea');
+      }
+      return $contact;
     }
 
     $topic = $choice('tema_ayuda', $options['temas'], 'el motivo');
@@ -423,7 +431,8 @@ final class CommercialCallsService
   }
 
   /**
-   * Medio, fecha y aliado. Al editar no cambian: solo se puede completar lo que una llamada antigua dejó vacío.
+   * Medio, fecha y aliado. Al editar, el medio se corrige solo si la llamada no tiene tarea (o si una antigua lo dejó vacío);
+   * la fecha nunca cambia. Si deja de ser Club PPH se le quita el aliado; si pasa a serlo, pide la tarjeta.
    * @param array<string,mixed> $input
    * @param array<string,mixed>|null $current
    * @param array<string,mixed> $options
@@ -433,15 +442,19 @@ final class CommercialCallsService
   {
     $out = [];
     $saved = trim((string) ($current['medio'] ?? ''));
-    if ($current === null || $saved === '') {
+    if ($current === null || $saved === '' || self::correctable($current)) {
       $medio = $this->medios->canonical(is_scalar($input['medio'] ?? null) ? trim((string) $input['medio']) : '');
-      if ($medio === '') {
+      if ($medio === '' || ($current !== null && $medio === $saved)) {
         if ($current === null) {
-          throw new \InvalidArgumentException('Selecciona el medio por el que llegó el contacto: después no se puede cambiar.');
+          throw new \InvalidArgumentException('Selecciona el medio por el que llegó el contacto.');
         }
       } elseif (!in_array($medio, $options['medios'], true)) {
         throw new \InvalidArgumentException('El medio seleccionado no está activo.');
       } else {
+        if ($current !== null && $saved === $this->pphMedio()) {
+          $out += ['id_pph' => '', 'tarjeta_pph' => '', 'nombre_pph' => ''];
+          $current['id_pph'] = '';
+        }
         $out['medio'] = $saved = $medio;
       }
     }
