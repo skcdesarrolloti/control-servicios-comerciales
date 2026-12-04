@@ -166,11 +166,23 @@ Botón `Atender solicitud` (URL dinámica, el número de la solicitud):
 - Va adjunto al correo de "Inmueble publicado" y como documento en el WhatsApp. Si en algún momento no se puede generar, el enlace abre la página de términos de la web.
 - El texto es el de la página de términos de la web (versión 4.0, 27 de noviembre de 2026). Si cambia la página, se actualizan `VERSION`, `UPDATED` y `sections()` en `src/Commercial/PromotionTermsPdf.php`, y el PDF se vuelve a generar solo.
 
-## Solicitud de destacado: `scm_destacado_solicitado_funcionario_v1`
+## Destacados: solicitud y liberación
 
-La envía `CommercialHighlights` cuando un funcionario pide destacar un inmueble desde el botón **Destacar** de su tarjeta. Llega por WhatsApp a los marcados en **Configuración › Notificaciones internas › Inmuebles › Solicitud de destacado en un portal** (el encargado de destacados), que de entrada reciben correo y WhatsApp. Quien hace la solicitud no recibe su propio aviso. La plantilla es fija en el código y siempre está activa.
+Las envía `CommercialHighlights` cuando un funcionario usa los botones **Destacar** o **Liberar destacado** de la tarjeta del inmueble. Son plantillas fijas en el código y siempre están activas. Quien hace la acción no recibe su propio aviso.
 
-Créala con las mismas opciones de arriba: categoría **Utilidad**, idioma **Spanish (COL)** (`es_CO`), variables de tipo **Número** y pie de página `SKC SuCasa Inmobiliaria`.
+- **Solicitud:** llega a los marcados en **Configuración › Notificaciones internas › Inmuebles › Solicitud de destacado en un portal** (el encargado de destacados).
+- **Liberación:** llega a quien tenía el cupo, siempre, y a los marcados en **Destacado liberado**.
+- De entrada, los marcados reciben correo y WhatsApp.
+
+Crea las dos plantillas con estas opciones:
+
+- Categoría **Utilidad**.
+- Idioma **Spanish (COL)** (`es_CO`).
+- Variables de tipo **Número**.
+- Pie de página `SKC SuCasa Inmobiliaria`.
+- Un botón **Ir al sitio web** con URL **Estática**, `Abrir destacados`: `https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/property-highlights` (la administración de destacados del panel de portales). El panel no le manda datos a ese botón: Meta lo envía tal cual.
+
+### `scm_destacado_solicitado_funcionario_v1`
 
 ```text
 Hola {{1}}, hay una solicitud de destacado por activar.
@@ -180,7 +192,7 @@ Hola {{1}}, hay una solicitud de destacado por activar.
 *Razón:* {{5}}
 *Lo pidió:* {{6}}
 
-Actívalo en el portal y márcalo como destacado en el gestor de destacados.
+Actívalo en el portal y márcalo como destacado en la administración de destacados.
 
 *Construimos confianza, protegemos su patrimonio.*
 ```
@@ -194,7 +206,24 @@ Ejemplos:
 - `{{5}}` Ubicación · Oportunidad: Sí · Negociable: No
 - `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
-Botón `Ver el inmueble` (dinámico):
+### `scm_destacado_liberado_funcionario_v1`
 
-- URL del sitio web: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/?tab=inmuebles&property_subtab=todos&busqueda=`
-- URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/?tab=inmuebles&property_subtab=todos&busqueda=84016`
+```text
+Hola {{1}}, se liberó un cupo de destacado.
+
+*Inmueble:* #{{2}} ({{3}})
+*Portal:* {{4}}
+*Lo liberó:* {{5}}
+
+Si administras los destacados, retíralo del portal para que el cupo quede libre también allá.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Laura
+- `{{2}}` 84016
+- `{{3}}` Apartamento en Cabecera
+- `{{4}}` Finca Raiz Gold, Proppit
+- `{{5}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567

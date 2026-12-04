@@ -26,8 +26,11 @@ final class CommercialHighlights
 {
   public const REQUESTED_EVENT = 'destacado_solicitado';
   public const RELEASED_EVENT = 'destacado_liberado';
-  /** WhatsApp al encargado (los marcados del aviso con WhatsApp). Plantilla en docs/plantillas-whatsapp-inmuebles.md. */
+  /** WhatsApp de solicitar y liberar (plantillas en docs/plantillas-whatsapp-inmuebles.md). */
   public const TEMPLATE_REQUESTED = 'scm_destacado_solicitado_funcionario_v1';
+  public const TEMPLATE_RELEASED = 'scm_destacado_liberado_funcionario_v1';
+  /** Administración de destacados en el panel de portales (portales-sucasa), donde el encargado activa y retira. */
+  public const PORTALS_ADMIN_URL = 'https://portal-admin-8xq2.sucasainmobiliaria.com.co/#/property-highlights';
 
   /** Razones que se ofrecen al solicitar (valor guardado => texto). */
   public const REASONS = ['Precio' => 'Precio', 'Ubicacion' => 'Ubicación', 'Fotos' => 'Fotos', 'Oportunidad' => 'Oportunidad', 'Rotacion' => 'Rotación'];
@@ -220,7 +223,9 @@ final class CommercialHighlights
       '¿Oportunidad?' => $opportunity ? 'Sí' : 'No',
       '¿Negociable?' => $negotiable ? 'Sí' : 'No',
     ], $employeeId, []);
-    $this->whatsappRequested($property, $label, self::REASONS[$reason], $opportunity, $negotiable, $employeeId, $employeeName, $requestId);
+    $this->whatsapp(self::REQUESTED_EVENT, self::TEMPLATE_REQUESTED, $property, $label, [$requestId > 0 ? (string) $requestId : date('YmdHi')], $employeeId, $employeeName, [], [
+      self::REASONS[$reason] . ' · Oportunidad: ' . ($opportunity ? 'Sí' : 'No') . ' · Negociable: ' . ($negotiable ? 'Sí' : 'No'),
+    ]);
     return ['message' => 'Solicitud de destacado en ' . $label . ' enviada. El encargado la activa en el portal.', 'request_id' => $requestId];
   }
 
@@ -299,46 +304,56 @@ final class CommercialHighlights
     });
     $labels = implode(', ', array_map(static fn(array $info): string => (string) $info['label'], $released));
     $this->notify(self::RELEASED_EVENT, $property, $labels, $employeeName, [], $employeeId, array_values($holders));
+    $this->whatsapp(self::RELEASED_EVENT, self::TEMPLATE_RELEASED, $property, $labels, [date('YmdHi')], $employeeId, $employeeName, array_values($holders), []);
     return 'Cupo de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.';
   }
 
   /**
-   * WhatsApp de la solicitud a los marcados en Notificaciones internas › Solicitud de destacado (si sus copias van por
-   * WhatsApp; de entrada sí), con el contacto de quien la pidió. Nadie recibe el de su propia solicitud.
+   * WhatsApp a los marcados del aviso en Notificaciones internas (si sus copias van por WhatsApp; de entrada sí) y, al
+   * liberar, a quien tenía el cupo, que lo recibe siempre. Lleva el contacto de quien hizo la acción en una sola variable
+   * y el botón fijo a la administración de destacados. Nadie recibe el WhatsApp de lo que hizo él mismo.
    * @param array<string,mixed> $property
+   * @param list<string> $dedupe
+   * @param list<string> $holders id_empleado que lo reciben siempre
+   * @param list<string> $extra variables entre el portal y el contacto
    */
-  private function whatsappRequested(array $property, string $portal, string $reason, bool $opportunity, bool $negotiable, string $actorId, string $actorName, int $requestId): void
+  private function whatsapp(string $event, string $template, array $property, string $portals, array $dedupe, string $actorId, string $actorName, array $holders, array $extra): void
   {
     if ($this->settings === null) {
       return;
     }
     try {
-      $people = (new CommercialInternalNotifications($this->db, $this->settings))->recipients(self::REQUESTED_EVENT, 'whatsapp');
+      $funcionarios = $this->db->table('jet_cct_funcionarios');
+      $people = [];
+      foreach ($holders as $holder) {
+        $row = $this->db->getRow("SELECT `id_empleado`, `nombre`, `celular` FROM `{$funcionarios}` WHERE TRIM(`id_empleado`) = ? AND `activo` = 'Si' LIMIT 1", [$holder]);
+        if ($row !== null) {
+          $people[$holder] = ['id' => $holder, 'nombre' => (string) ($row['nombre'] ?? ''), 'celular' => (string) ($row['celular'] ?? '')];
+        }
+      }
+      foreach ((new CommercialInternalNotifications($this->db, $this->settings))->recipients($event, 'whatsapp') as $person) {
+        $people[$person['id']] ??= $person;
+      }
+      unset($people[$actorId]);
       if ($people === []) {
         return;
       }
-      $actor = $this->db->getRow('SELECT `nombre`, `correo`, `celular` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$actorId]) ?? [];
+      $actor = $this->db->getRow("SELECT `nombre`, `correo`, `celular` FROM `{$funcionarios}` WHERE TRIM(`id_empleado`) = ? LIMIT 1", [$actorId]) ?? [];
       $contact = CommercialCallsNotifier::contactLine(['nombre_empleado' => trim((string) ($actor['nombre'] ?? '')) ?: $actorName, 'correo_empleado' => (string) ($actor['correo'] ?? ''), 'celular_empleado' => (string) ($actor['celular'] ?? '')]);
       $code = self::codeOf($property);
       $place = trim(implode(' en ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? ''))]))) ?: 'Inmueble';
-      $detail = $reason . ' · Oportunidad: ' . ($opportunity ? 'Sí' : 'No') . ' · Negociable: ' . ($negotiable ? 'Sí' : 'No');
       foreach ($people as $person) {
-        if ($person['id'] === $actorId) {
-          continue;
-        }
         $phone = CommercialCallsNotifier::phone($person['celular'], '57');
         if ($phone === '') {
           continue;
         }
-        $values = [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', $code, $place, $portal, $detail, $contact];
-        $components = [
-          ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)],
-          ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $code]]],
-        ];
-        ($this->whatsapp)($phone, self::TEMPLATE_REQUESTED, $components, ['source_module' => 'inmuebles-destacados-whatsapp', 'dedupe_key' => self::REQUESTED_EVENT . ':' . $requestId . ':whatsapp:' . $person['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
+        $values = array_merge([trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', $code, $place, $portals], $extra, [$contact]);
+        // El botón "Abrir destacados" es estático (PORTALS_ADMIN_URL): Meta lo envía tal cual, sin parámetros.
+        $components = [['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)]];
+        ($this->whatsapp)($phone, $template, $components, ['source_module' => 'inmuebles-destacados-whatsapp', 'dedupe_key' => $event . ':' . $code . ':' . implode(':', $dedupe) . ':whatsapp:' . $person['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
       }
     } catch (\Throwable $error) {
-      error_log('[commercial-destacados:whatsapp] ' . $error->getMessage());
+      error_log('[commercial-destacados:whatsapp] ' . $event . ': ' . $error->getMessage());
     }
   }
 
@@ -506,11 +521,14 @@ final class CommercialHighlights
       foreach ($details as $name => $value) {
         $body .= $p($e($name) . ' <b>' . $e($value) . '</b>');
       }
-      $body .= $p($requested ? 'Actívalo en el portal y márcalo como destacado en el gestor de destacados.' : 'Retíralo del portal para que el cupo quede libre también allá.');
+      $body .= $p($requested ? 'Actívalo en el portal y márcalo como destacado en la administración de destacados del panel de portales.' : 'Retíralo del portal para que el cupo quede libre también allá.');
       $body .= $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
       $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';
-      $buttons = $base !== '' ? [['url' => $base . '/?tab=inmuebles&property_subtab=todos&busqueda=' . rawurlencode($code), 'label' => 'Ver el inmueble en el panel']] : [];
-      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . ($buttons !== [] ? '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>' : '')));
+      $buttons = [['url' => self::PORTALS_ADMIN_URL, 'label' => 'Abrir administración de destacados']];
+      if ($base !== '') {
+        $buttons[] = ['url' => $base . '/?tab=inmuebles&property_subtab=todos&busqueda=' . rawurlencode($code), 'label' => 'Ver el inmueble en el panel'];
+      }
+      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render($title, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
       ($this->enqueue)($emails, $subject, $html, ['source_module' => 'inmuebles-destacados', 'provider' => 'email_smtp', 'dedupe_key' => $event . ':' . $code . ':' . md5($portals) . ':' . date('YmdHi')]);
     } catch (\Throwable $error) {
       error_log('[commercial-destacados] ' . $event . ': ' . $error->getMessage());

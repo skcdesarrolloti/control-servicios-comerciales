@@ -123,7 +123,8 @@ final class CommercialHighlightsTest extends TestCase
       ['Encargada', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Ubicación · Oportunidad: Sí · Negociable: No', 'Ana Consultora · Correo: ana@x.test · Celular: 3009998877'],
       array_column($this->whatsapps[0]['components'][0]['parameters'], 'text')
     );
-    self::assertSame('5', $this->whatsapps[0]['components'][1]['parameters'][0]['text'], 'El botón abre el inmueble en el panel.');
+    self::assertCount(1, $this->whatsapps[0]['components'], 'El botón a la administración de destacados es fijo: no lleva parámetros.');
+    self::assertStringContainsString(CommercialHighlights::PORTALS_ADMIN_URL, $this->sent[0]['html']);
 
     $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raiz Gold.');
     $this->highlights()->request('5', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
@@ -155,6 +156,10 @@ final class CommercialHighlightsTest extends TestCase
     self::assertStringContainsString('Se liberó el cupo de destacado de Finca Raiz Gold', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
     self::assertCount(1, $this->sent);
     self::assertSame(['ana@x.test', 'destacados@x.test'], $this->sent[0]['to'], 'Quien tenía el cupo y el encargado, en un solo correo.');
+    // WhatsApp a quien tenía el cupo (siempre) y al encargado marcado, con el contacto de quien lo liberó.
+    self::assertSame(['+573009998877', '+573001112233'], array_column($this->whatsapps, 'phone'));
+    self::assertSame([CommercialHighlights::TEMPLATE_RELEASED], array_values(array_unique(array_column($this->whatsapps, 'template'))));
+    self::assertSame(['Ana', '2', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Luis Consultor · Correo: luis@x.test'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
 
     $this->expectExceptionMessage('El inmueble no está destacado en Finca Raiz Gold.');
     $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
@@ -168,6 +173,7 @@ final class CommercialHighlightsTest extends TestCase
     $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '1'");
     self::assertSame(['No', 'No', 'No', 'Si'], [$property['finca_raiz_gold'], $property['proppit_promocionado'], $property['destacado'], $property['marcado_destacado']]);
     self::assertSame(['destacados@x.test'], $this->sent[0]['to'], 'Nadie recibe aviso de lo que hace él mismo.');
+    self::assertSame(['+573001112233'], array_column($this->whatsapps, 'phone'), 'Ni su propio WhatsApp.');
   }
 
   public function testOptionsTellThePopupWhatCanBeChosen(): void
