@@ -572,7 +572,7 @@
       title: "Cupos de destacados",
       html: function (settings) {
         return '<form data-config-form class="text-left">' +
-          intro("Máximo de inmuebles destacados al mismo tiempo en cada portal.") +
+          intro("Máximo de inmuebles destacados al mismo tiempo en cada portal (activos más solicitudes pendientes de todo el equipo). Al llegar al límite nadie puede pedir otro en ese portal. 0 = sin límite general; cada persona sigue limitada por sus propios cupos.") +
           tableHtml(["Portal", "Cupos"], (settings.portals || []).map(function (row) {
             return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(row.label) + '</td><td class="py-2 px-2 text-right">' + numberField(row.key, row.value, 0, 10000) + "</td></tr>";
           })) + "</form>";

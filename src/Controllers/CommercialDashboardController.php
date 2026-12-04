@@ -176,6 +176,7 @@ final class CommercialDashboardController
       'id_funcionario' => $clean('id_funcionario'),
       'estado_solicitud' => $clean('estado_solicitud'),
       'tipo_solicitud' => $clean('tipo_solicitud'),
+      'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),
       'per_page' => 24,

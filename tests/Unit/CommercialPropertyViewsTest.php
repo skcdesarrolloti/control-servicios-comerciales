@@ -95,6 +95,63 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringContainsString('value="no_destacados"', $this->page('publicos', $policy));
   }
 
+  public function testHighlightFiltersOfferEveryProductAndPendingRequests(): void
+  {
+    [$db, $policy] = CommercialNotificationsFixture::make(true);
+    $featured = $this->page('destacados', $policy);
+    foreach (CommercialPropertiesRepository::PORTALS as $key => $portal) {
+      self::assertStringContainsString('value="producto_' . $key . '"', $featured);
+    }
+    self::assertStringContainsString('value="solicitud_pendiente"', $featured);
+
+    $where = new \ReflectionMethod(CommercialPropertiesRepository::class, 'buildWhereClauses');
+    $repository = new CommercialPropertiesRepository($db);
+    [$gold] = $where->invoke($repository, ['property_subtab' => 'publicos', 'destacado' => 'producto_finca_raiz_gold'], true);
+    self::assertContains("i.`finca_raiz_gold` = 'Si'", $gold);
+    [$pending] = $where->invoke($repository, ['property_subtab' => 'publicos', 'destacado' => 'solicitud_pendiente'], true);
+    self::assertNotEmpty(array_filter($pending, static fn(string $clause): bool => str_contains($clause, 'skc_destacado_solicitudes')));
+    [$base] = $where->invoke($repository, ['property_subtab' => 'publicos'], true);
+    [$unknown] = $where->invoke($repository, ['property_subtab' => 'publicos', 'destacado' => 'producto_`x'], true);
+    self::assertSame($base, $unknown, 'Un producto que no existe no llega al SQL.');
+  }
+
+  public function testMyRequestsShowQuotasAndFilterByStateAndPortal(): void
+  {
+    $quotas = ['finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 1, 'available' => 1]];
+    $requests = [
+      ['id' => 1, 'codigo_inmueble' => '10', 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente'],
+      ['id' => 2, 'codigo_inmueble' => '11', 'portal' => 'proppit_promocionados', 'estado' => 'destacado'],
+    ];
+    $render = static fn(array $filters): string => CommercialDashboardView::renderUserHighlightRequests(['user_quotas' => $quotas, 'user_requests' => $requests], 'http://x', null, $filters);
+    $all = $render([]);
+    self::assertMatchesRegularExpression('#Tus cupos: <strong>3</strong>.*Asignados: <strong>2</strong>.*Sin asignar: <strong>1</strong>#s', $all);
+    self::assertStringContainsString('data-highlight-request-states', $all);
+    self::assertSame(2, substr_count($all, 'data-commercial-property-detail='));
+    $pending = $render(['estado_solicitud' => 'pendiente']);
+    self::assertSame(1, substr_count($pending, 'data-commercial-property-detail='));
+    self::assertStringContainsString('data-commercial-property-detail="10"', $pending);
+    $proppit = $render(['portal' => 'proppit_promocionados']);
+    self::assertStringContainsString('data-commercial-property-detail="11"', $proppit);
+    self::assertStringNotContainsString('data-commercial-property-detail="10"', $proppit);
+    self::assertStringContainsString('No hay solicitudes con estos filtros.', $render(['portal' => 'finca_raiz_gold', 'estado_solicitud' => 'destacado']));
+  }
+
+  public function testHomeRemindsUnusedQuotasEveryVisit(): void
+  {
+    $quotas = [
+      'finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 0, 'available' => 2],
+      'proppit_promocionados' => ['label' => 'Proppit', 'assigned' => 1, 'used' => 1, 'pending' => 0, 'available' => 0],
+    ];
+    $html = CommercialDashboardView::renderHighlightQuotaReminder($quotas, 'http://x');
+    self::assertStringContainsString('data-commercial-advisory-modal="highlight_quotas" data-auto-open="1"', $html, 'Se abre solo en cada visita a Inicio.');
+    self::assertStringContainsString('Tienes cupos sin asignar', $html);
+    self::assertStringContainsString('2 de 3 sin asignar', $html);
+    self::assertStringNotContainsString('Proppit', $html, 'Solo lista los portales con cupos libres.');
+    self::assertStringContainsString('destacado=no_destacados', html_entity_decode($html));
+    $quotas['finca_raiz_gold']['available'] = 0;
+    self::assertSame('', CommercialDashboardView::renderHighlightQuotaReminder($quotas, 'http://x'), 'Sin cupos libres no hay aviso.');
+  }
+
   public function testPortalLinkOnlyBelongsToThePublicView(): void
   {
     [, $policy] = CommercialNotificationsFixture::make(true);

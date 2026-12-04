@@ -1650,6 +1650,13 @@ final class CommercialDashboardView
                 <span>Aviso de Pendientes (<?php echo esc_html((string) ($taskOverdue + $propertyPending + $signPending)); ?>)</span>
               </button>
             <?php endif; ?>
+            <?php $freeHighlights = \SCM\Commercial\CommercialHighlights::totals(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [])['available']; ?>
+            <?php if ($freeHighlights > 0): ?>
+              <button type="button" class="flex items-center gap-space-xs bg-primary/10 hover:bg-primary/20 text-on-surface px-space-md py-2.5 rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer" data-commercial-open-advisory="highlight_quotas">
+                <span class="material-symbols-outlined text-[18px] text-primary">star</span>
+                <span>Cupos sin asignar (<?php echo esc_html((string) $freeHighlights); ?>)</span>
+              </button>
+            <?php endif; ?>
             <button type="button" class="flex items-center gap-space-xs bg-surface-container-low hover:bg-surface-container text-on-surface px-space-md py-2.5 rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer" id="btn-open-drawer">
               <span class="material-symbols-outlined text-[18px] text-error">warning</span>
               <span>Auditar Atrasados (<?php echo esc_html((string) $taskOverdue); ?>)</span>
@@ -1678,6 +1685,9 @@ final class CommercialDashboardView
 
       <!-- Modales de Asesoría / Popups de Avisos Pendientes -->
       <?php echo self::renderHomeAdvisoryModals($slaSummary, $properties, $signs, $baseUrl, $filters, $userName); ?>
+
+      <!-- Recordatorio de cupos de destacados sin asignar: sale cada vez que se entra a Inicio mientras queden cupos -->
+      <?php echo self::renderHighlightQuotaReminder(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [], $baseUrl, $policy); ?>
     </div>
 <?php
     return (string) ob_get_clean();
@@ -1920,6 +1930,83 @@ final class CommercialDashboardView
         </div>
       </div>
     </section>
+<?php
+    return (string) ob_get_clean();
+  }
+
+  /**
+   * Aviso de Inicio para quien tiene cupos de destacados sin asignar: cuántos tiene, cuántos asignó y cuántos le quedan
+   * por portal. Se abre solo cada vez que entra a Inicio (data-auto-open) hasta que los use todos.
+   * @param array<string,array<string,mixed>> $quotas CommercialHighlights::quotas
+   * @param mixed $policy
+   */
+  public static function renderHighlightQuotaReminder(array $quotas, string $baseUrl, $policy = null): string
+  {
+    $totals = \SCM\Commercial\CommercialHighlights::totals($quotas);
+    if ($totals['available'] <= 0) {
+      return '';
+    }
+    $free = array_filter($quotas, static fn(array $quota): bool => (int) ($quota['available'] ?? 0) > 0);
+    $mine = !$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles');
+    $target = self::url($baseUrl, $mine
+      ? ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'estado' => 'Publico', 'destacado' => 'no_destacados']
+      : ['tab' => 'inmuebles', 'property_subtab' => 'publicos', 'destacado' => 'no_destacados']);
+    ob_start();
+?>
+    <div class="fixed inset-0 z-50 items-center justify-center p-4 sm:p-6 bg-[#061D49]/50 backdrop-blur-md commercial-modal commercial-advisory-modal" id="commercial-advisory-modal-highlight_quotas" role="dialog" aria-modal="true" aria-labelledby="commercial-advisory-title-highlight_quotas" aria-hidden="true" data-commercial-advisory-modal="highlight_quotas" data-auto-open="1">
+      <div class="bg-surface-container-lowest w-full max-w-xl rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col relative" role="document">
+        <div class="p-6 bg-primary/10 border-b border-primary/10 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="w-10 h-10 rounded-2xl bg-primary text-white flex items-center justify-center shadow-sm">
+              <span class="material-symbols-outlined text-[22px]">star</span>
+            </span>
+            <div>
+              <span class="font-label-sm text-primary uppercase font-bold tracking-wider">Destacados en portales</span>
+              <h2 id="commercial-advisory-title-highlight_quotas" class="font-headline-sm text-headline-sm text-on-surface">Tienes cupos sin asignar</h2>
+            </div>
+          </div>
+          <button type="button" class="w-8 h-8 rounded-full bg-surface-container-low hover:bg-surface-container text-secondary flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-advisory aria-label="Cerrar aviso">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+        <div class="p-6 space-y-4">
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="p-3 rounded-2xl bg-surface-container text-on-surface">
+              <span class="font-headline-md text-[26px] font-bold block"><?php echo esc_html((string) $totals['assigned']); ?></span>
+              <span class="font-label-sm text-label-sm uppercase font-semibold">Tus cupos</span>
+            </div>
+            <div class="p-3 rounded-2xl bg-surface-container-low text-on-surface">
+              <span class="font-headline-md text-[26px] font-bold block"><?php echo esc_html((string) $totals['in_use']); ?></span>
+              <span class="font-label-sm text-label-sm uppercase font-semibold">Asignados</span>
+            </div>
+            <div class="p-3 rounded-2xl bg-primary/10 text-primary">
+              <span class="font-headline-md text-[26px] font-bold block"><?php echo esc_html((string) $totals['available']); ?></span>
+              <span class="font-label-sm text-label-sm uppercase font-semibold">Sin asignar</span>
+            </div>
+          </div>
+          <ul class="divide-y divide-surface-container rounded-2xl border border-surface-container overflow-hidden" data-highlight-free-portals>
+            <?php foreach ($free as $quota): ?>
+              <li class="flex items-center justify-between gap-3 px-4 py-2.5 text-body-sm">
+                <span class="flex items-center gap-2 text-on-surface font-semibold"><span class="material-symbols-outlined text-[18px] text-primary">star</span><?php echo esc_html((string) ($quota['label'] ?? '')); ?></span>
+                <span class="px-2.5 py-0.5 rounded-full text-label-sm font-bold bg-inverse-surface text-on-secondary"><?php echo esc_html((int) $quota['available'] . ' de ' . (int) ($quota['assigned'] ?? 0) . ' sin asignar'); ?></span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+          <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+            Tienes <strong><?php echo esc_html($totals['available'] === 1 ? '1 cupo' : $totals['available'] . ' cupos'); ?> de destacados sin usar</strong>. Destaca tus inmuebles públicos para que salgan primero en los portales: en la tarjeta del inmueble, botón <strong>Destacar</strong> (la estrella).
+          </p>
+        </div>
+        <div class="p-4 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-3">
+          <button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer" data-commercial-close-advisory>
+            Más tarde
+          </button>
+          <a href="<?php echo esc_url($target); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer">
+            <span>Ver inmuebles sin destacar</span>
+            <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+          </a>
+        </div>
+      </div>
+    </div>
 <?php
     return (string) ob_get_clean();
   }
@@ -3958,7 +4045,7 @@ final class CommercialDashboardView
       <?php endif; ?>
 
       <?php if ($currentSubtab === 'mis_solicitudes'): ?>
-        <?php echo self::renderUserHighlightRequests($options, $baseUrl, $policy); ?>
+        <?php echo self::renderUserHighlightRequests($options, $baseUrl, $policy, $filters); ?>
       <?php elseif ($currentSubtab === 'solicitudes_propietario'): ?>
         <?php echo CommercialOwnerRequestsView::render(is_array($options['owner_requests'] ?? null) ? $options['owner_requests'] : ['rows' => [], 'counts' => ['pendientes' => 0, 'atendidas' => 0], 'estado' => 'pendientes'], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl); ?>
       <?php else: ?>
@@ -4014,19 +4101,27 @@ final class CommercialDashboardView
 
             <!-- Filtro Destacado / Promoción -->
             <div>
-              <select name="destacado" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
+              <select name="destacado" aria-label="Filtrar por destacado" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
                 <option value=""><?php echo $currentSubtab === 'destacados' ? 'Todos los portales' : 'Todos los destacados'; ?></option>
                 <?php if ($currentSubtab !== 'destacados'): ?>
                 <option value="destacados" <?php echo $selectedDestacado === 'destacados' ? 'selected' : ''; ?>>Solo destacados (cualquier portal)</option>
                 <?php endif; ?>
-                <option value="premium" <?php echo $selectedDestacado === 'premium' ? 'selected' : ''; ?>>Solo Promoción Premium</option>
-                <option value="portal_mercado_libre" <?php echo $selectedDestacado === 'portal_mercado_libre' ? 'selected' : ''; ?>>Mercado Libre</option>
-                <option value="portal_ciencuadras" <?php echo $selectedDestacado === 'portal_ciencuadras' ? 'selected' : ''; ?>>CienCuadras</option>
-                <option value="portal_finca_raiz" <?php echo $selectedDestacado === 'portal_finca_raiz' ? 'selected' : ''; ?>>Finca Raíz</option>
-                <option value="portal_proppit" <?php echo $selectedDestacado === 'portal_proppit' ? 'selected' : ''; ?>>Proppit</option>
+                <option value="solicitud_pendiente" <?php echo $selectedDestacado === 'solicitud_pendiente' ? 'selected' : ''; ?>>Con solicitud pendiente</option>
                 <?php if ($currentSubtab !== 'destacados'): ?>
                 <option value="no_destacados" <?php echo $selectedDestacado === 'no_destacados' ? 'selected' : ''; ?>>Sin destacar</option>
                 <?php endif; ?>
+                <option value="premium" <?php echo $selectedDestacado === 'premium' ? 'selected' : ''; ?>>Solo Promoción Premium</option>
+                <optgroup label="Por portal">
+                  <option value="portal_mercado_libre" <?php echo $selectedDestacado === 'portal_mercado_libre' ? 'selected' : ''; ?>>Mercado Libre</option>
+                  <option value="portal_ciencuadras" <?php echo $selectedDestacado === 'portal_ciencuadras' ? 'selected' : ''; ?>>Ciencuadras (todos)</option>
+                  <option value="portal_finca_raiz" <?php echo $selectedDestacado === 'portal_finca_raiz' ? 'selected' : ''; ?>>Finca Raíz (todos)</option>
+                  <option value="portal_proppit" <?php echo $selectedDestacado === 'portal_proppit' ? 'selected' : ''; ?>>Proppit</option>
+                </optgroup>
+                <optgroup label="Por producto">
+                  <?php foreach (CommercialPropertiesRepository::PORTALS as $portalKey => $portalInfo): ?>
+                    <option value="<?php echo esc_attr('producto_' . $portalKey); ?>" <?php echo $selectedDestacado === 'producto_' . $portalKey ? 'selected' : ''; ?>><?php echo esc_html($portalInfo['label']); ?></option>
+                  <?php endforeach; ?>
+                </optgroup>
               </select>
             </div>
 
@@ -4166,19 +4261,25 @@ final class CommercialDashboardView
   }
 
   /**
-   * Render consultant's personal highlight requests and portal quotas.
+   * Mis solicitudes por destacar: cupos de la persona por portal y sus solicitudes, filtradas por estado y portal.
    *
    * @param array<string,mixed> $options
+   * @param array<string,mixed> $filters estado_solicitud (pendiente|destacado) y portal
    */
-  public static function renderUserHighlightRequests(array $options, string $baseUrl, $policy = null): string
+  public static function renderUserHighlightRequests(array $options, string $baseUrl, $policy = null, array $filters = []): string
   {
     $userQuotas = is_array($options['user_quotas'] ?? null) ? $options['user_quotas'] : [];
-    $userRequests = is_array($options['user_requests'] ?? null) ? $options['user_requests'] : [];
-    $pendingRequests = array_values(array_filter($userRequests, static fn(array $r): bool => ($r['estado'] ?? '') === 'pendiente'));
-    $completedRequests = array_values(array_filter($userRequests, static fn(array $r): bool => ($r['estado'] ?? '') === 'destacado'));
-    $pendingCount = count($pendingRequests);
-    $completedCount = count($completedRequests);
-    $totalRequests = count($userRequests);
+    $allRequests = is_array($options['user_requests'] ?? null) ? $options['user_requests'] : [];
+    $selectedPortal = trim((string) ($filters['portal'] ?? ''));
+    $selectedPortal = isset(CommercialPropertiesRepository::PORTALS[$selectedPortal]) ? $selectedPortal : '';
+    $selectedState = in_array($filters['estado_solicitud'] ?? '', ['pendiente', 'destacado'], true) ? (string) $filters['estado_solicitud'] : '';
+    $byPortal = array_values(array_filter($allRequests, static fn(array $r): bool => $selectedPortal === '' || ($r['portal'] ?? '') === $selectedPortal));
+    $pendingCount = count(array_filter($byPortal, static fn(array $r): bool => ($r['estado'] ?? '') === 'pendiente'));
+    $completedCount = count(array_filter($byPortal, static fn(array $r): bool => ($r['estado'] ?? '') === 'destacado'));
+    $totalRequests = count($byPortal);
+    $userRequests = array_values(array_filter($byPortal, static fn(array $r): bool => $selectedState === '' || ($r['estado'] ?? '') === $selectedState));
+    $totals = \SCM\Commercial\CommercialHighlights::totals($userQuotas);
+    $requestsUrl = static fn(array $extra): string => self::url($baseUrl, array_merge(['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes', 'portal' => $selectedPortal, 'estado_solicitud' => $selectedState], $extra));
 
     ob_start();
 ?>
@@ -4191,11 +4292,12 @@ final class CommercialDashboardView
               <span class="material-symbols-outlined text-primary text-[22px]">stars</span>
               <span>Mis Cupos de Destacados en Portales</span>
             </h3>
-            <p class="text-xs text-secondary mt-0.5">Cupos asignados a tu cuenta, consumo actual y disponibilidad por portal.</p>
+            <p class="text-xs text-secondary mt-0.5">Tus cupos por portal: los asignados a inmuebles (activos y pendientes) y los que aún no has asignado.</p>
           </div>
-          <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-semibold self-start sm:self-auto">
-            <span class="material-symbols-outlined text-[16px]">verified_user</span>
-            <span>Cupos del Consultor</span>
+          <div class="flex items-center gap-2 flex-wrap self-start sm:self-auto" data-highlight-totals>
+            <span class="px-3 py-1 rounded-full bg-surface-container text-on-surface text-xs font-semibold">Tus cupos: <strong><?php echo esc_html((string) $totals['assigned']); ?></strong></span>
+            <span class="px-3 py-1 rounded-full bg-surface-container text-on-surface text-xs font-semibold">Asignados: <strong><?php echo esc_html((string) $totals['in_use']); ?></strong></span>
+            <span class="px-3 py-1 rounded-full bg-inverse-surface text-on-secondary text-xs font-semibold">Sin asignar: <strong><?php echo esc_html((string) $totals['available']); ?></strong></span>
           </div>
         </div>
 
@@ -4224,17 +4326,17 @@ final class CommercialDashboardView
               <div class="flex items-center justify-between">
                 <span class="font-bold text-sm <?php echo esc_attr($color['text']); ?>"><?php echo esc_html($pCfg['label']); ?></span>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-bold <?php echo $available > 0 ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-on-surface'; ?>">
-                  <?php echo esc_html((string) $available); ?> Disp.
+                  <?php echo esc_html((string) $available); ?> sin asignar
                 </span>
               </div>
 
               <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-black/5 text-center">
                 <div>
-                  <span class="block text-[10px] text-secondary uppercase font-semibold">Asignados</span>
+                  <span class="block text-[10px] text-secondary uppercase font-semibold">Cupos</span>
                   <span class="text-sm font-bold text-on-surface"><?php echo esc_html((string) $assigned); ?></span>
                 </div>
                 <div>
-                  <span class="block text-[10px] text-secondary uppercase font-semibold">Usados</span>
+                  <span class="block text-[10px] text-secondary uppercase font-semibold">Activos</span>
                   <span class="text-sm font-bold text-on-surface"><?php echo esc_html((string) $used); ?></span>
                 </div>
                 <div>
@@ -4257,17 +4359,37 @@ final class CommercialDashboardView
             </h3>
             <p class="text-xs text-secondary mt-0.5">Seguimiento de las solicitudes que has registrado para destacar inmuebles.</p>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-3 py-1 rounded-full bg-surface-container text-secondary text-xs font-semibold">
-              Total: <strong><?php echo esc_html((string) $totalRequests); ?></strong>
-            </span>
-            <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
-              Pendientes: <strong><?php echo esc_html((string) $pendingCount); ?></strong>
-            </span>
-            <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
-              Destacados: <strong><?php echo esc_html((string) $completedCount); ?></strong>
-            </span>
-          </div>
+        </div>
+
+        <!-- Filtros: estado en píldoras con su conteo y portal -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <nav class="flex flex-wrap items-center gap-2" aria-label="Solicitudes por estado" data-highlight-request-states>
+            <?php foreach (['' => ['Todas', $totalRequests], 'pendiente' => ['Pendientes', $pendingCount], 'destacado' => ['Destacadas', $completedCount]] as $stateKey => [$stateLabel, $stateCount]): ?>
+              <?php $stateActive = $selectedState === $stateKey; ?>
+              <a href="<?php echo esc_url($requestsUrl(['estado_solicitud' => $stateKey])); ?>" data-commercial-filter-link <?php echo $stateActive ? 'aria-current="true"' : ''; ?> class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $stateActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
+                <span><?php echo esc_html($stateLabel); ?></span>
+                <span class="px-2 py-0.5 rounded-full text-label-sm <?php echo $stateActive ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html((string) $stateCount); ?></span>
+              </a>
+            <?php endforeach; ?>
+          </nav>
+          <form method="GET" action="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles'])); ?>" class="flex items-center gap-2" data-highlight-request-filter>
+            <input type="hidden" name="tab" value="inmuebles">
+            <input type="hidden" name="property_subtab" value="mis_solicitudes">
+            <?php if ($selectedState !== ''): ?><input type="hidden" name="estado_solicitud" value="<?php echo esc_attr($selectedState); ?>"><?php endif; ?>
+            <select name="portal" aria-label="Filtrar por portal" class="px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
+              <option value="">Todos los portales</option>
+              <?php foreach (CommercialPropertiesRepository::PORTALS as $portalKey => $portalInfo): ?>
+                <option value="<?php echo esc_attr($portalKey); ?>" <?php echo $selectedPortal === $portalKey ? 'selected' : ''; ?>><?php echo esc_html($portalInfo['label']); ?></option>
+              <?php endforeach; ?>
+            </select>
+            <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]">filter_list</span>
+              <span>Filtrar</span>
+            </button>
+            <a href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'])); ?>" data-commercial-filter-link class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" aria-label="Limpiar filtros" data-scm-tip="Limpiar filtros">
+              <span class="material-symbols-outlined text-[16px]">restart_alt</span>
+            </a>
+          </form>
         </div>
 
         <?php if ($userRequests === []): ?>
@@ -4275,9 +4397,9 @@ final class CommercialDashboardView
             <div class="w-16 h-16 rounded-2xl bg-surface-container text-secondary flex items-center justify-center mx-auto">
               <span class="material-symbols-outlined text-[32px]">assignment_late</span>
             </div>
-            <h4 class="text-base font-bold text-on-surface">No tienes solicitudes de destacado</h4>
+            <h4 class="text-base font-bold text-on-surface"><?php echo $allRequests === [] ? 'No tienes solicitudes de destacado' : 'Sin solicitudes'; ?></h4>
             <p class="text-xs text-secondary max-w-md mx-auto">
-              Aún no has solicitado destacar ningún inmueble. Puedes ingresar a la pestaña de inmuebles, abrir cualquier inmueble asignado a tu gestión y solicitar su destacado en el portal que desees.
+              <?php echo $totalRequests > 0 || $selectedPortal !== '' ? 'No hay solicitudes con estos filtros.' : 'Aún no has solicitado destacar ningún inmueble. En la tarjeta de un inmueble público usa el botón Destacar (la estrella) y elige el portal.'; ?>
             </p>
             <div class="pt-2">
               <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles')): ?>
@@ -4665,23 +4787,6 @@ final class CommercialDashboardView
         </div>
 
         <div style="margin-top: auto;">
-        <?php if (!empty($activePortals) && $canHighlight): ?>
-          <!-- Barra rápida para liberar cupos de portales -->
-          <div class="px-4 py-2 bg-amber-50 border-t border-amber-200/60 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-            <span class="font-semibold text-amber-900 flex items-center gap-1">
-              <span class="material-symbols-outlined text-[14px] text-amber-600">stars</span>
-              <span>Liberar:</span>
-            </span>
-            <div class="flex items-center gap-1 flex-wrap">
-              <?php foreach ($activePortals as $ap): ?>
-                <button type="button" class="px-2 py-0.5 rounded-md bg-amber-200/80 hover:bg-rose-600 hover:text-white text-amber-900 font-semibold transition-colors cursor-pointer text-xs" data-commercial-release-highlight data-code="<?php echo esc_attr($codigo); ?>" data-portal="<?php echo esc_attr($ap['key']); ?>" title="Liberar cupo de <?php echo esc_attr($ap['label']); ?>">
-                  <?php echo esc_html($ap['label']); ?>
-                </button>
-              <?php endforeach; ?>
-            </div>
-          </div>
-        <?php endif; ?>
-
         <?php if (trim((string) ($row['negocio_desistido_motivo'] ?? '')) !== ''): ?>
           <!-- Negocio desistido: por qué volvió a borrador -->
           <div class="mx-4 mb-2.5 p-2.5 rounded-xl bg-error-container/60 border border-error/20 text-xs text-on-surface flex items-start gap-2">
@@ -4704,7 +4809,7 @@ final class CommercialDashboardView
             </span>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex flex-wrap items-center justify-end gap-1.5">
             <?php if ($canSeeHistory): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-history="<?php echo esc_attr($codigo); ?>" data-scm-tip="Historial" data-scm-tip-detail="Ver todo lo que se ha hecho con este inmueble." aria-label="Ver historial del inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">history</span>
@@ -4726,6 +4831,16 @@ final class CommercialDashboardView
             <?php if ($canUnpublish && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" data-scm-tip="Despublicar" data-scm-tip-detail="Quitar este inmueble del portal web." aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">unpublished</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($canHighlight && in_array($estado, ['Publico', 'Público', 'Publicado'], true)): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-highlight-open="<?php echo esc_attr($codigo); ?>" data-scm-tip="Destacar" data-scm-tip-detail="Pedir que este inmueble salga destacado en un portal, con uno de tus cupos." aria-label="Destacar el inmueble #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px] text-amber-600">star</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($canHighlight && $activePortals !== []): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-release-highlight="<?php echo esc_attr($codigo); ?>" data-portals="<?php echo esc_attr((string) json_encode($activePortals, JSON_UNESCAPED_UNICODE)); ?>" data-scm-tip="Liberar destacado" data-scm-tip-detail="Quitar el destacado de un portal para que el cupo quede libre." aria-label="Liberar el destacado del inmueble #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px] text-rose-600">star_half</span>
               </button>
             <?php endif; ?>
             <?php if ($canChangeStatus): ?>
@@ -4788,9 +4903,10 @@ final class CommercialDashboardView
    * Render HTML for the complete property technical sheet inside the modal.
    *
    * @param array<string,mixed> $property
-   * @param bool $highlights Muestra destacados y portales (solicitar, cancelar, liberar), que piden la vista Inmuebles.
+   * @param bool $highlights Muestra los destacados del inmueble (portales activos, solicitudes pendientes e historial), que
+   *   piden la vista Inmuebles. Solo para consultar: destacar y liberar van en los botones de la tarjeta del inmueble.
    */
-  public static function renderPropertyDetailModalContent(array $property, bool $highlights = true, bool $highlightActions = true): string
+  public static function renderPropertyDetailModalContent(array $property, bool $highlights = true): string
   {
     $codigo = trim((string) ($property['codigo'] ?? $property['_ID'] ?? ''));
     $tipo = trim((string) ($property['tipo_inmueble'] ?? 'Inmueble'));
@@ -5184,13 +5300,11 @@ final class CommercialDashboardView
         </div>
       <?php endif; ?>
 
-      <!-- Gestor de Destacados & Portales (Absorbido de gestor-destacados): solo con la vista Inmuebles, que piden sus acciones -->
+      <!-- Destacados y portales (solo consulta): con la vista Inmuebles -->
       <?php if ($highlights): ?>
       <?php
         $activePortals = is_array($property['active_portals'] ?? null) ? $property['active_portals'] : [];
-        $userQuotas = is_array($property['user_quotas'] ?? null) ? $property['user_quotas'] : [];
         $pendingRequests = is_array($property['pending_requests'] ?? null) ? $property['pending_requests'] : [];
-        $pendingKeys = array_values(array_filter(array_map(static fn($r) => (string) ($r['portal'] ?? ''), $pendingRequests)));
         $history = is_array($property['highlight_history'] ?? null) ? $property['highlight_history'] : [];
         $isPrem = ($property['promocion_premium'] ?? '') === 'Si';
       ?>
@@ -5198,7 +5312,10 @@ final class CommercialDashboardView
         <div class="flex items-center justify-between border-b border-surface-container pb-2 flex-wrap gap-2">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-[20px] text-amber-500">star</span>
-            <h3 class="text-sm font-bold text-on-surface uppercase tracking-wider">Gestión de Destacados &amp; Portales</h3>
+            <div>
+              <h3 class="text-sm font-bold text-on-surface uppercase tracking-wider">Destacados en portales</h3>
+              <p class="text-[11px] text-secondary">Para destacar o liberar, usa los botones de la tarjeta del inmueble.</p>
+            </div>
           </div>
           <?php if ($isPrem): ?>
             <div class="flex items-center gap-2">
@@ -5228,109 +5345,25 @@ final class CommercialDashboardView
                 <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold shadow-2xs">
                   <span class="material-symbols-outlined text-[16px] text-amber-600">star</span>
                   <span class="font-bold"><?php echo esc_html($pLabel); ?></span>
-                  <?php if ($highlightActions): ?><button type="button" class="ml-1 px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-600 hover:text-white text-red-700 text-xs font-semibold transition-colors cursor-pointer" data-commercial-release-highlight data-code="<?php echo esc_attr($codigo); ?>" data-portal="<?php echo esc_attr($pKey); ?>" title="Liberar cupo de este portal">
-                    Liberar cupo
-                  </button><?php endif; ?>
                 </div>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>
         </div>
 
-        <?php if ($highlightActions): ?>
-        <!-- Formulario para Solicitar Destacado -->
-        <div class="pt-3 border-t border-surface-container">
-          <span class="text-xs font-semibold text-secondary uppercase tracking-wider block mb-2">Solicitar Nuevo Destacado:</span>
-          <?php if ($estado !== 'Publico'): ?>
-            <p class="text-xs text-secondary bg-surface-container-lowest p-3 rounded-xl border border-surface-container">
-              Solo se pueden solicitar destacados para inmuebles en estado <strong>Publico</strong>.
-            </p>
-          <?php else: ?>
-            <?php
-              $activeKeySet = [];
-              foreach ($activePortals as $ap) {
-                $k = is_array($ap) ? (string) ($ap['key'] ?? '') : (string) $ap;
-                if ($k !== '') $activeKeySet[$k] = true;
-              }
-
-              $hasAnyAvailableQuota = false;
-              foreach (CommercialPropertiesRepository::PORTALS as $pKey => $pCfg) {
-                $qInfo = $userQuotas[$pKey] ?? null;
-                $quota = is_array($qInfo) ? (int) ($qInfo['available'] ?? 0) : (int) $qInfo;
-                $isActiveP = isset($activeKeySet[$pKey]);
-                $isPendingP = in_array($pKey, $pendingKeys, true);
-                if (!$isActiveP && !$isPendingP && $quota > 0) {
-                  $hasAnyAvailableQuota = true;
-                  break;
-                }
-              }
-            ?>
-            <?php if (!$hasAnyAvailableQuota): ?>
-              <div class="flex items-center gap-2.5 p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs mb-3 shadow-2xs">
-                <span class="material-symbols-outlined text-[20px] text-amber-600 shrink-0">info</span>
-                <span>No tienes cupos disponibles en ningún portal para este inmueble (los portales ya se encuentran activos, en trámite pendiente o no cuentan con cupos libres asignados a tu cuenta).</span>
-              </div>
-            <?php endif; ?>
-            <form class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end bg-surface-container-lowest p-3.5 rounded-xl border border-surface-container" data-commercial-highlight-form>
-              <input type="hidden" name="codigo" value="<?php echo esc_attr($codigo); ?>">
-
-              <div>
-                <label class="block text-[11px] font-semibold text-secondary mb-1">Portal</label>
-                <select name="portal" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs disabled:opacity-60 disabled:cursor-not-allowed" required <?php echo !$hasAnyAvailableQuota ? 'disabled' : ''; ?>>
-                  <option value=""><?php echo $hasAnyAvailableQuota ? 'Selecciona portal' : 'Sin cupos disponibles'; ?></option>
-                  <?php foreach (CommercialPropertiesRepository::PORTALS as $pKey => $pCfg): ?>
-                    <?php
-                      $qInfo = $userQuotas[$pKey] ?? null;
-                      $quota = is_array($qInfo) ? (int) ($qInfo['available'] ?? 0) : (int) $qInfo;
-                      $isActiveP = isset($activeKeySet[$pKey]);
-                      $isPendingP = in_array($pKey, $pendingKeys, true);
-                      $hasNoQuota = $quota <= 0;
-                      $disabled = $isActiveP || $isPendingP || $hasNoQuota;
-                      $suffix = $isActiveP ? ' (Activo)' : ($isPendingP ? ' (Pendiente)' : ($hasNoQuota ? ' (Sin cupo)' : " ({$quota} libres)"));
-                    ?>
-                    <option value="<?php echo esc_attr($pKey); ?>" <?php echo $disabled ? 'disabled' : ''; ?> class="<?php echo $disabled ? 'text-secondary/70 bg-surface-container-low' : 'text-on-surface'; ?>">
-                      <?php echo esc_html($pCfg['label'] . $suffix); ?>
-                    </option>
-                  <?php endforeach; ?>
-                </select>
-              </div>
-
-              <div>
-                <label class="block text-[11px] font-semibold text-secondary mb-1">Razón</label>
-                <select name="razon" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs disabled:opacity-60 disabled:cursor-not-allowed" required <?php echo !$hasAnyAvailableQuota ? 'disabled' : ''; ?>>
-                  <option value="">Selecciona razón</option>
-                  <option value="Precio">Precio</option>
-                  <option value="Ubicacion">Ubicación</option>
-                  <option value="Fotos">Fotos</option>
-                  <option value="Oportunidad">Oportunidad</option>
-                  <option value="Rotacion">Rotación</option>
-                </select>
-              </div>
-
-              <div>
-                <label class="block text-[11px] font-semibold text-secondary mb-1">¿Oportunidad?</label>
-                <select name="oportunidad" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs disabled:opacity-60 disabled:cursor-not-allowed" <?php echo !$hasAnyAvailableQuota ? 'disabled' : ''; ?>>
-                  <option value="No">No</option>
-                  <option value="Si">Si</option>
-                </select>
-              </div>
-
-              <div>
-                <label class="block text-[11px] font-semibold text-secondary mb-1">¿Negociable?</label>
-                <select name="negociable" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs disabled:opacity-60 disabled:cursor-not-allowed" <?php echo !$hasAnyAvailableQuota ? 'disabled' : ''; ?>>
-                  <option value="No">No</option>
-                  <option value="Si">Si</option>
-                </select>
-              </div>
-
-              <div>
-                <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" <?php echo !$hasAnyAvailableQuota ? 'disabled' : ''; ?> title="<?php echo !$hasAnyAvailableQuota ? 'Sin cupos disponibles para solicitar' : 'Solicitar destacado'; ?>">
-                  <span class="material-symbols-outlined text-[15px]">send</span>
-                  <span>Solicitar</span>
-                </button>
-              </div>
-            </form>
-          <?php endif; ?>
+        <?php if ($pendingRequests !== []): ?>
+        <!-- Solicitudes pendientes: se piden y se cancelan desde la tarjeta del inmueble y Mis solicitudes por destacar -->
+        <div class="space-y-2">
+          <span class="text-xs font-semibold text-secondary uppercase tracking-wider block">Solicitudes pendientes:</span>
+          <div class="flex flex-wrap gap-2">
+            <?php foreach ($pendingRequests as $pendingRequest): ?>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container text-on-surface text-xs font-semibold">
+                <span class="material-symbols-outlined text-[16px] text-primary">hourglass_top</span>
+                <span><?php echo esc_html((string) (CommercialPropertiesRepository::PORTALS[(string) ($pendingRequest['portal'] ?? '')]['label'] ?? ($pendingRequest['portal'] ?? ''))); ?></span>
+                <span class="font-normal text-secondary">· <?php echo esc_html(trim((string) ($pendingRequest['solicitado_por_nombre'] ?? ''))); ?></span>
+              </span>
+            <?php endforeach; ?>
+          </div>
         </div>
         <?php endif; ?>
 

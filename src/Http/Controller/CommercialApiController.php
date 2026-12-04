@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialHighlights;
 use SCM\Commercial\CommercialNotificationsService;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Commercial\CommercialStatusCatalog;
@@ -1942,7 +1943,7 @@ final class CommercialApiController
     if (!is_array($property) || $property === []) {
       JsonResponse::error('Inmueble no encontrado.', 404);
     }
-    $html = CommercialDashboardView::renderPropertyDetailModalContent($property, $highlights, $this->policy->canAct('destacados_gestionar'));
+    $html = CommercialDashboardView::renderPropertyDetailModalContent($property, $highlights);
     if (!$highlights) {
       unset($property['active_portals'], $property['user_quotas'], $property['pending_requests'], $property['highlight_history']);
     }
@@ -2024,118 +2025,84 @@ final class CommercialApiController
     return $code !== '' && in_array($code, array_map(static fn($value): string => trim((string) $value), [$ticket['id_inmueble'] ?? '', $ticket['inmueble'] ?? '', $data['codigo'] ?? '']), true);
   }
 
+  /** Destacar y liberar (botones de la tarjeta del inmueble): piden la vista Inmuebles y el permiso destacados_gestionar. */
+  private function authorizeHighlights(): void
+  {
+    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct('destacados_gestionar')) {
+      JsonResponse::error('No tienes permiso para gestionar destacados.', 403);
+    }
+  }
+
+  /** @return array{0:string,1:string} id_empleado y nombre de quien hace la acción */
+  private function highlightActor(): array
+  {
+    return [trim(Auth::employeeId()), trim(Auth::user()) ?: 'Funcionario'];
+  }
+
+  /**
+   * Popup Destacar: portales del inmueble y cupos de la persona (cuántos tiene, cuántos asignados y cuántos sin asignar).
+   * @param array<string,mixed> $input
+   */
+  public function highlightOptions(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlights();
+    try {
+      JsonResponse::ok((new CommercialHighlights($this->db, $this->settings))->options(trim((string) ($input['codigo'] ?? '')), trim(Auth::employeeId())));
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+  }
+
   /** @param array<string,mixed> $input */
   public function requestHighlight(array $input): never
   {
     $this->verify($input);
-    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct('destacados_gestionar')) {
-      JsonResponse::error('No tienes permiso para gestionar destacados.', 403);
+    $this->authorizeHighlights();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    $yes = static fn($value): bool => in_array(strtolower(trim((string) $value)), ['si', 'sí', '1', 'true'], true);
+    try {
+      $result = (new CommercialHighlights($this->db, $this->settings))->request(
+        trim((string) ($input['codigo'] ?? '')),
+        trim((string) ($input['portal'] ?? '')),
+        trim((string) ($input['razon'] ?? '')),
+        $yes($input['oportunidad'] ?? ''),
+        $yes($input['negociable'] ?? ''),
+        $employeeId,
+        $employeeName
+      );
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
     }
-    $code = trim((string) ($input['codigo'] ?? ''));
-    $portal = trim((string) ($input['portal'] ?? ''));
-    $reason = trim((string) ($input['razon'] ?? $input['observacion_destacado'] ?? ''));
-    $oportunidad = trim((string) ($input['oportunidad'] ?? 'No'));
-    $negociable = trim((string) ($input['negociable'] ?? 'No'));
-
-    $user = Auth::user();
-    $employeeId = trim((string) ($user['id_empleado'] ?? ''));
-    $employeeName = trim((string) ($user['nombre'] ?? 'Funcionario'));
-
-    $repo = new CommercialPropertiesRepository($this->db);
-    $res = $repo->requestHighlight($code, $portal, $reason, $oportunidad, $negociable, $employeeId, $employeeName);
-    if (!($res['ok'] ?? false)) {
-      JsonResponse::error($res['message'] ?? 'No se pudo procesar la solicitud.', 422);
-    }
-    JsonResponse::ok($res);
+    JsonResponse::ok($result);
   }
 
   /** @param array<string,mixed> $input */
   public function cancelHighlightRequest(array $input): never
   {
     $this->verify($input);
-    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct('destacados_gestionar')) {
-      JsonResponse::error('No tienes permiso para gestionar destacados.', 403);
+    $this->authorizeHighlights();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new CommercialHighlights($this->db, $this->settings))->cancel((int) ($input['request_id'] ?? 0), $employeeId, $employeeName);
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
     }
-    $requestId = (int) ($input['request_id'] ?? 0);
-    if ($requestId <= 0) {
-      JsonResponse::error('ID de solicitud no válido.', 400);
-    }
-
-    $employeeId = trim(Auth::employeeId());
-    $repo = new CommercialPropertiesRepository($this->db);
-    $res = $repo->cancelHighlightRequest($requestId, $employeeId);
-    if (!($res['ok'] ?? false)) {
-      JsonResponse::error($res['message'] ?? 'No se pudo cancelar la solicitud.', 422);
-    }
-    JsonResponse::ok($res);
-  }
-
-  /** @param array<string,mixed> $input */
-  public function completeHighlight(array $input): never
-  {
-    $this->verify($input);
-    if (!$this->policy->canManage()) {
-      JsonResponse::error('No tienes permisos administrativos para completar solicitudes de destacados.', 403);
-    }
-    $requestId = (int) ($input['request_id'] ?? 0);
-    if ($requestId <= 0) {
-      JsonResponse::error('ID de solicitud inválido.', 400);
-    }
-
-    $user = Auth::user();
-    $employeeId = trim((string) ($user['id_empleado'] ?? ''));
-    $employeeName = trim((string) ($user['nombre'] ?? 'Administrador'));
-
-    $repo = new CommercialPropertiesRepository($this->db);
-    $res = $repo->completeHighlightRequest($requestId, $employeeId, $employeeName);
-    if (!($res['ok'] ?? false)) {
-      JsonResponse::error($res['message'] ?? 'No se pudo completar la solicitud.', 422);
-    }
-    JsonResponse::ok($res);
+    JsonResponse::ok(['message' => $message]);
   }
 
   /** @param array<string,mixed> $input */
   public function releaseHighlight(array $input): never
   {
     $this->verify($input);
-    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct('destacados_gestionar')) {
-      JsonResponse::error('No tienes permiso para gestionar destacados.', 403);
+    $this->authorizeHighlights();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new CommercialHighlights($this->db, $this->settings))->release(trim((string) ($input['codigo'] ?? '')), trim((string) ($input['portal'] ?? '')), $employeeId, $employeeName);
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
     }
-    $code = trim((string) ($input['codigo'] ?? ''));
-    $portal = trim((string) ($input['portal'] ?? ''));
-
-    $user = Auth::user();
-    $employeeId = trim((string) ($user['id_empleado'] ?? ''));
-    $employeeName = trim((string) ($user['nombre'] ?? 'Funcionario'));
-
-    $repo = new CommercialPropertiesRepository($this->db);
-    $res = $repo->releaseHighlight($code, $portal, $employeeId, $employeeName);
-    if (!($res['ok'] ?? false)) {
-      JsonResponse::error($res['message'] ?? 'No se pudo liberar el cupo.', 422);
-    }
-    JsonResponse::ok($res);
-  }
-
-  /** @param array<string,mixed> $input */
-  public function togglePremium(array $input): never
-  {
-    $this->verify($input);
-    if (!$this->policy->canManage()) {
-      JsonResponse::error('Solo administradores pueden modificar el estado Premium.', 403);
-    }
-    $code = trim((string) ($input['codigo'] ?? ''));
-    $value = trim((string) ($input['value'] ?? 'No'));
-
-    $user = Auth::user();
-    $employeeId = trim((string) ($user['id_empleado'] ?? ''));
-    $employeeName = trim((string) ($user['nombre'] ?? 'Administrador'));
-
-    $repo = new CommercialPropertiesRepository($this->db);
-    $res = $repo->togglePremium($code, $value, $employeeId, $employeeName);
-    if (!($res['ok'] ?? false)) {
-      JsonResponse::error($res['message'] ?? 'No se pudo actualizar Premium.', 422);
-    }
-    JsonResponse::ok($res);
+    JsonResponse::ok(['message' => $message]);
   }
 
   /**
@@ -2316,6 +2283,7 @@ final class CommercialApiController
       'id_funcionario' => $clean('id_funcionario'),
       'estado_solicitud' => $clean('estado_solicitud'),
       'tipo_solicitud' => $clean('tipo_solicitud'),
+      'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),
       'per_page' => 24,

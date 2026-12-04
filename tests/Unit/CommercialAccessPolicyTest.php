@@ -303,16 +303,20 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertStringContainsString('btn-export-csv', CommercialDashboardView::renderTickets('abiertos', [], [], [], [], [], $allowed, 'http://x'));
   }
 
-  public function testPropertyDetailHidesHighlightActionsWithoutPermission(): void
+  public function testHighlightButtonsOnTheCardNeedThePermission(): void
   {
-    $property = ['codigo' => '100', 'estado' => 'Publico', 'active_portals' => [['key' => 'fincaraiz', 'label' => 'Finca Raíz']]];
-    $with = CommercialDashboardView::renderPropertyDetailModalContent($property, true, true);
-    $without = CommercialDashboardView::renderPropertyDetailModalContent($property, true, false);
-    self::assertStringContainsString('Liberar cupo', $with);
-    self::assertStringContainsString('Solicitar Nuevo Destacado', $with);
-    self::assertStringNotContainsString('Liberar cupo', $without);
-    self::assertStringNotContainsString('Solicitar Nuevo Destacado', $without);
-    self::assertStringContainsString('Finca Raíz', $without, 'Los portales activos se siguen mostrando.');
+    $public = ['_ID' => 1, 'codigo' => '100', 'estado' => 'Publico', 'finca_raiz_gold' => 'Si'];
+    $with = CommercialDashboardView::renderPropertyCards([$public], $this->policy(['views' => ['inmuebles'], 'actions' => ['destacados_gestionar']]));
+    $without = CommercialDashboardView::renderPropertyCards([$public], $this->policy(['views' => ['inmuebles'], 'actions' => [], 'actions_known' => array_keys(CommercialAccessPolicy::ACTIONS)]));
+    self::assertStringContainsString('data-commercial-highlight-open="100"', $with);
+    self::assertStringContainsString('data-commercial-release-highlight="100"', $with);
+    self::assertStringNotContainsString('data-commercial-highlight-open', $without);
+    self::assertStringNotContainsString('data-commercial-release-highlight', $without);
+    self::assertStringContainsString('Finca Raiz Gold', $without, 'Los portales activos se siguen mostrando.');
+
+    $rented = CommercialDashboardView::renderPropertyCards([['estado' => 'Arrendado'] + $public], $this->policy(['views' => ['inmuebles'], 'actions' => ['destacados_gestionar']]));
+    self::assertStringNotContainsString('data-commercial-highlight-open', $rented, 'Solo se destaca un inmueble público.');
+    self::assertStringContainsString('data-commercial-release-highlight', $rented, 'Lo que quedó destacado se puede liberar.');
   }
 
   public function testPermissionsModalWarnsWhenTaskListsCannotBeOpened(): void

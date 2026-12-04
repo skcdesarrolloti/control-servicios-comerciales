@@ -291,6 +291,136 @@
       .then(function () { button.disabled = false; });
   }
 
+  // Destacar y liberar desde la tarjeta del inmueble (CommercialHighlights): popups con el diseño de Despublicar.
+  function highlightDialog(name, html) {
+    var previous = document.querySelector("[data-commercial-highlight-dialog]");
+    if (previous) previous.remove();
+    var dialog = document.createElement("div");
+    dialog.className = "fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-[#061D49]/55 backdrop-blur-sm";
+    dialog.setAttribute("data-commercial-highlight-dialog", name);
+    dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); dialog.setAttribute("aria-labelledby", "scm-highlight-title");
+    dialog.innerHTML = html;
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  function highlightHeader(icon, title, detail) {
+    return '<header class="px-6 pt-6 pb-4 flex items-start gap-3 border-b border-surface-container">' +
+      '<span class="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined">' + icon + "</span></span>" +
+      '<div class="min-w-0"><h3 class="text-base font-bold text-[#061D49]" id="scm-highlight-title">' + escapeHtml(title) + "</h3>" +
+      '<p class="text-xs text-secondary mt-1 leading-relaxed">' + escapeHtml(detail) + "</p></div></header>";
+  }
+
+  function highlightBind(dialog, button, submit) {
+    var form = dialog.querySelector("form"), error = dialog.querySelector("[data-highlight-error]");
+    var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };
+    dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-highlight-cancel]")) close(); });
+    dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      error.hidden = true;
+      if (!form.reportValidity()) return;
+      var send = form.querySelector("[data-highlight-submit]");
+      send.disabled = true;
+      submit(new FormData(form)).then(function (result) {
+        close();
+        notify("success", (result && result.message) || "Listo.");
+        window.setTimeout(function () { window.location.reload(); }, 900);
+      }).catch(function (err) { error.textContent = (err && err.message) || "No se pudo completar."; error.hidden = false; send.disabled = false; });
+    });
+    var first = form.querySelector("input:not([disabled]), select"); if (first) first.focus();
+  }
+
+  function highlightPortalState(portal) {
+    if (portal.active) return "Ya está destacado aquí";
+    if (portal.pending) return "Tiene una solicitud pendiente";
+    if (!portal.assigned) return "No tienes cupos asignados";
+    if (portal.limit && portal.portal_in_use >= portal.limit) return "Límite general lleno (" + portal.portal_in_use + " de " + portal.limit + ")";
+    if (!portal.available) return "Sin cupos libres";
+    return "";
+  }
+
+  function openHighlightDialog(button) {
+    var code = button.getAttribute("data-commercial-highlight-open") || "";
+    if (!code || button.disabled) return;
+    button.disabled = true;
+    request("commercial_highlight_options", { codigo: code }).then(function (data) {
+      var totals = data.totals || {};
+      var stat = function (value, label, tone) {
+        return '<div class="p-3 rounded-2xl ' + tone + ' text-center"><span class="block text-2xl font-bold">' + (Number(value) || 0) + '</span><span class="text-[11px] font-semibold uppercase tracking-wide">' + label + "</span></div>";
+      };
+      var free = 0;
+      var portals = (data.portals || []).map(function (portal) {
+        var reason = highlightPortalState(portal);
+        if (!reason) free += 1;
+        return '<label class="' + (reason ? "cursor-not-allowed" : "cursor-pointer") + '"><input type="radio" name="portal" value="' + escapeHtml(portal.key) + '" class="peer sr-only" required' + (reason ? " disabled" : "") + ">" +
+          '<span class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border border-surface-container bg-white text-xs peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-checked:bg-[#fff8e1] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:opacity-55 transition-colors">' +
+            '<span class="min-w-0"><span class="block font-bold text-on-surface">' + escapeHtml(portal.label) + "</span>" +
+            '<span class="block text-[11px] text-secondary">' + (Number(portal.assigned) || 0) + " cupos · " + (Number(portal.used) || 0) + " activos · " + (Number(portal.pending) || 0) + " pendientes" + (reason ? " · " + escapeHtml(reason) : "") + "</span></span>" +
+            '<span class="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold ' + (reason ? "bg-surface-container text-secondary" : "bg-inverse-surface text-on-secondary") + '">' + (Number(portal.available) || 0) + " sin asignar</span>" +
+          "</span></label>";
+      }).join("");
+      var reasons = (data.reasons || []).map(function (item) { return '<option value="' + escapeHtml(item.value) + '">' + escapeHtml(item.label) + "</option>"; }).join("");
+      var field = "w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2.5 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none";
+      var blocked = !data.publico ? "Solo se puede destacar un inmueble público. Este está en estado " + (data.estado || "sin estado") + "." : (!free ? "No tienes cupos sin asignar en ningún portal para este inmueble." : "");
+      var dialog = highlightDialog("destacar",
+        '<form class="bg-white w-full max-w-xl rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]">' +
+          highlightHeader("star", "Destacar inmueble #" + code, "Elige el portal y la razón. Se descuenta uno de tus cupos y el encargado lo activa en el portal.") +
+          '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
+            '<div class="grid grid-cols-3 gap-2" data-highlight-totals>' +
+              stat(totals.assigned, "Tus cupos", "bg-surface-container text-on-surface") +
+              stat(totals.in_use, "Asignados", "bg-surface-container-low text-on-surface") +
+              stat(totals.available, "Sin asignar", "bg-primary/10 text-primary") +
+            "</div>" +
+            '<p class="text-[11px] text-secondary -mt-2">Asignados: inmuebles destacados y solicitudes pendientes. Sin asignar: los que aún puedes usar.</p>' +
+            (blocked ? '<p class="text-xs font-semibold text-on-surface bg-surface-container-low rounded-xl p-3 border border-surface-container">' + escapeHtml(blocked) + "</p>" : "") +
+            '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">Portal *</legend><div class="grid gap-2">' + portals + "</div></fieldset>" +
+            '<label class="block text-xs font-bold text-on-surface">Razón *<select name="razon" required class="mt-1.5 ' + field + '"><option value="">Selecciona la razón</option>' + reasons + "</select></label>" +
+            '<div class="flex flex-wrap gap-4 text-xs font-semibold text-on-surface">' +
+              '<label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="oportunidad" value="Si" class="rounded border-outline-variant text-primary focus:ring-primary"> Es una oportunidad</label>' +
+              '<label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="negociable" value="Si" class="rounded border-outline-variant text-primary focus:ring-primary"> El precio es negociable</label>' +
+            "</div>" +
+            '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p>' +
+          "</div>" +
+          '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
+            '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>' +
+            '<button type="submit" class="px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit' + (blocked ? " disabled" : "") + '><span class="material-symbols-outlined text-[15px]">star</span><span>Solicitar destacado</span></button>' +
+          "</footer></form>");
+      highlightBind(dialog, button, function (body) {
+        return request("commercial_highlight_request", { codigo: code, portal: body.get("portal") || "", razon: body.get("razon") || "", oportunidad: body.get("oportunidad") || "No", negociable: body.get("negociable") || "No" });
+      });
+    }).catch(function (err) { notify("error", (err && err.message) || "No se pudieron cargar tus cupos."); })
+      .then(function () { button.disabled = false; });
+  }
+
+  function openReleaseDialog(button) {
+    var code = button.getAttribute("data-commercial-release-highlight") || "";
+    var portals = [];
+    try { portals = JSON.parse(button.getAttribute("data-portals") || "[]"); } catch (e) { portals = []; }
+    if (!code || !portals.length) return;
+    var option = function (value, label, checked) {
+      return '<label class="cursor-pointer"><input type="radio" name="portal" value="' + escapeHtml(value) + '" class="peer sr-only" required' + (checked ? " checked" : "") + ">" +
+        '<span class="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border border-surface-container bg-white text-xs font-semibold text-on-surface peer-checked:border-rose-500 peer-checked:ring-1 peer-checked:ring-rose-500 peer-checked:bg-rose-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary transition-colors">' +
+        '<span class="material-symbols-outlined text-[18px] text-amber-600">star</span>' + escapeHtml(label) + "</span></label>";
+    };
+    var options = portals.map(function (portal) { return option(portal.key, portal.label, portals.length === 1); }).join("") +
+      (portals.length > 1 ? option("todos", "Todos los portales (" + portals.length + ")", false) : "");
+    var dialog = highlightDialog("liberar",
+      '<form class="bg-white w-full max-w-md rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]">' +
+        highlightHeader("star_half", "Liberar destacado del inmueble #" + code, "El inmueble deja de contar como destacado y el cupo queda libre. Se avisa al encargado para que lo retire del portal.") +
+        '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
+          '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Qué portal liberas? *</legend><div class="grid gap-2">' + options + "</div></fieldset>" +
+          '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p>' +
+        "</div>" +
+        '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
+          '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>' +
+          '<button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit><span class="material-symbols-outlined text-[15px]">star_half</span><span>Liberar cupo</span></button>' +
+        "</footer></form>");
+    highlightBind(dialog, button, function (body) {
+      return request("commercial_highlight_release", { codigo: code, portal: body.get("portal") || "" });
+    });
+  }
+
   function escapeHtml(value) {
     return String(value || "")
       .replace(/&/g, "&amp;")
@@ -2196,41 +2326,16 @@
       openPropertyStatusPopup(statusBtn);
       return;
     }
+    var highlightBtn = event.target.closest("[data-commercial-highlight-open]");
+    if (highlightBtn) {
+      event.preventDefault();
+      openHighlightDialog(highlightBtn);
+      return;
+    }
     var releaseBtn = event.target.closest("[data-commercial-release-highlight]");
     if (releaseBtn) {
       event.preventDefault();
-      var rCode = releaseBtn.getAttribute("data-code") || "";
-      var rPortal = releaseBtn.getAttribute("data-portal") || "";
-      if (!rCode || !rPortal) return;
-      var confirmRelease = function () {
-        request("commercial_highlight_release", { codigo: rCode, portal: rPortal })
-          .then(function (res) {
-            notify("success", (res && res.message) || "Cupo liberado exitosamente.");
-            var propModal = document.getElementById("commercial-property-detail-modal");
-            if (propModal && propModal.classList.contains("open")) {
-              openPropertyDetail(rCode);
-            } else {
-              window.location.reload();
-            }
-          })
-          .catch(function (err) {
-            notify("error", (err && err.message) || "Error al liberar el cupo.");
-          });
-      };
-      if (window.Swal) {
-        Swal.fire({
-          title: "¿Liberar cupo?",
-          text: "El inmueble #" + rCode + " dejará de estar destacado en el portal seleccionado.",
-          icon: "warning",
-          showCancelButton: true,
-          confirmButtonText: "Sí, liberar",
-          cancelButtonText: "Cancelar"
-        }).then(function (result) {
-          if (result.isConfirmed) confirmRelease();
-        });
-      } else if (confirm("¿Liberar cupo para el inmueble #" + rCode + "?")) {
-        confirmRelease();
-      }
+      openReleaseDialog(releaseBtn);
       return;
     }
 
@@ -2437,45 +2542,6 @@
   });
 
   root.addEventListener("submit", function (event) {
-    var highlightForm = event.target.closest("[data-commercial-highlight-form]");
-    if (highlightForm) {
-      event.preventDefault();
-      var hData = new FormData(highlightForm);
-      var propCode = hData.get("codigo") || "";
-      var portalVal = hData.get("portal") || "";
-      var razonVal = hData.get("razon") || "";
-      var opVal = hData.get("oportunidad") || "No";
-      var portalSelect = highlightForm.querySelector('select[name="portal"]');
-      var selectedOption = portalSelect ? portalSelect.options[portalSelect.selectedIndex] : null;
-      if (!portalVal || !razonVal) {
-        notify("error", "Por favor selecciona el portal y la razón.");
-        return;
-      }
-      if (selectedOption && selectedOption.disabled) {
-        notify("error", "El portal seleccionado no tiene cupo disponible o se encuentra inhabilitado.");
-        return;
-      }
-      var submitBtn = highlightForm.querySelector('button[type="submit"]');
-      if (submitBtn) submitBtn.disabled = true;
-      request("commercial_highlight_request", {
-        codigo: propCode,
-        portal: portalVal,
-        razon: razonVal,
-        oportunidad: opVal,
-        negociable: negVal
-      })
-        .then(function (res) {
-          notify("success", (res && res.message) || "Solicitud de destacado enviada con éxito.");
-          if (propCode) openPropertyDetail(propCode);
-        })
-        .catch(function (err) {
-          notify("error", (err && err.message) || "No se pudo enviar la solicitud de destacado.");
-        })
-        .finally(function () {
-          if (submitBtn) submitBtn.disabled = false;
-        });
-      return;
-    }
     var propertyControlForm = event.target.closest("[data-commercial-property-control]");
     if (propertyControlForm) {
       event.preventDefault();

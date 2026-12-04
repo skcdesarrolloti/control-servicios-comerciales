@@ -453,13 +453,8 @@ final class CommercialPropertiesRepository
     }
     $property['active_portals'] = $this->getActivePortalKeys($property);
     $property['highlight_history'] = $this->getPropertyHighlightHistory($propertyCode);
-    $employeeId = trim(Auth::employeeId());
-    if ($employeeId === '' && Auth::userId() > 0) {
-      $funcionarios = $this->db->table('jet_cct_funcionarios');
-      $emp = $this->db->getVar("SELECT TRIM(COALESCE(`id_empleado`, '')) FROM `{$funcionarios}` WHERE `_ID` = ? LIMIT 1", [Auth::userId()]);
-      $employeeId = trim((string) $emp);
-    }
-    $property['user_quotas'] = $this->getUserQuotas($employeeId);
+    // La ficha solo muestra los destacados: solicitar y liberar van en los botones de la tarjeta del inmueble.
+    $property['pending_requests'] = $this->getPropertyPendingRequests($propertyCode);
 
     return $property;
   }
@@ -807,6 +802,11 @@ final class CommercialPropertiesRepository
         $where[] = "(i.`finca_raiz_silver` = 'Si' OR i.`finca_raiz_gold` = 'Si' OR i.`finca_raiz_black` = 'Si')";
       } elseif ($destacado === 'portal_proppit') {
         $where[] = "i.`proppit_promocionado` = 'Si'";
+      } elseif (str_starts_with($destacado, 'producto_') && isset(self::PORTALS[substr($destacado, 9)])) {
+        // Un producto exacto (Finca Raíz Gold, Ciencuadras Ascendido…): su columna sale de PORTALS, nunca de la dirección.
+        $where[] = 'i.`' . self::PORTALS[substr($destacado, 9)]['property_column'] . "` = 'Si'";
+      } elseif ($destacado === 'solicitud_pendiente') {
+        $where[] = 'EXISTS (SELECT 1 FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s WHERE s.`codigo_inmueble` = i.`codigo` AND s.`estado` = 'pendiente')";
       }
     }
 
@@ -912,19 +912,6 @@ final class CommercialPropertiesRepository
   }
 
   /**
-   * Count pending highlight requests.
-   */
-  public function countPendingRequests(): int
-  {
-    $table = $this->db->table('skc_destacado_solicitudes');
-    try {
-      return (int) $this->db->getVar("SELECT COUNT(*) FROM `{$table}` WHERE estado = 'pendiente'");
-    } catch (\Throwable $e) {
-      return 0;
-    }
-  }
-
-  /**
    * Pending highlight requests count for a specific employee.
    */
   private function countUserPendingRequests(string $employeeId): int
@@ -938,24 +925,6 @@ final class CommercialPropertiesRepository
     } catch (\Throwable) {
       return 0;
     }
-  }
-
-  /**
-   * Pending highlight requests joined with property info.
-   *
-   * @return array<int,array<string,mixed>>
-   */
-  public function getPendingRequests(int $limit = 100): array
-  {
-    $requestsTable = $this->db->table('skc_destacado_solicitudes');
-    $inmueblesTable = $this->db->table('jet_cct_inmuebles');
-    $sql = "SELECT s.*, i.`tipo_inmueble`, i.`tipo_negocio`, i.`ciudad`, i.`barrio`, i.`direccion`, i.`estado` AS inmueble_estado, i.`foto_portada`
-              FROM `{$requestsTable}` s
-         LEFT JOIN `{$inmueblesTable}` i ON i.`codigo` = s.`codigo_inmueble`
-             WHERE s.`estado` = 'pendiente'
-          ORDER BY s.`requested_at` ASC, s.`id` ASC
-             LIMIT {$limit}";
-    return $this->db->getResults($sql);
   }
 
   /**
@@ -992,117 +961,13 @@ final class CommercialPropertiesRepository
   }
 
   /**
-   * Cancel/delete a pending highlight request.
+   * Cupos de destacados de la persona por portal (CommercialHighlights::quotas).
    *
-   * @return array{ok:bool,message:string}
-   */
-  public function cancelHighlightRequest(int $requestId, string $employeeId): array
-  {
-    if ($requestId <= 0) {
-      return ['ok' => false, 'message' => 'ID de solicitud no válido.'];
-    }
-    $table = $this->db->table('skc_destacado_solicitudes');
-    $req = $this->db->getRow("SELECT * FROM `{$table}` WHERE id = ? LIMIT 1", [$requestId]);
-    if (!$req) {
-      return ['ok' => false, 'message' => 'Solicitud no encontrada.'];
-    }
-    if ($req['estado'] !== 'pendiente') {
-      return ['ok' => false, 'message' => 'Solo se pueden cancelar solicitudes pendientes.'];
-    }
-    if ($employeeId !== '' && trim((string) ($req['solicitado_por_id'] ?? '')) !== $employeeId) {
-      return ['ok' => false, 'message' => 'No tienes permiso para cancelar esta solicitud.'];
-    }
-    $this->db->query("DELETE FROM `{$table}` WHERE id = ?", [$requestId]);
-    return ['ok' => true, 'message' => 'Solicitud cancelada correctamente.'];
-  }
-
-  /**
-   * Quotas allocated vs used vs pending for a specific employee.
-   *
-   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int}>
+   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int,limit:int,portal_in_use:int}>
    */
   public function getUserQuotas(string $employeeId): array
   {
-    $empty = [];
-    foreach (self::PORTALS as $k => $info) {
-      $empty[$k] = ['label' => $info['label'], 'assigned' => 0, 'used' => 0, 'pending' => 0, 'available' => 0];
-    }
-    if ($employeeId === '') {
-      return $empty;
-    }
-
-    $funcTable = $this->db->table('jet_cct_funcionarios');
-    $inmTable = $this->db->table('jet_cct_inmuebles');
-    $reqTable = $this->db->table('skc_destacado_solicitudes');
-    $cols = implode(', ', array_keys(self::PORTALS));
-    $row = $this->db->getRow("SELECT {$cols} FROM `{$funcTable}` WHERE id_empleado = ? LIMIT 1", [$employeeId]);
-    if (!$row) {
-      return $empty;
-    }
-
-    $res = [];
-    foreach (self::PORTALS as $portalKey => $pInfo) {
-      $assigned = max(0, (int) ($row[$portalKey] ?? 0));
-      $pCol = $pInfo['property_column'];
-      $used = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$inmTable}` WHERE TRIM(id_funcionario) = ? AND `{$pCol}` = 'Si' AND estado = 'Publico'", [$employeeId]);
-      $pending = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$reqTable}` WHERE solicitado_por_id = ? AND portal = ? AND estado = 'pendiente'", [$employeeId, $portalKey]);
-      $available = max(0, $assigned - $used - $pending);
-      $res[$portalKey] = [
-        'label' => $pInfo['label'],
-        'assigned' => $assigned,
-        'used' => $used,
-        'pending' => $pending,
-        'available' => $available,
-      ];
-    }
-    return $res;
-  }
-
-  /**
-   * All active officials and their quota columns, plus totals and configured limits.
-   *
-   * @return array<string,mixed>
-   */
-  public function getAllQuotasSummary(): array
-  {
-    $funcTable = $this->db->table('jet_cct_funcionarios');
-    $cols = implode(', ', array_keys(self::PORTALS));
-    $sql = "SELECT _ID, id_empleado, nombre, rol, gestion, activo, {$cols}
-              FROM `{$funcTable}`
-             WHERE activo = 'Si' AND id_empleado IS NOT NULL AND TRIM(id_empleado) <> ''
-          ORDER BY nombre ASC";
-    $quotas = $this->db->getResults($sql);
-
-    $totals = array_fill_keys(array_keys(self::PORTALS), 0);
-    foreach ($quotas as $emp) {
-      foreach (array_keys(self::PORTALS) as $k) {
-        $totals[$k] += (int) ($emp[$k] ?? 0);
-      }
-    }
-
-    $limits = array_fill_keys(array_keys(self::PORTALS), 0);
-    try {
-      $confTable = $this->db->table('jet_cct_confi_sistema');
-      $keys = array_keys(self::PORTALS);
-      $placeholders = implode(',', array_fill(0, count($keys), '?'));
-      $rows = $this->db->getResults("SELECT funcion, valor FROM `{$confTable}` WHERE funcion IN ({$placeholders})", $keys);
-      foreach ($rows as $r) {
-        $k = (string) ($r['funcion'] ?? '');
-        if (array_key_exists($k, $limits)) {
-          $limits[$k] = max(0, (int) ($r['valor'] ?? 0));
-        }
-      }
-    } catch (\Throwable) {
-      // Fallback
-    }
-
-    return [
-      'quotas' => $quotas,
-      'totals' => $totals,
-      'limits' => $limits,
-      'grand_total' => array_sum($totals),
-      'grand_limit' => array_sum($limits),
-    ];
+    return (new CommercialHighlights($this->db))->quotas($employeeId);
   }
 
   /**
@@ -1116,7 +981,11 @@ final class CommercialPropertiesRepository
       return [];
     }
     $reqTable = $this->db->table('skc_destacado_solicitudes');
-    return $this->db->getResults("SELECT * FROM `{$reqTable}` WHERE codigo_inmueble = ? AND estado = 'pendiente' ORDER BY requested_at DESC", [$code]);
+    try {
+      return $this->db->getResults("SELECT * FROM `{$reqTable}` WHERE codigo_inmueble = ? AND estado = 'pendiente' ORDER BY requested_at DESC", [$code]);
+    } catch (\Throwable) {
+      return [];
+    }
   }
 
   /**
@@ -1131,238 +1000,6 @@ final class CommercialPropertiesRepository
     }
     $histTable = $this->db->table('jet_cct_inmuebles_destacados');
     return $this->db->getResults("SELECT * FROM `{$histTable}` WHERE id_inmueble = ? ORDER BY _ID DESC LIMIT 20", [$code]);
-  }
-
-  /**
-   * Request property highlight in a portal.
-   *
-   * @return array{ok:bool,message:string}
-   */
-  public function requestHighlight(string $code, string $portal, string $reason, string $oportunidad, string $negociable, string $employeeId, string $employeeName): array
-  {
-    if (!isset(self::PORTALS[$portal])) {
-      return ['ok' => false, 'message' => 'Portal no válido.'];
-    }
-    if ($code === '' || $reason === '') {
-      return ['ok' => false, 'message' => 'Complete el inmueble, portal y motivo.'];
-    }
-
-    $inmTable = $this->db->table('jet_cct_inmuebles');
-    $reqTable = $this->db->table('skc_destacado_solicitudes');
-
-    $pCol = self::PORTALS[$portal]['property_column'];
-    $prop = $this->db->getRow("SELECT _ID, codigo, estado, `{$pCol}` FROM `{$inmTable}` WHERE codigo = ? OR _ID = ? LIMIT 1", [$code, is_numeric($code) ? (int) $code : 0]);
-    if (!$prop) {
-      return ['ok' => false, 'message' => 'Inmueble no encontrado.'];
-    }
-    if (trim((string) ($prop[$pCol] ?? '')) === 'Si') {
-      return ['ok' => false, 'message' => 'El inmueble ya se encuentra destacado en ' . self::PORTALS[$portal]['label'] . '.'];
-    }
-
-    $active = $this->db->getVar("SELECT COUNT(*) FROM `{$reqTable}` WHERE codigo_inmueble = ? AND portal = ? AND estado = 'pendiente'", [$code, $portal]);
-    if ((int) $active > 0) {
-      return ['ok' => false, 'message' => 'Ya existe una solicitud pendiente para este portal.'];
-    }
-
-    if ($employeeId === '') {
-      $employeeId = trim(Auth::employeeId());
-      if ($employeeId === '' && Auth::userId() > 0) {
-        $funcionarios = $this->db->table('jet_cct_funcionarios');
-        $emp = $this->db->getVar("SELECT TRIM(COALESCE(`id_empleado`, '')) FROM `{$funcionarios}` WHERE `_ID` = ? LIMIT 1", [Auth::userId()]);
-        $employeeId = trim((string) $emp);
-      }
-    }
-
-    $quotas = $this->getUserQuotas($employeeId);
-    $avail = (int) ($quotas[$portal]['available'] ?? 0);
-    if ($avail <= 0) {
-      return ['ok' => false, 'message' => 'No cuentas con cupos disponibles en ' . self::PORTALS[$portal]['label'] . '.'];
-    }
-
-    $now = date('Y-m-d H:i:s');
-    $this->db->query("INSERT INTO `{$reqTable}` (codigo_inmueble, inmueble_id, portal, razon, oportunidad, negociable, estado, solicitado_por_id, solicitado_por_nombre, quota_consumida, requested_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?, ?, 'No', ?)", [
-      (string) ($prop['codigo'] ?: $prop['_ID']),
-      (int) $prop['_ID'],
-      $portal,
-      $reason,
-      $oportunidad === 'Si' ? 'Si' : 'No',
-      $negociable === 'Si' ? 'Si' : 'No',
-      $employeeId,
-      $employeeName,
-      $now,
-    ]);
-
-    $this->db->query("UPDATE `{$inmTable}` SET marcado_destacado = 'Si', fecha_destacado = ? WHERE _ID = ?", [time(), $prop['_ID']]);
-
-    return ['ok' => true, 'message' => 'Solicitud de destacado para ' . self::PORTALS[$portal]['label'] . ' enviada con éxito.'];
-  }
-
-  /**
-   * Complete/approve a highlight request.
-   *
-   * @return array{ok:bool,message:string}
-   */
-  public function completeHighlightRequest(int $requestId, string $employeeId, string $employeeName): array
-  {
-    $reqTable = $this->db->table('skc_destacado_solicitudes');
-    $inmTable = $this->db->table('jet_cct_inmuebles');
-    $histTable = $this->db->table('jet_cct_inmuebles_destacados');
-    $opsHistTable = $this->db->table('jet_cct_historial_del_inmueble');
-
-    $req = $this->db->getRow("SELECT * FROM `{$reqTable}` WHERE id = ? AND estado = 'pendiente' LIMIT 1", [$requestId]);
-    if (!$req) {
-      return ['ok' => false, 'message' => 'La solicitud no existe o ya no está pendiente.'];
-    }
-
-    $portal = (string) ($req['portal'] ?? '');
-    if (!isset(self::PORTALS[$portal])) {
-      return ['ok' => false, 'message' => 'Portal inválido.'];
-    }
-    $portalInfo = self::PORTALS[$portal];
-    $code = (string) $req['codigo_inmueble'];
-
-    $prop = $this->db->getRow("SELECT _ID, codigo FROM `{$inmTable}` WHERE codigo = ? OR _ID = ? LIMIT 1", [$code, is_numeric($code) ? (int) $code : 0]);
-    if (!$prop) {
-      return ['ok' => false, 'message' => 'Inmueble asociado no encontrado.'];
-    }
-
-    $now = time();
-    $propId = (int) $prop['_ID'];
-    $propCode = (string) ($prop['codigo'] ?: $prop['_ID']);
-
-    // Update request
-    $this->db->query("UPDATE `{$reqTable}` SET estado = 'destacado', completado_por_id = ?, completado_por_nombre = ?, completed_at = NOW() WHERE id = ?", [
-      $employeeId,
-      $employeeName,
-      $requestId,
-    ]);
-
-    // Update property
-    $this->db->query("UPDATE `{$inmTable}` SET fecha_destacado = ?, oportunidad = ?, negociable = ?, destacado = 'Si', `{$portalInfo['property_column']}` = 'Si' WHERE _ID = ?", [
-      $now,
-      (string) ($req['oportunidad'] ?? 'No'),
-      (string) ($req['negociable'] ?? 'No'),
-      $propId,
-    ]);
-
-    // Check if remaining pending requests
-    $remPending = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$reqTable}` WHERE codigo_inmueble = ? AND estado = 'pendiente'", [$propCode]);
-    if ($remPending === 0) {
-      $this->db->query("UPDATE `{$inmTable}` SET marcado_destacado = 'No' WHERE _ID = ?", [$propId]);
-    }
-
-    // Insert history in wp_jet_cct_inmuebles_destacados
-    $veces = (int) $this->db->getVar("SELECT MAX(CAST(veces_destacado AS UNSIGNED)) FROM `{$histTable}` WHERE id_inmueble = ?", [$propCode]) + 1;
-    $this->db->query("INSERT INTO `{$histTable}` (fecha, id_inmueble, id_empleado, empleado, cct_author_id, cct_created, observacion_destacado, veces_destacado, oportunidad, negociable, `{$portalInfo['history_column']}`)
-      VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, 'Si')", [
-      $now,
-      $propCode,
-      (string) ($req['solicitado_por_id'] ?? $employeeId),
-      (string) ($req['solicitado_por_nombre'] ?? $employeeName),
-      (int) ($employeeId ?: 1),
-      (string) ($req['razon'] ?? 'Destacado'),
-      $veces,
-      (string) ($req['oportunidad'] ?? 'No'),
-      (string) ($req['negociable'] ?? 'No'),
-    ]);
-
-    // Insert into operational history
-    $this->db->query("INSERT INTO `{$opsHistTable}` (fecha, id_inmueble, id_empleado, funcionario, tipo_reporte, observacion, cct_author_id, cct_created, cct_modified)
-      VALUES (?, ?, ?, ?, 'Destacado', ?, ?, NOW(), NOW())", [
-      $now,
-      $propCode,
-      $employeeId,
-      $employeeName,
-      'Se activó el destacado en ' . $portalInfo['label'] . '. Razón: ' . ($req['razon'] ?? 'Aprobado'),
-      (int) ($employeeId ?: 1),
-    ]);
-
-    return ['ok' => true, 'message' => 'Solicitud completada y destacado activado en ' . $portalInfo['label'] . '.'];
-  }
-
-  /**
-   * Release highlight for a property and portal.
-   *
-   * @return array{ok:bool,message:string}
-   */
-  public function releaseHighlight(string $code, string $portal, string $employeeId, string $employeeName): array
-  {
-    $inmTable = $this->db->table('jet_cct_inmuebles');
-    $opsHistTable = $this->db->table('jet_cct_historial_del_inmueble');
-
-    $prop = $this->db->getRow("SELECT * FROM `{$inmTable}` WHERE codigo = ? OR _ID = ? LIMIT 1", [$code, is_numeric($code) ? (int) $code : 0]);
-    if (!$prop) {
-      return ['ok' => false, 'message' => 'Inmueble no encontrado.'];
-    }
-
-    $activePortals = $this->getActivePortalKeys($prop);
-    if ($portal === '' && count($activePortals) === 1) {
-      $portal = (string) $activePortals[0]['key'];
-    }
-
-    if ($portal === 'all' || $portal === 'todos') {
-      $propId = (int) $prop['_ID'];
-      $propCode = (string) ($prop['codigo'] ?: $prop['_ID']);
-      $updates = [];
-      foreach (self::PORTALS as $pInfo) {
-        $updates[] = "`{$pInfo['property_column']}` = 'No'";
-      }
-      $updatesSql = implode(', ', $updates);
-      $this->db->query("UPDATE `{$inmTable}` SET {$updatesSql}, destacado = 'No', marcado_destacado = 'No', fecha_destacado = NULL WHERE _ID = ?", [$propId]);
-
-      $now = time();
-      $this->db->query("INSERT INTO `{$opsHistTable}` (fecha, id_inmueble, id_empleado, funcionario, tipo_reporte, observacion, cct_author_id, cct_created, cct_modified)
-        VALUES (?, ?, ?, ?, 'Destacado', ?, ?, NOW(), NOW())", [
-        $now,
-        $propCode,
-        $employeeId,
-        $employeeName,
-        'Se liberaron todos los cupos de destacados del inmueble.',
-        (int) ($employeeId ?: 1),
-      ]);
-      return ['ok' => true, 'message' => 'Se han liberado todos los cupos de destacados del inmueble.'];
-    }
-
-    if (!isset(self::PORTALS[$portal])) {
-      return ['ok' => false, 'message' => 'Portal no válido.'];
-    }
-    $portalInfo = self::PORTALS[$portal];
-    $propId = (int) $prop['_ID'];
-    $propCode = (string) ($prop['codigo'] ?: $prop['_ID']);
-
-    // Check if other portals remain active
-    $remaining = false;
-    foreach (self::PORTALS as $k => $info) {
-      if ($k !== $portal && self::isAffirmative($prop[$info['property_column']] ?? '')) {
-        $remaining = true;
-        break;
-      }
-    }
-
-    $reqTable = $this->db->table('skc_destacado_solicitudes');
-    $hasPending = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$reqTable}` WHERE codigo_inmueble = ? AND estado = 'pendiente'", [$propCode]) > 0;
-
-    $now = time();
-    $this->db->query("UPDATE `{$inmTable}` SET `{$portalInfo['property_column']}` = 'No', destacado = ?, marcado_destacado = ?, fecha_destacado = ? WHERE _ID = ?", [
-      $remaining ? 'Si' : 'No',
-      ($remaining || $hasPending) ? 'Si' : 'No',
-      ($remaining || $hasPending) ? ($prop['fecha_destacado'] ?? $now) : null,
-      $propId,
-    ]);
-
-    // Insert into operational history
-    $this->db->query("INSERT INTO `{$opsHistTable}` (fecha, id_inmueble, id_empleado, funcionario, tipo_reporte, observacion, cct_author_id, cct_created, cct_modified)
-      VALUES (?, ?, ?, ?, 'Destacado', ?, ?, NOW(), NOW())", [
-      $now,
-      $propCode,
-      $employeeId,
-      $employeeName,
-      'Se liberó el cupo de destacado de ' . $portalInfo['label'] . ($remaining ? '. Los demás portales permanecen activos.' : '.'),
-      (int) ($employeeId ?: 1),
-    ]);
-
-    return ['ok' => true, 'message' => 'Cupo de ' . $portalInfo['label'] . ' liberado correctamente.'];
   }
 
   /**
@@ -1464,55 +1101,4 @@ final class CommercialPropertiesRepository
     return ['ok' => true, 'message' => 'El inmueble #' . $propCode . ' quedó en estado "' . $state . '".', 'estado' => $state, 'anterior' => $previous];
   }
 
-  /**
-   * Toggle Promoción Premium for property and sync with WordPress post meta.
-   *
-   * @return array{ok:bool,message:string}
-   */
-  public function togglePremium(string $code, string $value, string $employeeId, string $employeeName): array
-  {
-    $value = $value === 'Si' ? 'Si' : 'No';
-    $inmTable = $this->db->table('jet_cct_inmuebles');
-    $postmetaTable = $this->db->table('postmeta');
-    $opsHistTable = $this->db->table('jet_cct_historial_del_inmueble');
-
-    $prop = $this->db->getRow("SELECT _ID, codigo, estado, estrato, promocion_premium FROM `{$inmTable}` WHERE codigo = ? OR _ID = ? LIMIT 1", [$code, is_numeric($code) ? (int) $code : 0]);
-    if (!$prop) {
-      return ['ok' => false, 'message' => 'Inmueble no encontrado.'];
-    }
-
-    $propId = (int) $prop['_ID'];
-    $propCode = (string) ($prop['codigo'] ?: $prop['_ID']);
-
-    $this->db->query("UPDATE `{$inmTable}` SET promocion_premium = ? WHERE _ID = ?", [$value, $propId]);
-
-    // Sync with WordPress postmeta
-    if (is_numeric($propCode)) {
-      $postId = (int) $propCode;
-      $metaId = (int) $this->db->getVar("SELECT meta_id FROM `{$postmetaTable}` WHERE post_id = ? AND meta_key = 'inmueble-premium' LIMIT 1", [$postId]);
-      if ($metaId > 0) {
-        $this->db->query("UPDATE `{$postmetaTable}` SET meta_value = ? WHERE meta_id = ?", [$value, $metaId]);
-      } else {
-        $this->db->query("INSERT INTO `{$postmetaTable}` (post_id, meta_key, meta_value) VALUES (?, 'inmueble-premium', ?)", [$postId, $value]);
-      }
-    }
-
-    // Insert into operational history
-    $obs = $value === 'Si' ? 'El inmueble fue marcado para Promoción Premium.' : 'El inmueble fue retirado de Promoción Premium.';
-    $this->db->query("INSERT INTO `{$opsHistTable}` (fecha, id_inmueble, id_empleado, funcionario, tipo_reporte, observacion, cct_author_id, cct_created, cct_modified)
-      VALUES (?, ?, ?, ?, 'Promoción premium', ?, ?, NOW(), NOW())", [
-      time(),
-      $propCode,
-      $employeeId,
-      $employeeName,
-      $obs,
-      (int) ($employeeId ?: 1),
-    ]);
-
-    return [
-      'ok' => true,
-      'is_premium' => $value === 'Si',
-      'message' => $value === 'Si' ? 'Inmueble marcado como Promoción Premium.' : 'Inmueble retirado de Promoción Premium.',
-    ];
-  }
 }

@@ -922,7 +922,27 @@ final class CommercialTicketsRepository
       'alerts' => $alerts,
       'priority_tasks' => $this->priorityOpenTasksFromRows($openSlaRows, 6),
       'overdue_advisors' => array_values($overdueAdvisors),
+      'highlight_quotas' => $this->highlightQuotas($policy),
     ];
+  }
+
+  /**
+   * Cupos de destacados de la persona para el aviso de Inicio (siempre que tenga cupos sin asignar). Solo con la vista
+   * Inmuebles y el permiso de destacar; si no se sabe quién es o falla la consulta, no hay aviso.
+   * @return array<string,array<string,mixed>>
+   */
+  private function highlightQuotas(?CommercialAccessPolicy $policy): array
+  {
+    $employeeId = trim(Auth::employeeId());
+    if (!$policy instanceof CommercialAccessPolicy || !$policy->canView('inmuebles') || !$policy->canAct('destacados_gestionar') || $employeeId === '') {
+      return [];
+    }
+    try {
+      return (new CommercialHighlights($this->db))->quotas($employeeId);
+    } catch (\Throwable $error) {
+      error_log('[commercial-home] cupos de destacados: ' . $error->getMessage());
+      return [];
+    }
   }
 
   /** @param array<int,string> $cargoIds */
