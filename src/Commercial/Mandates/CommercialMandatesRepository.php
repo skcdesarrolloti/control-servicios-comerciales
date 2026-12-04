@@ -229,6 +229,12 @@ final class CommercialMandatesRepository
     return [$where, $args];
   }
 
+  /** Mandato de un negocio desistido (su hoja de cierre quedó "Desistida"): ya no es el negocio de la tarea. @param array<string,mixed> $mandate */
+  public static function desisted(array $mandate): bool
+  {
+    return trim((string) ($mandate['estado_hoja_cierre'] ?? '')) === 'Desistida' && trim((string) ($mandate['estado'] ?? '')) !== 'Firmado';
+  }
+
   /**
    * Inmueble de la tarea para buscar sus mandatos: el de la tarea o, si no tiene, el del estudio aprobado.
    * @param array<string,mixed> $task

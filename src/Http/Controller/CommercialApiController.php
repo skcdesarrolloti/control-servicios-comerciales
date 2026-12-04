@@ -472,6 +472,10 @@ final class CommercialApiController
     $studyIds = array_map(static fn(array $study): int => (int) ($study['_ID'] ?? 0), $progress['studies']);
     $mandate = null;
     foreach ($progress['mandates'] as $row) {
+      // Con el negocio desistido, su mandato ya no cuenta: la tarea vuelve a cotizar o a otro estudio.
+      if (\SCM\Commercial\Mandates\CommercialMandatesRepository::desisted($row)) {
+        continue;
+      }
       $own = trim((string) ($row['id_ticket'] ?? '')) === (string) $ticketPk || in_array((int) ($row['id_estudio_aseguradora'] ?? 0), $studyIds, true);
       if ($own || trim((string) ($row['estado'] ?? '')) !== 'Firmado') {
         $mandate = $row;

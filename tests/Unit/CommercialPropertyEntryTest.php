@@ -331,6 +331,9 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertNull($flow(0, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]), 'Un mandato firmado de otro negocio tampoco lo hace salir.');
     $other = $flow(1, 0, [['_ID' => 2, 'id_ticket' => '55', 'estado' => 'Firmado']]);
     self::assertSame([false, 0], [$other['enabled'], $other['done']], 'Un mandato firmado de otro negocio del inmueble no cuenta.');
+    $desisted = $flow(1, 0, [['_ID' => 7, 'id_ticket' => '100', 'estado' => 'No enviado', 'estado_hoja_cierre' => 'Desistida']]);
+    self::assertSame([false, 0], [$desisted['enabled'], $desisted['done']], 'Con el negocio desistido su mandato ya no cuenta: se vuelve a cotizar.');
+    self::assertStringContainsString('data-commercial-task-form="quote"', $render(['quotes_count'=>1, 'studies_count'=>1, 'closing_flow'=>$desisted]));
   }
 
   public function testWorkflowFormsHaveNoNotificationCheckboxes(): void

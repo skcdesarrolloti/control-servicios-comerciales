@@ -186,6 +186,10 @@ final class CommercialMandatesApiController
     $studies = array_map(static fn(array $study): int => (int) $study['_ID'], $context['studies']);
     $rows ??= $this->service->repository()->forTask($pk, $studies, $context['property'], (string) ($context['task']['cct_created'] ?? ''));
     foreach ($rows as $row) {
+      // El de un negocio desistido no cuenta: con otro inmueble se hace otro mandato.
+      if (CommercialMandatesRepository::desisted($row)) {
+        continue;
+      }
       $own = trim((string) ($row['id_ticket'] ?? '')) === (string) $pk || in_array((int) ($row['id_estudio_aseguradora'] ?? 0), $studies, true);
       if ($own || trim((string) ($row['estado'] ?? '')) !== 'Firmado') {
         return (int) $row['_ID'];
