@@ -140,7 +140,7 @@
       var match = Array.from(barrio.options).find(function (option) { return property.barrio && plain(option.dataset.name) === plain(property.barrio) && (!property.ciudad || plain(option.textContent).indexOf(plain(property.ciudad)) !== -1); });
       barrio.value = match ? match.value : "";
       field(form, "ruta").value = field(form, "tipo_aviso").value === "Retoque" ? (property.ruta || "") : (match ? match.dataset.route : "");
-      status(root.querySelector("[data-sign-property-status]"), "Inmueble #" + property.codigo + (property.direccion ? " · " + property.direccion : "") + " · Tarea: " + (result.ticket.asunto || "#" + result.ticket._ID));
+      status(root.querySelector("[data-sign-property-status]"), "Inmueble #" + property.codigo + (property.direccion ? " · " + property.direccion : "") + (result.ticket ? " · Tarea: " + (result.ticket.asunto || "#" + result.ticket._ID) : ""));
       showError(root, "");
     } catch (error) {
       if (error.name !== "AbortError") {
