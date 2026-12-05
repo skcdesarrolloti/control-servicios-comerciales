@@ -280,7 +280,7 @@ final class CommercialPropertiesRepository
     $publicIn = implode(',', array_fill(0, count(self::STATUSES_PUBLIC), '?'));
     $pendingIn = implode(',', array_fill(0, count(self::STATUSES_PENDING), '?'));
     $nonPublicIn = implode(',', array_fill(0, count(self::STATUSES_NON_PUBLIC), '?'));
-    $args = array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, self::STATUSES_NON_PUBLIC, $canSeeAll ? [] : $myArgs, $myArgs, $canSeeAll ? [] : $myArgs);
+    $args = array_merge(self::STATUSES_PUBLIC, self::STATUSES_PENDING, self::STATUSES_NON_PUBLIC, $canSeeAll ? [] : $myArgs, $myArgs, $canSeeAll ? [] : $myArgs, $myArgs);
 
     try {
       $row = $this->db->getRow(
@@ -290,6 +290,7 @@ final class CommercialPropertiesRepository
                 SUM(CASE WHEN {$featured} THEN 1 ELSE 0 END) AS destacados,
                 SUM(CASE WHEN {$myWhere} THEN 1 ELSE 0 END) AS mis_inmuebles,
                 SUM(CASE WHEN {$advance} THEN 1 ELSE 0 END) AS adelantados,
+                SUM(CASE WHEN (" . self::FEATURED_SQL . " AND {$myWhere}) THEN 1 ELSE 0 END) AS mis_destacados,
                 COUNT(*) AS todos
            FROM `{$table}` i",
         $args
@@ -307,6 +308,8 @@ final class CommercialPropertiesRepository
       'inmuebles.mis_solicitudes' => $this->countUserPendingRequests(trim(Auth::employeeId())),
       'inmuebles.mis_inmuebles' => (int) ($row['mis_inmuebles'] ?? 0),
       'inmuebles.adelantados' => (int) ($row['adelantados'] ?? 0),
+      // Mis inmuebles destacados (Mis inmuebles con la píldora Destacados): siempre los de la persona.
+      'inmuebles.mis_destacados' => (int) ($row['mis_destacados'] ?? 0),
       // Todo el inventario solo lo abre quien ve Inmuebles de todo el equipo (la vista sin ese alcance no muestra nada).
       'inmuebles.todos' => $canSeeAll ? (int) ($row['todos'] ?? 0) : 0,
     ] + $this->desistedCount($canSeeAll);

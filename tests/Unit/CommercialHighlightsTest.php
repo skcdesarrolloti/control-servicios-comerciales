@@ -253,7 +253,7 @@ final class CommercialHighlightsTest extends TestCase
     $board = $admin->quotaBoard(['q' => '']);
     self::assertSame(['Ana Consultora', 'Luis Consultor'], array_column($board['employees'], 'nombre'), 'Solo los cargos con cupos (la encargada no).');
     self::assertSame(['assigned' => 3, 'used' => 2, 'pending' => 0, 'available' => 1], array_intersect_key($board['employees'][0]['portals']['finca_raiz_gold'], array_flip(['assigned', 'used', 'pending', 'available'])));
-    self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1]));
+    self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null, 'available' => 2, 'over' => 0], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1]));
 
     $history = $admin->history(CommercialHighlightsAdmin::filters(['dp_tab' => 'historial', 'dp_funcionario' => '700']));
     self::assertSame(1, $history['total']);
@@ -331,6 +331,17 @@ final class CommercialHighlightsTest extends TestCase
       self::assertStringContainsString('Solo consulta', $readOnly);
     }
     self::assertStringContainsString(CommercialHighlights::PORTALS_DASHBOARD_URL, HighlightsAdminView::dashboard());
+
+    // Cupos por persona como en el panel de portales: resumen, tarjetas por portal y tabla; los límites, solo administradores.
+    $filters = CommercialHighlightsAdmin::filters(['dp_tab' => 'cupos']);
+    $context = ['filters' => $filters, 'counts' => $admin->counts(), 'employees' => [], 'data' => $admin->quotaBoard($filters), 'error' => '', 'can_admin' => true, 'can_limits' => true];
+    $board = HighlightsAdminView::render($context, '/public');
+    foreach (['data-highlight-quota-board', 'Administración de cupos', 'Disponibles asignados', 'Excedidos', 'asignados · sin límite general', '>Exceso</th>', 'data-commercial-config-open="destacados"'] as $text) {
+      self::assertStringContainsString($text, $board);
+    }
+    self::assertLessThan(strpos($board, 'data-cpr-filters'), strpos($board, 'data-highlight-quota-board'), 'El buscador va debajo del resumen.');
+    self::assertStringNotContainsString('data-commercial-config-open', HighlightsAdminView::render(['can_limits' => false] + $context, '/public'), 'Los límites generales son configuración: solo administradores.');
+    self::assertDoesNotMatchRegularExpression('/(slate|emerald|amber|rose)-/', $board);
     self::assertArrayHasKey('destacados_administrar', CommercialAccessPolicy::ACTIONS);
     self::assertContains('destacados_administrar', CommercialAccessPolicy::OPT_IN_ACTIONS);
   }

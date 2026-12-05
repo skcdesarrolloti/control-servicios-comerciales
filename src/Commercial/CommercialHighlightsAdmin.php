@@ -77,6 +77,25 @@ final class CommercialHighlightsAdmin
     return $counts;
   }
 
+  /**
+   * Resumen del equipo para Inmuebles › Solicitudes por destacar de quien ve la administración de destacados
+   * (Promoción › Destacados en portales); null si no la ve. Si algo falla, null: la vista personal sigue saliendo.
+   * @return array{counts:array<string,int>,portals:array<string,array<string,mixed>>,can_admin:bool}|null
+   */
+  public static function overview(Database $db, CommercialAccessPolicy $policy): ?array
+  {
+    if (!$policy->canSubview('promocion', 'destacados_portales')) {
+      return null;
+    }
+    try {
+      $admin = new self($db);
+      return ['counts' => $admin->counts(), 'portals' => $admin->quotaBoard(['q' => ''])['portals'], 'can_admin' => $policy->canAct('destacados_administrar')];
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados-admin] resumen: ' . $error->getMessage());
+      return null;
+    }
+  }
+
   /** Personas con cupos, para el filtro por funcionario. @return array<string,string> id_empleado => nombre */
   public function employees(): array
   {
@@ -170,10 +189,15 @@ final class CommercialHighlightsAdmin
     [$used, $pending] = $this->usage();
     $limits = $this->highlights->limits();
     [$allFrom, $allArgs] = $this->employeesQuery('');
-    $assignedTotals = array_fill_keys($keys, 0);
-    foreach ($this->db->getResults('SELECT ' . implode(', ', array_map(static fn(string $key): string => "f.`{$key}`", $keys)) . ' ' . $allFrom, $allArgs) as $row) {
+    $assignedTotals = $availableTotals = $overTotals = array_fill_keys($keys, 0);
+    foreach ($this->db->getResults('SELECT f.`id_empleado`, ' . implode(', ', array_map(static fn(string $key): string => "f.`{$key}`", $keys)) . ' ' . $allFrom, $allArgs) as $row) {
+      $rowId = trim((string) ($row['id_empleado'] ?? ''));
       foreach ($keys as $key) {
-        $assignedTotals[$key] += max(0, (int) ($row[$key] ?? 0));
+        $rowAssigned = max(0, (int) ($row[$key] ?? 0));
+        $rowInUse = (int) ($used[$key][$rowId] ?? 0) + (int) ($pending[$key][$rowId] ?? 0);
+        $assignedTotals[$key] += $rowAssigned;
+        $availableTotals[$key] += max(0, $rowAssigned - $rowInUse);
+        $overTotals[$key] += max(0, $rowInUse - $rowAssigned);
       }
     }
     $employees = [];
@@ -201,6 +225,8 @@ final class CommercialHighlightsAdmin
         'used' => array_sum($used[$key] ?? []),
         'pending' => array_sum($pending[$key] ?? []),
         'unassigned' => ($limits[$key] ?? 0) > 0 ? max(0, (int) $limits[$key] - $assignedTotals[$key]) : null,
+        'available' => $availableTotals[$key],
+        'over' => $overTotals[$key],
       ];
     }
     return ['employees' => $employees, 'portals' => $summary];

@@ -308,8 +308,11 @@ final class CommercialAccessPolicyTest extends TestCase
     $public = ['_ID' => 1, 'codigo' => '100', 'estado' => 'Publico', 'finca_raiz_gold' => 'Si'];
     $with = CommercialDashboardView::renderPropertyCards([$public], $this->policy(['views' => ['inmuebles'], 'actions' => ['destacados_gestionar']]));
     $without = CommercialDashboardView::renderPropertyCards([$public], $this->policy(['views' => ['inmuebles'], 'actions' => [], 'actions_known' => array_keys(CommercialAccessPolicy::ACTIONS)]));
-    self::assertStringContainsString('data-commercial-highlight-open="100"', $with);
+    self::assertStringNotContainsString('data-commercial-highlight-open="100"', $with, 'Ya destacado: sale Liberar, no Destacar.');
     self::assertStringContainsString('data-commercial-release-highlight="100"', $with);
+    $plain = CommercialDashboardView::renderPropertyCards([['finca_raiz_gold' => 'No', 'codigo' => '101', '_ID' => 2] + $public], $this->policy(['views' => ['inmuebles'], 'actions' => ['destacados_gestionar']]));
+    self::assertStringContainsString('data-commercial-highlight-open="101"', $plain, 'Sin destacar: sale Destacar.');
+    self::assertStringNotContainsString('data-commercial-release-highlight', $plain, 'Sin destacar no hay nada que liberar.');
     self::assertStringNotContainsString('data-commercial-highlight-open', $without);
     self::assertStringNotContainsString('data-commercial-release-highlight', $without);
     self::assertStringContainsString('Finca Raiz Gold', $without, 'Los portales activos se siguen mostrando.');

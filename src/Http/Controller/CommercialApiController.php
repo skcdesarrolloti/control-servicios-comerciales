@@ -159,6 +159,9 @@ final class CommercialApiController
       $propFilters = $this->propertyFilters($input, !$canSeeAll);
       $ownerRequests = $propFilters['property_subtab'] === 'solicitudes_propietario';
       $propOptions = $propertiesRepo->filterOptions();
+      if ($propFilters['property_subtab'] === 'mis_solicitudes') {
+        $propOptions['highlight_admin'] = \SCM\Commercial\CommercialHighlightsAdmin::overview($this->db, $this->policy);
+      }
       if ($ownerRequests) {
         // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
         $propOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propFilters, $canSeeAll);

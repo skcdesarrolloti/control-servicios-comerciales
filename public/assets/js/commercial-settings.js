@@ -1875,4 +1875,15 @@
     // "permissions" abre su modal desde commercial-dashboard.js (id commercial-open-permissions).
     if (action !== "permissions") openConfig(action);
   });
+
+  // Atajo a una sección desde una vista (p. ej. «Editar límites generales» en Promoción › Destacados en portales › Cupos
+  // por persona abre Cupos de destacados). Solo lo ven los administradores, igual que el menú.
+  document.addEventListener("click", function (event) {
+    var item = event.target.closest && event.target.closest("[data-commercial-config-open]");
+    if (!item) return;
+    var action = item.getAttribute("data-commercial-config-open");
+    if (!sections[action] && !groups[action]) return;
+    event.preventDefault();
+    openConfig(action);
+  });
 })();

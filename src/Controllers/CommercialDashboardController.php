@@ -83,6 +83,10 @@ final class CommercialDashboardController
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
+    if ($bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'mis_solicitudes') {
+      // Quien administra los destacados ve también el resumen del equipo.
+      $propertyOptions['highlight_admin'] = \SCM\Commercial\CommercialHighlightsAdmin::overview($this->db, $policy);
+    }
     if ($ownerRequests) {
       // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
       $propertyOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propertyFilters, $canSeeAll);

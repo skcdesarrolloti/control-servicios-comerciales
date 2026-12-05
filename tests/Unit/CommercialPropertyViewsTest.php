@@ -91,7 +91,7 @@ final class CommercialPropertyViewsTest extends TestCase
   {
     [, $policy] = CommercialNotificationsFixture::make(true);
     $featured = $this->page('destacados', $policy);
-    self::assertStringContainsString('Todos los portales', $featured);
+    self::assertStringContainsString('Destacado en: todos los portales', $featured);
     self::assertStringNotContainsString('value="no_destacados"', $featured);
     self::assertStringContainsString('value="no_destacados"', $this->page('publicos', $policy));
   }
@@ -192,6 +192,7 @@ final class CommercialPropertyViewsTest extends TestCase
     $_SESSION['scm_employee_id'] = '900';
     $own = CommercialDashboardView::renderTabs(['inicio', 'inmuebles'], 'inicio', [], [], 'http://x', [], $policy);
     self::assertStringContainsString('>Mis inmuebles destacados</a>', substr($own, (int) strpos($own, 'data-commercial-dropdown-menu="mobile"')));
+    self::assertSame(1, substr_count(substr($own, 0, (int) strpos($own, 'data-commercial-dropdown-menu="mobile"')), 'Mis inmuebles destacados</span>'), 'Sin todo el equipo no se repite: la vista Destacados ya es la personal.');
   }
 
   /** Inventario de dos funcionarios: 999 (administrador de la sesión) y 900 (consultora). */
@@ -251,13 +252,14 @@ final class CommercialPropertyViewsTest extends TestCase
   public function testMenuShowsTheCountsOfEachView(): void
   {
     [, $policy] = CommercialNotificationsFixture::make(true);
-    $counts = ['inmuebles.publicos' => 1940, 'inmuebles.pendientes' => 39, 'inmuebles.no_publicos' => 1896, 'inmuebles.destacados' => 107, 'inmuebles.mis_solicitudes' => 5, 'inmuebles.mis_inmuebles' => 2];
+    $counts = ['inmuebles.publicos' => 1940, 'inmuebles.pendientes' => 39, 'inmuebles.no_publicos' => 1896, 'inmuebles.destacados' => 107, 'inmuebles.mis_solicitudes' => 5, 'inmuebles.mis_inmuebles' => 2, 'inmuebles.mis_destacados' => 7];
     $html = CommercialDashboardView::renderTabs(array_keys(CommercialAccessPolicy::VIEWS), 'inicio', [], $counts, 'http://x', [], $policy);
     $menu = substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="inmuebles"'));
     foreach (['1,940', '39', '1,896', '107', '5', '2'] as $count) {
       self::assertStringContainsString('font-semibold">' . $count . '</span>', $menu);
     }
     self::assertStringNotContainsString('>Portal</span>', $menu);
+    self::assertMatchesRegularExpression('#data-commercial-my-featured[^>]*destacado=destacados[^>]*>.*?Mis inmuebles destacados</span>\s*</span>\s*<span[^>]*>7</span>#su', $menu, 'Con todo el equipo, Mis inmuebles destacados va aparte con su conteo.');
     $portfolio = substr($html, (int) strpos($html, 'data-commercial-menu-section="portafolio"'), 3000);
     self::assertMatchesRegularExpression('#Mis inmuebles</span>\s*</span>\s*<span[^>]*>2</span>#u', $portfolio);
   }
