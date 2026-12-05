@@ -37,8 +37,9 @@ function assert(condition, message) {
   assert(created.data.summary.total === 12000, 'El total no sale de la base');
   assert(created.data.fuera_plazo === true && created.data.message.includes('fuera de plazo'), 'La cuenta atrasada no quedó marcada');
 
-  // Mis cuentas abre el detalle sin mostrar la cuenta administrativa.
-  await page.locator('[data-report-state="cuentas"]').click();
+  // Al crear la cuenta se pasa solo a Mis cuentas de cobro (allí se descarga); abre el detalle sin la cuenta administrativa.
+  await page.locator('[data-report-state="cuentas"][aria-selected="true"]').waitFor();
+  assert((await page.locator('[data-report-state="cuentas"]').textContent()).includes('Mis cuentas de cobro'), 'La pestaña no dice Mis cuentas de cobro');
   await page.locator('[data-account-open="31"]').waitFor();
   assert(!(await page.locator('[data-report-content]').textContent()).includes('CC-000030'), 'Aparece una cuenta administrativa en Mis cuentas');
   await page.locator('[data-account-open="31"]').click();

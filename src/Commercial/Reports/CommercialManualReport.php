@@ -12,7 +12,7 @@ use SCM\Core\Settings;
 /**
  * Reporte comercial creado a mano desde Consolidado de reportes (permiso `reportes_crear_manual`): para lo que no pasó por
  * el calendario (un evento que no se agendó, un transporte olvidado). Queda en Sin exportar del funcionario, igual que los
- * del calendario, con la marca de quién lo creó. Las mismas reglas del cierre de evento: decir qué se hizo y, en visitas,
+ * del calendario; quién lo creó queda en cct_author_id. Las mismas reglas del cierre de evento: decir qué se hizo y, en visitas,
  * el inmueble.
  */
 final class CommercialManualReport
@@ -100,10 +100,9 @@ final class CommercialManualReport
     $now = date('Y-m-d H:i:s');
     // Mediodía del día elegido: la fecha del reporte es la de la actividad, no la de hoy.
     $ts = $date->setTime(12, 0)->getTimestamp();
-    $creator = trim($creatorName) !== '' ? trim($creatorName) : $creatorId;
     $this->db->insert($this->db->table('jet_cct_reportes_comerciales'), [
       'cct_status' => 'publish', 'cct_author_id' => $creatorId, 'cct_created' => $now, 'cct_modified' => $now,
-      'id_inmueble' => $property, 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation . ' · Reporte manual de ' . $creator,
+      'id_inmueble' => $property, 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation,
       'valor' => $value, 'funcionario' => $employee['nombre'], 'id_empleado' => $employee['id'], 'id_ticket' => $ticket,
       'fue_pagado' => 'No', 'exportado' => 'No', 'fecha_realizado' => $ts,
     ]);

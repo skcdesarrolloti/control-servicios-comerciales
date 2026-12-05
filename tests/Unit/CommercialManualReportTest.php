@@ -78,7 +78,7 @@ final class CommercialManualReportTest extends TestCase
     self::assertSame(['valor' => 8000, 'funcionario' => 'Kelly Roqueme'], ['valor' => $result['valor'], 'funcionario' => $result['funcionario']]);
     $row = $this->db->getRow('SELECT * FROM wp_jet_cct_reportes_comerciales WHERE _ID = ?', [$result['id']]);
     self::assertSame(['2001', 'Kelly Roqueme', '1007', 'No', 'No', '101517', '11593', 'Visita'], [$row['id_empleado'], $row['funcionario'], $row['cct_author_id'], $row['exportado'], $row['fue_pagado'], $row['id_inmueble'], $row['id_ticket'], $row['tipo_reporte']]);
-    self::assertStringEndsWith(' · Reporte manual de Admin Uno', (string) $row['observacion']);
+    self::assertSame('Visita al apto con el cliente, pidió cotizar', (string) $row['observacion'], 'Sin la marca «Reporte manual de»: quién lo creó queda en cct_author_id.');
     self::assertSame(date('Y-m-d', strtotime('-2 days')), date('Y-m-d', (int) $row['fecha']), 'La fecha es la de la actividad.');
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = ?', ['101517']));
   }

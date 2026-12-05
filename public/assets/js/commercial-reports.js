@@ -20,7 +20,7 @@
   var GHOST = "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-outline-variant/30 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
   var CHECK = "w-4 h-4 rounded border-outline-variant accent-[#1E3C76] cursor-pointer";
   var LABELS = {
-    no_exportados: "Sin exportar", en_cobro: "En cobro", pagados: "Pagados", cuentas: "Mis cuentas",
+    no_exportados: "Sin exportar", en_cobro: "En cobro", pagados: "Pagados", cuentas: "Mis cuentas de cobro",
     sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago", exportados: "En cobro", cuentas_avisos: "Cuentas de cobro",
     arriendos: "Arriendos por cobrar", por_cobrar: "Por cobrar", cobrados: "Cobrados", ya_pagados: "Ya pagados",
   };
@@ -544,7 +544,7 @@
         }
         (options.zonas || []).forEach(function (zone) { chips.push([zone.nombre + " · ida y vuelta", Number(zone.valor) * 2]); });
         var html = '<form data-manual-report class="text-left space-y-4" autocomplete="off" novalidate>' +
-          '<div class="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low text-xs text-secondary">' + icon("info", 18) + "<p>Para lo que no pasó por el calendario. Queda en <strong>Sin exportar</strong> del funcionario, con la marca de que lo creaste tú.</p></div>" +
+          '<div class="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low text-xs text-secondary">' + icon("info", 18) + "<p>Para lo que no pasó por el calendario. Queda en <strong>Sin exportar</strong> del funcionario.</p></div>" +
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<label class="' + LABEL + '">Funcionario <span class="text-error">*</span><select name="id_empleado" required class="' + FIELD + '"><option value="">Elige…</option>' +
           (options.employees || []).map(function (employee) { return '<option value="' + esc(employee.id) + '">' + esc(employee.nombre) + "</option>"; }).join("") + "</select></label>" +
@@ -665,7 +665,7 @@
         return;
       }
       if (type === "sign-account") {
-        confirmAction("Crear cuenta de cobro", "Se incluirán " + summary + ". Después no se podrán cambiar; la descargas en PDF o Excel desde Mis cuentas.", "Crear cuenta").then(function (ok) {
+        confirmAction("Crear cuenta de cobro", "Se incluirán " + summary + ". Después no se podrán cambiar; la descargas en PDF o Excel desde Mis cuentas de cobro.", "Crear cuenta").then(function (ok) {
           if (!ok) return null;
           return post("commercial_sign_reports_account_create", { ids: ids }).then(function (data) {
             notify("success", data.message);
@@ -718,6 +718,11 @@
         if (!ok) return null;
         return post(config[3], { ids: ids }).then(function (data) {
           notify("success", data.message);
+          // Al crear la cuenta de cobro se va a Mis cuentas de cobro, donde se descarga: el consultor/a no se pierde.
+          if (type === "create") {
+            state = "cuentas";
+            page = 1;
+          }
           return load();
         });
       }).catch(function (error) { notify("error", error.message); });

@@ -293,7 +293,7 @@ final class CommercialReportsApiController
     $this->require($input, 'mis_reportes_avisos');
     $this->guard(function () use ($input): void {
       $result = (new CommercialSignReportsService($this->db))->createAccount($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
-      JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada por $' . number_format($result['summary']['total'], 0, ',', '.') . '. Descárgala en PDF o Excel desde Mis cuentas.']);
+      JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada por $' . number_format($result['summary']['total'], 0, ',', '.') . '. Descárgala en PDF o Excel desde Mis cuentas de cobro.']);
     });
   }
 
