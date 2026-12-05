@@ -193,6 +193,17 @@ final class CalendarCommercialReport
    * @param array<string,mixed> $report
    * @return array{creado:bool,evento:array<string,mixed>,reporte:array<string,mixed>,inmueble:array<string,string>|null}
    */
+  /** Caracteres mínimos del resultado cuando se cobra transporte (sin contar "Realizado"). */
+  public const MIN_RESULT = 15;
+
+  /** El resultado cuenta qué se hizo: quitando "Realizado" y la puntuación, quedan al menos MIN_RESULT caracteres. */
+  public static function describesActivity(string $observation): bool
+  {
+    $rest = preg_replace('/(?<!\pL)realizad[oa]s?(?!\pL)/iu', '', $observation) ?? $observation;
+    $rest = trim(preg_replace('/[\s\p{P}]+/u', ' ', $rest) ?? $rest);
+    return mb_strlen($rest) >= self::MIN_RESULT;
+  }
+
   public function finish(int $eventId, string $observation, array $report): array
   {
     $pdo = $this->db->pdo();
@@ -251,6 +262,10 @@ final class CalendarCommercialReport
         throw new \InvalidArgumentException('El barrio del inmueble está en la zona ' . ($zone['nombre'] ?? '') . ': cóbralo con esa zona.');
       }
       [$value, $zoneNote] = $this->transportCharge($report);
+      // Quien paga el transporte necesita saber qué se hizo: con cobro no basta "Realizado".
+      if ($choice !== 'no' && !self::describesActivity($observation)) {
+        throw new \InvalidArgumentException('Cuenta qué se hizo en la actividad (al menos ' . self::MIN_RESULT . ' caracteres, no solo "Realizado"): quien paga el transporte necesita saberlo.');
+      }
 
       $now = (new \DateTimeImmutable('now', new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE)))->format('Y-m-d H:i:s');
       $ts = time();

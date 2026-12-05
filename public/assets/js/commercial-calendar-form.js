@@ -832,6 +832,12 @@
     return "#" + (row.codigo || row.id) + " · " + (row.titulo || "Inmueble") + (row.direccion ? " · " + row.direccion : "");
   }
 
+  // Igual que CalendarCommercialReport::describesActivity: sin "Realizado" ni puntuación quedan al menos 15 caracteres.
+  function describesActivity(text) {
+    var rest = String(text || "").replace(/(^|[^a-záéíóúñ])realizad[oa]s?(?=$|[^a-záéíóúñ])/gi, "$1").replace(/[\s.,;:!?¡¿\-–—_()"'“”]+/g, " ").trim();
+    return rest.length >= 15;
+  }
+
   function transportMoney(value) { return "$" + Number(value || 0).toLocaleString("es-CO"); }
 
   // Zonas lejanas (Configuración › Transporte por zona): donde toca tomar moto se elige la zona y el trayecto; el valor lo
@@ -886,7 +892,8 @@
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
         '<small class="scm-cal-hint">Obligatorio solo si cobras transporte.</small>' +
         transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
-        field("Resultado de la actividad <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" required>Realizado</textarea>') +
+        field("¿Qué se hizo? <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" placeholder="Ej.: Visita al apto con el cliente; le gustó y pidió cotizar. Quedamos de llamar el viernes."></textarea>') +
+        '<small class="scm-cal-hint" data-report-result-hint>Cuenta qué pasó: con transporte, quien paga necesita saberlo (no basta “Realizado”).</small>' +
         "</form></div>",
       didOpen: function () {
         var popup = window.Swal.getPopup();
@@ -966,10 +973,17 @@
           window.Swal.showValidationMessage("Para cobrar transporte debes seleccionar el inmueble.");
           return false;
         }
+        // Con cobro de transporte se cuenta qué se hizo (igual que en el servidor); sin cobro basta "Realizado".
+        var result = String(fd.get("observacion") || "").trim();
+        if (fd.get("transporte") !== "no" && !describesActivity(result)) {
+          window.Swal.showValidationMessage("Cuenta qué se hizo en la actividad (al menos 15 caracteres, no solo “Realizado”): quien paga el transporte necesita saberlo.");
+          form.querySelector('[name="observacion"]').focus();
+          return false;
+        }
         window.Swal.showLoading();
         return api("cambiar_estado", {
           id_evento: options.eventId,
-          observacion: String(fd.get("observacion") || "").trim(),
+          observacion: result || "Realizado",
           reporte: {
             tipo_reporte: String(fd.get("tipo_reporte") || ""),
             transporte: String(fd.get("transporte")),

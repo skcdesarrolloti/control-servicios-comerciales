@@ -515,10 +515,17 @@ async function closeSwal(page) {
   assert(await page.locator('[name="transporte"][value="zona"]').isChecked(), 'El barrio del inmueble no eligió la zona lejana');
   assert(await page.locator('[name="zona"]').inputValue() === 'z0000abcd', 'No quedó la zona del barrio');
   assert((await page.locator('[data-report-zone-hint]').textContent()).includes('Mamonal'), 'No dice el barrio de la zona');
+  // Con cobro de transporte hay que contar qué se hizo: "Realizado" solo no basta.
+  const result = page.locator('[data-commercial-report-form] [name="observacion"]');
+  assert(await result.inputValue() === '', 'El resultado no debe venir lleno con "Realizado"');
+  await result.fill('Realizado');
+  await page.locator('.swal2-confirm').click();
+  await page.locator('.swal2-validation-message:has-text("Cuenta qué se hizo")').waitFor();
+  await result.fill('Visita con el cliente al apto; le gustó y pidió cotizar');
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-report-form]'));
   const closed = calls.filter(call => call.action === 'cambiar_estado').pop();
-  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'zona' && closed.body.reporte.zona === 'z0000abcd' && closed.body.reporte.trayecto === 'ida_vuelta' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
+  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'zona' && closed.body.reporte.zona === 'z0000abcd' && closed.body.reporte.trayecto === 'ida_vuelta' && closed.body.observacion === 'Visita con el cliente al apto; le gustó y pidió cotizar' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
 
   assert(!external.length, 'Sigue llamando a la app externa: ' + external.join(', '));
   assert(!calls.some(call => /google/.test(call.action)), 'Sigue consultando Google Calendar');
