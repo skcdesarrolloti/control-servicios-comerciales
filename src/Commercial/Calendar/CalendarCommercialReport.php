@@ -19,10 +19,7 @@ final class CalendarCommercialReport
   public const CARGOS_SETTING = 'calendario_reportes_comerciales_cargos';
   private const TRANSPORT_SETTING = 'valor_transporte';
   private const VISIT_CATEGORIES = [3, 40];
-  private const REPORT_CATEGORIES = [3, 26, 40];
-  private const PROPERTY_REQUIRED_CATEGORIES = [3, 26, 40];
   private const TYPES = ['Visita', 'Otras actividades'];
-  private const COMMERCIAL_WORDS = ['comercial', 'promocion', 'captacion', 'avaluo', 'precaptador', 'precaptacion'];
 
   private Database $db;
   private ?Settings $settings;
@@ -372,21 +369,13 @@ final class CalendarCommercialReport
   /** @param array<string,mixed> $event */
   private function requires(array $event): bool
   {
-    return $this->cargoEnabled((int) ($event['id_cargo'] ?? 0)) && self::categoryEnabled((int) $event['id_categoria'], (string) $event['categoria']);
+    return $this->cargoEnabled((int) ($event['id_cargo'] ?? 0)) && $this->categoryMode($event) !== CalendarReportCategories::NO;
   }
 
-  private static function categoryEnabled(int $id, string $name): bool
+  /** Lo que dice Configuración › Calendario (columna Cobra transporte) para la categoría del evento. @param array<string,mixed> $event */
+  private function categoryMode(array $event): string
   {
-    if (in_array($id, self::REPORT_CATEGORIES, true)) {
-      return true;
-    }
-    $text = strtolower((string) (@iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name) ?: $name));
-    foreach (self::COMMERCIAL_WORDS as $word) {
-      if (strpos($text, $word) !== false) {
-        return true;
-      }
-    }
-    return false;
+    return CalendarReportCategories::mode($this->settings, (int) $event['id_categoria'], (string) ($event['categoria'] ?? ''));
   }
 
   /** Precaptación en campo se cobra sin inmueble, aunque su categoría esté entre las que lo piden. @param array<string,mixed> $event */
@@ -395,7 +384,7 @@ final class CalendarCommercialReport
     if (self::taskKind((string) ($event['categoria'] ?? '')) === 'precaptacion') {
       return false;
     }
-    return in_array((int) $event['id_categoria'], self::PROPERTY_REQUIRED_CATEGORIES, true);
+    return $this->categoryMode($event) === CalendarReportCategories::WITH_PROPERTY;
   }
 
   private function cargoEnabled(int $cargo): bool

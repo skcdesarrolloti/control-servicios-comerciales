@@ -6,6 +6,7 @@ namespace SCM\Commercial;
 
 use SCM\Commercial\Calendar\CalendarCategoryPanels;
 use SCM\Commercial\Calendar\CalendarStore;
+use SCM\Commercial\Calendar\CalendarReportCategories;
 use SCM\Commercial\Calendar\CalendarTransportZones;
 use SCM\Commercial\Medios\MedioCatalog;
 use SCM\Commercial\Medios\MedioResolver;
@@ -515,9 +516,11 @@ final class CommercialSettingsService
   private function calendarCategoriesWithPanel(array $enabled): array
   {
     $panels = CalendarCategoryPanels::load($this->db);
-    return array_map(static function (array $row) use ($panels, $enabled): array {
+    $settings = $this->settings;
+    return array_map(static function (array $row) use ($panels, $enabled, $settings): array {
       $id = (string) ($row['id'] ?? '');
       $row['panel'] = $panels[$id] ?? ($enabled === [] || in_array($id, $enabled, true) ? 'ambos' : 'inmobiliario');
+      $row['cobro'] = CalendarReportCategories::mode($settings, (int) $id, (string) ($row['nombre'] ?? ''));
       return $row;
     }, $this->calendarCategories());
   }
@@ -579,18 +582,30 @@ final class CommercialSettingsService
       }
       // El panel manda: comercial o ambos se usan en el calendario comercial. Sin panel (llamadas anteriores), la casilla.
       $panel = CalendarCategoryPanels::clean($row['panel'] ?? null, !empty($row['comercial']) ? 'ambos' : 'inmobiliario');
-      $clean[] = ['id' => $id, 'nombre' => $name, 'color' => $color, 'descripcion' => array_key_exists('descripcion', $row) ? trim((string) $row['descripcion']) : null, 'comercial' => $panel !== 'inmobiliario', 'panel' => $panel, 'notificar' => $notify];
+      // Cobra transporte (reporte comercial al finalizar): solo del panel comercial; sin el campo, no se toca.
+      $charge = array_key_exists('cobro', $row) ? (string) $row['cobro'] : null;
+      if ($charge !== null && !in_array($charge, CalendarReportCategories::MODES, true)) {
+        throw new \InvalidArgumentException('Elige si "' . $name . '" cobra transporte: No, Sí o Sí, con inmueble.');
+      }
+      $clean[] = ['id' => $id, 'nombre' => $name, 'color' => $color, 'descripcion' => array_key_exists('descripcion', $row) ? trim((string) $row['descripcion']) : null, 'comercial' => $panel !== 'inmobiliario', 'panel' => $panel, 'notificar' => $notify, 'cobro' => $charge];
     }
     $panels = CalendarCategoryPanels::load($this->db);
+    $charges = [];
     foreach ($clean as $row) {
       if ($row['id'] > 0) {
         $store->updateCategory($row['id'], $row['nombre'], $row['color'], $row['descripcion'], $row['notificar']);
         $panels[(string) $row['id']] = $row['panel'];
+        if ($row['cobro'] !== null) {
+          $charges[$row['id']] = $row['cobro'];
+        }
         $enabled = $row['comercial'] ? array_values(array_unique(array_merge($enabled, [(string) $row['id']]))) : array_values(array_diff($enabled, [(string) $row['id']]));
         continue;
       }
       $id = (string) $store->insertCategory($row['nombre'], $row['color'], $row['descripcion'] ?? '', $row['notificar'] ?? []);
       $available[] = $id;
+      if ($row['cobro'] !== null) {
+        $charges[(int) $id] = $row['cobro'];
+      }
       $panels[$id] = $row['panel'];
       if ($row['comercial']) {
         $enabled[] = $id;
@@ -599,6 +614,9 @@ final class CommercialSettingsService
     foreach ($deleted as $id) {
       $store->deleteCategory((int) $id);
       unset($panels[(string) $id]);
+    }
+    if ($charges !== []) {
+      CalendarReportCategories::save($this->settings, $charges, Auth::userId());
     }
     if ($clean !== [] || $deleted !== []) {
       // Fila compartida con el panel inmobiliario: allá solo se ofrecen las de inmobiliario y ambos.

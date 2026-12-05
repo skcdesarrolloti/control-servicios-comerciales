@@ -104,9 +104,15 @@ async function closeSwal(page) {
   await page.locator('[data-category-row][data-id="3"] [data-field="panel"]').selectOption('comercial');
   await page.locator('[data-category-row][data-id="26"] [data-field="panel"]').selectOption('ambos');
   await newCategory.locator('[data-field="panel"]').selectOption('ambos');
+  // Cobra transporte: cada categoría dice si pide reporte comercial y si exige inmueble para cobrar.
+  assert(await page.locator('[data-category-row][data-id="3"] [data-field="cobro"]').inputValue() === 'inmueble', 'La categoría 3 no arranca cobrando con inmueble (regla de siempre)');
+  assert(await newCategory.locator('[data-field="cobro"]').inputValue() === 'no', 'Una categoría nueva no debe cobrar transporte de entrada');
+  await page.locator('[data-category-row][data-id="26"] [data-field="cobro"]').selectOption('reporte');
   await page.locator('.swal2-confirm').click();
   assert(/"id":"3"[^}]*"notificar":\["[^"]+"\]/.test((await categorySave).request().postData() || ''), 'No se envía Notificar a de la categoría');
   assert(/"id":"3"[^}]*"panel":"comercial"/.test((await categorySave).request().postData() || ''), 'No se envía el panel de la categoría');
+  assert(/"id":"26"[^}]*"cobro":"reporte"/.test((await categorySave).request().postData() || ''), 'No se envía si la categoría cobra transporte');
+  assert(((((await (await categorySave).json()).data.settings || {}).calendario || {}).categories || []).some(row => String(row.id) === '26' && row.cobro === 'reporte'), 'No quedó guardado si la categoría cobra transporte');
   const savedCategories = ((await (await categorySave).json()).data.settings || {}).calendario || {};
   assert((savedCategories.categories || []).some(row => row.nombre === 'Feria inmobiliaria'), 'La categoría nueva no quedó guardada');
   assert((savedCategories.category_ids || []).length === 3, 'La categoría nueva no quedó habilitada para comercial');

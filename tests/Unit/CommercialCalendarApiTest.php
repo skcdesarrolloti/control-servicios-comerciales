@@ -8,6 +8,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\Calendar\CalendarCommercialReport;
 use SCM\Commercial\Calendar\CalendarMailer;
+use SCM\Commercial\Calendar\CalendarReportCategories;
 use SCM\Commercial\Calendar\CalendarStore;
 use SCM\Commercial\Calendar\CalendarTransportZones;
 use SCM\Commercial\Calendar\CommercialCalendarApi;
@@ -457,6 +458,34 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertTrue($done['success'], (string) $done['message']);
     self::assertSame(['0', ''], array_map('strval', array_values($this->db->getRow('SELECT valor, id_inmueble FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']) ?? [])));
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'), 'Sin inmueble no hay historial del inmueble.');
+  }
+
+  public function testCategoryChargeModeComesFromConfiguration(): void
+  {
+    // Sin valor guardado: la regla de siempre.
+    self::assertSame('inmueble', CalendarReportCategories::defaultMode(3, 'Visita'));
+    self::assertSame('reporte', CalendarReportCategories::defaultMode(77, 'Captación en campo'));
+    self::assertSame('no', CalendarReportCategories::defaultMode(8, 'Cita médica'));
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $settings = new Settings($this->db);
+    // "Sí" (sin inmueble): se cobra transporte en Otras actividades sin elegir inmueble.
+    CalendarReportCategories::save($settings, [3 => 'reporte'], 7);
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data'];
+    self::assertTrue($prepared['habilitado']);
+    self::assertFalse($prepared['inmueble_obligatorio']);
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Llevé las llaves al cerrajero', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'ida', 'id_inmueble' => '']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    $this->expectException(\InvalidArgumentException::class);
+    CalendarReportCategories::save($settings, [3 => 'siempre'], 7);
+  }
+
+  public function testCategoryMarkedNoClosesWithoutReport(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    // "No": la categoría deja de pedir reporte y se finaliza con la observación.
+    CalendarReportCategories::save(new Settings($this->db), [3 => 'no'], 7);
+    self::assertFalse($api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data']['habilitado']);
+    self::assertTrue($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Realizado'])['success'], 'Sin reporte se finaliza con la observación.');
   }
 
   public function testChargedTransportNeedsToSayWhatWasDone(): void

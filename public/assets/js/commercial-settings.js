@@ -101,7 +101,7 @@
         '<input type="checkbox" data-category-notify value="' + esc(employee.id) + '"' + (selected.indexOf(String(employee.id)) !== -1 ? " checked" : "") + ' class="rounded text-primary">' +
         '<span class="text-on-surface">' + esc(employee.nombre) + "</span></label>";
     }).join("");
-    return '<tr data-category-notify-row hidden><td colspan="6" class="px-2 pb-2"><div class="bg-surface-container-low rounded-xl p-2 border border-surface-container">' +
+    return '<tr data-category-notify-row hidden><td colspan="7" class="px-2 pb-2"><div class="bg-surface-container-low rounded-xl p-2 border border-surface-container">' +
       '<input type="search" data-category-notify-filter class="w-full sm:w-72 mb-2 px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" placeholder="Buscar funcionario" aria-label="Buscar funcionario">' +
       (checks ? '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-0.5 max-h-48 overflow-y-auto">' + checks + "</div>" : '<p class="text-xs text-secondary">No hay funcionarios activos.</p>') +
       "</div></td></tr>";
@@ -114,6 +114,9 @@
   // Panel de cada categoría (fila compartida calendario_categorias_panel): comercial y ambos salen en el calendario comercial;
   // inmobiliario y ambos, en el del panel inmobiliario.
   var CATEGORY_PANELS = [["ambos", "Ambos"], ["comercial", "Comercial"], ["inmobiliario", "Inmobiliario"]];
+  // Cobra transporte (CalendarReportCategories): al finalizar, el evento pide reporte comercial y se puede cobrar transporte;
+  // "con inmueble" exige el inmueble para cobrar. Solo del panel comercial.
+  var CATEGORY_CHARGES = [["no", "No"], ["reporte", "Sí"], ["inmueble", "Sí, con inmueble"]];
 
   function categoryRowHtml(row) {
     var id = String(row.id || "");
@@ -127,6 +130,8 @@
       CATEGORY_PANELS.map(function (option) { return '<option value="' + option[0] + '"' + (option[0] === panel ? " selected" : "") + ">" + option[1] + "</option>"; }).join("") + "</select></td>" +
       '<td class="py-1.5 px-2"><input type="color" data-field="color" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(String(row.color || "")) ? row.color : "#1e3c76") + '" class="w-8 h-8 rounded border border-outline-variant/40 cursor-pointer" aria-label="Color"></td>' +
       '<td class="py-1.5 px-2"><input data-field="nombre" value="' + esc(row.nombre || "") + '" maxlength="100" required class="w-full px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" aria-label="Nombre"></td>' +
+      '<td class="py-1.5 px-2"><select data-field="cobro" class="px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" aria-label="Cobra transporte">' +
+      CATEGORY_CHARGES.map(function (option) { return '<option value="' + option[0] + '"' + (option[0] === String(row.cobro || "no") ? " selected" : "") + ">" + option[1] + "</option>"; }).join("") + "</select></td>" +
       '<td class="py-1.5 px-2"><button type="button" data-category-notify-toggle aria-expanded="false" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container text-xs font-semibold text-on-surface whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications</span><span data-category-notify-count>' + categoryNotifyLabel(notifyCount) + "</span></button></td>" +
       '<td class="py-1.5 px-2 text-right text-xs text-secondary whitespace-nowrap">' + events + "</td>" +
       '<td class="py-1.5 px-2 text-right">' + (events > 0 ? "" : '<button type="button" data-category-remove class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">Eliminar</button>') + "</td></tr>" +
@@ -146,9 +151,9 @@
         var selectedCargos = (data.settings.cargo_ids || []).map(String);
         return '<form data-config-form class="text-left space-y-4">' +
           "<section>" + '<h4 class="text-sm font-bold text-on-surface mb-1">Categorías del calendario</h4>' +
-          intro("<strong>Panel</strong> dice dónde se usa cada categoría: <strong>Comercial</strong> solo en este panel, <strong>Inmobiliario</strong> solo en el administrativo y <strong>Ambos</strong> en los dos (hay eventos que sirven a los dos). Cada panel ofrece al crear y agendar solo las suyas y las de ambos. Nombres, colores, panel y <strong>Notificar a</strong> son compartidos con el panel administrativo: al crear un evento se avisa por correo al responsable y a los funcionarios de Notificar a de su categoría. Una categoría con eventos no se puede eliminar.") +
+          intro("<strong>Panel</strong> dice dónde se usa cada categoría: <strong>Comercial</strong> solo en este panel, <strong>Inmobiliario</strong> solo en el administrativo y <strong>Ambos</strong> en los dos (hay eventos que sirven a los dos). Cada panel ofrece al crear y agendar solo las suyas y las de ambos. Nombres, colores, panel y <strong>Notificar a</strong> son compartidos con el panel administrativo: al crear un evento se avisa por correo al responsable y a los funcionarios de Notificar a de su categoría. Una categoría con eventos no se puede eliminar. <strong>Cobra transporte</strong> (solo de este panel): <strong>Sí</strong> pide el reporte comercial al finalizar el evento y deja cobrar transporte; <strong>Sí, con inmueble</strong> además exige el inmueble para cobrar; <strong>No</strong> se finaliza sin reporte.") +
           (categories.length ? "" : '<p class="text-sm text-rose-700 mb-2">No se pudieron consultar las categorías del calendario.</p>') +
-          '<div class="max-h-[34vh] overflow-y-auto border border-surface-container rounded-xl"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2">Panel</th><th class="py-2 px-2">Color</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Notificar a</th><th class="py-2 px-2 text-right">Eventos</th><th></th></tr></thead><tbody data-category-rows class="divide-y divide-surface-container">' +
+          '<div class="max-h-[34vh] overflow-y-auto border border-surface-container rounded-xl"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container"><th class="py-2 px-2">Panel</th><th class="py-2 px-2">Color</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Cobra transporte</th><th class="py-2 px-2">Notificar a</th><th class="py-2 px-2 text-right">Eventos</th><th></th></tr></thead><tbody data-category-rows class="divide-y divide-surface-container">' +
           categories.map(function (row) { return categoryRowHtml(row); }).join("") +
           "</tbody></table></div>" +
           '<button type="button" data-category-add class="mt-2 px-3 py-1.5 rounded-lg bg-[#1E3C76] text-white text-xs font-semibold">Agregar categoría</button>' +
@@ -172,6 +177,7 @@
             nombre: row.querySelector('[data-field="nombre"]').value,
             color: row.querySelector('[data-field="color"]').value,
             panel: panel,
+            cobro: row.querySelector('[data-field="cobro"]').value,
             comercial: panel !== "inmobiliario",
             notificar: Array.prototype.slice.call(row.nextElementSibling.querySelectorAll("[data-category-notify]:checked")).map(function (input) { return input.value; }),
           };
