@@ -149,9 +149,8 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
   const fromCalendar = calls.filter(c => c.action === 'cancelar_evento').pop();
   assert(fromCalendar.body.motivo === 'No se sabe si se reprograma' && fromCalendar.body.id_evento === '501', 'Cancelar desde el calendario');
-  // Lista del día: un evento marcado realizado por error también se cancela desde su ícono.
+  // Lista del día: un evento pendiente se cancela desde su ícono.
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
-  events[0].estado = 'Si';
   await page.goto(endpoint + '?tab=calendario&subtab=mine');
   await page.locator('[data-scm-calendar-events] [data-scm-calendar-cancel-event][data-event-id="501"]').click();
   await page.locator('[data-commercial-cancel-form]').waitFor();
@@ -159,6 +158,28 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-cancel-form]'));
   assert(calls.filter(c => c.action === 'cancelar_evento').pop().body.motivo === 'El cliente no llegó', 'Cancelar desde la lista del día');
+  // Realizado: solo se ve y se abre su tarea; ni en la lista ni en el detalle se edita, traslada o cancela.
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+  events[0].estado = 'Si';
+  events[0].observacion = 'Visita con el cliente; pidió cotizar';
+  await page.goto(endpoint + '?tab=calendario&subtab=mine');
+  const doneRow = page.locator('[data-scm-calendar-events] article').filter({ has: page.locator('[data-event-id="501"]') }).first();
+  await doneRow.waitFor();
+  for (const action of ['complete', 'reschedule', 'edit', 'cancel']) {
+    assert(!(await doneRow.locator(`[data-scm-calendar-${action}-event]`).count()), 'Un evento realizado ofrece ' + action + ' en la lista');
+  }
+  assert(await doneRow.locator('[data-scm-calendar-view-ticket]').count() === 1, 'Un evento realizado no ofrece Ver tarea');
+  await page.locator('[data-scm-calendar-view-mode="week"]').click();
+  await page.locator('[data-scm-calendar-week-grid] .scm-calendar-time-event[data-event-id="501"]').click();
+  const doneDetail = page.locator('.scm-calendar-event-detail-swal .scm-evd');
+  await doneDetail.waitFor();
+  for (const action of ['complete', 'reschedule', 'edit', 'cancel']) {
+    assert(!(await doneDetail.locator(`[data-scm-calendar-${action}-event]`).count()), 'El detalle de un evento realizado ofrece ' + action);
+  }
+  assert((await doneDetail.locator('[data-scm-calendar-view-ticket]').textContent()).includes('Ver tarea'), 'El detalle no ofrece Ver tarea');
+  assert(!(await doneDetail.textContent()).includes('caso'), 'El detalle todavía habla de caso');
+  assert((await doneDetail.locator('.scm-evd-note.is-done').textContent()).includes('pidió cotizar'), 'El detalle no muestra el resultado');
+  if (process.env.SCM_SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: process.env.SCM_SHOT }); }
   assert(errors.length === 0, 'Errores: ' + errors.join(' | '));
   console.log('OK tarea: categorías, transporte, llaves, pendientes, hora pasada y cancelar');
   await browser.close();

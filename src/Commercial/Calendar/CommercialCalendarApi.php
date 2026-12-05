@@ -419,7 +419,7 @@ final class CommercialCalendarApi
   private function updateEvent(array $input): array
   {
     $id = (int) ($input['id'] ?? 0);
-    $event = $this->editableEvent($id);
+    $event = $this->openEvent($id);
     $title = trim((string) ($input['titulo'] ?? ''));
     $category = (int) ($input['id_categoria'] ?? 0);
     if ($title === '' || $category <= 0) {
@@ -441,7 +441,7 @@ final class CommercialCalendarApi
       return self::fail('Datos incompletos para trasladar el evento.');
     }
     [$start, $end] = self::dateRange((string) $input['fecha_inicio'], (string) $input['fecha_fin']);
-    $this->editableEvent($id);
+    $this->openEvent($id);
     $this->store->rescheduleEvent($id, $start, $end, $observation);
     $event = (array) $this->store->event($id);
     $this->mailer->eventMoved($event, $id);
@@ -510,10 +510,10 @@ final class CommercialCalendarApi
     if (CalendarStore::isCancelled($event)) {
       return self::fail('El evento ya estaba cancelado.');
     }
-    // Uno marcado realizado por error también se cancela, salvo que ya tenga reporte comercial (transporte cobrado).
     if ($this->reports->hasReport($id)) {
       return self::fail('Este evento ya tiene reporte comercial, con lo que se cobró de transporte: no se puede cancelar.');
     }
+    $this->openEvent($id);
     if (!$this->store->cancelEvent($id, 'Cancelado: ' . $reason)) {
       return self::fail('No se pudo cancelar el evento.');
     }
@@ -738,6 +738,23 @@ final class CommercialCalendarApi
     if ($enabled !== [] && !in_array((string) $id, $enabled, true)) {
       throw new \InvalidArgumentException('Esa categoría no está habilitada para el calendario comercial.');
     }
+  }
+
+  /** @return array<string,mixed> */
+  /**
+   * Un evento realizado o cancelado ya pasó: solo se ve (y su tarea). No se edita, traslada ni cancela.
+   * @return array<string,mixed>
+   */
+  private function openEvent(int $id): array
+  {
+    $event = $this->editableEvent($id);
+    if (CalendarStore::isCancelled($event)) {
+      throw new \InvalidArgumentException('El evento está cancelado: solo se puede ver.');
+    }
+    if (strcasecmp(trim((string) ($event['estado'] ?? '')), 'Si') === 0) {
+      throw new \InvalidArgumentException('El evento ya fue realizado: solo se puede ver.');
+    }
+    return $event;
   }
 
   /** @return array<string,mixed> */

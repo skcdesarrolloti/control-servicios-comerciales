@@ -307,8 +307,13 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertSame([], $api->handle('listar_pendientes_vencidos', ['id_empleado' => '100'])['data'], 'Cancelado no cuenta como vencido ni bloquea.');
 
     $this->db->update('calendario_actividades', ['estado' => 'Si'], ['id' => 10]);
-    self::assertTrue($api->handle('cancelar_evento', ['id_evento' => 10, 'motivo' => 'Se marcó realizado por error'])['success'], 'Uno marcado realizado por error se cancela.');
-    self::assertSame('Cancelado', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'));
+    // Realizado: solo se ve. No se cancela, edita ni traslada.
+    $doneCancel = $api->handle('cancelar_evento', ['id_evento' => 10, 'motivo' => 'Se marcó realizado por error']);
+    self::assertFalse($doneCancel['success']);
+    self::assertStringContainsString('solo se puede ver', (string) $doneCancel['message']);
+    self::assertFalse($api->handle('trasladar_evento', ['id_evento' => 10, 'fecha_inicio' => '2026-12-20 09:00', 'fecha_fin' => '2026-12-20 10:00', 'observacion' => 'x'])['success']);
+    self::assertFalse($api->handle('actualizar_evento', ['id' => 10, 'titulo' => 'Otro', 'id_categoria' => 3])['success']);
+    self::assertSame('Si', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'));
     $this->db->insert('calendario_actividades', ['id' => 41, 'titulo' => 'Con reporte', 'fecha_inicio' => '2026-01-02 09:00:00', 'fecha_fin' => '2026-01-02 10:00:00', 'id_empleado' => '100', 'id_categoria' => 3, 'estado' => 'Si']);
     $this->db->insert('wp_jet_cct_reportes_comerciales', ['id_evento' => '41', 'tipo_reporte' => 'Visita', 'valor' => 4000]);
     $withReport = $api->handle('cancelar_evento', ['id_evento' => 41, 'motivo' => 'x']);

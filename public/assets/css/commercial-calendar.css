@@ -2452,3 +2452,55 @@
   .scm-task-agenda-head, .scm-task-agenda-toolbar, .scm-task-agenda-week, .scm-task-agenda-foot { padding-left: 16px; padding-right: 16px; }
   .scm-task-agenda-head { padding-right: 52px; }
 }
+
+/* Detalle del evento (calendarEventDetailHtml): diseño del panel, encabezado claro como Configuración y botones siempre a la
+   vista (el contenido desplaza, el pie no). Realizado o cancelado: solo lectura. */
+.swal2-popup.scm-calendar-event-detail-swal .swal2-html-container { overflow: hidden !important; }
+.swal2-popup .scm-evd { display: flex; flex-direction: column; max-height: min(780px, calc(100vh - 72px)); background: #fff; color: #0f1e36; font-family: "Poppins", inherit; text-align: left; }
+.swal2-popup .scm-evd-head { position: relative; padding: 22px 64px 18px 28px; background: #f2f3ff; border-bottom: 1px solid #e9edff; box-shadow: inset 4px 0 0 var(--evd-color, #1e3c76); }
+.swal2-popup .scm-evd-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: #4b5d8c; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.swal2-popup .scm-evd-status { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px 3px 6px; border-radius: 9999px; font-size: 12px; letter-spacing: 0; text-transform: none; }
+.swal2-popup .scm-evd-status .material-symbols-outlined { font-size: 16px; }
+.swal2-popup .scm-evd-status.is-pending { background: #fff3cd; color: #735c00; }
+.swal2-popup .scm-evd-status.is-done { background: #dcf5e6; color: #1b6b3c; }
+.swal2-popup .scm-evd-status.is-cancelled { background: #ffe1e1; color: #a12020; }
+.swal2-popup .scm-evd-head h3 { margin: 6px 0 0; color: #001944; font-size: 20px; font-weight: 600; line-height: 1.3; }
+.swal2-popup .scm-evd-close { position: absolute; top: 20px; right: 20px; display: inline-grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 9999px; background: transparent; color: #4b5d8c; cursor: pointer; }
+.swal2-popup .scm-evd-close:hover, .swal2-popup .scm-evd-close:focus-visible { background: #e1e8ff; color: #001944; outline: none; }
+.swal2-popup .scm-evd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 22px 28px; display: grid; gap: 14px; }
+.swal2-popup .scm-evd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.swal2-popup .scm-evd-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid #e9edff; border-radius: 16px; background: #fbfbff; }
+.swal2-popup .scm-evd-item.is-wide { grid-column: 1 / -1; }
+.swal2-popup .scm-evd-item-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 12px; background: rgba(115, 92, 0, .1); color: #735c00; font-size: 19px !important; }
+.swal2-popup .scm-evd-item small, .swal2-popup .scm-evd-note small { display: block; color: #4b5d8c; font-size: 11.5px; font-weight: 600; }
+.swal2-popup .scm-evd-item strong { display: block; margin-top: 1px; color: #0f1e36; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.swal2-popup .scm-evd-item strong:first-letter { text-transform: uppercase; }
+.swal2-popup .scm-evd-item span:not(.material-symbols-outlined) { display: block; color: #4b5d8c; font-size: 13px; }
+.swal2-popup .scm-evd-category { display: inline-flex !important; align-items: center; gap: 8px; }
+.swal2-popup .scm-evd-category i { width: 10px; height: 10px; border-radius: 9999px; flex-shrink: 0; }
+.swal2-popup .scm-evd-note { padding: 14px 16px; border-radius: 16px; background: #f2f3ff; }
+.swal2-popup .scm-evd-note p { margin: 4px 0 0; color: #0f1e36; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.swal2-popup .scm-evd-note.is-done { background: #eaf8ef; }
+.swal2-popup .scm-evd-note.is-done small { color: #1b6b3c; }
+.swal2-popup .scm-evd-note.is-cancelled { background: #fff0f0; }
+.swal2-popup .scm-evd-note.is-cancelled small { color: #a12020; }
+.swal2-popup .scm-evd-readonly { display: flex; align-items: center; gap: 8px; margin: 0; color: #4b5d8c; font-size: 13px; }
+.swal2-popup .scm-evd-readonly .material-symbols-outlined { font-size: 18px; }
+.swal2-popup .scm-evd-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 28px 18px; background: #f2f3ff; border-top: 1px solid #e9edff; }
+.swal2-popup .scm-evd-foot > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.swal2-popup .scm-evd-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid transparent; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.swal2-popup .scm-evd-btn .material-symbols-outlined { font-size: 18px; }
+.swal2-popup .scm-evd-btn--success { background: #1f8a4c; color: #fff; }
+.swal2-popup .scm-evd-btn--success:hover { background: #18703d; }
+.swal2-popup .scm-evd-btn--soft { background: #fff; border-color: #dfe5f7; color: #001944; }
+.swal2-popup .scm-evd-btn--soft:hover { background: #e9edff; }
+.swal2-popup .scm-evd-btn--danger { background: #fff; border-color: #f3d0d0; color: #a12020; }
+.swal2-popup .scm-evd-btn--danger:hover { background: #fff0f0; }
+.swal2-popup .scm-evd-btn--dark { background: #0b2e67; color: #fff; }
+.swal2-popup .scm-evd-btn--dark:hover { background: #4b5d8c; }
+@media (max-width: 640px) {
+  .swal2-popup .scm-evd-grid { grid-template-columns: minmax(0, 1fr); }
+  .swal2-popup .scm-evd-head, .swal2-popup .scm-evd-body, .swal2-popup .scm-evd-foot { padding-left: 18px; padding-right: 18px; }
+  .swal2-popup .scm-evd-foot > div { width: 100%; }
+  .swal2-popup .scm-evd-btn { flex: 1 1 auto; justify-content: center; }
+}
