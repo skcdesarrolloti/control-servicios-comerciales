@@ -234,12 +234,24 @@ final class CommercialSignService
       $agencies[$key] = $catalog[$key] ?? $name;
     }
     $data['competencia'] = array_values($agencies);
-    foreach (['mapa_latitud'=>90, 'mapa_longitud'=>180, 'mapa_precision'=>100000] as $field => $limit) {
+    // La ubicación es opcional (aviso nuevo y retoque): sin capturarla el aviso se guarda sin tocar el mapa del inmueble.
+    // Si llega, debe venir completa y válida.
+    $location = ['mapa_latitud'=>90, 'mapa_longitud'=>180, 'mapa_precision'=>100000];
+    $data['con_ubicacion'] = false;
+    $empty = true;
+    foreach (array_keys($location) as $field) {
       $value = $input[$field] ?? '';
-      if (!is_scalar($value) || !is_numeric($value) || !is_finite((float) $value) || abs((float) $value) > $limit || ($field === 'mapa_precision' && (float) $value < 0)) {
-        throw new \InvalidArgumentException('Debes capturar una ubicación GPS válida antes de guardar.');
+      if (!is_scalar($value) || trim((string) $value) !== '') $empty = false;
+    }
+    if (!$empty) {
+      foreach ($location as $field => $limit) {
+        $value = $input[$field] ?? '';
+        if (!is_scalar($value) || !is_numeric($value) || !is_finite((float) $value) || abs((float) $value) > $limit || ($field === 'mapa_precision' && (float) $value < 0)) {
+          throw new \InvalidArgumentException('La ubicación GPS capturada no es válida. Vuelve a capturarla o guarda sin ubicación.');
+        }
+        $data[$field] = (float) $value;
       }
-      $data[$field] = (float) $value;
+      $data['con_ubicacion'] = true;
     }
     $data['unpublish'] = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'No' && in_array($data['razon'], ['Arrendado','Vendido','No quiere promocion'], true);
     return $data;
@@ -314,14 +326,16 @@ final class CommercialSignService
         $meta += ['avisos'=>(int) $this->postMeta($data['id_inmueble'], 'avisos') + 1,'desea-aviso'=>$data['pego_aviso'],'retocado'=>$data['pego_aviso'],'fecha-retoque'=>$now];
         $update += ['fecha_actualizacion'=>$now,'fecha_retoque'=>$now,'desea_aviso'=>$data['pego_aviso'],'fue_retocado'=>$data['pego_aviso']];
       }
-      $maps = 'https://www.google.com/maps?q=' . $data['mapa_latitud'] . ',' . $data['mapa_longitud'];
-      $update['ubicacion_google_maps'] = $maps;
-      $this->db->insert($this->db->table('skc_ubicacion_inmuebles_mapa'), [
-        'codigo_inmueble'=>$data['id_inmueble'],'barrio'=>$data['barrio'],'ruta'=>$data['ruta'],
-        'latitud'=>$data['mapa_latitud'],'longitud'=>$data['mapa_longitud'],'precision_metros'=>$data['mapa_precision'],
-        'fuente'=>'gps','google_maps_url'=>$maps,'page_url'=>rtrim((string) ($this->config['base_url'] ?? ''), '/') . '/index.php?tab=anadir_aviso',
-        'user_agent'=>substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 1000),'created_by'=>$author,'cct_created'=>date('Y-m-d H:i:s'),
-      ]);
+      if ($data['con_ubicacion']) {
+        $maps = 'https://www.google.com/maps?q=' . $data['mapa_latitud'] . ',' . $data['mapa_longitud'];
+        $update['ubicacion_google_maps'] = $maps;
+        $this->db->insert($this->db->table('skc_ubicacion_inmuebles_mapa'), [
+          'codigo_inmueble'=>$data['id_inmueble'],'barrio'=>$data['barrio'],'ruta'=>$data['ruta'],
+          'latitud'=>$data['mapa_latitud'],'longitud'=>$data['mapa_longitud'],'precision_metros'=>$data['mapa_precision'],
+          'fuente'=>'gps','google_maps_url'=>$maps,'page_url'=>rtrim((string) ($this->config['base_url'] ?? ''), '/') . '/index.php?tab=anadir_aviso',
+          'user_agent'=>substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 1000),'created_by'=>$author,'cct_created'=>date('Y-m-d H:i:s'),
+        ]);
+      }
       if ($data['unpublish']) {
         [$state, $reason] = match ($data['razon']) {
           'Arrendado'=>['Arrendado','Arrendo de forma directa'], 'Vendido'=>['Vendido','Vendio de forma directa'], default=>['Desistido','No quiere promoción'],

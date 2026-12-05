@@ -296,6 +296,16 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
   }
 
+  public function testSignIsSavedWithoutLocationAndKeepsThePropertyMap(): void
+  {
+    $this->db->update('wp_jet_cct_inmuebles', ['ubicacion_google_maps'=>'https://www.google.com/maps?q=1,2'], ['codigo'=>'500']);
+    $this->save(['mapa_latitud'=>'','mapa_longitud'=>'','mapa_precision'=>'']);
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_skc_ubicacion_inmuebles_mapa'));
+    self::assertSame('https://www.google.com/maps?q=1,2', $this->db->getVar("SELECT ubicacion_google_maps FROM wp_jet_cct_inmuebles WHERE codigo = '500'"));
+    self::assertStringContainsString('Ubicación actual del inmueble (opcional)', CommercialSignView::render($this->service, $this->policy));
+  }
+
   public function testApproximateComputerLocationIsAccepted(): void
   {
     $this->save(['mapa_precision'=>'2000']);

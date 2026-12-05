@@ -35,7 +35,7 @@
     ["mapa_latitud", "mapa_longitud", "mapa_precision"].forEach(function (name) { field(form, name).value = ""; });
     form._locationKey = "";
     root.querySelector("[data-sign-map]").hidden = true;
-    status(root.querySelector("[data-sign-location-status]"), "Ubicación pendiente de capturar.");
+    status(root.querySelector("[data-sign-location-status]"), "Sin ubicación (opcional).");
   }
   function conditions(root) {
     var form = root.querySelector("[data-sign-form]");
@@ -290,7 +290,8 @@
     var root = form.closest("[data-commercial-signs]");
     showError(root, "");
     if (form._lookupKey !== key(form)) { showError(root, "Consulta y verifica el inmueble antes de guardar."); return; }
-    if (form._locationKey !== key(form)) { showError(root, "Captura la ubicación actual del inmueble antes de guardar."); root.querySelector("[data-sign-capture]").focus(); return; }
+    // La ubicación es opcional; si se capturó para otro inmueble o tarea, no se envía.
+    if (form._locationKey !== key(form)) clearLocation(root);
     if (!form.reportValidity()) return;
     var data = new FormData(form);
     var controls = Array.from(form.querySelectorAll("input,select,textarea,button")).concat(Array.from(root.querySelectorAll("[data-commercial-return-case]")));
