@@ -58,7 +58,7 @@ final class CommercialCalendarApiTest extends TestCase
       'calendario_actividades' => "id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT, descripcion TEXT, fecha_inicio TEXT, fecha_fin TEXT, id_empleado TEXT, creado_por TEXT, id_categoria INTEGER, id_ticket INTEGER, origen_app TEXT, external_ref TEXT, google_event_id TEXT, meta_json TEXT, estado TEXT DEFAULT 'No', observacion TEXT, ubicacion TEXT, fue_trasladado TEXT DEFAULT 'No'",
       'calendario_recordatorios' => "id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT, mensaje TEXT, recordatorio_at TEXT, canal TEXT, estado TEXT, id_empleado TEXT, creado_por TEXT, id_evento INTEGER, id_tarea INTEGER, id_ticket INTEGER, id_categoria INTEGER, notification_queue_id INTEGER, origen_app TEXT, external_ref TEXT, google_event_id TEXT, meta_json TEXT",
       'registro_bloqueos' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, cantidad_pendientes INTEGER, fecha_registro TEXT',
-      'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, estado TEXT, estado_comercial TEXT, estado_administrativo TEXT, solicitante TEXT, correo_solicitante TEXT, id_empleado TEXT, nombre_empleado TEXT, tema_ayuda TEXT, id_inmueble TEXT, id_inmueble_data TEXT, fecha_actualizacion INTEGER, cct_modified TEXT',
+      'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, estado TEXT, estado_comercial TEXT, estado_administrativo TEXT, solicitante TEXT, correo_solicitante TEXT, id_empleado TEXT, nombre_empleado TEXT, tema_ayuda TEXT, id_inmueble TEXT, id_inmueble_data TEXT, fecha_actualizacion INTEGER, cct_modified TEXT, asunto TEXT, descripcion TEXT, celular_solicitante TEXT, inmueble TEXT, direccion TEXT, barrio TEXT, medio TEXT, prioridad TEXT, tuvo_seguimiento TEXT, fecha_seguimiento TEXT, fecha INTEGER, cct_created TEXT',
       'wp_jet_cct_historial_del_ticket' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, id_ticket INTEGER, fecha INTEGER, nombre TEXT, correo TEXT, celular TEXT, respuesta TEXT, id_empleado TEXT, id_evento INTEGER, fue_editada TEXT',
       'wp_jet_cct_reportes_comerciales' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, id_ticket TEXT, id_cotizacion TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, sucursal TEXT, fecha_realizado INTEGER, fue_pagado TEXT, id_contrato TEXT, exportado TEXT, id_evento TEXT',
       'wp_jet_cct_historial_del_inmueble' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmuebles_cotizados TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT, id_ticket TEXT, id_inmueble_data TEXT',
@@ -491,6 +491,26 @@ final class CommercialCalendarApiTest extends TestCase
     CalendarReportCategories::save(new Settings($this->db), [3 => 'no'], 7);
     self::assertFalse($api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data']['habilitado']);
     self::assertTrue($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Realizado'])['success'], 'Sin reporte se finaliza con la observación.');
+  }
+
+  public function testEventWithoutTaskChoosesItsTaskWhenClosing(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Apartamento', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    // El evento 10 se creó en el calendario sin tarea: se ofrecen las tareas abiertas de su funcionario (no las de otros).
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data'];
+    self::assertSame(['5'], array_column($prepared['tareas'], 'id'));
+    self::assertSame('Laura', $prepared['tareas'][0]['solicitante']);
+    self::assertTrue($api->handle('inmuebles_tarea_reporte', ['id_evento' => 10, 'id_ticket' => '5'])['success']);
+    self::assertFalse($api->handle('inmuebles_tarea_reporte', ['id_evento' => 10, 'id_ticket' => '6'])['success'], 'La tarea de otro funcionario no se elige.');
+    $base = ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => '4501'];
+    self::assertFalse($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Visita al inmueble con el cliente', 'reporte' => $base + ['id_ticket' => '6']])['success']);
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Visita al inmueble con el cliente', 'reporte' => $base + ['id_ticket' => '5']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    self::assertSame('5', (string) $this->db->getVar('SELECT id_ticket FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']), 'El reporte queda con la tarea elegida.');
+    self::assertSame('5', (string) $this->db->getVar('SELECT id_ticket FROM calendario_actividades WHERE id = 10'), 'El evento queda vinculado a la tarea.');
+    // Un evento con tarea no ofrece elegir otra.
+    self::assertArrayNotHasKey('tareas', $api->handle('preparar_reporte_comercial', ['id_evento' => 11])['data'] ?? []);
   }
 
   public function testChargedTransportNeedsToSayWhatWasDone(): void

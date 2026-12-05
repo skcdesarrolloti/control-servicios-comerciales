@@ -882,6 +882,11 @@
       customClass: { popup: "scm-calendar-swal-popup scm-calendar-create-swal scm-cal-swal" },
       html: '<div class="scm-calendar-create-shell scm-cal-shell"><div class="scm-cal-head"><strong>Finalizar evento #' + esc(options.eventId) + "</strong><span>" + esc(options.title || "") + " · Este evento requiere reporte comercial. Si cancelas, sigue pendiente.</span></div>" +
         '<form class="scm-cal-form" data-commercial-report-form autocomplete="off">' +
+        // Evento creado sin tarea: se elige la tarea para traer sus inmuebles y dejar el reporte con ella.
+        (Array.isArray(report.tareas) ? field("Tarea", '<select class="scm-select" name="id_ticket" data-report-task><option value="">Sin tarea</option>' + report.tareas.map(function (task) {
+          return '<option value="' + esc(task.id) + '">#' + esc(task.id) + " · " + esc([task.solicitante, task.direccion || task.tema].filter(Boolean).join(" · ")) + "</option>";
+        }).join("") + "</select>") +
+          '<small class="scm-cal-hint" data-report-task-hint>' + (report.tareas.length ? "El evento se creó sin tarea: elige la suya y aparecen sus inmuebles." : "El funcionario no tiene tareas abiertas: busca el inmueble.") + "</small>" : "") +
         field("Tipo de reporte", '<select class="scm-select" name="tipo_reporte">' + (report.tipos_permitidos || []).map(function (type) {
           return '<option value="' + esc(type) + '"' + (type === report.tipo_predeterminado ? " selected" : "") + ">" + esc(type) + "</option>";
         }).join("") + "</select>") +
@@ -902,6 +907,29 @@
         var select = popup.querySelector('[name="id_inmueble"]');
         var timer = 0;
         var zoneBox = popup.querySelector("[data-report-zone]");
+        var taskSelect = popup.querySelector("[data-report-task]");
+        if (taskSelect) {
+          var taskHint = popup.querySelector("[data-report-task-hint]");
+          taskSelect.addEventListener("change", function () {
+            if (!taskSelect.value) return;
+            var picked = taskSelect.value;
+            taskHint.textContent = "Cargando los inmuebles de la tarea #" + picked + "…";
+            api("inmuebles_tarea_reporte", { id_evento: options.eventId, id_ticket: picked }).then(function (json) {
+              if (!json || json.success === false) throw new Error((json && json.message) || "No se pudieron traer los inmuebles de la tarea.");
+              if (taskSelect.value !== picked) return;
+              var rows = rowsFrom(json);
+              // Los de la tarea primero; los que ya se habían buscado siguen en la lista.
+              var previous = known;
+              known = {};
+              rows.forEach(function (row) { known[String(row.id)] = row; });
+              Object.keys(previous).forEach(function (id) { if (!known[id]) known[id] = previous[id]; });
+              select.innerHTML = optionsHtml();
+              select.value = rows.length === 1 ? String(rows[0].id) : "";
+              select.dispatchEvent(new Event("change"));
+              taskHint.textContent = rows.length ? rows.length + " inmueble(s) de la tarea #" + picked + " al inicio de la lista." : "La tarea #" + picked + " no tiene inmuebles cotizados ni ingresados: busca el inmueble.";
+            }).catch(function (error) { taskHint.textContent = error.message; });
+          });
+        }
         if (zoneBox) {
           var zoneSelect = zoneBox.querySelector('[name="zona"]');
           var syncZone = function () {
@@ -990,6 +1018,7 @@
             zona: fd.get("transporte") === "zona" ? String(fd.get("zona") || "") : "",
             trayecto: fd.get("transporte") === "zona" ? String(fd.get("trayecto") || "") : "",
             id_inmueble: propertyId,
+            id_ticket: String(fd.get("id_ticket") || ""),
             id_cotizacion: known[propertyId] ? known[propertyId].id_cotizacion : "",
           },
         }).then(function (json) {

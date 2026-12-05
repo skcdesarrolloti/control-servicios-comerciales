@@ -64,7 +64,8 @@ async function closeSwal(page) {
       crear_item_calendario: { id: 901, aviso_programado: true, google_pendiente: false },
       crear_recordatorios: { creados: 3, aviso_programado: true },
       obtener_tickets_funcionario: [{ _ID: '1', id_ticket: '1', solicitante: 'Laura Gómez', direccion: 'Calle 25 #20-10', estado_comercial: 'Contactado' }],
-      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, zonas: [{ id: 'z0000abcd', nombre: 'Mamonal', valor: 12000 }], inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9', barrio: 'Mamonal', zona: 'z0000abcd' }] } : { habilitado: false },
+      preparar_reporte_comercial: Number(body.id_evento) === 501 ? { habilitado: true, tipos_permitidos: ['Visita', 'Otras actividades'], tipo_predeterminado: 'Visita', inmueble_obligatorio: true, valor_transporte: 4000, valor_maximo: 8000, zonas: [{ id: 'z0000abcd', nombre: 'Mamonal', valor: 12000 }], inmuebles: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25', id_cotizacion: '9', barrio: 'Mamonal', zona: 'z0000abcd' }], tareas: [{ id: '77', solicitante: 'Laura Gómez', direccion: 'Calle 30' }] } : { habilitado: false },
+      inmuebles_tarea_reporte: [{ id: '4600', codigo: '4600', titulo: 'Casa Crespo', direccion: 'Calle 70', id_cotizacion: '', barrio: 'Crespo', zona: '' }],
       cambiar_estado: { google_pendiente: false },
     }[action] ?? [];
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
@@ -500,6 +501,13 @@ async function closeSwal(page) {
   await page.locator('[data-scm-calendar-events] [data-scm-calendar-complete-event]').first().click();
   await page.locator('[data-commercial-report-form]').waitFor();
   assert(await page.locator('[data-commercial-report-form] [name="transporte"]').count() === 4, 'No pregunta por el cobro de transporte (con zona lejana)');
+  // Evento sin tarea: se elige la tarea y aparecen sus inmuebles al inicio (los ya listados siguen).
+  await page.locator('[data-report-task]').selectOption('77');
+  await page.locator('[data-commercial-report-form] [name="id_inmueble"] option[value="4600"]').waitFor({ state: 'attached' });
+  assert(await page.locator('[data-commercial-report-form] [name="id_inmueble"] option[value="4501"]').count() === 1, 'Elegir la tarea borró los inmuebles ya listados');
+  assert((await page.locator('[data-report-task-hint]').textContent()).includes('tarea #77'), 'No dice que cargó los inmuebles de la tarea');
+  assert(await page.locator('[data-commercial-report-form] [name="id_inmueble"]').inputValue() === '4600', 'La tarea con un solo inmueble no lo deja elegido');
+  await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption('');
   assert((await page.locator('[data-commercial-report-form]').textContent()).includes('$8.000'), 'No muestra el valor configurado de transporte');
   await page.locator('.swal2-confirm').click();
   await page.locator('.swal2-validation-message:has-text("cobrar transporte")').waitFor();
@@ -531,7 +539,7 @@ async function closeSwal(page) {
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-report-form]'));
   const closed = calls.filter(call => call.action === 'cambiar_estado').pop();
-  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'zona' && closed.body.reporte.zona === 'z0000abcd' && closed.body.reporte.trayecto === 'ida_vuelta' && closed.body.observacion === 'Visita con el cliente al apto; le gustó y pidió cotizar' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
+  assert(closed && closed.body.reporte && closed.body.reporte.id_inmueble === '4501' && closed.body.reporte.id_cotizacion === '9' && closed.body.reporte.transporte === 'zona' && closed.body.reporte.zona === 'z0000abcd' && closed.body.reporte.trayecto === 'ida_vuelta' && closed.body.reporte.id_ticket === '77' && closed.body.observacion === 'Visita con el cliente al apto; le gustó y pidió cotizar' && !('valor' in closed.body.reporte), 'El cierre no envía el reporte comercial con la opción de transporte');
 
   assert(!external.length, 'Sigue llamando a la app externa: ' + external.join(', '));
   assert(!calls.some(call => /google/.test(call.action)), 'Sigue consultando Google Calendar');

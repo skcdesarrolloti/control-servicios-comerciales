@@ -147,6 +147,12 @@ final class CalendarCommercialReport
     ];
   }
 
+  /** Inmuebles de una tarea (cotizados o ingresados) con su zona lejana; la API valida antes que la tarea se pueda elegir. @return array<int,array<string,string>> */
+  public function propertiesOfTask(int $ticketId): array
+  {
+    return $this->withZones($this->taskProperties($ticketId));
+  }
+
   /** @return array<int,array<string,string>> */
   public function searchProperties(int $eventId, string $term): array
   {
@@ -233,6 +239,9 @@ final class CalendarCommercialReport
         throw new \InvalidArgumentException('El tipo de reporte no es válido.');
       }
       $choice = (string) ($report['transporte'] ?? '');
+      // Evento sin tarea: la tarea elegida al finalizar (la API ya validó que es del funcionario) queda en el reporte y en el evento.
+      $chosenTask = (int) ($event['id_ticket'] ?? 0) <= 0 ? (int) preg_replace('/[^\d]/', '', (string) ($report['id_ticket'] ?? '')) : 0;
+
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
       // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
       if ($choice !== 'no' && ($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
@@ -241,6 +250,10 @@ final class CalendarCommercialReport
       $allowed = $this->taskOnlyIds($event);
       if ($allowed !== null && $propertyId !== '' && !in_array($propertyId, $allowed, true)) {
         throw new \InvalidArgumentException('El inmueble no está relacionado con la tarea: elige uno de los cotizados o ingresados en ella.');
+      }
+      // La tarea elegida no limita el inmueble (se pudo buscar otro), pero da la cotización y queda en el reporte.
+      if ($chosenTask > 0) {
+        $event['id_ticket'] = $chosenTask;
       }
       $property = null;
       $quoteId = '';
@@ -281,8 +294,8 @@ final class CalendarCommercialReport
           'funcionario' => (string) $event['funcionario'], 'id_ticket' => $ticketValue, 'id_inmueble_data' => '',
         ]);
       }
-      $update = $pdo->prepare('UPDATE `' . CalendarStore::EVENTS . "` SET `estado` = 'Si', `observacion` = ? WHERE `id` = ? AND `estado` = 'No'");
-      $update->execute([$observation, $eventId]);
+      $update = $pdo->prepare('UPDATE `' . CalendarStore::EVENTS . "` SET `estado` = 'Si', `observacion` = ?" . ($chosenTask > 0 ? ', `id_ticket` = ?' : '') . " WHERE `id` = ? AND `estado` = 'No'");
+      $update->execute($chosenTask > 0 ? [$observation, $chosenTask, $eventId] : [$observation, $eventId]);
       if ($update->rowCount() !== 1) {
         throw new \RuntimeException('El evento cambió mientras se guardaba el reporte.');
       }

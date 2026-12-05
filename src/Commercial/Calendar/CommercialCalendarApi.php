@@ -76,6 +76,7 @@ final class CommercialCalendarApi
       'llaves_tarea' => 'taskKeys',
       'preparar_reporte_comercial' => 'prepareReport',
       'buscar_inmuebles_reporte' => 'searchReportProperties',
+      'inmuebles_tarea_reporte' => 'reportTaskProperties',
       'actualizar_recordatorio' => 'updateReminder',
       'actualizar_recordatorio_estado' => 'updateReminderStatus',
     ];
@@ -476,8 +477,17 @@ final class CommercialCalendarApi
       if (!is_array($input['reporte'] ?? null)) {
         return self::fail('Debes completar el reporte comercial antes de finalizar el evento.', ['requiere_reporte' => true]);
       }
+      $report = $input['reporte'];
+      // Evento creado sin tarea: la tarea elegida al finalizar debe ser una abierta del funcionario del evento.
+      $chosen = trim((string) ($report['id_ticket'] ?? ''));
+      if ($chosen !== '' && (int) ($event['id_ticket'] ?? 0) <= 0 && !isset($this->reportTasks($event)[$chosen])) {
+        return self::fail('La tarea elegida no es una tarea abierta del funcionario del evento.');
+      }
+      if ((int) ($event['id_ticket'] ?? 0) > 0) {
+        unset($report['id_ticket']);
+      }
       try {
-        $result = $this->reports->finish($id, $observation, $input['reporte']);
+        $result = $this->reports->finish($id, $observation, $report);
       } catch (\RuntimeException $exception) {
         return self::fail($exception->getMessage());
       }
@@ -557,12 +567,53 @@ final class CommercialCalendarApi
     if ($id <= 0) {
       return self::fail('ID de evento requerido.');
     }
-    $this->editableEvent($id);
+    $event = $this->editableEvent($id);
     try {
-      return self::ok('Preparación del reporte comercial.', $this->reports->prepare($id));
+      $data = $this->reports->prepare($id);
     } catch (\RuntimeException $exception) {
       return self::fail($exception->getMessage());
     }
+    // Sin tarea (evento creado directo en el calendario): se ofrece elegir una de las tareas abiertas del funcionario,
+    // para traer sus inmuebles y dejar el reporte con su tarea.
+    if (!empty($data['habilitado']) && (int) ($event['id_ticket'] ?? 0) <= 0) {
+      $data['tareas'] = array_values($this->reportTasks($event));
+    }
+    return self::ok('Preparación del reporte comercial.', $data);
+  }
+
+  /**
+   * Tareas abiertas del funcionario del evento, por número: las que se pueden elegir al finalizar un evento sin tarea.
+   * @param array<string,mixed> $event @return array<string,array{id:string,solicitante:string,direccion:string,tema:string}>
+   */
+  private function reportTasks(array $event): array
+  {
+    $tasks = [];
+    try {
+      $rows = $this->tickets->calendarOpenTickets(['id_empleado' => (string) ($event['id_empleado'] ?? '')]);
+    } catch (\Throwable $exception) {
+      error_log('[commercial-calendar] tareas para el reporte: ' . $exception->getMessage());
+      return [];
+    }
+    foreach ($rows as $row) {
+      $taskId = (string) ($row['_ID'] ?? '');
+      if (ctype_digit($taskId) && (int) $taskId > 0) {
+        $tasks[$taskId] = ['id' => $taskId, 'solicitante' => trim((string) ($row['solicitante'] ?? '')), 'direccion' => trim((string) ($row['direccion'] ?? '')), 'tema' => trim((string) ($row['tema_ayuda'] ?? ''))];
+      }
+    }
+    return $tasks;
+  }
+
+  /** Inmuebles de la tarea elegida al finalizar un evento sin tarea. @param array<string,mixed> $input @return array<string,mixed> */
+  private function reportTaskProperties(array $input): array
+  {
+    $id = (int) ($input['id_evento'] ?? 0);
+    $task = trim((string) ($input['id_ticket'] ?? ''));
+    $event = $this->editableEvent($id);
+    if ($task === '' || !isset($this->reportTasks($event)[$task])) {
+      return self::fail('La tarea elegida no es una tarea abierta del funcionario del evento.');
+    }
+    $rows = $this->reports->propertiesOfTask((int) $task);
+    return self::ok('Inmuebles de la tarea.', array_map(static fn(array $row): array => array_diff_key($row, ['correo_propietario' => true]), $rows));
   }
 
   /** @param array<string,mixed> $input @return array<string,mixed> */
