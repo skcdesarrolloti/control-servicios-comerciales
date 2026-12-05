@@ -147,6 +147,9 @@ async function closeSwal(page) {
   assert((await zoneRow.locator('[data-zone-count]').textContent()).trim() === '1 barrio', 'No cuenta los barrios de la zona');
   assert(await page.locator('[data-zone-empty]').isHidden(), 'Sigue el aviso de sin zonas con una zona agregada');
   // La lista de barrios se ve completa dentro del modal (se abre hacia arriba si abajo no cabe).
+  // El popup no queda corrido: si algo lo desplaza, vuelve arriba con la X y los botones a la vista.
+  await page.evaluate(() => { Swal.getPopup().scrollTop = 300; });
+  await page.waitForFunction(() => Swal.getPopup().scrollTop === 0);
   await zoneRow.locator('.scm-ms-input').click();
   await zoneRow.locator('.scm-ms-list').waitFor();
   const clipped = await zoneRow.locator('.scm-ms-list').evaluate(list => {

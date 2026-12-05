@@ -110,8 +110,13 @@
       var items = list.querySelectorAll(".scm-ms-option");
       active = items.length ? Math.max(0, index) : -1;
       items.forEach(function (item, i) { item.classList.toggle("is-active", i === active); });
-      if (active >= 0) { input.setAttribute("aria-activedescendant", items[active].id); items[active].scrollIntoView({ block: "nearest" }); }
+      if (active >= 0) { input.setAttribute("aria-activedescendant", items[active].id); reveal(items[active]); }
       else input.removeAttribute("aria-activedescendant");
+    }
+    // Solo se desplaza la lista: scrollIntoView movía también el modal que la contiene (y lo dejaba corrido sin poder cerrarlo).
+    function reveal(item) {
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
     }
     function open() { if (select.disabled) return; list.hidden = false; input.setAttribute("aria-expanded", "true"); box.classList.add("is-open"); active = 0; fill(); place(); }
     // Dentro de un modal con scroll la lista no debe quedar cortada: se abre hacia arriba si abajo no cabe y se ajusta su alto.

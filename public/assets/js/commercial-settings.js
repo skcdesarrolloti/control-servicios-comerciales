@@ -1752,6 +1752,9 @@
         customClass: { popup: "scm-calendar-swal-popup scm-config-popup" },
         didOpen: function () {
           var popup = window.Swal.getPopup();
+          // El popup no tiene scroll propio (lo tiene el contenido): si algo lo corre, el encabezado con la X y los botones
+          // quedan fuera de la vista. Se devuelve arriba.
+          popup.addEventListener("scroll", function () { if (popup.scrollTop) popup.scrollTop = 0; });
           render(popup, first, prepared);
           var body = popup.querySelector("[data-config-body]");
           var status = popup.querySelector("[data-config-status]");
