@@ -516,6 +516,7 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 /* Más específico que las reglas de campos de .csg/.cpe/.cqt, que llevan !important. */
 .scm-ms .scm-ms-field input.scm-ms-input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), .scm-ms-input { flex: 1 1 120px; min-width: 120px; min-height: 30px !important; height: auto !important; padding: 4px 2px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; font: inherit; font-size: 14px; color: var(--scm-ink, #0f172a); }
 .scm-ms-list { position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 6px); max-height: 240px; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid var(--scm-line, #e2e8f0); border-radius: 14px; box-shadow: 0 14px 34px rgba(7, 24, 42, .16); }
+.scm-ms.is-up .scm-ms-list { top: auto; bottom: calc(100% + 6px); }
 .scm-ms-option { padding: 9px 12px; border-radius: 10px; font-size: 14px; color: var(--scm-ink, #0f172a); cursor: pointer; }
 .scm-ms-option:hover, .scm-ms-option.is-active { background: var(--scm-soft, #f4f6fd); color: var(--scm-active, #0b2a5b); font-weight: 600; }
 .scm-ms-create { color: var(--scm-primary, #735c00); font-weight: 600; }

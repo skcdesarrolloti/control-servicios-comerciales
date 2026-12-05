@@ -144,6 +144,19 @@ async function closeSwal(page) {
   assert(barrio, 'La zona no ofrece los barrios de Ubicaciones');
   await zoneRow.locator('.scm-ms-chips', { hasText: barrio }).waitFor();
   assert((await zoneRow.locator('[data-zone-round]').textContent()).includes('$30.000'), 'No calcula ida y vuelta de la zona');
+  assert((await zoneRow.locator('[data-zone-count]').textContent()).trim() === '1 barrio', 'No cuenta los barrios de la zona');
+  assert(await page.locator('[data-zone-empty]').isHidden(), 'Sigue el aviso de sin zonas con una zona agregada');
+  // La lista de barrios se ve completa dentro del modal (se abre hacia arriba si abajo no cabe).
+  await zoneRow.locator('.scm-ms-input').click();
+  await zoneRow.locator('.scm-ms-list').waitFor();
+  const clipped = await zoneRow.locator('.scm-ms-list').evaluate(list => {
+    const box = list.getBoundingClientRect();
+    const scroller = list.closest('.swal2-html-container') || document.documentElement;
+    const area = scroller.getBoundingClientRect();
+    return box.top < area.top - 1 || box.bottom > area.bottom + 1;
+  });
+  assert(!clipped, 'La lista de barrios queda cortada por el modal');
+  await zoneRow.locator('.scm-ms-input').press('Escape');
   await page.locator('.swal2-confirm').click();
   await page.locator('[data-config-status]:has-text("Zonas lejanas guardadas")').waitFor();
   await closeConfig(page);

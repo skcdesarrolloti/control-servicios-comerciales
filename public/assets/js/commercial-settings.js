@@ -245,15 +245,24 @@
         // Repetidos en varias ciudades llevan la ciudad para distinguirlos.
         var counts = {};
         barrios.forEach(function (row) { counts[row.nombre] = (counts[row.nombre] || 0) + 1; });
+        function barrioCount(n) { return n === 1 ? "1 barrio" : n + " barrios"; }
         function card(zone) {
           var picked = (zone.barrios || []).map(String);
-          return '<div data-zone-row data-id="' + esc(zone.id || "") + '" class="rounded-2xl border border-surface-container bg-surface-container-lowest p-3 space-y-2">' +
-            '<div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-end">' +
-            '<label class="block text-xs font-semibold text-on-surface">Zona<input data-field="nombre" value="' + esc(zone.nombre || "") + '" maxlength="80" required placeholder="Ej.: Zona norte" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-normal"></label>' +
-            '<label class="block text-xs font-semibold text-on-surface">Valor por trayecto<input data-field="valor" type="number" min="1" max="1000000" step="1" required value="' + esc(zone.valor ? String(zone.valor) : "") + '" class="mt-1 block w-36 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-right font-normal"></label>' +
-            '<div class="text-xs text-secondary pb-2 whitespace-nowrap">Ida y vuelta <strong class="text-on-surface" data-zone-round>' + (zone.valor ? money(zone.valor * 2) : "—") + "</strong></div>" +
-            '<button type="button" data-zone-remove class="px-2 py-2 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">Quitar</button></div>' +
-            '<label class="block text-xs font-semibold text-on-surface">Barrios de la zona<select multiple data-field="barrios" class="mt-1 w-full">' +
+          return '<div data-zone-row data-id="' + esc(zone.id || "") + '" class="rounded-3xl border border-surface-container bg-surface-container-lowest p-4 space-y-4">' +
+            '<div class="flex items-start gap-3">' +
+            '<span class="shrink-0 w-10 h-10 rounded-2xl bg-primary/10 text-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">two_wheeler</span></span>' +
+            '<div class="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_11rem] gap-3">' +
+            '<label class="block text-xs font-semibold text-secondary">Nombre de la zona<input data-field="nombre" value="' + esc(zone.nombre || "") + '" maxlength="80" required placeholder="Ej.: Zona norte" class="mt-1 block w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-semibold text-on-surface"></label>' +
+            '<label class="block text-xs font-semibold text-secondary">Valor por trayecto<span class="relative mt-1 block"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-secondary" aria-hidden="true">$</span><input data-field="valor" type="number" min="1" max="1000000" step="1" required placeholder="0" value="' + esc(zone.valor ? String(zone.valor) : "") + '" class="block w-full pl-7 pr-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-right font-semibold text-on-surface"></span></label>' +
+            "</div>" +
+            '<button type="button" data-zone-remove title="Quitar zona" aria-label="Quitar zona" data-scm-tip="Quitar zona" data-scm-tip-detail="Se borra al guardar; los reportes ya hechos no cambian." class="shrink-0 mt-5 w-9 h-9 inline-flex items-center justify-center rounded-xl text-secondary hover:bg-error/10 hover:text-error"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">delete</span></button>' +
+            "</div>" +
+            '<div class="flex flex-wrap gap-2 text-xs">' +
+            '<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container text-on-surface">Un trayecto <strong data-zone-one>' + (zone.valor ? money(zone.valor) : "—") + "</strong></span>" +
+            '<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container text-on-surface">Ida y vuelta <strong data-zone-round>' + (zone.valor ? money(zone.valor * 2) : "—") + "</strong></span>" +
+            '<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-inverse-surface text-on-secondary"><span data-zone-count>' + barrioCount(picked.length) + "</span></span>" +
+            "</div>" +
+            '<label class="block text-xs font-semibold text-secondary">Barrios de la zona<span class="block font-normal mt-0.5">Escribe para buscar en Ubicaciones; un barrio va en una sola zona.</span><select multiple data-field="barrios" class="mt-2 w-full">' +
             barrios.map(function (row) {
               return '<option value="' + esc(String(row.id)) + '"' + (picked.indexOf(String(row.id)) !== -1 ? " selected" : "") + ">" + esc(row.nombre + (counts[row.nombre] > 1 && row.ciudad ? " (" + row.ciudad + ")" : "")) + "</option>";
             }).join("") + "</select></label></div>";
@@ -265,14 +274,14 @@
             "El transporte normal es de <strong>" + money(settings.base) + "</strong> por trayecto (Inmuebles › Avisos en fachada).") +
           (barrios.length ? "" : '<p class="text-sm text-rose-700">No se pudieron consultar los barrios de Ubicaciones.</p>') +
           '<div data-zone-rows class="space-y-3">' + zones.map(card).join("") + "</div>" +
-          '<p data-zone-empty class="text-sm text-secondary px-3 py-4 rounded-2xl border border-surface-container"' + (zones.length ? " hidden" : "") + ">Sin zonas lejanas: al cerrar la cita solo se ofrece el transporte normal.</p>" +
-          '<button type="button" data-zone-add class="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold">Agregar zona</button>' +
+          '<div data-zone-empty class="' + (zones.length ? "hidden " : "flex ") + 'flex-col items-center gap-2 text-center text-sm text-secondary px-4 py-8 rounded-3xl border border-surface-container bg-surface-container-lowest"><span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">two_wheeler</span>Sin zonas lejanas: al cerrar la cita solo se ofrece el transporte normal.</div>' +
+          '<button type="button" data-zone-add class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>Agregar zona</button>' +
           "<template data-zone-template>" + card({}) + "</template></form>";
       },
       bind: function (pane) {
         var body = pane.querySelector("[data-zone-rows]");
         var empty = pane.querySelector("[data-zone-empty]");
-        var sync = function () { empty.hidden = body.querySelectorAll("[data-zone-row]").length > 0; };
+        var sync = function () { var has = body.querySelectorAll("[data-zone-row]").length > 0; empty.classList.toggle("hidden", has); empty.classList.toggle("flex", !has); };
         pane.querySelector("[data-zone-add]").addEventListener("click", function () {
           body.insertAdjacentHTML("beforeend", pane.querySelector("[data-zone-template]").innerHTML);
           sync();
@@ -291,7 +300,13 @@
         body.addEventListener("input", function (event) {
           if (!event.target.matches('[data-field="valor"]')) return;
           var value = Number(event.target.value || 0);
-          event.target.closest("[data-zone-row]").querySelector("[data-zone-round]").textContent = value > 0 ? "$" + (value * 2).toLocaleString("es-CO") : "—";
+          var row = event.target.closest("[data-zone-row]");
+          row.querySelector("[data-zone-one]").textContent = value > 0 ? "$" + value.toLocaleString("es-CO") : "—";
+          row.querySelector("[data-zone-round]").textContent = value > 0 ? "$" + (value * 2).toLocaleString("es-CO") : "—";
+        });
+        body.addEventListener("change", function (event) {
+          if (!event.target.matches('[data-field="barrios"]')) return;
+          event.target.closest("[data-zone-row]").querySelector("[data-zone-count]").textContent = event.target.selectedOptions.length === 1 ? "1 barrio" : event.target.selectedOptions.length + " barrios";
         });
       },
       collect: function (form) {

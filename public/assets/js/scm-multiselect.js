@@ -113,7 +113,23 @@
       if (active >= 0) { input.setAttribute("aria-activedescendant", items[active].id); items[active].scrollIntoView({ block: "nearest" }); }
       else input.removeAttribute("aria-activedescendant");
     }
-    function open() { if (select.disabled) return; list.hidden = false; input.setAttribute("aria-expanded", "true"); box.classList.add("is-open"); active = 0; fill(); }
+    function open() { if (select.disabled) return; list.hidden = false; input.setAttribute("aria-expanded", "true"); box.classList.add("is-open"); active = 0; fill(); place(); }
+    // Dentro de un modal con scroll la lista no debe quedar cortada: se abre hacia arriba si abajo no cabe y se ajusta su alto.
+    function place() {
+      var field = box.querySelector(".scm-ms-field").getBoundingClientRect();
+      var top = 0, bottom = window.innerHeight;
+      for (var node = box.parentElement; node && node !== document.body; node = node.parentElement) {
+        var style = window.getComputedStyle(node);
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+          var rect = node.getBoundingClientRect();
+          top = Math.max(top, rect.top); bottom = Math.min(bottom, rect.bottom);
+        }
+      }
+      var below = bottom - field.bottom - 12, above = field.top - top - 12;
+      var up = below < 200 && above > below;
+      box.classList.toggle("is-up", up);
+      list.style.maxHeight = Math.max(120, Math.min(240, up ? above : below)) + "px";
+    }
     function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); box.classList.remove("is-open"); input.value = ""; }
 
     box.querySelector(".scm-ms-field").addEventListener("click", function () { input.focus(); open(); });
