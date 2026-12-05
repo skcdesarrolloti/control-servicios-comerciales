@@ -13,7 +13,7 @@ use Tests\Fixtures\CommercialCallsDatabase;
 
 require_once dirname(__DIR__) . '/Fixtures/CommercialCallsDatabase.php';
 
-/** Reportes de avisos (plugin reportes-avisos): exportar los propios y pagar los exportados con quien autoriza. */
+/** Reportes de avisos (plugin reportes-avisos): cuenta de cobro con los propios y pago de cuentas o reportes exportados. */
 final class CommercialSignReportsTest extends TestCase
 {
   private Database $db;
@@ -35,6 +35,7 @@ final class CommercialSignReportsTest extends TestCase
       $this->db->insert('wp_jet_cct_reportes_avisos', ['_ID' => $id, 'fecha' => (string) strtotime($day), 'tipo_reporte' => 'Retoque', 'observacion' => 'Se ha agregado un retoque de aviso al inmueble <b>' . $property . '</b> con evidencia <a href="https://x.test">Ver aviso</a>', 'valor' => $value, 'funcionario' => $employee === '101' ? 'Consultora Uno' : 'Consultor Dos', 'fue_pagado' => $paid, 'id_empleado' => $employee, 'id_inmueble' => $property, 'id_aviso' => (string) (90 + $id), 'id_ticket' => '100', 'exportado' => $exported]);
     }
     $this->service = new CommercialSignReportsService($this->db);
+    $this->accountsTable();
   }
 
   public function testOwnShowsOnlyTheEmployeesReportsByState(): void
@@ -49,16 +50,67 @@ final class CommercialSignReportsTest extends TestCase
     self::assertSame([], $this->service->own('', 'no_exportados')['items'], 'Sin saber quién es no se muestra nada.');
   }
 
-  public function testExportMarksOnlyOwnUnexportedReports(): void
+  private function accountsTable(): void
   {
-    try { $this->service->export('101', [1, 6]); self::fail('Se exportó un reporte ajeno.'); }
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cuentas_cobro (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, numero_cuenta TEXT, id_empleado TEXT, fecha_creacion TEXT, fecha_inicio TEXT, fecha_fin TEXT, total_servicio TEXT, total_transporte TEXT, total_general TEXT, cantidad_reportes TEXT, archivo_pdf TEXT, reportes_incluidos TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fue_pagada TEXT)');
+    $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
+    if (!in_array('documento', $columns, true)) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_funcionarios ADD COLUMN documento TEXT');
+    // Una cuenta comercial y una administrativa que la vista de avisos no debe tomar.
+    $this->db->insert('wp_jet_cct_cuentas_cobro', ['numero_cuenta' => 'CCO-000001', 'id_empleado' => '101', 'fecha_creacion' => '2026-11-01 10:00:00', 'total_general' => '9000', 'reportes_incluidos' => '["1"]', 'fue_pagada' => 'No pagada']);
+    $this->db->insert('wp_jet_cct_cuentas_cobro', ['numero_cuenta' => 'CC-000002', 'id_empleado' => '101', 'fecha_creacion' => '2026-11-01 10:00:00', 'total_general' => '9000', 'reportes_incluidos' => '["2"]', 'fue_pagada' => 'No pagada']);
+  }
+
+  public function testAccountTakesOnlyOwnUnexportedReportsAndIsSeparateFromOtherAccounts(): void
+  {
+    try { $this->service->createAccount('101', [1, 6]); self::fail('Se cobró un reporte ajeno.'); }
     catch (\DomainException $exception) { self::assertStringContainsString('no son tuyos', $exception->getMessage()); }
     self::assertSame('No', $this->db->getVar('SELECT exportado FROM wp_jet_cct_reportes_avisos WHERE _ID = 1'), 'Sin cambios parciales.');
-    try { $this->service->export('101', [3]); self::fail('Se volvió a exportar.'); } catch (\DomainException $exception) {}
-    $items = $this->service->export('101', [2, 1]);
-    self::assertSame([1, 2], array_column($items, 'id'));
+    try { $this->service->createAccount('101', [3]); self::fail('Se cobró dos veces.'); } catch (\DomainException $exception) {}
+    try { $this->service->createAccount('', [1]); self::fail('Sin saber quién es.'); } catch (\DomainException $exception) {}
+
+    $result = $this->service->createAccount('101', [2, 1]);
+    self::assertSame('CCO-AV-' . str_pad((string) $result['id'], 6, '0', STR_PAD_LEFT), $result['numero']);
+    self::assertSame(['count' => 2, 'total' => 30000], $result['summary']);
     self::assertSame(['Si', 'Si'], $this->db->getCol('SELECT exportado FROM wp_jet_cct_reportes_avisos WHERE _ID IN (1, 2) ORDER BY _ID'));
     self::assertSame(3, $this->service->own('101', 'exportados')['summary']['count']);
+
+    $own = $this->service->accounts([], '101');
+    self::assertSame([$result['numero']], array_column($own['items'], 'numero'), 'Ni la comercial ni la administrativa.');
+    self::assertSame([], $this->service->accounts([], '202')['items']);
+    $account = $this->service->account($result['id']);
+    self::assertSame([1, 2], array_column($account['reportes'], 'id'));
+    self::assertSame('2026-11-02', $account['fecha_inicio']);
+    self::assertSame('2026-11-10', $account['fecha_fin']);
+    self::assertNull($this->service->account(1), 'Una cuenta comercial no se abre como de avisos.');
+
+    // Las cuentas comerciales no toman las de avisos.
+    $commercial = new \SCM\Commercial\Reports\CommercialReportsService($this->db);
+    self::assertSame(['CCO-000001'], array_column($commercial->accounts([])['items'], 'numero'));
+    self::assertNull($commercial->account($result['id']));
+    self::assertSame(['accounts' => 0, 'reports' => 0], $commercial->markAccountsPaid([$result['id']]));
+    self::assertSame('No pagada', $this->db->getVar('SELECT fue_pagada FROM wp_jet_cct_cuentas_cobro WHERE _ID = ?', [$result['id']]));
+
+    $pdf = \SCM\Commercial\Reports\CommercialBillingDocument::html($account, ['nombre' => 'Consultora Uno', 'documento' => '123', 'correo' => ''], \SCM\Commercial\Reports\CommercialBillingDocument::SIGN_CONCEPT);
+    self::assertStringContainsString('Retoque de avisos en fachada del período', $pdf);
+    self::assertStringContainsString('$30.000', \SCM\Commercial\Reports\CommercialBillingDocument::excel($account, ['nombre' => 'Consultora Uno', 'documento' => '123', 'correo' => '']));
+  }
+
+  public function testPayingAnAccountPaysItsReportsAndOnlySignAccounts(): void
+  {
+    $result = $this->service->createAccount('202', [6]);
+    self::assertSame(['accounts' => 1, 'reports' => 1], $this->service->payAccounts([$result['id'], 1]), 'La cuenta comercial se ignora.');
+    self::assertSame('Si', $this->db->getVar('SELECT fue_pagado FROM wp_jet_cct_reportes_avisos WHERE _ID = 6'));
+    self::assertSame('No pagada', $this->db->getVar('SELECT fue_pagada FROM wp_jet_cct_cuentas_cobro WHERE _ID = 1'));
+    self::assertSame(['total' => 1, 'pagadas' => 1, 'pendientes' => 0], $this->service->accounts([])['counts']);
+  }
+
+  public function testPayingAllReportsOfAnAccountOneByOneClosesTheAccount(): void
+  {
+    $result = $this->service->createAccount('101', [1, 2]);
+    $this->service->pay([1]);
+    self::assertFalse($this->service->account($result['id'])['pagada'], 'Falta un reporte.');
+    $this->service->pay([2]);
+    self::assertTrue($this->service->account($result['id'])['pagada']);
   }
 
   public function testTeamFiltersAndPaysOnlyExportedReports(): void
@@ -128,7 +180,8 @@ final class CommercialSignReportsTest extends TestCase
     $menu = (new \ReflectionClassConstant(\SCM\Views\CommercialDashboardView::class, 'REPORT_MENU'))->getValue();
     self::assertArrayHasKey('mis_reportes_avisos', $menu);
     self::assertArrayHasKey('reportes_avisos', $menu);
-    foreach (['commercial_sign_reports_own' => 'signsOwn', 'commercial_sign_reports_export' => 'signsExport', 'commercial_sign_reports_team' => 'signsTeam', 'commercial_sign_reports_pay' => 'signsPay', 'commercial_sign_reports_evidence' => 'signsEvidence'] as $action => $method) {
+    foreach (['commercial_sign_reports_own' => 'signsOwn', 'commercial_sign_reports_account_create' => 'signsAccountCreate', 'commercial_sign_reports_accounts' => 'signsAccounts', 'commercial_sign_reports_pay_accounts' => 'signsPayAccounts', 'commercial_sign_reports_account' => 'signsAccount', 'commercial_sign_reports_account_pdf' => 'signsAccountPdf', 'commercial_sign_reports_account_excel' => 'signsAccountExcel', 'commercial_sign_reports_team' => 'signsTeam', 'commercial_sign_reports_pay' => 'signsPay', 'commercial_sign_reports_evidence' => 'signsEvidence'] as $action => $method) {
+      self::assertTrue(method_exists(\SCM\Http\Controller\CommercialReportsApiController::class, $method), $method);
       self::assertSame($method, CommercialActionRouter::REPORT_ACTIONS[$action]);
     }
   }

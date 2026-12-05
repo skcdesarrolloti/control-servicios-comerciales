@@ -12,11 +12,14 @@ use SCM\Support\HtmlPdfRenderer;
  */
 final class CommercialBillingDocument
 {
+  public const CONCEPT = 'Transporte y actividades comerciales';
+  public const SIGN_CONCEPT = 'Retoque de avisos en fachada';
+
   /** @param array<string,mixed> $account @param array{nombre:string,documento:string,correo:string} $employee */
-  public static function pdf(array $account, array $employee): string
+  public static function pdf(array $account, array $employee, string $concept = self::CONCEPT): string
   {
     $css = dirname(__DIR__, 3) . '/public/assets/css/';
-    $bytes = HtmlPdfRenderer::render(self::html($account, $employee), 'Cuenta de cobro ' . $account['numero'], [
+    $bytes = HtmlPdfRenderer::render(self::html($account, $employee, $concept), 'Cuenta de cobro ' . $account['numero'], [
       'stylesheets' => [$css . 'ticket-completion-document.css', $css . 'public-services-document.css'],
       'external_fonts' => false, 'body_class' => 'scm-services-page scm-services-pdf',
       'wrapper_class' => 'scm-services-pdf-root', 'container_class' => 'scm-services-public-root', 'allow_fallback' => false,
@@ -44,7 +47,7 @@ final class CommercialBillingDocument
   }
 
   /** @param array<string,mixed> $account @param array{nombre:string,documento:string,correo:string} $employee */
-  public static function html(array $account, array $employee): string
+  public static function html(array $account, array $employee, string $concept = self::CONCEPT): string
   {
     $assets = dirname(__DIR__, 3) . '/public/assets/img/';
     $top = 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents($assets . 'membrete-sucasa-header.jpg'));
@@ -67,7 +70,7 @@ final class CommercialBillingDocument
       . '<p class="scm-acta-receipt-date">Cartagena de Indias, ' . self::e(self::date((string) $account['fecha_creacion'])) . '</p>'
       . '<section class="scm-acta-receipt-section"><h2>1. Debe a</h2><table class="scm-billing-table"><tr><th>SKC SuCasa Inmobiliaria</th><td>' . self::e(CommercialReportsService::COMPANY_NAME) . '</td></tr><tr><th>NIT</th><td>' . self::e(CommercialReportsService::COMPANY_NIT) . '</td></tr></table></section>'
       . '<section class="scm-acta-receipt-section"><h2>2. A favor de</h2><table class="scm-billing-table"><tr><th>Nombre</th><td>' . self::e($name) . '</td></tr><tr><th>Documento</th><td>' . self::e($document) . '</td></tr></table></section>'
-      . '<section class="scm-acta-receipt-section"><h2>3. Concepto</h2><p>Transporte y actividades comerciales del período del ' . self::e(self::date((string) $account['fecha_inicio'])) . ' al ' . self::e(self::date((string) $account['fecha_fin'])) . ', con ' . count((array) $account['reportes']) . ' reporte(s).</p>'
+      . '<section class="scm-acta-receipt-section"><h2>3. Concepto</h2><p>' . self::e($concept) . ' del período del ' . self::e(self::date((string) $account['fecha_inicio'])) . ' al ' . self::e(self::date((string) $account['fecha_fin'])) . ', con ' . count((array) $account['reportes']) . ' reporte(s).</p>'
       . '<p class="scm-billing-total">VALOR TOTAL A COBRAR: ' . self::e(self::money((int) $account['total'])) . ' COP</p></section>'
       . ($rows !== '' ? '<section class="scm-acta-receipt-section"><h2>4. Detalle de reportes</h2><table class="scm-billing-detail"><thead><tr><th>Consecutivo</th><th>Fecha</th><th>Tipo</th><th>Tarea</th><th>Inmueble</th><th>Valor</th></tr></thead><tbody>' . $rows . '</tbody></table></section>' : '')
       . '<div class="scm-billing-sign"><p>Firma:</p><br><br><span></span><strong>' . self::e(mb_strtoupper($name, 'UTF-8')) . '</strong><p>Documento: ' . self::e($document) . '</p></div>'

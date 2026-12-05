@@ -694,7 +694,7 @@ final class CommercialSettingsService
   /** @param array<string,mixed> $data */
   private function saveSigns(array $data): string
   {
-    // Quién cobra cada retoque a "Valor pagado por aviso" (los demás, transporte y factor prestacional).
+    // Quién cobra cada retoque a "Valor pagado por aviso"; a los demás el retoque no les genera reporte de pago.
     if (is_array($data['per_sign'] ?? null)) {
       $active = array_column((new CommercialInternalNotifications($this->db, $this->settings))->employees(), 'id');
       $ids = array_values(array_unique(array_filter(array_map(static fn($id): string => trim((string) $id), $data['per_sign']), static fn(string $id): bool => $id !== '')));

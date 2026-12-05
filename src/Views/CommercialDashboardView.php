@@ -5638,8 +5638,8 @@ final class CommercialDashboardView
     'mis_reportes' => ['assignment_ind', 'Tus reportes, su cobro y tus cuentas', 'Tus reportes comerciales: los que faltan por cobrar, los que están en cobro, los pagados y tus cuentas de cobro.'],
     'reportes_consolidado' => ['summarize', 'Reportes del equipo por exportar y pagar', 'Reportes de todo el equipo por exportar, pendientes de pago y pagados. Corrige valores y marca pagos.'],
     'cuentas_cobro' => ['request_quote', 'Cuentas de cobro de los funcionarios', 'Cuentas de cobro comerciales creadas por los funcionarios: revisa su detalle, descárgalas y márcalas como pagadas.'],
-    'mis_reportes_avisos' => ['signpost', 'Tus retoques de aviso por cobrar', 'Tus reportes de retoques de aviso: exporta a Excel los que vas a cobrar y sigue los que están pendientes de pago y pagados.'],
-    'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo: los exportados quedan pendientes de pago; márcalos pagados con el nombre de quien autoriza.'],
+    'mis_reportes_avisos' => ['signpost', 'Tus retoques de aviso por cobrar', 'Tus reportes de retoques de aviso: crea la cuenta de cobro (PDF y Excel) con los que vas a cobrar y sigue los que están en cobro y pagados.'],
+    'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo y sus cuentas de cobro: paga las cuentas completas o marca pagados los pendientes con el nombre de quien autoriza.'],
     'comisiones_arriendo' => ['key', 'Comisión por primer arriendo', 'Inmuebles arrendados por primera vez y la comisión de su captador: los que faltan por cobrar, los cobrados y los que ya se pagaron. Marca los ya pagados para que no se cobren dos veces.'],
   ];
 

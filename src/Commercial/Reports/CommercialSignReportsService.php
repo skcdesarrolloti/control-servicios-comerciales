@@ -7,11 +7,14 @@ namespace SCM\Commercial\Reports;
 use SCM\Core\Database;
 
 /**
- * Reportes de avisos (wp_jet_cct_reportes_avisos): los crea cada retoque con aviso pegado (CommercialSignService) y se
- * cobran sin cuenta de cobro. Lógica traída del plugin reportes-avisos (includes/class-reportes-system.php):
- * - el funcionario exporta a Excel los suyos sin exportar y quedan exportados (shortcode reporte_empleado);
- * - quien paga ve los exportados sin pagar, filtra y los marca pagados con el nombre de quien autoriza, que va en el
- *   Excel (shortcode reporte_admin).
+ * Reportes de avisos (wp_jet_cct_reportes_avisos): los crea cada retoque con aviso pegado de quien cobra por aviso
+ * (CommercialSignService). Lógica traída del plugin reportes-avisos (includes/class-reportes-system.php), con cuenta de
+ * cobro como los reportes comerciales:
+ * - el funcionario elige los suyos sin exportar y crea su cuenta de cobro (PDF y Excel); quedan exportados;
+ * - quien paga marca pagadas las cuentas (y sus reportes) o, para los exportados antes de las cuentas, los reportes con
+ *   el nombre de quien autoriza, que va en el Excel (shortcode reporte_admin).
+ * Las cuentas van en wp_jet_cct_cuentas_cobro con el prefijo CCO-AV-: empieza por CCO- para que el panel inmobiliario no
+ * las tome, y CommercialReportsService las excluye porque sus números son de esta tabla y no de reportes_comerciales.
  * Lo de una persona se filtra por su id_empleado exacto; sin saber quién es no se muestra nada.
  */
 final class CommercialSignReportsService
@@ -19,6 +22,7 @@ final class CommercialSignReportsService
   public const OWN_STATES = ['no_exportados', 'exportados', 'pagados'];
   public const TEAM_STATES = ['sin_exportar', 'no_pagados', 'pagados'];
   public const PER_PAGE = 40;
+  public const ACCOUNT_PREFIX = 'CCO-AV-';
 
   public function __construct(private Database $db) {}
 
@@ -165,24 +169,15 @@ final class CommercialSignReportsService
   }
 
   /**
-   * Exporta los reportes elegidos de quien los cobra: todos deben ser suyos y estar sin exportar; quedan exportados.
-   * @param list<int> $ids
-   * @return list<array<string,mixed>>
-   */
-  public function export(string $employeeId, array $ids): array
-  {
-    if (trim($employeeId) === '') throw new \DomainException('No se pudo identificar al funcionario.');
-    return $this->mark($ids, 'no_exportados', ['exportado' => 'Si'], 'TRIM(id_empleado) = ?', [trim($employeeId)], 'Algunos reportes no son tuyos o ya se exportaron. Recarga la lista.');
-  }
-
-  /**
    * Marca pagados los reportes exportados elegidos.
    * @param list<int> $ids
    * @return list<array<string,mixed>>
    */
   public function pay(array $ids): array
   {
-    return $this->mark($ids, 'no_pagados', ['fue_pagado' => 'Si'], '', [], 'Algunos reportes ya se pagaron o no se han exportado. Recarga la lista.');
+    $items = $this->mark($ids, 'no_pagados', ['fue_pagado' => 'Si'], '', [], 'Algunos reportes ya se pagaron o no se han exportado. Recarga la lista.');
+    $this->closePaidAccounts();
+    return $items;
   }
 
   /**
@@ -209,6 +204,176 @@ final class CommercialSignReportsService
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $exception;
+    }
+  }
+
+  // ── Cuentas de cobro de avisos ───────────────────────────────
+
+  private function accountsTable(): string
+  {
+    return $this->db->table('jet_cct_cuentas_cobro');
+  }
+
+  /** @param array<string,mixed> $row @return array<string,mixed> */
+  private static function presentAccount(array $row): array
+  {
+    $created = trim((string) ($row['fecha_creacion'] ?? ''));
+    return [
+      'id' => (int) ($row['_ID'] ?? 0), 'numero' => trim((string) ($row['numero_cuenta'] ?? '')),
+      'id_empleado' => trim((string) ($row['id_empleado'] ?? '')), 'funcionario' => trim((string) ($row['nombre_funcionario'] ?? '')),
+      'documento' => trim((string) ($row['documento_funcionario'] ?? '')), 'fecha_creacion' => $created, 'fecha' => substr($created, 0, 10),
+      'fecha_inicio' => trim((string) ($row['fecha_inicio'] ?? '')), 'fecha_fin' => trim((string) ($row['fecha_fin'] ?? '')),
+      'total' => (int) ($row['total_general'] ?? 0), 'cantidad' => (int) ($row['cantidad_reportes'] ?? 0),
+      'pagada' => CommercialReportsService::accountPaid($row), 'fuera_plazo' => false,
+      'report_ids' => CommercialReportsService::parseIds($row['reportes_incluidos'] ?? ''),
+    ];
+  }
+
+  private function accountSelect(): string
+  {
+    $staff = $this->db->table('jet_cct_funcionarios');
+    return "SELECT c.*, f.nombre AS nombre_funcionario, f.documento AS documento_funcionario
+              FROM `{$this->accountsTable()}` c
+              LEFT JOIN (SELECT TRIM(COALESCE(`id_empleado`, '')) AS emp, MAX(`nombre`) AS nombre, MAX(`documento`) AS documento FROM `{$staff}` GROUP BY TRIM(COALESCE(`id_empleado`, ''))) f
+                ON f.emp = TRIM(COALESCE(c.`id_empleado`, ''))
+             WHERE c.`numero_cuenta` LIKE ?";
+  }
+
+  /**
+   * Cuentas de cobro de avisos; con $employeeId, solo las de esa persona.
+   * @param array<string,string> $filters numero, funcionario, desde, hasta, estado (pagada|pendiente).
+   * @return array{items:list<array<string,mixed>>,counts:array<string,int>,totals:array<string,int>}
+   */
+  public function accounts(array $filters, string $employeeId = ''): array
+  {
+    $result = ['items' => [], 'counts' => ['total' => 0, 'pagadas' => 0, 'pendientes' => 0], 'totals' => ['pendiente' => 0, 'pagado' => 0]];
+    $sql = $this->accountSelect();
+    $args = [self::ACCOUNT_PREFIX . '%'];
+    if ($employeeId !== '') { $sql .= " AND TRIM(COALESCE(c.`id_empleado`, '')) = ?"; $args[] = $employeeId; }
+    $number = mb_strtolower(trim((string) ($filters['numero'] ?? '')), 'UTF-8');
+    $employee = trim((string) ($filters['funcionario'] ?? ''));
+    $from = trim((string) ($filters['desde'] ?? ''));
+    $to = trim((string) ($filters['hasta'] ?? ''));
+    $state = trim((string) ($filters['estado'] ?? ''));
+    foreach ($this->db->getResults($sql . ' ORDER BY c.`_ID` DESC', $args) as $row) {
+      $account = self::presentAccount($row);
+      $result['counts']['total']++;
+      $result['counts'][$account['pagada'] ? 'pagadas' : 'pendientes']++;
+      $result['totals'][$account['pagada'] ? 'pagado' : 'pendiente'] += $account['total'];
+      if (($number !== '' && !str_contains(mb_strtolower($account['numero'], 'UTF-8'), $number))
+        || ($employee !== '' && $account['id_empleado'] !== $employee)
+        || ($from !== '' && $account['fecha'] < $from) || ($to !== '' && $account['fecha'] > $to)
+        || ($state === 'pagada' && !$account['pagada']) || ($state === 'pendiente' && $account['pagada'])) {
+        continue;
+      }
+      $result['items'][] = $account;
+    }
+    return $result;
+  }
+
+  /** @return array<string,mixed>|null Solo cuentas de avisos, con sus reportes. */
+  public function account(int $id): ?array
+  {
+    if ($id <= 0) return null;
+    $row = $this->db->getRow($this->accountSelect() . ' AND c.`_ID` = ? LIMIT 1', [self::ACCOUNT_PREFIX . '%', $id]);
+    if ($row === null) return null;
+    $account = self::presentAccount($row);
+    $account['reportes'] = [];
+    if ($account['report_ids'] !== []) {
+      $marks = implode(',', array_fill(0, count($account['report_ids']), '?'));
+      $account['reportes'] = array_map([self::class, 'item'], $this->db->getResults('SELECT * FROM ' . $this->table() . " WHERE _ID IN ({$marks}) ORDER BY (fecha + 0), _ID", $account['report_ids']));
+    }
+    return $account;
+  }
+
+  /**
+   * Crea la cuenta con reportes propios sin exportar ni pagar; quedan exportados. La marca se hace primero y exige que
+   * cambien todas las filas, así un reporte no puede quedar en dos cuentas.
+   * @param list<int> $ids
+   * @return array{id:int,numero:string,summary:array{count:int,total:int}}
+   */
+  public function createAccount(string $employeeId, array $ids): array
+  {
+    $employeeId = trim($employeeId);
+    $ids = CommercialReportsService::cleanIds($ids);
+    if ($employeeId === '') throw new \DomainException('No se pudo identificar al funcionario.');
+    if ($ids === []) throw new \DomainException('Selecciona al menos un reporte.');
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $claim = $pdo->prepare('UPDATE ' . $this->table() . " SET exportado = 'Si', cct_modified = ? WHERE _ID IN ({$marks}) AND TRIM(id_empleado) = ? AND " . self::stateWhere('no_exportados'));
+      $claim->execute(array_merge([date('Y-m-d H:i:s')], $ids, [$employeeId]));
+      if ($claim->rowCount() !== count($ids)) throw new \DomainException('Algunos reportes no son tuyos o ya están en una cuenta de cobro. Recarga la lista.');
+      $items = array_map([self::class, 'item'], $this->db->getResults('SELECT * FROM ' . $this->table() . " WHERE _ID IN ({$marks})", $ids));
+      $total = array_sum(array_column($items, 'valor'));
+      $dates = array_values(array_filter(array_column($items, 'fecha')));
+      $now = date('Y-m-d H:i:s');
+      $this->db->insert($this->accountsTable(), [
+        'cct_status' => 'publish', 'cct_author_id' => $employeeId, 'cct_created' => $now, 'cct_modified' => $now,
+        'numero_cuenta' => self::ACCOUNT_PREFIX, 'id_empleado' => $employeeId, 'fecha_creacion' => $now,
+        'fecha_inicio' => date('Y-m-d', $dates !== [] ? min($dates) : time()), 'fecha_fin' => date('Y-m-d', $dates !== [] ? max($dates) : time()),
+        'total_servicio' => (string) $total, 'total_transporte' => '0', 'total_general' => (string) $total,
+        'cantidad_reportes' => (string) count($items), 'reportes_incluidos' => (string) json_encode(array_map('strval', array_column($items, 'id'))), 'fue_pagada' => 'No pagada',
+      ]);
+      $accountId = (int) $this->db->lastInsertId();
+      $number = self::ACCOUNT_PREFIX . str_pad((string) $accountId, 6, '0', STR_PAD_LEFT);
+      $this->db->update($this->accountsTable(), ['numero_cuenta' => $number, 'archivo_pdf' => 'cuenta_cobro_' . $number . '.pdf'], ['_ID' => $accountId]);
+      $pdo->commit();
+    } catch (\Throwable $error) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      throw $error;
+    }
+    return ['id' => $accountId, 'numero' => $number, 'summary' => ['count' => count($items), 'total' => $total]];
+  }
+
+  /**
+   * Paga cuentas de avisos y sus reportes. Una cuenta comercial o administrativa se ignora aunque llegue su id.
+   * @param list<int> $ids
+   * @return array{accounts:int,reports:int}
+   */
+  public function payAccounts(array $ids): array
+  {
+    $ids = CommercialReportsService::cleanIds($ids);
+    $result = ['accounts' => 0, 'reports' => 0];
+    if ($ids === []) throw new \DomainException('Selecciona al menos una cuenta.');
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $reportIds = []; $accountIds = [];
+      foreach ($this->db->getResults('SELECT _ID, numero_cuenta, reportes_incluidos FROM `' . $this->accountsTable() . "` WHERE _ID IN ({$marks})", $ids) as $row) {
+        if (!str_starts_with(trim((string) ($row['numero_cuenta'] ?? '')), self::ACCOUNT_PREFIX)) continue;
+        $accountIds[] = (int) $row['_ID'];
+        $reportIds = array_merge($reportIds, CommercialReportsService::parseIds($row['reportes_incluidos'] ?? ''));
+      }
+      if ($accountIds !== []) {
+        $statement = $pdo->prepare('UPDATE `' . $this->accountsTable() . "` SET fue_pagada = 'Pagada', cct_modified = ? WHERE _ID IN (" . implode(',', array_fill(0, count($accountIds), '?')) . ") AND COALESCE(fue_pagada, '') <> 'Pagada'");
+        $statement->execute(array_merge([date('Y-m-d H:i:s')], $accountIds));
+        $result['accounts'] = $statement->rowCount();
+      }
+      $reportIds = CommercialReportsService::cleanIds($reportIds);
+      if ($reportIds !== []) {
+        $statement = $pdo->prepare('UPDATE ' . $this->table() . " SET fue_pagado = 'Si', cct_modified = ? WHERE _ID IN (" . implode(',', array_fill(0, count($reportIds), '?')) . ') AND NOT (' . self::stateWhere('pagados') . ')');
+        $statement->execute(array_merge([date('Y-m-d H:i:s')], $reportIds));
+        $result['reports'] = $statement->rowCount();
+      }
+      $pdo->commit();
+    } catch (\Throwable $error) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      throw $error;
+    }
+    return $result;
+  }
+
+  /** Una cuenta de avisos cuyos reportes ya se pagaron uno por uno (Pendientes de pago) queda pagada también. */
+  private function closePaidAccounts(): void
+  {
+    foreach ($this->db->getResults('SELECT _ID, reportes_incluidos FROM `' . $this->accountsTable() . "` WHERE numero_cuenta LIKE ? AND COALESCE(fue_pagada, '') <> 'Pagada'", [self::ACCOUNT_PREFIX . '%']) as $row) {
+      $reportIds = CommercialReportsService::parseIds($row['reportes_incluidos'] ?? '');
+      if ($reportIds === []) continue;
+      $unpaid = (int) $this->db->getVar('SELECT COUNT(*) FROM ' . $this->table() . ' WHERE _ID IN (' . implode(',', array_fill(0, count($reportIds), '?')) . ') AND NOT (' . self::stateWhere('pagados') . ')', $reportIds);
+      if ($unpaid === 0) $this->db->update($this->accountsTable(), ['fue_pagada' => 'Pagada', 'cct_modified' => date('Y-m-d H:i:s')], ['_ID' => (int) $row['_ID']]);
     }
   }
 

@@ -21,12 +21,12 @@
   var CHECK = "w-4 h-4 rounded border-outline-variant accent-[#1E3C76] cursor-pointer";
   var LABELS = {
     no_exportados: "Sin exportar", en_cobro: "En cobro", pagados: "Pagados", cuentas: "Mis cuentas",
-    sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago", exportados: "Exportados",
+    sin_exportar: "Sin exportar", no_pagados: "Pendientes de pago", exportados: "En cobro", cuentas_avisos: "Cuentas de cobro",
     arriendos: "Arriendos por cobrar", por_cobrar: "Por cobrar", cobrados: "Cobrados", ya_pagados: "Ya pagados",
   };
   var STATE_ICONS = {
     no_exportados: "pending_actions", en_cobro: "hourglass_top", pagados: "paid", cuentas: "request_quote",
-    sin_exportar: "pending_actions", no_pagados: "hourglass_top", exportados: "hourglass_top",
+    sin_exportar: "pending_actions", no_pagados: "hourglass_top", exportados: "hourglass_top", cuentas_avisos: "request_quote",
     arriendos: "key", por_cobrar: "key", cobrados: "receipt_long", ya_pagados: "verified",
   };
 
@@ -419,23 +419,41 @@
       restoreFilters();
     }
 
-    // Mis reportes de avisos: se exportan a Excel los que se van a cobrar (quedan exportados, pendientes de pago).
+    // Mis reportes de avisos: con los que se van a cobrar se crea la cuenta de cobro (PDF y Excel), como en Mis reportes.
+    var OWN_SIGN_STATES = ["no_exportados", "exportados", "pagados", "cuentas"];
     function renderOwnSigns(data) {
-      var canExport = state === "no_exportados";
-      content.innerHTML = statesHtml(["no_exportados", "exportados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
+      if (state === "cuentas") {
+        content.innerHTML = statesHtml(OWN_SIGN_STATES, data.counts, state) + tableHtml(ACCOUNT_HEADERS, accountRows(data.accounts, false, false), "Todavía no tienes cuentas de cobro de avisos.", "cuentas");
+        setCount(data.accounts.length, "cuentas");
+        return;
+      }
+      var canBill = state === "no_exportados";
+      content.innerHTML = statesHtml(OWN_SIGN_STATES, data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
-        (canExport && data.items.length ? actionBar("sign-export", "Exportar a Excel", "download") : "") +
-        tableHtml((canExport ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: canExport }); }), canExport ? "No tienes reportes de avisos pendientes por cobrar." : "No hay reportes de avisos en este estado.", "reportes");
+        (canBill && data.items.length ? actionBar("sign-account", "Crear cuenta de cobro", "request_quote") : "") +
+        tableHtml((canBill ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: canBill }); }), canBill ? "No tienes reportes de avisos pendientes por cobrar." : "No hay reportes de avisos en este estado.", "reportes");
       setCount(data.summary.count, "reportes");
       restoreFilters();
     }
 
-    // Reportes de avisos del equipo: los exportados se marcan pagados con el nombre de quien autoriza.
+    // Reportes de avisos del equipo: las cuentas de cobro se pagan completas; los exportados antes de las cuentas se
+    // marcan pagados con el nombre de quien autoriza.
+    var TEAM_SIGN_STATES = ["sin_exportar", "no_pagados", "pagados", "cuentas_avisos"];
     function renderTeamSigns(data) {
+      if (state === "cuentas_avisos") {
+        content.innerHTML = statesHtml(TEAM_SIGN_STATES, {}, state) +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + metric("hourglass_top", "Pendiente de pago", money(data.totals.pendiente), "bg-amber-100 text-amber-800") + metric("paid", "Pagado", money(data.totals.pagado), "bg-emerald-100 text-emerald-800") + "</div>" +
+          filtersHtml([{ name: "numero", label: "N° cuenta" }, { name: "funcionario", label: "Funcionario", options: data.employees }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }, { name: "estado", label: "Estado", options: [{ id: "pendiente", nombre: "Pendiente" }, { id: "pagada", nombre: "Pagada" }] }]) +
+          (data.can_pay && data.items.length ? actionBar("sign-pay-accounts", "Marcar cuentas como pagadas", "paid") : "") +
+          tableHtml((data.can_pay ? [checkAll("account")] : []).concat(["N° cuenta", "Fecha", "Funcionario", "Período", "Reportes", "Total", "Estado", "Acciones"]), accountRows(data.items, data.can_pay, true), "No hay cuentas de cobro de avisos.", "cuentas");
+        setCount(data.items.length, "cuentas");
+        restoreFilters();
+        return;
+      }
       var canPay = state === "no_pagados" && data.can_pay;
       var canDelete = state !== "pagados" && data.can_delete;
       var select = canPay || canDelete;
-      content.innerHTML = statesHtml(["sin_exportar", "no_pagados", "pagados"], data.counts, state) + summaryHtml(data.summary) +
+      content.innerHTML = statesHtml(TEAM_SIGN_STATES, data.counts, state) + summaryHtml(data.summary) +
         filtersHtml([{ name: "funcionario", label: "Funcionario", options: data.employees }, { name: "inmueble", label: "Inmueble" }, { name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }]) +
         (select && data.items.length ? actionBar(canPay ? "sign-pay" : "", "Exportar y marcar pagados", "paid", canDelete ? deleteButton() : "") : "") +
         tableHtml((select ? [checkAll("report")] : []).concat(["Consecutivo", "Fecha", "Funcionario", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"]), data.items.map(function (item) { return signRow(item, { select: select, employee: true }); }), "No hay reportes de avisos en este estado.", "reportes") +
@@ -494,7 +512,7 @@
     function load() {
       content.setAttribute("aria-busy", "true");
       content.classList.add("opacity-60");
-      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions" }[sub] || "commercial_reports_accounts";
+      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: state === "cuentas_avisos" ? "commercial_sign_reports_accounts" : "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions" }[sub] || "commercial_reports_accounts";
       var fields = Object.assign({}, filters, { state: state === "cuentas" || state === "arriendos" ? "no_exportados" : state, page: page });
       return post(action, fields).then(function (data) {
         if (sub === "mis_reportes") renderOwn(data);
@@ -607,8 +625,12 @@
       });
     }
 
+    // Las cuentas de avisos (CCO-AV-) tienen sus propios endpoints y filas de reportes de avisos.
+    var SIGN_SUB = sub === "mis_reportes_avisos" || sub === "reportes_avisos";
+    var ACCOUNT_ACTION = SIGN_SUB ? "commercial_sign_reports_account" : "commercial_reports_account";
+
     function openAccount(id) {
-      post("commercial_reports_account", { id: id }).then(function (data) {
+      post(ACCOUNT_ACTION, { id: id }).then(function (data) {
         var account = data.account;
         window.Swal.fire({
           title: "Cuenta " + account.numero,
@@ -617,7 +639,9 @@
           showCloseButton: true,
           customClass: { popup: "scm-calendar-swal-popup" },
           html: '<div class="text-left space-y-3"><p class="text-sm text-secondary">' + esc(account.funcionario) + " · " + esc(account.fecha_inicio) + " a " + esc(account.fecha_fin) + " · <strong>" + money(account.total) + "</strong></p>" +
-            tableHtml(["Consecutivo", "Fecha", "Tipo", "Tarea", "Inmueble", "Valor", "Observación"], account.reportes.map(function (item) { return reportRow(item, {}); }), "Sin reportes.") + "</div>",
+            (SIGN_SUB
+              ? tableHtml(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"], account.reportes.map(function (item) { return signRow(item, {}); }), "Sin reportes.")
+              : tableHtml(["Consecutivo", "Fecha", "Tipo", "Tarea", "Inmueble", "Valor", "Observación"], account.reportes.map(function (item) { return reportRow(item, {}); }), "Sin reportes.")) + "</div>",
         });
       }).catch(function (error) { notify("error", error.message); });
     }
@@ -640,11 +664,22 @@
         }).catch(function (error) { notify("error", error.message); });
         return;
       }
-      if (type === "sign-export") {
-        confirmAction("Exportar reportes de avisos", "Se descargará el Excel de " + summary + " y quedarán exportados (pendientes de pago). Ya no podrás volver a exportarlos.", "Exportar").then(function (ok) {
+      if (type === "sign-account") {
+        confirmAction("Crear cuenta de cobro", "Se incluirán " + summary + ". Después no se podrán cambiar; la descargas en PDF o Excel desde Mis cuentas.", "Crear cuenta").then(function (ok) {
           if (!ok) return null;
-          return postDownload("commercial_sign_reports_export", { ids: ids }, "reportes_avisos.xls", "Exportando tus reportes de avisos.").then(function () {
-            notify("success", "Reportes exportados. Quedaron pendientes de pago.");
+          return post("commercial_sign_reports_account_create", { ids: ids }).then(function (data) {
+            notify("success", data.message);
+            state = "cuentas";
+            return load();
+          });
+        }).catch(function (error) { notify("error", error.message); });
+        return;
+      }
+      if (type === "sign-pay-accounts") {
+        confirmAction("Pagar cuentas de cobro", "Se pagarán " + boxes.length + " cuenta(s) de avisos y todos sus reportes.", "Marcar pagadas").then(function (ok) {
+          if (!ok) return null;
+          return post("commercial_sign_reports_pay_accounts", { ids: ids }).then(function (data) {
+            notify("success", data.message);
             return load();
           });
         }).catch(function (error) { notify("error", error.message); });
@@ -667,7 +702,7 @@
     function runAction(type) {
       var boxes = checked("[data-report-check], [data-account-check]");
       if (!boxes.length) return;
-      if (type === "sign-export" || type === "sign-pay" || type === "sign-delete") {
+      if (type === "sign-account" || type === "sign-pay-accounts" || type === "sign-pay" || type === "sign-delete") {
         runSignAction(type, boxes, boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0));
         return;
       }
@@ -723,9 +758,9 @@
       } else if (target.hasAttribute("data-account-open")) {
         openAccount(target.getAttribute("data-account-open"));
       } else if (target.hasAttribute("data-account-pdf")) {
-        download("commercial_reports_account_pdf", target.getAttribute("data-account-pdf"), "cuenta_cobro.pdf");
+        download(ACCOUNT_ACTION + "_pdf", target.getAttribute("data-account-pdf"), "cuenta_cobro.pdf");
       } else if (target.hasAttribute("data-account-excel")) {
-        download("commercial_reports_account_excel", target.getAttribute("data-account-excel"), "cuenta_cobro.xls");
+        download(ACCOUNT_ACTION + "_excel", target.getAttribute("data-account-excel"), "cuenta_cobro.xls");
       }
     });
     root.addEventListener("change", function (event) {

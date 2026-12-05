@@ -12,7 +12,8 @@ use SCM\Core\Database;
  *
  * Las cuentas se guardan en la misma tabla que las administrativas (wp_jet_cct_cuentas_cobro). Esa tabla solo guarda los
  * números de reporte y los consecutivos comerciales y administrativos se repiten, así que el prefijo CCO- del número de cuenta
- * dice a qué tabla pertenecen: cada panel debe trabajar únicamente con las suyas.
+ * dice a qué tabla pertenecen: cada panel debe trabajar únicamente con las suyas. Las CCO-AV- son de reportes de avisos
+ * (CommercialSignReportsService) y aquí se excluyen.
  * Los totales se calculan siempre aquí, desde la base de datos.
  */
 final class CommercialReportsService
@@ -267,7 +268,7 @@ final class CommercialReportsService
 
   private static function isCommercialNumber(string $number): bool
   {
-    return str_starts_with($number, self::ACCOUNT_PREFIX);
+    return str_starts_with($number, self::ACCOUNT_PREFIX) && !str_starts_with($number, CommercialSignReportsService::ACCOUNT_PREFIX);
   }
 
   public static function accountPaid(array $account): bool
@@ -305,7 +306,7 @@ final class CommercialReportsService
               FROM `{$this->accountsTable()}` c
               LEFT JOIN (SELECT TRIM(COALESCE(`id_empleado`, '')) AS emp, MAX(`nombre`) AS nombre, MAX(`documento`) AS documento FROM `{$staff}` GROUP BY TRIM(COALESCE(`id_empleado`, ''))) f
                 ON f.emp = TRIM(COALESCE(c.`id_empleado`, ''))
-             WHERE c.`numero_cuenta` LIKE ?";
+             WHERE c.`numero_cuenta` LIKE ? AND c.`numero_cuenta` NOT LIKE '" . CommercialSignReportsService::ACCOUNT_PREFIX . "%'";
   }
 
   /** @return array{items:array<int,array<string,mixed>>,counts:array<string,int>,totals:array<string,int>} */

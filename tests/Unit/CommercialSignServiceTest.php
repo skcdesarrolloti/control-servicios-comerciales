@@ -102,7 +102,7 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame('El Poblado', $sign['barrio']);
     self::assertSame('Casa', $sign['tipo_inmueble']);
     self::assertSame('1', $sign['ruta']);
-    self::assertEqualsWithDelta(2000 / 1.52, (float) $this->db->getVar('SELECT valor FROM wp_jet_cct_reportes_avisos'), 0.001);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_reportes_avisos'), 'Quien no cobra por aviso no genera reporte de pago.');
     self::assertSame('1', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE meta_key = 'avisos'"));
     self::assertSame('Retocando', $this->db->getVar('SELECT estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100'));
   }
@@ -115,7 +115,6 @@ final class CommercialSignServiceTest extends TestCase
     $this->save(['tipo_aviso'=>'Retoque','id_ticket'=>'']);
     $sign = $this->db->getRow('SELECT * FROM wp_jet_cct_retoques');
     self::assertSame(['Retoque', '', '500'], [$sign['tipo_aviso'], (string) $sign['id_ticket'], $sign['id_inmueble']]);
-    self::assertSame('', (string) $this->db->getVar('SELECT id_ticket FROM wp_jet_cct_reportes_avisos'));
     self::assertSame('', (string) $this->db->getVar("SELECT id_ticket FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Retoque'"));
     self::assertSame($ticketBefore, $this->db->getRow('SELECT estado, estado_comercial FROM wp_jet_cct_tickets WHERE _ID=100'), 'No toca ninguna tarea.');
     self::assertSame($history, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket'));
@@ -179,6 +178,7 @@ final class CommercialSignServiceTest extends TestCase
 
   public function testRetryDoesNotDuplicateEvidenceHistoriesCountersOrEmails(): void
   {
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion'=>CommercialSignService::PER_SIGN_SETTING, 'valor'=>'101']);
     $first = $this->save(['tipo_aviso'=>'Retoque']);
     $second = $this->service->save($this->input(['tipo_aviso'=>'Retoque']), static function (): array { throw new \LogicException('No debe guardar archivos otra vez.'); });
     self::assertSame($first['id_aviso'], $second['id_aviso']);
@@ -357,8 +357,9 @@ final class CommercialSignServiceTest extends TestCase
 
   public function testInvalidPaymentConfigurationDoesNotSaveTheRetouch(): void
   {
-    $this->db->update('wp_jet_cct_confi_sistema', ['valor'=>'0'], ['funcion'=>'factor_prestacional']);
-    try { $this->save(['tipo_aviso'=>'Retoque']); self::fail('Se aceptó un factor cero.'); } catch (\RuntimeException $exception) {}
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion'=>CommercialSignService::PER_SIGN_SETTING, 'valor'=>'101']);
+    $this->db->update('wp_jet_cct_confi_sistema', ['valor'=>'-1'], ['funcion'=>'valor_aviso']);
+    try { $this->save(['tipo_aviso'=>'Retoque']); self::fail('Se aceptó un valor por aviso negativo.'); } catch (\RuntimeException $exception) {}
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_retoques'));
   }
 

@@ -275,24 +275,71 @@ final class CommercialReportsApiController
     $this->download(CommercialBillingDocument::excel($account, $this->service->employee((string) $account['id_empleado'])), 'application/vnd.ms-excel; charset=UTF-8', 'cuenta_cobro_' . $account['numero'] . '.xls');
   }
 
-  /** Mis reportes de avisos (plugin reportes-avisos, shortcode reporte_empleado). @param array<string,mixed> $input */
+  /** Mis reportes de avisos (plugin reportes-avisos, shortcode reporte_empleado) y mis cuentas de cobro de avisos. @param array<string,mixed> $input */
   public function signsOwn(array $input): never
   {
     $this->require($input, 'mis_reportes_avisos');
-    JsonResponse::success((new CommercialSignReportsService($this->db))->own($this->me(), (string) ($input['state'] ?? ''), self::filters($input, ['inmueble', 'desde', 'hasta'])));
+    $me = $this->me();
+    $signs = new CommercialSignReportsService($this->db);
+    $data = $signs->own($me, (string) ($input['state'] ?? ''), self::filters($input, ['inmueble', 'desde', 'hasta']));
+    $accounts = $me !== '' ? $signs->accounts([], $me)['items'] : [];
+    $data['counts']['cuentas'] = count($accounts);
+    JsonResponse::success($data + ['accounts' => $accounts]);
   }
 
-  /** Exporta a Excel los reportes elegidos y quedan exportados (pendientes de pago). @param array<string,mixed> $input */
-  public function signsExport(array $input): never
+  /** Crea la cuenta de cobro con los reportes de avisos elegidos; quedan exportados (pendientes de pago). @param array<string,mixed> $input */
+  public function signsAccountCreate(array $input): never
   {
     $this->require($input, 'mis_reportes_avisos');
+    $this->guard(function () use ($input): void {
+      $result = (new CommercialSignReportsService($this->db))->createAccount($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
+      JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada por $' . number_format($result['summary']['total'], 0, ',', '.') . '. Descárgala en PDF o Excel desde Mis cuentas.']);
+    });
+  }
+
+  /** Cuentas de cobro de avisos de todo el equipo (en Reportes de avisos). @param array<string,mixed> $input */
+  public function signsAccounts(array $input): never
+  {
+    $this->require($input, 'reportes_avisos');
+    $signs = new CommercialSignReportsService($this->db);
+    $data = $signs->accounts(self::filters($input, ['numero', 'funcionario', 'desde', 'hasta', 'estado']));
+    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('avisos_pagar'), 'employees' => $signs->employees()]);
+  }
+
+  /** Marca pagadas cuentas de cobro de avisos y todos sus reportes. @param array<string,mixed> $input */
+  public function signsPayAccounts(array $input): never
+  {
+    $this->require($input, 'reportes_avisos', 'avisos_pagar');
+    $this->guard(function () use ($input): void {
+      $result = (new CommercialSignReportsService($this->db))->payAccounts(CommercialReportsService::parseIds($input['ids'] ?? ''));
+      JsonResponse::success($result + ['message' => 'Cuentas pagadas: ' . $result['accounts'] . '. Reportes actualizados: ' . $result['reports'] . '.']);
+    });
+  }
+
+  /** @param array<string,mixed> $input */
+  public function signsAccount(array $input): never
+  {
+    JsonResponse::success(['account' => $this->visibleSignAccount($input)]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function signsAccountPdf(array $input): never
+  {
+    $account = $this->visibleSignAccount($input);
     try {
-      $items = (new CommercialSignReportsService($this->db))->export($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
-    } catch (\DomainException $exception) {
-      JsonResponse::error($exception->getMessage(), 422);
+      $bytes = CommercialBillingDocument::pdf($account, $this->service->employee((string) $account['id_empleado']), CommercialBillingDocument::SIGN_CONCEPT);
+    } catch (\Throwable $exception) {
+      error_log('[commercial-reports:avisos-pdf] ' . $exception->getMessage());
+      JsonResponse::error('No se pudo generar el PDF de la cuenta de cobro.', 500);
     }
-    $range = self::range($items);
-    $this->download(CommercialSignReportsService::excel($items, 'REPORTES DE AVISOS · ' . ($items[0]['funcionario'] ?? '') . ' · ' . $range[0] . ' a ' . $range[1]), 'application/vnd.ms-excel; charset=UTF-8', 'reportes_avisos_' . $range[0] . '_a_' . $range[1] . '.xls');
+    $this->download($bytes, 'application/pdf', 'cuenta_cobro_' . $account['numero'] . '.pdf');
+  }
+
+  /** @param array<string,mixed> $input */
+  public function signsAccountExcel(array $input): never
+  {
+    $account = $this->visibleSignAccount($input);
+    $this->download(CommercialBillingDocument::excel($account, $this->service->employee((string) $account['id_empleado'])), 'application/vnd.ms-excel; charset=UTF-8', 'cuenta_cobro_' . $account['numero'] . '.xls');
   }
 
   /** Reportes de avisos de todo el equipo (shortcode reporte_admin). @param array<string,mixed> $input */
@@ -373,6 +420,23 @@ final class CommercialReportsApiController
     }
     $own = $this->me() !== '' && $account['id_empleado'] === $this->me() && $this->policy->canSubview(self::VIEW, 'mis_reportes');
     if (!$own && !$this->policy->canSubview(self::VIEW, 'cuentas_cobro')) {
+      JsonResponse::error('No tienes permiso para ver esta cuenta de cobro.', 403);
+    }
+    return $account;
+  }
+
+  /** La cuenta de avisos la ve su dueño desde Mis reportes de avisos o quien ve Reportes de avisos. @param array<string,mixed> $input @return array<string,mixed> */
+  private function visibleSignAccount(array $input): array
+  {
+    if (!$this->csrf->verify('commercial_nonce', (string) ($input['nonce'] ?? ''), false)) {
+      JsonResponse::error('Verificación de seguridad fallida.', 403);
+    }
+    $account = (new CommercialSignReportsService($this->db))->account((int) ($input['id'] ?? 0));
+    if ($account === null) {
+      JsonResponse::error('Cuenta de cobro no encontrada.', 404);
+    }
+    $own = $this->me() !== '' && $account['id_empleado'] === $this->me() && $this->policy->canSubview(self::VIEW, 'mis_reportes_avisos');
+    if (!$own && !$this->policy->canSubview(self::VIEW, 'reportes_avisos')) {
       JsonResponse::error('No tienes permiso para ver esta cuenta de cobro.', 403);
     }
     return $account;

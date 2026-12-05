@@ -15,7 +15,7 @@ final class CommercialSignService
 {
   /**
    * Fila de jet_cct_confi_sistema con los id_empleado (separados por coma) que cobran cada retoque a valor_aviso; los
-   * demás cobran (valor_transporte / 2) / factor_prestacional. Se cambia en Configuración › Inmuebles › Avisos en fachada.
+   * demás no generan reporte de pago por sus retoques. Se cambia en Configuración › Inmuebles › Avisos en fachada.
    */
   public const PER_SIGN_SETTING = 'avisos_cobran_por_aviso';
   /** Mientras no se guarde la configuración, el único funcionario que cobraba por aviso. */
@@ -307,7 +307,10 @@ final class CommercialSignService
       $author = (string) $employee['id_empleado'];
       $now = time();
       $common = ['cct_status'=>'publish','cct_author_id'=>$author,'cct_created'=>date('Y-m-d H:i:s'),'cct_modified'=>date('Y-m-d H:i:s')];
-      $reportValue = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'Si' ? $this->reportValue($author) : 0;
+      // Solo quien cobra por aviso (Configuración) genera reporte de pago: a los demás el retoque no se les paga aparte,
+      // y sus reportes quedarían sin exportar para siempre.
+      $paysReport = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'Si' && in_array($author, self::perSignEmployees($this->db), true);
+      $reportValue = $paysReport ? $this->reportValue() : 0;
       $photos = $storePhotos();
       if (!is_array($photos) || count($photos) < 1 || count($photos) > 3) throw new \InvalidArgumentException('Adjunta entre una y tres fotografías de evidencia.');
       $record = array_intersect_key($data, array_flip(['tipo_aviso','id_inmueble','id_ticket','ruta','barrio','punto_referencia','tipo_inmueble','categoria','cantidad','pego_aviso','razon','aviso_senuelo']));
@@ -357,7 +360,7 @@ final class CommercialSignService
         $this->db->update($this->db->table('jet_cct_tickets'), $ticketUpdate, ['_ID'=>$data['id_ticket']]);
         $this->db->insert($this->db->table('jet_cct_historial_del_ticket'), $common + ['fecha'=>$now,'id_ticket'=>$data['id_ticket'],'id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'id_empleado'=>$author,'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'respuesta'=>$ticketMessage,'fue_editada'=>'No']);
       }
-      if ($data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'Si') {
+      if ($paysReport) {
         $this->db->insert($this->db->table('jet_cct_reportes_avisos'), $common + ['fecha'=>$now,'tipo_reporte'=>'Retoque','observacion'=>'Se ha agregado un retoque de aviso al inmueble <b>' . $data['id_inmueble'] . '</b>. La evidencia se ve con «Ver aviso» en Reportes de avisos.','cantidad_avisos'=>1,'valor'=>$reportValue,'funcionario'=>$employee['nombre'],'fue_pagado'=>'No','id_empleado'=>$author,'id_inmueble'=>$data['id_inmueble'],'id_aviso'=>$id,'id_ticket'=>$record['id_ticket'],'sucursal'=>$record['sucursal'],'exportado'=>'No']);
       }
       $this->enqueueEmails($id, $data, $employee);
@@ -374,17 +377,12 @@ final class CommercialSignService
     }
   }
 
-  private function reportValue(string $employee): float
+  /** Valor de cada retoque para quien cobra por aviso (valor_aviso de la fila compartida de configuración). */
+  private function reportValue(): float
   {
-    $values = [];
-    foreach ($this->db->getResults('SELECT funcion, valor FROM `' . $this->db->table('jet_cct_confi_sistema') . '` WHERE funcion IN (?,?,?)', ['valor_aviso','valor_transporte','factor_prestacional']) as $row) $values[$row['funcion']] = $row['valor'];
-    $perSign = in_array(trim($employee), self::perSignEmployees($this->db), true);
-    foreach ($perSign ? ['valor_aviso'] : ['valor_transporte','factor_prestacional'] as $key) {
-      if (!is_numeric($values[$key] ?? null) || !is_finite((float) $values[$key]) || (float) $values[$key] < 0) throw new \RuntimeException('Revisa la configuración de ' . $key . ' antes de registrar el retoque.');
-    }
-    if ($perSign) return (float) $values['valor_aviso'];
-    if ((float) $values['factor_prestacional'] <= 0) throw new \RuntimeException('El factor prestacional debe ser mayor que cero.');
-    return ((float) $values['valor_transporte'] / 2) / (float) $values['factor_prestacional'];
+    $value = $this->db->getVar('SELECT valor FROM `' . $this->db->table('jet_cct_confi_sistema') . '` WHERE funcion = ? LIMIT 1', ['valor_aviso']);
+    if (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0) throw new \RuntimeException('Revisa la configuración de valor_aviso antes de registrar el retoque.');
+    return (float) $value;
   }
 
   private function postMeta(string $code, string $key): string
