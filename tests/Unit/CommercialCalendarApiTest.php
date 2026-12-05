@@ -530,6 +530,23 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertSame(['4501', '4502', '4503', '4504', '4505'], $ids);
   }
 
+  public function testKeysAndSignReportTypesNeedThePropertyToCharge(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    CalendarReportCategories::save(new Settings($this->db), [8 => 'reporte'], 7);
+    $this->db->update('categorias_calendario', ['nombre' => 'Entrega de llaves'], ['id' => 8]);
+    $future = date('Y-m-d', strtotime('+3 days'));
+    $this->db->insert('calendario_actividades', ['id' => 60, 'titulo' => 'Llevar llaves', 'fecha_inicio' => $future . ' 09:00:00', 'fecha_fin' => $future . ' 10:00:00', 'id_empleado' => '100', 'id_categoria' => 8]);
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 60])['data'];
+    self::assertSame(['Visita', 'Llaves', 'Aviso', 'Otras actividades'], $prepared['tipos_permitidos']);
+    self::assertSame('Llaves', $prepared['tipo_predeterminado'], 'La categoría de llaves trae Llaves elegido.');
+    $missing = $api->handle('cambiar_estado', ['id_evento' => 60, 'observacion' => 'Llevé las llaves al inmueble del cliente', 'reporte' => ['tipo_reporte' => 'Llaves', 'transporte' => 'ida', 'id_inmueble' => '']]);
+    self::assertFalse($missing['success']);
+    self::assertStringContainsString('inmueble', (string) $missing['message']);
+    $other = $api->handle('cambiar_estado', ['id_evento' => 60, 'observacion' => 'Llevé las llaves al inmueble del cliente', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'ida', 'id_inmueble' => '']]);
+    self::assertTrue($other['success'], (string) $other['message']);
+  }
+
   public function testChargedTransportNeedsToSayWhatWasDone(): void
   {
     foreach (['Realizado', 'Realizado.', 'realizado - ok', 'REALIZADO visita'] as $vague) {

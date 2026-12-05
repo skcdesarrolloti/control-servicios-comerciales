@@ -68,7 +68,7 @@ final class CommercialManualReportTest extends TestCase
   {
     $options = (new CommercialManualReport($this->db))->options(null);
     self::assertSame([['id' => '2001', 'nombre' => 'Kelly Roqueme']], $options['employees'], 'Solo funcionarios activos.');
-    self::assertSame(['Visita', 'Otras actividades', 'Captacion'], $options['types']);
+    self::assertSame(['Visita', 'Llaves', 'Aviso', 'Otras actividades', 'Captacion'], $options['types']);
     self::assertSame(4000, $options['base']);
   }
 
@@ -100,6 +100,7 @@ final class CommercialManualReportTest extends TestCase
       'sin valor' => [['valor' => '0'], 'valor'],
       'solo realizado' => [['observacion' => 'Realizado'], 'Cuenta qué se hizo'],
       'visita sin inmueble' => [['id_inmueble' => ''], 'código del inmueble'],
+      'llaves sin inmueble' => [['tipo_reporte' => 'Llaves', 'id_inmueble' => ''], 'reporte de llaves'],
       'inmueble inexistente' => [['id_inmueble' => '999'], 'inmueble 999'],
       'tarea inexistente' => [['id_ticket' => '5'], 'tarea #5'],
     ];

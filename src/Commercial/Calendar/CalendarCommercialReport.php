@@ -19,7 +19,9 @@ final class CalendarCommercialReport
   public const CARGOS_SETTING = 'calendario_reportes_comerciales_cargos';
   private const TRANSPORT_SETTING = 'valor_transporte';
   private const VISIT_CATEGORIES = [3, 40];
-  private const TYPES = ['Visita', 'Otras actividades'];
+  /** Tipos de reporte. Visita, Llaves y Aviso son sobre un inmueble: para cobrar transporte piden cuál. */
+  public const TYPES = ['Visita', 'Llaves', 'Aviso', 'Otras actividades'];
+  public const PROPERTY_TYPES = ['Visita', 'Llaves', 'Aviso'];
 
   private Database $db;
   private ?Settings $settings;
@@ -134,8 +136,9 @@ final class CalendarCommercialReport
         'id_categoria' => (int) $event['id_categoria'],
         'id_ticket' => $ticketId > 0 ? (string) $ticketId : '',
       ],
-      'tipo_predeterminado' => in_array((int) $event['id_categoria'], self::VISIT_CATEGORIES, true) && self::taskKind((string) $event['categoria']) !== 'precaptacion' ? 'Visita' : 'Otras actividades',
+      'tipo_predeterminado' => self::defaultType($event),
       'tipos_permitidos' => self::TYPES,
+      'tipos_con_inmueble' => self::PROPERTY_TYPES,
       'inmueble_obligatorio' => $this->propertyRequired($event),
       'valor_transporte' => $transport,
       'valor_maximo' => $transport * 2,
@@ -145,6 +148,23 @@ final class CalendarCommercialReport
       // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
       'solo_tarea' => $this->taskOnlyIds($event) !== null,
     ];
+  }
+
+  /**
+   * Tipo que el formulario trae elegido: Visita en las categorías de visita; Llaves o Aviso si la categoría habla solo de
+   * eso; si no (o habla de los dos), Otras actividades y la persona elige.
+   * @param array<string,mixed> $event
+   */
+  private static function defaultType(array $event): string
+  {
+    $name = (string) ($event['categoria'] ?? '');
+    if (in_array((int) $event['id_categoria'], self::VISIT_CATEGORIES, true) && self::taskKind($name) !== 'precaptacion') {
+      return 'Visita';
+    }
+    $text = mb_strtolower($name, 'UTF-8');
+    $keys = str_contains($text, 'llave');
+    $sign = str_contains($text, 'aviso');
+    return $keys && !$sign ? 'Llaves' : ($sign && !$keys ? 'Aviso' : 'Otras actividades');
   }
 
   /** Inmuebles de una tarea (cotizados o ingresados) con su zona lejana; la API valida antes que la tarea se pueda elegir. @return array<int,array<string,string>> */
@@ -244,7 +264,7 @@ final class CalendarCommercialReport
 
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
       // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
-      if ($choice !== 'no' && ($type === 'Visita' || $this->propertyRequired($event)) && $propertyId === '') {
+      if ($choice !== 'no' && (in_array($type, self::PROPERTY_TYPES, true) || $this->propertyRequired($event)) && $propertyId === '') {
         throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
       }
       $allowed = $this->taskOnlyIds($event);

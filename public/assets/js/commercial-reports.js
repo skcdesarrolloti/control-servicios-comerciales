@@ -534,7 +534,7 @@
           (options.types || []).map(function (type) { return '<option value="' + esc(type) + '">' + esc(type) + "</option>"; }).join("") + "</select></label>" +
           '<label class="' + LABEL + '">Fecha de la actividad <span class="text-error">*</span><input type="date" name="fecha" required max="' + esc(options.today) + '" value="' + esc(options.today) + '" class="' + FIELD + '"></label>' +
           '<label class="' + LABEL + '">Tarea <span class="font-normal">(opcional)</span><input name="id_ticket" inputmode="numeric" placeholder="Ej.: 11593" class="' + FIELD + '"></label>' +
-          '<label class="' + LABEL + ' sm:col-span-2">Inmueble <span data-manual-property-required class="text-error">*</span><input name="id_inmueble" inputmode="numeric" placeholder="Código del inmueble, ej.: 101517" class="' + FIELD + '"><span data-manual-property-hint class="block mt-1 font-normal">Obligatorio en visitas.</span></label>' +
+          '<label class="' + LABEL + ' sm:col-span-2">Inmueble <span data-manual-property-required class="text-error">*</span><input name="id_inmueble" inputmode="numeric" placeholder="Código del inmueble, ej.: 101517" class="' + FIELD + '"><span data-manual-property-hint class="block mt-1 font-normal">Obligatorio en visitas, llaves y avisos.</span></label>' +
           "</div>" +
           '<div><label class="' + LABEL + '">Valor <span class="text-error">*</span><span class="relative mt-1 block"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-secondary" aria-hidden="true">$</span><input name="valor" type="number" min="1" max="1000000" step="1" required placeholder="0" class="block w-full pl-7 pr-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-semibold text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary"></span></label>' +
           (chips.length ? '<div class="flex flex-wrap gap-2 mt-2">' + chips.map(function (chip) {
@@ -558,9 +558,9 @@
           didOpen: function () {
             var form = window.Swal.getPopup().querySelector("[data-manual-report]");
             var syncType = function () {
-              var visit = form.elements.tipo_reporte.value === "Visita";
+              var visit = ["Visita", "Llaves", "Aviso"].indexOf(form.elements.tipo_reporte.value) !== -1;
               form.querySelector("[data-manual-property-required]").hidden = !visit;
-              form.querySelector("[data-manual-property-hint]").textContent = visit ? "Obligatorio en visitas." : "Opcional en este tipo de reporte.";
+              form.querySelector("[data-manual-property-hint]").textContent = visit ? "Obligatorio en visitas, llaves y avisos." : "Opcional en este tipo de reporte.";
             };
             form.elements.tipo_reporte.addEventListener("change", syncType);
             syncType();
@@ -579,7 +579,7 @@
             var problem = !data.id_empleado ? "Elige el funcionario del reporte." :
               !data.fecha ? "Indica la fecha de la actividad." :
               !(Number(data.valor) >= 1) ? "Indica el valor del reporte." :
-              data.tipo_reporte === "Visita" && !data.id_inmueble ? "En una visita indica el código del inmueble." :
+              ["Visita", "Llaves", "Aviso"].indexOf(data.tipo_reporte) !== -1 && !data.id_inmueble ? "En un reporte de " + data.tipo_reporte.toLowerCase() + " indica el código del inmueble." :
               data.observacion.replace(/realizad[oa]s?/gi, "").replace(/[\s.,;:!?¡¿\-–—_()"'“”]+/g, " ").trim().length < 15 ? "Cuenta qué se hizo en la actividad (al menos 15 caracteres, no solo “Realizado”)." : "";
             if (problem) {
               window.Swal.showValidationMessage(problem);

@@ -17,7 +17,7 @@ use SCM\Core\Settings;
  */
 final class CommercialManualReport
 {
-  public const DEFAULT_TYPES = ['Visita', 'Otras actividades'];
+  public const DEFAULT_TYPES = CalendarCommercialReport::TYPES;
   public const MAX_VALUE = 1000000;
 
   private Database $db;
@@ -86,8 +86,8 @@ final class CommercialManualReport
       throw new \DomainException('Lo que se hizo admite hasta 1.000 caracteres.');
     }
     $property = preg_replace('/[^\d]/', '', (string) ($input['id_inmueble'] ?? '')) ?? '';
-    if ($property === '' && $type === 'Visita') {
-      throw new \DomainException('En una visita indica el código del inmueble.');
+    if ($property === '' && in_array($type, CalendarCommercialReport::PROPERTY_TYPES, true)) {
+      throw new \DomainException('En un reporte de ' . mb_strtolower($type, 'UTF-8') . ' indica el código del inmueble.');
     }
     if ($property !== '' && !$this->propertyExists((int) $property)) {
       throw new \DomainException('No se encontró el inmueble ' . $property . '.');

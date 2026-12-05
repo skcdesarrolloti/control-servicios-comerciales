@@ -1001,7 +1001,7 @@
           return false;
         }
         // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
-        if (fd.get("transporte") !== "no" && (fd.get("tipo_reporte") === "Visita" || report.inmueble_obligatorio) && !propertyId) {
+        if (fd.get("transporte") !== "no" && ((report.tipos_con_inmueble || ["Visita"]).indexOf(String(fd.get("tipo_reporte"))) !== -1 || report.inmueble_obligatorio) && !propertyId) {
           window.Swal.showValidationMessage("Para cobrar transporte debes seleccionar el inmueble.");
           return false;
         }
