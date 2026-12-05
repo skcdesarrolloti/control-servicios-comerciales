@@ -271,7 +271,7 @@
       employeeControlHtml(options, state.employee) +
       "</div>" +
       '<div class="scm-cal-grid scm-cal-grid--3">' +
-      field("Fecha", '<input class="scm-input" type="date" name="fecha" required' + (canCreatePast() ? "" : ' min="' + esc(dateKey(createLimit())) + '"') + ' value="' + esc(options.date) + '">') +
+      field("Fecha", '<input class="scm-input" type="date" name="fecha" required' + (canCreatePast() || options.task ? "" : ' min="' + esc(dateKey(createLimit())) + '"') + ' value="' + esc(options.date) + '">') +
       field(task ? "Hora de la cita" : "Hora", '<input class="scm-input" type="time" name="hora_inicio" required value="' + esc(start) + '">') +
       field("Duración", '<select class="scm-select" name="duracion">' + durationOptionsHtml(duration) + "</select>", "scm-cal-only-event") +
       field("Avisar", '<select class="scm-select" name="aviso_minutos_antes"><option value="0">A la hora</option><option value="15">15 min antes</option><option value="30" selected>30 min antes</option><option value="60">1 hora antes</option></select>', "scm-cal-only-reminder") +
@@ -357,7 +357,8 @@
     var startMinutes = citaMinutes - transport;
     if (startMinutes < 0) return fail("Con ese tiempo de transporte la salida queda el día anterior. Reduce el tiempo de transporte.");
     var past = isBeforeCreateLimit(day, startMinutes);
-    if (past && (kind === "recordatorio" || !canCreatePast())) return fail(CREATE_LIMIT_MESSAGE);
+    // Un evento de una tarea puede ir en hora pasada (la visita se hizo y no alcanzó a agendarse); el resto, con permiso.
+    if (past && (kind === "recordatorio" || (!canCreatePast() && !state.ticketId()))) return fail(CREATE_LIMIT_MESSAGE);
     var endMinutes = citaMinutes + Number(fd.get("duracion") || 60);
     var location = String(fd.get("ubicacion") || "").trim();
     if (kind !== "recordatorio" && !location) return fail("Escribe la ubicación.");

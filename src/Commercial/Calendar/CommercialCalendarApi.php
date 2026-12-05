@@ -218,11 +218,15 @@ final class CommercialCalendarApi
       }
     }
     [$start, $end] = self::dateRange((string) $input['fecha_inicio'], (string) $input['fecha_fin']);
-    $this->assertWithinCreateLimit($start, true);
     $employee = trim((string) $input['id_empleado']);
     $ticket = (int) ($input['id_ticket'] ?? 0);
+    $this->assertWithinCreateLimit($start, true, $ticket);
     $this->assertCategory((int) $input['id_categoria']);
     $this->assertCanAssign([$employee], $ticket);
+    $missing = $this->reports->scheduleBlock($ticket);
+    if ($missing !== null) {
+      return self::fail($missing, ['requisito_tarea' => true]);
+    }
     $blocked = $this->blockResponse($employee, $input);
     if ($blocked !== null) {
       return $blocked;
@@ -256,9 +260,13 @@ final class CommercialCalendarApi
         }
       }
       [$start, $end] = self::dateRange((string) $event['fecha_inicio'], (string) $event['fecha_fin']);
-      $this->assertWithinCreateLimit($start, true);
+      $this->assertWithinCreateLimit($start, true, (int) ($event['id_ticket'] ?? 0));
       $this->assertCategory((int) $event['id_categoria']);
       $tickets[(int) ($event['id_ticket'] ?? 0)] = true;
+      $missing = $this->reports->scheduleBlock((int) ($event['id_ticket'] ?? 0));
+      if ($missing !== null) {
+        return self::fail($missing, ['requisito_tarea' => true]);
+      }
       foreach ($employees as $employee) {
         $rows[] = [$event, $employee, $start, $end];
       }
@@ -299,7 +307,7 @@ final class CommercialCalendarApi
     if ($start === null) {
       return self::fail('Fecha inválida.');
     }
-    $this->assertWithinCreateLimit($start, true);
+    $this->assertWithinCreateLimit($start, true, (int) ($input['id_ticket'] ?? 0));
     if ($end === null || strtotime($end) <= strtotime($start)) {
       $end = self::plusMinutes($start, (int) ($input['duracion_minutos'] ?? 30));
     }
@@ -396,9 +404,10 @@ final class CommercialCalendarApi
   }
 
   /** Un evento (no un recordatorio) se crea en hora pasada con el permiso «Calendario: crear eventos en horas pasadas». */
-  private function assertWithinCreateLimit(string $start, bool $event = false): void
+  private function assertWithinCreateLimit(string $start, bool $event = false, int $ticket = 0): void
   {
-    if ($event && $this->policy->canAct('calendario_crear_pasado')) {
+    // Un evento de una tarea sí puede ir en hora pasada: la visita se hizo y no alcanzó a agendarse (para cobrarla).
+    if ($event && ($ticket > 0 || $this->policy->canAct('calendario_crear_pasado'))) {
       return;
     }
     if ($start < $this->createLimit()) {

@@ -122,7 +122,31 @@
     return minutes > 0 ? "Salida " + timeLabel(row.fecha_inicio) + " · cita " + String(meta.hora_cita || "") + " (" + minutes + " min de transporte)" : "";
   }
 
+  // Arriendo y venta: sin cotización no se agenda (el servidor también lo valida en CalendarCommercialReport::needsQuote).
+  function askQuote(card) {
+    var quoteButton = document.querySelector('[data-commercial-task-form="quote"][data-ticket-pk="' + card.getAttribute("data-ticket-pk") + '"]');
+    var message = "Cotiza los inmuebles antes de agendar la cita con el cliente: sin cotización la visita no se puede reportar ni finalizar.";
+    if (!window.Swal) {
+      notify("warning", message, "La tarea no tiene cotización");
+      return;
+    }
+    window.Swal.fire({
+      icon: "warning",
+      title: "La tarea no tiene cotización",
+      text: message,
+      showCancelButton: !!quoteButton,
+      confirmButtonText: quoteButton ? "Cotizar inmuebles" : "Entendido",
+      cancelButtonText: "Cancelar",
+    }).then(function (result) {
+      if (result && result.isConfirmed && quoteButton) quoteButton.click();
+    });
+  }
+
   function openSchedule(card) {
+    if (card.getAttribute("data-requiere-cotizacion") === "1") {
+      askQuote(card);
+      return;
+    }
     var task = taskData(card);
     form.open({
       kind: "cita",
@@ -511,6 +535,17 @@
       if (card.getAttribute("data-commercial-calendar-ready") === "1") return;
       card.setAttribute("data-commercial-calendar-ready", "1");
       refreshCard(card);
+    });
+  }
+
+  // Al cotizar desde la tarea ya se puede agendar sin recargar el popup.
+  if (app) {
+    app.addEventListener("scm:task-updated", function (event) {
+      var detail = (event && event.detail) || {};
+      if (!detail.quoted || !detail.ticketPk) return;
+      document.querySelectorAll('[data-commercial-calendar-task][data-ticket-pk="' + String(detail.ticketPk) + '"]').forEach(function (card) {
+        card.setAttribute("data-requiere-cotizacion", "0");
+      });
     });
   }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Calendar;
 
+use SCM\Commercial\CommercialTaskTools;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
@@ -32,9 +33,9 @@ final class CalendarCommercialReport
   }
 
   /**
-   * Clase de cita de una categoría (por nombre, como TASK_CATEGORY_PATTERNS de commercial-calendar-form.js). Desde la tarea
-   * se agenda cualquiera, aunque aún no tenga cotización ni inmueble; al finalizar se elige o se busca el inmueble:
-   * - Cita con cliente y Captación: se reportan sobre los inmuebles de la tarea si los tiene;
+   * Qué exige cada categoría de cita desde una tarea (por nombre, como TASK_CATEGORY_PATTERNS de commercial-calendar-form.js):
+   * - Cita con cliente: la visita se reporta sobre un inmueble cotizado, así que la tarea debe tener cotización.
+   * - Captación: se cobra y reporta sobre el inmueble de la tarea, que debe estar al menos ingresado (o con código adelantado).
    * - Precaptación en campo: se cobra el transporte sin inmueble.
    */
   public static function taskKind(string $categoryName): string
@@ -46,6 +47,27 @@ final class CalendarCommercialReport
       }
     }
     return '';
+  }
+
+  /** Motivo por el que no se puede agendar esta categoría en la tarea; null si se puede. */
+  public function scheduleBlock(int $ticketId): ?string
+  {
+    // Arriendo y venta: nada se agenda desde la tarea hasta que tenga cotización (la cita se reporta sobre lo cotizado).
+    // Captación y los demás temas se agendan sin requisitos: al finalizar se elige o se busca el inmueble.
+    if ($ticketId > 0 && $this->needsQuote($ticketId)) {
+      return 'La tarea no tiene cotización. Cotiza los inmuebles antes de agendar: en arriendo y venta la visita se reporta sobre lo cotizado.';
+    }
+    return null;
+  }
+
+  /** Tarea de un tema que se cotiza (arriendo, venta; no captación) y aún no tiene cotización. */
+  public function needsQuote(int $ticketId): bool
+  {
+    if ($ticketId <= 0) {
+      return false;
+    }
+    $task = $this->db->getRow('SELECT `tema_ayuda` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ?', [$ticketId]);
+    return $task !== null && CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $task) && $this->quoteMap($ticketId) === [];
   }
 
   /**
