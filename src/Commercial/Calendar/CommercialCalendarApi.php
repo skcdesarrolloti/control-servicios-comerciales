@@ -77,6 +77,7 @@ final class CommercialCalendarApi
       'preparar_reporte_comercial' => 'prepareReport',
       'buscar_inmuebles_reporte' => 'searchReportProperties',
       'inmuebles_tarea_reporte' => 'reportTaskProperties',
+      'inmuebles_tarea' => 'taskProperties',
       'actualizar_recordatorio' => 'updateReminder',
       'actualizar_recordatorio_estado' => 'updateReminderStatus',
     ];
@@ -578,6 +579,11 @@ final class CommercialCalendarApi
     // para traer sus inmuebles y dejar el reporte con su tarea.
     if (!empty($data['habilitado']) && (int) ($event['id_ticket'] ?? 0) <= 0) {
       $data['tareas'] = array_values($this->reportTasks($event));
+      // Evento de captación sin tarea: si el funcionario tiene una sola tarea de captación abierta, viene elegida.
+      if (in_array(CalendarCommercialReport::taskKind((string) ($data['evento']['categoria'] ?? '')), ['captacion', 'precaptacion'], true)) {
+        $captures = array_values(array_filter($data['tareas'], static fn(array $task): bool => str_contains(strtr(mb_strtolower($task['tema'], 'UTF-8'), ['ó' => 'o']), 'captacion')));
+        $data['tarea_sugerida'] = count($captures) === 1 ? $captures[0]['id'] : '';
+      }
     }
     return self::ok('Preparación del reporte comercial.', $data);
   }
@@ -602,6 +608,20 @@ final class CommercialCalendarApi
       }
     }
     return $tasks;
+  }
+
+  /**
+   * Inmuebles de una tarea (cotizados o ingresados) para elegir los que se muestran en la cita al agendarla desde la tarea.
+   * @param array<string,mixed> $input @return array<string,mixed>
+   */
+  private function taskProperties(array $input): array
+  {
+    $task = (int) ($input['id_ticket'] ?? 0);
+    if ($task <= 0 || !$this->canSeeTicket($task)) {
+      return self::fail('No puedes ver esa tarea.');
+    }
+    $rows = $this->reports->propertiesOfTask($task);
+    return self::ok('Inmuebles de la tarea.', array_map(static fn(array $row): array => array_diff_key($row, ['correo_propietario' => true]), $rows));
   }
 
   /** Inmuebles de la tarea elegida al finalizar un evento sin tarea. @param array<string,mixed> $input @return array<string,mixed> */

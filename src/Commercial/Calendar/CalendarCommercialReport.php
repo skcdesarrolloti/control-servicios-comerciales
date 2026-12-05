@@ -134,7 +134,10 @@ final class CalendarCommercialReport
       'valor_maximo' => $transport * 2,
       // Zonas lejanas (moto, zona industrial): valor por trayecto de Configuración › Transporte por zona.
       'zonas' => array_map(static fn(array $zone): array => ['id' => $zone['id'], 'nombre' => $zone['nombre'], 'valor' => $zone['valor']], CalendarTransportZones::all($this->settings)),
-      'inmuebles' => $this->withZones($this->taskProperties($ticketId)),
+      'inmuebles' => $this->withTasks($this->withZones($this->taskProperties($ticketId))),
+      // Los inmuebles elegidos al agendar la cita (se muestran 1 a 3 en una visita) vienen marcados al finalizar.
+      'inmuebles_elegidos' => self::scheduledProperties($event),
+      'max_inmuebles' => self::MAX_PROPERTIES,
       // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
       'solo_tarea' => $this->taskOnlyIds($event) !== null,
       // Captación: el inmueble suele no estar ingresado aún; sin él se cobra con la dirección visitada.
@@ -162,7 +165,7 @@ final class CalendarCommercialReport
   /** Inmuebles de una tarea (cotizados o ingresados) con su zona lejana; la API valida antes que la tarea se pueda elegir. @return array<int,array<string,string>> */
   public function propertiesOfTask(int $ticketId): array
   {
-    return $this->withZones($this->taskProperties($ticketId));
+    return $this->withTasks($this->withZones($this->taskProperties($ticketId)));
   }
 
   /** @return array<int,array<string,string>> */
@@ -186,7 +189,88 @@ final class CalendarCommercialReport
     $where = "(CAST(p.`ID` AS CHAR) LIKE ? ESCAPE '!' OR COALESCE(i.`codigo`, '') LIKE ? ESCAPE '!' OR p.`post_title` LIKE ? ESCAPE '!' OR COALESCE(i.`direccion`, '') LIKE ? ESCAPE '!')";
     $rows = $this->properties($where, [$like, $like, $like, $like], 'CASE WHEN CAST(p.`ID` AS CHAR) = ? OR i.`codigo` = ? THEN 0 ELSE 1 END, p.`post_title` ASC', [$term, $term], 20);
     $quotes = $this->quoteMap((int) ($event['id_ticket'] ?? 0));
-    return $this->withZones(array_map(static fn(array $row): array => self::normalizeProperty($row, $quotes[(string) $row['id']] ?? ''), $rows));
+    return $this->withTasks($this->withZones(array_map(static fn(array $row): array => self::normalizeProperty($row, $quotes[(string) $row['id']] ?? ''), $rows)));
+  }
+
+  /** Inmuebles que se pueden reportar de una sola visita. */
+  public const MAX_PROPERTIES = 5;
+
+  /**
+   * Inmuebles elegidos al agendar la cita desde la tarea (meta del evento).
+   * @param array<string,mixed> $event @return list<string>
+   */
+  private static function scheduledProperties(array $event): array
+  {
+    $meta = json_decode((string) ($event['meta_json'] ?? ''), true);
+    $ids = is_array($meta) && is_array($meta['inmuebles'] ?? null) ? $meta['inmuebles'] : [];
+    return array_values(array_unique(array_filter(array_map(static fn($id): string => preg_replace('/[^\d]/', '', (string) $id) ?? '', $ids), static fn(string $id): bool => $id !== '' && (int) $id > 0)));
+  }
+
+  /**
+   * La tarea de cada inmueble (la captación que lo ingresó: `jet_cct_inmuebles.id_ticket` o el meta `id-ticket` del post),
+   * para vincular el evento sin tarea al elegir el inmueble.
+   * @param array<int,array<string,string>> $rows @return array<int,array<string,string>>
+   */
+  private function withTasks(array $rows): array
+  {
+    $map = $this->propertyTaskMap(array_map(static fn(array $row): string => (string) $row['id'], $rows));
+    return array_map(static fn(array $row): array => $row + ['tarea' => $map[(string) $row['id']] ?? ''], $rows);
+  }
+
+  /**
+   * Tarea comercial (con estado comercial) de cada inmueble, por su `_ID`.
+   * @param list<string> $codes @return array<string,string> inmueble => _ID de la tarea
+   */
+  private function propertyTaskMap(array $codes): array
+  {
+    $codes = array_values(array_unique(array_filter($codes, static fn(string $code): bool => ctype_digit($code) && (int) $code > 0)));
+    if ($codes === []) {
+      return [];
+    }
+    $in = implode(',', array_fill(0, count($codes), '?'));
+    $found = [];
+    $queries = [
+      'SELECT `codigo` AS code, `id_ticket` AS task FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE `codigo` IN ({$in}) AND TRIM(COALESCE(`id_ticket`, '')) <> ''",
+      'SELECT `post_id` AS code, `meta_value` AS task FROM `' . $this->db->table('postmeta') . "` WHERE `meta_key` = 'id-ticket' AND `post_id` IN ({$in}) AND TRIM(COALESCE(`meta_value`, '')) <> ''",
+    ];
+    foreach ($queries as $sql) {
+      try {
+        foreach ($this->db->getResults($sql, $codes) as $row) {
+          $task = preg_replace('/[^\d]/', '', (string) ($row['task'] ?? '')) ?? '';
+          if ($task !== '' && (int) $task > 0 && !isset($found[(string) $row['code']])) {
+            $found[(string) $row['code']] = $task;
+          }
+        }
+      } catch (\Throwable $error) {
+        error_log('[commercial-report:tarea-inmueble] ' . $error->getMessage());
+      }
+    }
+    if ($found === []) {
+      return [];
+    }
+    // El valor guardado puede ser el número de la tarea o su _ID: se resuelve a una tarea comercial que exista.
+    $values = array_values(array_unique($found));
+    $marks = implode(',', array_fill(0, count($values), '?'));
+    $tasks = [];
+    try {
+      foreach ($this->db->getResults('SELECT `_ID`, `id_ticket` FROM `' . $this->db->table('jet_cct_tickets') . "` WHERE (CAST(`_ID` AS CHAR) IN ({$marks}) OR CAST(`id_ticket` AS CHAR) IN ({$marks})) AND TRIM(COALESCE(`estado_comercial`, '')) <> ''", array_merge($values, $values)) as $row) {
+        $tasks[(string) $row['_ID']] = (string) $row['_ID'];
+        $number = trim((string) ($row['id_ticket'] ?? ''));
+        if ($number !== '' && !isset($tasks[$number])) {
+          $tasks[$number] = (string) $row['_ID'];
+        }
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-report:tarea-inmueble] ' . $error->getMessage());
+      return [];
+    }
+    $map = [];
+    foreach ($found as $code => $task) {
+      if (isset($tasks[$task])) {
+        $map[(string) $code] = $tasks[$task];
+      }
+    }
+    return $map;
   }
 
   /**
@@ -254,7 +338,11 @@ final class CalendarCommercialReport
       // Evento sin tarea: la tarea elegida al finalizar (la API ya validó que es del funcionario) queda en el reporte y en el evento.
       $chosenTask = (int) ($event['id_ticket'] ?? 0) <= 0 ? (int) preg_replace('/[^\d]/', '', (string) ($report['id_ticket'] ?? '')) : 0;
 
-      $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
+      $propertyIds = self::requestedProperties($report);
+      if (count($propertyIds) > self::MAX_PROPERTIES) {
+        throw new \InvalidArgumentException('Una visita se reporta con hasta ' . self::MAX_PROPERTIES . ' inmuebles.');
+      }
+      $propertyId = $propertyIds[0] ?? '';
       $captureAddress = $propertyId === '' && $this->isCaptacion($event) ? trim((string) (preg_replace('/\s+/u', ' ', (string) ($report['direccion_captacion'] ?? '')) ?? '')) : '';
       // El inmueble se pide solo si se cobra transporte: no toda cita se cobra. En captación, si aún no está ingresado,
       // basta la dirección del inmueble visitado (queda en el reporte para quien paga).
@@ -270,25 +358,40 @@ final class CalendarCommercialReport
         throw new \InvalidArgumentException('La dirección del inmueble admite hasta 200 caracteres.');
       }
       $allowed = $this->taskOnlyIds($event);
-      if ($allowed !== null && $propertyId !== '' && !in_array($propertyId, $allowed, true)) {
-        throw new \InvalidArgumentException('El inmueble no está relacionado con la tarea: elige uno de los cotizados o ingresados en ella.');
+      foreach ($allowed !== null ? $propertyIds : [] as $id) {
+        if (!in_array($id, $allowed, true)) {
+          throw new \InvalidArgumentException('El inmueble ' . $id . ' no está relacionado con la tarea: elige los cotizados o ingresados en ella.');
+        }
       }
       // La tarea elegida no limita el inmueble (se pudo buscar otro), pero da la cotización y queda en el reporte.
       if ($chosenTask > 0) {
         $event['id_ticket'] = $chosenTask;
       }
-      $property = null;
-      $quoteId = '';
-      if ($propertyId !== '') {
-        $found = ctype_digit($propertyId) ? $this->properties('p.`ID` = ?', [(int) $propertyId], 'p.`post_title` ASC', [], 1) : [];
+      $properties = [];
+      foreach ($propertyIds as $id) {
+        $found = $this->properties('p.`ID` = ?', [(int) $id], 'p.`post_title` ASC', [], 1);
         if ($found === []) {
-          throw new \InvalidArgumentException('El inmueble seleccionado no existe.');
+          throw new \InvalidArgumentException('El inmueble ' . $id . ' no existe.');
         }
-        $property = self::normalizeProperty($found[0], '');
-        $quoteId = $this->resolveQuote((int) ($event['id_ticket'] ?? 0), $propertyId, trim((string) ($report['id_cotizacion'] ?? '')));
+        $properties[] = self::normalizeProperty($found[0], '');
       }
-      // Un inmueble de un barrio de zona lejana se cobra con esa zona, no con otra.
-      $propertyZone = $property !== null ? ($this->withZones([$property])[0]['zona'] ?? '') : '';
+      $property = $properties[0] ?? null;
+      // Evento sin tarea: si el inmueble es de una tarea (la captación que lo ingresó), el reporte y el evento quedan con ella.
+      if ((int) ($event['id_ticket'] ?? 0) <= 0 && $chosenTask <= 0 && $property !== null) {
+        $chosenTask = (int) ($this->propertyTaskMap([$property['id']])[$property['id']] ?? 0);
+        if ($chosenTask > 0) {
+          $event['id_ticket'] = $chosenTask;
+        }
+      }
+      $quoteId = $property !== null ? $this->resolveQuote((int) ($event['id_ticket'] ?? 0), $propertyId, count($propertyIds) === 1 ? trim((string) ($report['id_cotizacion'] ?? '')) : '') : '';
+      // Un inmueble de un barrio de zona lejana se cobra con esa zona, no con otra (en una visita a varios, la primera zona).
+      $propertyZone = '';
+      foreach ($this->withZones($properties) as $row) {
+        if (($row['zona'] ?? '') !== '') {
+          $propertyZone = $row['zona'];
+          break;
+        }
+      }
       if ($choice === 'zona' && $propertyZone !== '' && trim((string) ($report['zona'] ?? '')) !== $propertyZone) {
         $zone = CalendarTransportZones::find($this->settings, $propertyZone);
         throw new \InvalidArgumentException('El barrio del inmueble está en la zona ' . ($zone['nombre'] ?? '') . ': cóbralo con esa zona.');
@@ -296,6 +399,9 @@ final class CalendarCommercialReport
       [$value, $zoneNote] = $this->transportCharge($report);
       if ($captureAddress !== '') {
         $zoneNote = ' · Inmueble por captar: ' . $captureAddress . $zoneNote;
+      }
+      if (count($propertyIds) > 1) {
+        $zoneNote = ' · Inmuebles mostrados: #' . implode(', #', $propertyIds) . $zoneNote;
       }
       // Quien paga el transporte necesita saber qué se hizo: con cobro no basta "Realizado".
       if ($choice !== 'no' && !self::describesActivity($observation)) {
@@ -312,10 +418,11 @@ final class CalendarCommercialReport
         'fecha_realizado' => $ts, 'fue_pagado' => 'No', 'id_contrato' => $property['id_contrato'] ?? '', 'exportado' => 'No', 'id_evento' => (string) $event['id'],
       ]);
       $reportId = (int) $this->db->lastInsertId();
-      if ($property !== null) {
+      // Cada inmueble mostrado queda en su historial.
+      foreach ($properties as $row) {
         $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), [
           'cct_status' => 'publish', 'cct_author_id' => (string) $event['id_empleado'], 'cct_created' => $now, 'cct_modified' => $now, 'inmuebles_cotizados' => '',
-          'id_empleado' => (string) $event['id_empleado'], 'id_inmueble' => $property['id'], 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation,
+          'id_empleado' => (string) $event['id_empleado'], 'id_inmueble' => $row['id'], 'fecha' => $ts, 'tipo_reporte' => $type, 'observacion' => $observation,
           'funcionario' => (string) $event['funcionario'], 'id_ticket' => $ticketValue, 'id_inmueble_data' => '',
         ]);
       }
@@ -336,7 +443,7 @@ final class CalendarCommercialReport
     return [
       'creado' => true,
       'evento' => $event,
-      'reporte' => ['_ID' => $reportId, 'tipo_reporte' => $type, 'valor' => $value, 'observacion' => $observation, 'id_inmueble' => $propertyId, 'id_cotizacion' => $quoteId, 'id_evento' => (string) $eventId],
+      'reporte' => ['_ID' => $reportId, 'tipo_reporte' => $type, 'valor' => $value, 'observacion' => $observation, 'id_inmueble' => $propertyId, 'inmuebles' => $propertyIds, 'id_cotizacion' => $quoteId, 'id_evento' => (string) $eventId],
       'inmueble' => $property,
     ];
   }
@@ -414,6 +521,29 @@ final class CalendarCommercialReport
   private function categoryMode(array $event): string
   {
     return CalendarReportCategories::mode($this->settings, (int) $event['id_categoria'], (string) ($event['categoria'] ?? ''));
+  }
+
+  /**
+   * Inmuebles del reporte: `id_inmuebles` (varios, de una visita) y `id_inmueble`, sin repetir y en orden.
+   * @param array<string,mixed> $report @return list<string>
+   */
+  private static function requestedProperties(array $report): array
+  {
+    $raw = $report['id_inmuebles'] ?? [];
+    $values = is_array($raw) ? $raw : (preg_split('/[\s,;]+/', (string) $raw) ?: []);
+    $values[] = $report['id_inmueble'] ?? '';
+    $ids = [];
+    foreach ($values as $value) {
+      $value = trim((string) (is_scalar($value) ? $value : ''));
+      if ($value === '') {
+        continue;
+      }
+      if (!ctype_digit($value) || (int) $value <= 0) {
+        throw new \InvalidArgumentException('El inmueble seleccionado no existe.');
+      }
+      $ids[$value] = $value;
+    }
+    return array_values($ids);
   }
 
   /** Caracteres mínimos de la dirección del inmueble por captar. */

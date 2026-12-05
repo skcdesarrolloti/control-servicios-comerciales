@@ -507,7 +507,7 @@ async function closeSwal(page) {
   assert(await page.locator('[data-commercial-report-form] [name="id_inmueble"] option[value="4501"]').count() === 1, 'Elegir la tarea borró los inmuebles ya listados');
   assert((await page.locator('[data-report-task-hint]').textContent()).includes('tarea #77'), 'No dice que cargó los inmuebles de la tarea');
   assert(await page.locator('[data-commercial-report-form] [name="id_inmueble"]').inputValue() === '4600', 'La tarea con un solo inmueble no lo deja elegido');
-  await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption('');
+  await page.locator('[data-commercial-report-form] [name="id_inmueble"]').selectOption([]);
   assert((await page.locator('[data-commercial-report-form]').textContent()).includes('$8.000'), 'No muestra el valor configurado de transporte');
   await page.locator('.swal2-confirm').click();
   await page.locator('.swal2-validation-message:has-text("cobrar transporte")').waitFor();

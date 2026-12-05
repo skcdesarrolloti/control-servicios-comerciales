@@ -517,6 +517,59 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertArrayNotHasKey('tareas', $api->handle('preparar_reporte_comercial', ['id_evento' => 11])['data'] ?? []);
   }
 
+  public function testEventWithoutTaskTakesTheTaskOfTheCapturedProperty(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    // El inmueble 4501 lo ingresó la captación de la tarea 5 (id_ticket en jet_cct_inmuebles).
+    $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Apartamento', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '4501', 'direccion' => 'Manga', 'id_ticket' => '777']);
+    $found = $api->handle('buscar_inmuebles_reporte', ['id_evento' => 10, 'termino' => '4501'])['data'];
+    self::assertSame('5', $found[0]['tarea'], 'La búsqueda dice de qué tarea es el inmueble (por su número 777).');
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Visita al inmueble con el cliente', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => '4501']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    self::assertSame('5', (string) $this->db->getVar('SELECT id_ticket FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']));
+    self::assertSame('5', (string) $this->db->getVar('SELECT id_ticket FROM calendario_actividades WHERE id = 10'), 'El evento queda con la tarea del inmueble.');
+  }
+
+  public function testCaptacionEventWithoutTaskSuggestsTheOnlyOpenCaptacionTask(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $this->db->update('calendario_actividades', ['id_categoria' => 26], ['id' => 10]);
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data'];
+    self::assertSame('5', $prepared['tarea_sugerida'], 'La única tarea de captación abierta del funcionario viene elegida.');
+  }
+
+  public function testAVisitReportsSeveralPropertiesWithAHistoryEach(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    foreach ([4501, 4502, 4503] as $id) {
+      $this->db->insert('wp_posts', ['ID' => $id, 'post_title' => 'Inmueble ' . $id, 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    }
+    // Los elegidos al agendar la cita vienen marcados al finalizar.
+    $this->db->update('calendario_actividades', ['meta_json' => json_encode(['inmuebles' => ['4502', '4503']])], ['id' => 10]);
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => 10])['data'];
+    self::assertSame(['4502', '4503'], $prepared['inmuebles_elegidos']);
+    $tooMany = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Visita con el cliente a tres inmuebles', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmuebles' => ['1', '2', '3', '4', '5', '6']]]);
+    self::assertStringContainsString('hasta 5', (string) $tooMany['message']);
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Visita con el cliente a tres inmuebles', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => '4501', 'id_inmuebles' => ['4501', '4502', '4503']]]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    $report = $this->db->getRow('SELECT valor, id_inmueble, observacion FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', ['10']);
+    self::assertSame([4000, '4501'], [(int) $report['valor'], (string) $report['id_inmueble']], 'Un solo cobro de transporte.');
+    self::assertStringContainsString('Inmuebles mostrados: #4501, #4502, #4503', (string) $report['observacion']);
+    self::assertSame(['4501', '4502', '4503'], array_map('strval', array_column($this->db->getResults('SELECT id_inmueble FROM wp_jet_cct_historial_del_inmueble ORDER BY _ID'), 'id_inmueble')), 'Cada inmueble queda con su historial.');
+  }
+
+  public function testScheduleFromTaskListsItsPropertiesOnlyForWhoSeesTheTask(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Apartamento', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    $rows = $api->handle('inmuebles_tarea', ['id_ticket' => 5]);
+    self::assertTrue($rows['success']);
+    self::assertSame(['4501'], array_column($rows['data'], 'id'), 'Los cotizados de la tarea.');
+    self::assertArrayNotHasKey('correo_propietario', $rows['data'][0]);
+    self::assertFalse($api->handle('inmuebles_tarea', ['id_ticket' => 6])['success'], 'La tarea de otro funcionario no.');
+  }
+
   public function testTaskPropertiesComeFromEverySourceOfTheTask(): void
   {
     $api = $this->api('9', '100', self::MINE_ONLY);

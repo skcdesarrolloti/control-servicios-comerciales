@@ -151,7 +151,7 @@
     form.open({
       kind: "cita",
       task: task,
-      description: "Cita de la tarea comercial #" + task.ticket + (task.subject ? " (" + task.subject + ")" : "") + "." + (task.requester ? "\nSolicitante: " + task.requester + "." : "") + (task.property ? "\nInmueble: #" + task.property + "." : ""),
+      description: "Cita de la tarea comercial #" + task.ticket + (task.subject ? " (" + task.subject + ")" : "") + "." + (task.requester ? "\nSolicitante: " + task.requester + "." : ""),
       date: dateKey(new Date()),
       employeeId: assigneeId(task),
       onSaved: function () {

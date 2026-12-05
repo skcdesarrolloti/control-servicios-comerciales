@@ -29,6 +29,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
       filtrar_eventos: events, crear_evento: { id: 900 },
       llaves_tarea: { codigo: '4501', ubicacion: 'Portería', contacto: 'Don José', telefono: '3001234567', donde: 'Con el propietario' },
       cancelar_evento: [],
+      inmuebles_tarea: [{ id: '4501', codigo: '4501', titulo: 'Apartamento Manga', direccion: 'Calle 25' }, { id: '4502', codigo: '4502', titulo: 'Casa Crespo', direccion: 'Calle 70' }],
     }[action] ?? [];
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
   });
@@ -86,6 +87,13 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('[name="fecha"]').fill(tomorrow);
   await page.locator('[name="hora_inicio"]').fill('16:00');
   await page.locator('[name="transporte_minutos"]').selectOption('30');
+  // La ubicación de la cita le llega al cliente: no viene con la dirección del inmueble.
+  assert(await page.locator('[name="ubicacion"]').inputValue() === '', 'La cita trae la dirección del inmueble en la ubicación');
+  await page.locator('[data-form-place="Oficina Manga"]').click();
+  // Los inmuebles de la visita se eligen (ninguno viene marcado) y quedan en el evento.
+  await page.locator('[data-form-properties]:not([hidden])').waitFor();
+  assert((await page.locator('[name="inmuebles"]').evaluate(el => Array.from(el.selectedOptions).length)) === 0, 'Los inmuebles vienen marcados');
+  await page.locator('[name="inmuebles"]').selectOption(['4501', '4502']);
   const hint = await page.locator('[data-form-transport-hint]').textContent();
   assert(hint.includes('3:30 p. m.') && hint.includes('4:00 p. m.'), 'El aviso del transporte: ' + hint);
   await page.locator('.swal2-confirm').click();
@@ -94,6 +102,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert(cita.body.fecha_inicio === tomorrow + ' 15:30:00' && cita.body.fecha_fin === tomorrow + ' 17:00:00', 'Rango con transporte: ' + cita.body.fecha_inicio + ' - ' + cita.body.fecha_fin);
   assert(cita.body.es_cita === 'si' && cita.body.meta.transporte_minutos === 30 && cita.body.meta.hora_cita === '16:00', 'Meta de transporte: ' + JSON.stringify(cita.body.meta));
   assert(cita.body.descripcion.includes('Hora de la cita: 4:00 p. m. · salida: 3:30 p. m. (30 min de transporte)'), 'Descripción: ' + cita.body.descripcion);
+  assert(cita.body.ubicacion === 'Oficina Manga' && JSON.stringify(cita.body.meta.inmuebles) === '["4501","4502"]' && cita.body.descripcion.includes('Inmuebles de la visita: #4501, #4502') && !cita.body.descripcion.includes('Inmueble: #'), 'Cita: ' + JSON.stringify(cita.body));
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Elaboración de contrato: evento interno, sin aviso al cliente.
   await page.goto(endpoint + '?tab=tarea');
@@ -104,6 +113,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert((await page.locator('.swal2-confirm').textContent()) === 'Crear evento', 'Contrato no dice Crear evento');
   assert((await page.locator('[data-form-category-hint]').textContent()).includes('no se le avisa al cliente'), 'Falta el aviso de evento interno');
   assert((await page.locator('[name="titulo"]').inputValue()).startsWith('Elaboracion de Contrato · Tarea #1'), 'Título del contrato');
+  assert(await page.locator('[name="ubicacion"]').inputValue() !== '', 'El evento interno no trae la dirección de la tarea');
   await page.locator('[name="fecha"]').fill(tomorrow);
   await page.locator('[name="hora_inicio"]').fill('11:00');
   await page.locator('.swal2-confirm').click();
@@ -134,6 +144,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('[name="id_categoria"]').selectOption('3');
   await page.locator('[name="fecha"]').fill(yesterday);
   await page.locator('[name="hora_inicio"]').fill('09:00');
+  await page.locator('[name="ubicacion"]').fill('Oficina Manga');
   await page.locator('.swal2-confirm').click();
   await page.waitForFunction(() => !document.querySelector('[data-commercial-schedule-form]'));
   const pastEvent = calls.filter(c => c.action === 'crear_evento').pop();

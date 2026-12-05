@@ -282,11 +282,16 @@
       '<div data-commercial-schedule-agenda aria-live="polite"></div>' +
       '<div class="scm-cal-grid scm-cal-only-event' + (options.multiple ? " scm-cal-grid--solo" : "") + '">' +
       "<div>" +
-      field("Ubicación <b>*</b>", '<input class="scm-input" name="ubicacion" value="' + esc(task ? task.address : "") + '" placeholder="Dirección de la visita o lugar">') +
+      // La ubicación de la cita le llega al cliente: desde la tarea no se llena con la dirección del inmueble (applyTaskCategory).
+      field("Ubicación <b>*</b>", '<input class="scm-input" name="ubicacion" value="" placeholder="Dirección de la visita o lugar">') +
       '<div class="scm-cal-chips" data-form-places>' + OFFICES.map(function (place) { return '<button type="button" data-form-place="' + esc(place) + '">' + esc(place) + "</button>"; }).join("") + "</div>" +
+      '<small class="scm-cal-hint" data-form-place-hint></small>' +
       "</div>" +
       taskRow +
       "</div>" +
+      // Inmuebles de la tarea que se muestran en la visita (1 a 3): quedan en el evento y vienen elegidos al finalizar.
+      (task ? '<div class="scm-cal-only-event" data-form-properties hidden>' + field("Inmuebles de la visita", '<select class="scm-select" name="inmuebles" multiple data-form-property-select></select>') +
+        '<small class="scm-cal-hint" data-form-properties-hint>Elige los que se van a mostrar; al finalizar vienen marcados y cada uno queda con su historial.</small></div>' : "") +
       '<div class="scm-cal-more"><strong class="scm-cal-more-title">Más opciones</strong><div class="scm-cal-more-body">' +
       field("Descripción", '<textarea class="scm-textarea" name="descripcion" rows="3">' + esc(options.description || "") + "</textarea>") +
       // Agendar desde la tarea no cambia su estado comercial.
@@ -377,6 +382,12 @@
     var endText = timeOf(endMinutes) + ":00";
     var description = String(fd.get("descripcion") || "");
     var meta = { origen: "comercial", modulo: options.task ? "tarea" : "calendario", tipo: options.task && !isCita ? "evento" : kind };
+    var shown = kind === "recordatorio" ? [] : fd.getAll("inmuebles").map(String).filter(Boolean);
+    if (shown.length > 5) return fail("Elige hasta 5 inmuebles para la visita.");
+    if (shown.length) {
+      meta.inmuebles = shown;
+      description = (description ? description + "\n" : "") + "Inmuebles de la visita: #" + shown.join(", #") + ".";
+    }
     if (transport > 0) {
       meta.transporte_minutos = transport;
       meta.hora_cita = timeOf(citaMinutes);
@@ -631,6 +642,18 @@
       if (hint) hint.textContent = !category ? "" : (cita ? "Se le avisa al cliente por WhatsApp y correo." : "Evento interno de la tarea: no se le avisa al cliente.");
       var confirm = window.Swal.getConfirmButton();
       if (confirm) confirm.textContent = cita ? "Agendar cita" : "Crear evento";
+      // La cita le avisa al cliente con la ubicación: no se le manda la dirección del inmueble, sino el punto de encuentro.
+      var address = String(options.task.address || "");
+      var placeHint = popup.querySelector("[data-form-place-hint]");
+      if (cita) {
+        if (address && els.ubicacion.value === address) els.ubicacion.value = "";
+        els.ubicacion.placeholder = "Punto de encuentro con el cliente u oficina";
+        if (placeHint) placeHint.textContent = "Se le envía al cliente: no escribas la dirección del inmueble.";
+      } else {
+        if (address && !els.ubicacion.value) els.ubicacion.value = address;
+        els.ubicacion.placeholder = "Dirección de la visita o lugar";
+        if (placeHint) placeHint.textContent = "";
+      }
       popup.querySelector("[data-form-title]").textContent = cita ? TITLES.cita : "Nuevo evento de la tarea";
       if (isKeysCategory(category) && !keysLoaded) {
         keysLoaded = true;
@@ -645,6 +668,25 @@
           if (lines.length && els.descripcion.value.indexOf(lines[0]) === -1) els.descripcion.value = (els.descripcion.value ? els.descripcion.value + "\n" : "") + lines.join("\n");
         }).catch(function () { keysLoaded = false; });
       }
+    }
+
+    // Inmuebles cotizados o ingresados en la tarea: se eligen los de la visita (ninguno viene marcado de entrada).
+    function loadTaskProperties() {
+      var box = popup.querySelector("[data-form-properties]");
+      if (!options.task || !box) return;
+      api("inmuebles_tarea", { id_ticket: options.task.pk }).then(function (json) {
+        var rows = json && json.success ? rowsFrom(json) : [];
+        if (!rows.length) return;
+        var select = box.querySelector("[data-form-property-select]");
+        select.innerHTML = rows.map(function (row) {
+          return '<option value="' + esc(row.id) + '">' + esc(propertyLabel(row)) + "</option>";
+        }).join("");
+        box.hidden = false;
+        if (window.SCMMultiSelect) {
+          window.SCMMultiSelect.enhance(select);
+          window.SCMMultiSelect.refresh(select);
+        }
+      }).catch(function () {});
     }
 
     function refreshTransportHint() {
@@ -735,7 +777,8 @@
     function onTicket() {
       var ticket = selectedTicket();
       if (ticket) {
-        if (ticket.direccion && !els.ubicacion.value) els.ubicacion.value = ticket.direccion;
+        // La cita avisa al cliente con la ubicación: solo los eventos internos traen la dirección de la tarea.
+        if (ticket.direccion && !els.ubicacion.value && currentKind(form, state.kind) !== "cita") els.ubicacion.value = ticket.direccion;
         els.estado_comercial.innerHTML = statusOptionsHtml(ticket.estado_comercial);
       }
       applyKind(true);
@@ -760,6 +803,7 @@
     });
     applyKind(true);
     applyTaskCategory();
+    loadTaskProperties();
     refreshTransportHint();
     refreshTickets();
     refreshAgenda();
@@ -867,9 +911,11 @@
     var report = options.report || {};
     var known = {};
     (report.inmuebles || []).forEach(function (row) { known[String(row.id)] = row; });
-    function optionsHtml() {
-      return '<option value="">Selecciona un inmueble</option>' + Object.keys(known).map(function (id) {
-        return '<option value="' + esc(id) + '">' + esc(propertyLabel(known[id])) + "</option>";
+    var maxProperties = Number(report.max_inmuebles || 5);
+    function optionsHtml(selected) {
+      selected = selected || [];
+      return Object.keys(known).map(function (id) {
+        return '<option value="' + esc(id) + '"' + (selected.indexOf(id) !== -1 ? " selected" : "") + ">" + esc(propertyLabel(known[id])) + "</option>";
       }).join("");
     }
     window.Swal.fire({
@@ -897,8 +943,8 @@
             '<small class="scm-cal-hint" data-report-status>' + (report.evento && report.evento.id_ticket
               ? ((report.inmuebles || []).length ? "Arriba están los inmuebles de la tarea #" + esc(report.evento.id_ticket) + "; busca si es otro." : "La tarea #" + esc(report.evento.id_ticket) + " no tiene inmuebles vinculados: búscalo por código, título o dirección.")
               : "Busca el inmueble por código, título o dirección.") + "</small>") +
-        field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
-        '<small class="scm-cal-hint">' + (report.captacion ? "Si ya está ingresado, elígelo. Si aún no, deja el inmueble vacío y escribe abajo la dirección visitada." : "Obligatorio solo si cobras transporte.") + "</small>" +
+        field("Inmuebles", '<select class="scm-select" name="id_inmueble" multiple data-report-properties>' + optionsHtml() + "</select>") +
+        '<small class="scm-cal-hint">' + (report.captacion ? "Si ya está ingresado, elígelo. Si aún no, deja el inmueble vacío y escribe abajo la dirección visitada." : "Elige todos los que se mostraron en la visita (hasta " + maxProperties + "): cada uno queda con su historial. Obligatorio solo si cobras transporte.") + "</small>" +
         // Captación: el inmueble por captar todavía no existe en el inventario; el transporte se cobra con su dirección.
         (report.captacion ? '<div data-report-capture>' + field("Dirección del inmueble visitado", '<input class="scm-input" name="direccion_captacion" maxlength="200" placeholder="Ej.: Cra 45 #22-10, apto 301, barrio Manga">') +
           '<small class="scm-cal-hint">Para cobrar transporte sin inmueble ingresado: queda escrita en el reporte para quien paga.</small></div>' : "") +
@@ -912,11 +958,20 @@
         var status = popup.querySelector("[data-report-status]");
         var select = popup.querySelector('[name="id_inmueble"]');
         var timer = 0;
-        // La tarea con un solo inmueble lo trae elegido (también su zona lejana, más abajo).
-        if ((report.inmuebles || []).length === 1) select.value = String(report.inmuebles[0].id);
+        var pickedProperties = function () { return Array.prototype.filter.call(select.options, function (option) { return option.selected; }).map(function (option) { return option.value; }); };
+        // Rehace la lista sin perder lo elegido (y la versión con burbujas, si la hay).
+        var rebuild = function (selected) {
+          select.innerHTML = optionsHtml(selected);
+          if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(select);
+          select.dispatchEvent(new Event("change"));
+        };
+        // Los elegidos al agendar la cita vienen marcados; si no, la tarea con un solo inmueble lo trae elegido.
+        var scheduled = (report.inmuebles_elegidos || []).map(String).filter(function (id) { return !!known[id]; });
+        if (scheduled.length) rebuild(scheduled);
+        else if ((report.inmuebles || []).length === 1) rebuild([String(report.inmuebles[0].id)]);
         var captureBox = popup.querySelector("[data-report-capture]");
         if (captureBox) {
-          var syncCapture = function () { captureBox.hidden = !!select.value; };
+          var syncCapture = function () { captureBox.hidden = pickedProperties().length > 0; };
           select.addEventListener("change", syncCapture);
           syncCapture();
         }
@@ -934,15 +989,26 @@
               var rows = rowsFrom(json);
               // Los de la tarea primero; los que ya se habían buscado siguen en la lista.
               var previous = known;
+              var current = pickedProperties();
               known = {};
               rows.forEach(function (row) { known[String(row.id)] = row; });
               Object.keys(previous).forEach(function (id) { if (!known[id]) known[id] = previous[id]; });
-              select.innerHTML = optionsHtml();
-              select.value = rows.length === 1 ? String(rows[0].id) : "";
-              select.dispatchEvent(new Event("change"));
+              rebuild(current.length ? current : (rows.length === 1 ? [String(rows[0].id)] : []));
               taskHint.textContent = rows.length ? rows.length + " inmueble(s) de la tarea #" + picked + " al inicio de la lista." : "La tarea #" + picked + " no tiene inmuebles cotizados ni ingresados: busca el inmueble.";
             }).catch(function (error) { taskHint.textContent = error.message; });
           });
+          // Un inmueble ingresado por una captación trae su tarea (el servidor también la vincula al guardar).
+          select.addEventListener("change", function () {
+            var first = known[pickedProperties()[0]];
+            if (taskSelect.value || !first || !first.tarea || !taskSelect.querySelector('option[value="' + first.tarea + '"]')) return;
+            taskSelect.value = first.tarea;
+            taskHint.textContent = "El inmueble es de la tarea #" + first.tarea + ": el reporte queda con ella.";
+          });
+          // Captación sin tarea: si el funcionario tiene una sola tarea de captación abierta, viene elegida.
+          if (report.tarea_sugerida && taskSelect.querySelector('option[value="' + report.tarea_sugerida + '"]')) {
+            taskSelect.value = String(report.tarea_sugerida);
+            taskSelect.dispatchEvent(new Event("change"));
+          }
         }
         if (zoneBox) {
           var zoneSelect = zoneBox.querySelector('[name="zona"]');
@@ -962,7 +1028,8 @@
           var zoneHint = zoneBox.querySelector("[data-report-zone-hint]");
           var propertySelect = popup.querySelector('[name="id_inmueble"]');
           var applyPropertyZone = function () {
-            var row = known[propertySelect.value];
+            // En una visita a varios inmuebles manda la zona del primero que esté en una.
+            var row = pickedProperties().map(function (id) { return known[id]; }).filter(function (item) { return item && item.zona; })[0];
             var zone = row && row.zona ? row.zona : "";
             Array.prototype.forEach.call(zoneSelect.options, function (option) { option.disabled = !!zone && option.value !== "" && option.value !== zone; });
             if (zone) {
@@ -987,11 +1054,9 @@
             status.textContent = "Buscando...";
             api("buscar_inmuebles_reporte", { id_evento: options.eventId, termino: term }).then(function (json) {
               var rows = rowsFrom(json);
-              var current = select.value;
+              var current = pickedProperties();
               rows.forEach(function (row) { known[String(row.id)] = row; });
-              select.innerHTML = optionsHtml();
-              select.value = current || (rows[0] ? String(rows[0].id) : "");
-              select.dispatchEvent(new Event("change"));
+              rebuild(current.length ? current : (rows[0] ? [String(rows[0].id)] : []));
               status.textContent = rows.length ? rows.length + " inmueble(s) encontrado(s)." : "No se encontraron inmuebles.";
             }).catch(function () { status.textContent = "No se pudo buscar."; });
           }, 300);
@@ -1001,7 +1066,12 @@
         var form = window.Swal.getPopup().querySelector("[data-commercial-report-form]");
         if (!form.reportValidity()) return false;
         var fd = new FormData(form);
-        var propertyId = String(fd.get("id_inmueble") || "");
+        var propertyIds = fd.getAll("id_inmueble").map(String).filter(Boolean);
+        var propertyId = propertyIds[0] || "";
+        if (propertyIds.length > maxProperties) {
+          window.Swal.showValidationMessage("Una visita se reporta con hasta " + maxProperties + " inmuebles.");
+          return false;
+        }
         if (!fd.get("transporte")) {
           window.Swal.showValidationMessage("Indica si deseas cobrar transporte.");
           return false;
@@ -1041,9 +1111,10 @@
             zona: fd.get("transporte") === "zona" ? String(fd.get("zona") || "") : "",
             trayecto: fd.get("transporte") === "zona" ? String(fd.get("trayecto") || "") : "",
             id_inmueble: propertyId,
+            id_inmuebles: propertyIds,
             direccion_captacion: captureAddress,
             id_ticket: String(fd.get("id_ticket") || ""),
-            id_cotizacion: known[propertyId] ? known[propertyId].id_cotizacion : "",
+            id_cotizacion: propertyIds.length === 1 && known[propertyId] ? known[propertyId].id_cotizacion : "",
           },
         }).then(function (json) {
           if (!json || !json.success) throw new Error((json && json.message) || "No se pudo finalizar el evento.");
