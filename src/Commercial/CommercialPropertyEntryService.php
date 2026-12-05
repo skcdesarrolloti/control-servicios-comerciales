@@ -719,7 +719,7 @@ final class CommercialPropertyEntryService
       if ($storeDocument) { $document = $storeDocument(); $data['uso-suelo'] = $document['url'] ?? ''; }
       $propertyId = $this->writeProperty($code, $data, $owner, $employee, $property, $document, (string) $employee['id_empleado'], $taskId);
       if ($data['tipo_captacion'] === 'Recaptacion') $this->insert('jet_cct_recaptaciones', $common + ['fecha'=>$now,'id_inmueble'=>$code,'id_empleado'=>$employee['id_empleado'],'id_ticket'=>$taskId,'empleado'=>$employee['nombre']]);
-      $this->update('jet_cct_tickets', ['fecha_actualizacion'=>$now,'estado'=>'En proceso','estado_comercial'=>'Por publicar','id_inmueble'=>$code,'id_inmueble_data'=>$propertyId,'nombre_empleado'=>$employee['nombre'],'correo_empleado'=>$employee['correo'] ?? ''], ['_ID'=>$taskId]);
+      $this->update('jet_cct_tickets', TaskTouch::stamp($now) + ['estado'=>'En proceso','estado_comercial'=>'Por publicar','id_inmueble'=>$code,'id_inmueble_data'=>$propertyId,'nombre_empleado'=>$employee['nombre'],'correo_empleado'=>$employee['correo'] ?? ''], ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_empleado'=>$employee['id_empleado'],'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'id_inmueble'=>$code,'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e((string) $owner['nombre']) . '. Se ha remitido la información del inmueble ' . $code . '. Una vez que la publicidad esté lista, se enviará el código de verificación correspondiente.','fue_editada'=>'Si']);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_inmueble'=>$code,'id_empleado'=>$employee['id_empleado'],'funcionario'=>$employee['nombre'],'tipo_reporte'=>'Captación','observacion'=>'Información del inmueble ingresada desde la tarea #' . $taskId . '.']);
       $this->emails($code, $taskId, $employee, $request, $data, $owner);
@@ -977,7 +977,7 @@ final class CommercialPropertyEntryService
       foreach (array_unique($candidates) as $taskId) {
         $task = $this->db->getRow('SELECT * FROM `' . $tickets . '` WHERE _ID=?' . $this->lock(), [$taskId]);
         if (!$task || $this->linkedCode($task) !== $code) continue;
-        $this->update('jet_cct_tickets', ['id_inmueble'=>'','id_inmueble_data'=>0,'fecha_actualizacion'=>$now], ['_ID'=>$taskId]);
+        $this->update('jet_cct_tickets', ['id_inmueble'=>'','id_inmueble_data'=>0] + TaskTouch::stamp($now), ['_ID'=>$taskId]);
         $tasks[] = $taskId;
       }
 
@@ -1032,7 +1032,7 @@ final class CommercialPropertyEntryService
       foreach (['estado'=>'En borrador','id_empleado'=>$author,'empleado'=>$employee['nombre'],'sucursal'=>$employee['id_sucursal'] ?? '','email-empleado'=>$employee['correo'] ?? '','celular-empleado'=>$employee['celular'] ?? '','presenta-aviso'=>'No','id-ticket'=>$taskId,'id_inmueble_data'=>$propertyId] as $key => $value) $this->setMeta($code, $key, $value);
       $relation = $this->db->table('jet_rel_941');
       if (!$this->db->getVar('SELECT _ID FROM `' . $relation . '` WHERE parent_object_id=? AND child_object_id=?', [$author,$code])) $this->insert('jet_rel_941', ['created'=>$date,'rel_id'=>941,'parent_rel'=>0,'parent_object_id'=>$author,'child_object_id'=>$code]);
-      $this->update('jet_cct_tickets', ['fecha_actualizacion'=>$now,'id_inmueble'=>$code,'id_inmueble_data'=>$propertyId], ['_ID'=>$taskId]);
+      $this->update('jet_cct_tickets', TaskTouch::stamp($now) + ['id_inmueble'=>$code,'id_inmueble_data'=>$propertyId], ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$taskId,'id_inmueble'=>$code,'id_empleado'=>$author,'funcionario'=>$employee['nombre'],'tipo_reporte'=>'Código adelantado','observacion'=>'Código adelantado #' . $code . ' reservado desde la tarea #' . $taskId . '.']);
       $pdo->commit();
       return ['id_inmueble'=>$code,'created'=>true,'message'=>'Código adelantado #' . $code . ' reservado y vinculado a la tarea. Ya puedes registrar el aviso nuevo y, después, completar la información del inmueble.'];

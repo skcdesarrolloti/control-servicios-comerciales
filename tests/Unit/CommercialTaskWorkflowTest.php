@@ -610,6 +610,21 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertSame(0, $answered['scm_attention_days']);
     self::assertSame('0', $answered['scm_sla_is_overdue']);
 
+    // Lo que se opera desde la tarea marca las dos fechas a la vez (TaskTouch::stamp), nunca solo fecha_actualizacion.
+    $stamp = \SCM\Commercial\TaskTouch::stamp(1_800_000_000);
+    self::assertSame(1_800_000_000, $stamp['fecha_actualizacion']);
+    self::assertSame(date('Y-m-d H:i:s', 1_800_000_000), $stamp['cct_modified']);
+    $root = dirname(__DIR__, 2) . '/src/Commercial';
+    $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+    foreach ($files as $file) {
+      $code = (string) file_get_contents((string) $file);
+      foreach (preg_split('/\R/', $code) ?: [] as $line) {
+        if (str_contains($line, 'jet_cct_tickets') && preg_match("/->update\(.*'fecha_actualizacion'\s*=>/", $line) && !str_contains($line, 'cct_modified')) {
+          self::fail('Escritura de la tarea sin cct_modified en ' . $file . ': ' . trim($line));
+        }
+      }
+    }
+
     // Servidor: sin la vista Inmuebles, solo desde una tarea visible de ese inmueble o si el inmueble está a su cargo.
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
     self::assertMatchesRegularExpression('/function canOpenPropertyFromContext.*?id_funcionario.*?authorizeTicketScope\(\$ticketPk\)/s', $source);

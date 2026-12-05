@@ -355,7 +355,7 @@ final class CommercialSignService
       $this->history($common, $data, $employee, $now, $data['tipo_aviso'] === 'Nuevo' ? 'Aviso' : 'Retoque', $message);
       // La tarea (si la hay): su estado y la respuesta que ve el cliente. Un retoque sin tarea no toca ninguna.
       if ($data['id_ticket'] > 0) {
-        $ticketUpdate = ['fecha_actualizacion'=>$now];
+        $ticketUpdate = TaskTouch::stamp($now);
         if ($data['tipo_aviso'] === 'Retoque') $ticketUpdate += ['estado'=>'En proceso','estado_comercial'=>'Retocando'];
         $this->db->update($this->db->table('jet_cct_tickets'), $ticketUpdate, ['_ID'=>$data['id_ticket']]);
         $this->db->insert($this->db->table('jet_cct_historial_del_ticket'), $common + ['fecha'=>$now,'id_ticket'=>$data['id_ticket'],'id_aviso'=>$id,'id_inmueble'=>$data['id_inmueble'],'id_empleado'=>$author,'nombre'=>$employee['nombre'],'correo'=>$employee['correo'] ?? '', 'celular'=>$employee['celular'] ?? '', 'respuesta'=>$ticketMessage,'fue_editada'=>'No']);

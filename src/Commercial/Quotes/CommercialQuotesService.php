@@ -299,7 +299,7 @@ final class CommercialQuotesService
           . ', con el fin de que la analicemos en forma conjunta y pueda tomar la mejor decisión. Puede verla en: ' . $url,
         'fue_editada' => 'SI', 'id_cotizacion_comercial' => (string) $id,
       ]);
-      $update = ['id_cotizacion_comercial' => (string) $id, 'fecha_actualizacion' => $now];
+      $update = ['id_cotizacion_comercial' => (string) $id] + \SCM\Commercial\TaskTouch::stamp($now);
       $previous = trim((string) ($task['estado_comercial'] ?? ''));
       $general = trim((string) ($task['estado'] ?? ''));
       // Como el formulario anterior: la tarea pasa a Mostrando, salvo que esté postergada o cerrada.

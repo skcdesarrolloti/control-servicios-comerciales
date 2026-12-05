@@ -394,7 +394,7 @@ final class CommercialStudiesService
       $this->repository->updateStudy($id, $data + ['cct_modified' => $common['cct_modified']]);
       $sync = ['aseguradora' => $data['aseguradora'], 'numero_solicitud' => $data['num_solicitud'], 'cct_modified' => $common['cct_modified']];
       $this->repository->updateContract((int) ($study['id_contrato_mandato_arrendamiento'] ?? 0), $sync);
-      $deliveryUpdate = ['numero_solicitud' => $data['num_solicitud'], 'cct_modified' => $common['cct_modified']];
+      $deliveryUpdate = ['numero_solicitud' => $data['num_solicitud']] + \SCM\Commercial\TaskTouch::stamp($now);
       $delivery = (int) ($study['id_ticket_entrega'] ?? 0) > 0 ? $this->repository->task((int) $study['id_ticket_entrega']) : null;
       if (array_key_exists(self::DOCUMENTS_COLUMN, $data) && $delivery !== null && trim((string) ($delivery['anexos_entrega'] ?? '')) === '') {
         // Un caso de entrega sin anexos pasa a mostrar los documentos del estudio; uno con su enlace de Drive lo conserva.
@@ -733,7 +733,7 @@ final class CommercialStudiesService
       ]);
       // 5. Caso de entrega: cerrado como desistido (así lo hace el formulario de WordPress), con su historial.
       if ($delivery !== null) {
-        $this->repository->updateTicket($deliveryId, ['estado' => 'Cerrado', 'estado_administrativo' => self::DESISTED, 'fecha_actualizacion' => $now, 'cct_modified' => $common['cct_modified']]);
+        $this->repository->updateTicket($deliveryId, ['estado' => 'Cerrado', 'estado_administrativo' => self::DESISTED] + \SCM\Commercial\TaskTouch::stamp($now));
         $this->repository->insertTaskHistory($common + [
           'id_ticket' => $deliveryId, 'id_empleado' => $actor['id'], 'nombre' => $actor['nombre'], 'correo' => $actor['correo'], 'fecha' => $now, 'id_estudio_aseguradora' => (string) $id,
           'respuesta' => '<p>' . htmlspecialchars($summary, ENT_QUOTES, 'UTF-8') . '</p>',
@@ -1231,7 +1231,7 @@ final class CommercialStudiesService
     [$commercial, $general] = $status ?? self::TASK_STATUS[$studyState];
     $id = (int) $task['_ID'];
     $previous = trim((string) ($task['estado_comercial'] ?? ''));
-    $update = ['fecha_actualizacion' => $now];
+    $update = \SCM\Commercial\TaskTouch::stamp($now);
     if ($previous !== $commercial || trim((string) ($task['estado'] ?? '')) !== $general) {
       $update += ['estado_comercial' => $commercial, 'estado' => $general];
     }

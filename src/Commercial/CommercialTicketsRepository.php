@@ -226,7 +226,7 @@ final class CommercialTicketsRepository
     if ($ticketPk <= 0 || !$this->schema->columnExists($table, self::RESUME_COLUMN)) {
       return;
     }
-    $this->db->update($table, [self::RESUME_COLUMN => $timestamp], ['_ID' => $ticketPk]);
+    $this->db->update($table, [self::RESUME_COLUMN => $timestamp] + TaskTouch::stamp(), ['_ID' => $ticketPk]);
   }
 
   /**
@@ -258,7 +258,7 @@ final class CommercialTicketsRepository
       $pdo = $this->db->pdo();
       $pdo->beginTransaction();
       try {
-        $this->db->update($table, ['estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', self::RESUME_COLUMN => null, 'fecha_actualizacion' => $now], ['_ID' => $id]);
+        $this->db->update($table, ['estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', self::RESUME_COLUMN => null] + TaskTouch::stamp($now), ['_ID' => $id]);
         $stamp = date('Y-m-d H:i:s', $now);
         if ($hasNotes) {
           $this->db->insert($notes, ['cct_status' => 'publish', 'cct_author_id' => '0', 'cct_created' => $stamp, 'cct_modified' => $stamp,
@@ -1972,7 +1972,7 @@ final class CommercialTicketsRepository
     }
 
     $table = $this->db->table('jet_cct_tickets');
-    $data = ['estado_comercial' => $status, 'fecha_actualizacion' => time()];
+    $data = ['estado_comercial' => $status] + TaskTouch::stamp();
     // Si sale de Postergado por cualquier camino (Activar, Responder con un estado activo, Cerrar), la fecha para retomar se
     // borra: el script de retomar no la vuelve a Nuevo y el calendario de vencimientos ya no la muestra.
     if (!in_array($status, CommercialStatusCatalog::POSTPONED, true) && $this->schema->columnExists($table, self::RESUME_COLUMN)) {
@@ -2574,8 +2574,7 @@ final class CommercialTicketsRepository
         'nombre_empleado' => (string) $target['nombre'],
         'correo_empleado' => (string) $target['correo'],
         'celular_empleado' => (string) $target['celular'],
-        'fecha_actualizacion' => time(),
-      ], ['_ID' => $ticketPk]);
+      ] + TaskTouch::stamp(), ['_ID' => $ticketPk]);
 
       $histMessage = sprintf('Responsable comercial actualizado de "%s" a "%s".', $previousName, (string) $target['nombre']);
       if ($observacion !== '') {
@@ -2667,7 +2666,7 @@ final class CommercialTicketsRepository
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {
-      $this->db->update($table, $update + ['fecha_actualizacion' => time()], ['_ID' => $ticketPk]);
+      $this->db->update($table, $update + TaskTouch::stamp(), ['_ID' => $ticketPk]);
       $this->insertStatusNote($ticketPk, "Datos de la tarea editados:\n" . implode("\n", $changes));
       $pdo->commit();
     } catch (\Throwable $exception) {

@@ -207,7 +207,7 @@ final class CommercialPropertyOperationService
       // La tarea de la captación se cierra como en WordPress (Nueva → Captado, Recaptación → Recaptado).
       $captation = mb_strtolower(trim($this->meta($code, 'tipo-captacion') ?: (string) ($context['cct']['tipo_captacion'] ?? '')));
       $result = str_starts_with($captation, 'recapt') ? 'Recaptado' : ($captation === 'nueva' ? 'Captado' : '');
-      if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result, 'fecha_actualizacion'=>$now], ['_ID'=>$taskId]);
+      if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result] + TaskTouch::stamp($now), ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_ticket'=>$task ? $taskId : '', 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
         'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>$republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.']);
       $owner = $this->owner($code, $context['cct']);
