@@ -150,7 +150,9 @@
       var match = categories.find(function (row) { return pattern.test(normalized(row.nombre).trim()) && picked.indexOf(row) === -1; });
       if (match) picked.push(match);
     });
-    return picked.concat(categories.filter(function (row) { return picked.indexOf(row) === -1; }).sort(function (a, b) {
+    // Además de esas, solo las que piden reporte comercial (Configuración › Calendario, Cobra transporte): las personales
+    // (citas médicas, permisos, capacitación…) no son de la tarea.
+    return picked.concat(categories.filter(function (row) { return picked.indexOf(row) === -1 && row.cobro && row.cobro !== "no"; }).sort(function (a, b) {
       return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
     }));
   }
@@ -176,6 +178,14 @@
 
   function transportOf(form) {
     return form.elements.transporte_minutos ? Number(form.elements.transporte_minutos.value || 0) : 0;
+  }
+
+  /** Categoría que trae elegida la tarea: en captación (o precaptación), la de captación; en las demás, la cita con cliente. */
+  function taskDefaultCategoryId(categories, task) {
+    var topic = normalized(task && task.topic ? task.topic : "");
+    var pattern = /precaptacion/.test(topic) ? /^precaptacion en campo/ : (/captacion/.test(topic) ? /^captacion/ : null);
+    var match = pattern ? categories.find(function (row) { return pattern.test(normalized(row.nombre).trim()); }) : null;
+    return match ? String(match.id) : citaCategoryId(categories);
   }
 
   function citaCategoryId(categories) {
@@ -286,6 +296,9 @@
       field("Ubicación <b>*</b>", '<input class="scm-input" name="ubicacion" value="" placeholder="Dirección de la visita o lugar">') +
       '<div class="scm-cal-chips" data-form-places>' + OFFICES.map(function (place) { return '<button type="button" data-form-place="' + esc(place) + '">' + esc(place) + "</button>"; }).join("") + "</div>" +
       '<small class="scm-cal-hint" data-form-place-hint></small>' +
+      // Lo único del lugar que le llega al cliente: el barrio (u oficina), nunca la dirección del inmueble.
+      (task ? '<div data-form-client-place hidden>' + field("Barrio que ve el cliente", '<input class="scm-input" name="lugar_cliente" list="scm-cal-barrios" maxlength="120" autocomplete="off" placeholder="Escribe o elige el barrio">') +
+        '<datalist id="scm-cal-barrios"></datalist><small class="scm-cal-hint">Es lo único del lugar que recibe el cliente por WhatsApp y correo.</small></div>' : "") +
       "</div>" +
       taskRow +
       "</div>" +
@@ -344,6 +357,8 @@
     return dates;
   }
 
+  function hasClientPlace(form) { return !!form.elements.lugar_cliente; }
+
   function save(popup, options, state) {
     var form = popup.querySelector("[data-commercial-schedule-form]");
     if (!form.reportValidity()) return Promise.resolve(false);
@@ -384,6 +399,9 @@
     var meta = { origen: "comercial", modulo: options.task ? "tarea" : "calendario", tipo: options.task && !isCita ? "evento" : kind };
     var shown = kind === "recordatorio" ? [] : fd.getAll("inmuebles").map(String).filter(Boolean);
     if (shown.length > 5) return fail("Elige hasta 5 inmuebles para la visita.");
+    // Lo que el cliente ve del lugar: el barrio u oficina (nunca la dirección del inmueble).
+    var clientPlace = isCita && hasClientPlace(form) ? String(fd.get("lugar_cliente") || "").trim() : null;
+    if (clientPlace !== null) meta.lugar_cliente = clientPlace;
     if (shown.length) {
       meta.inmuebles = shown;
       description = (description ? description + "\n" : "") + "Inmuebles de la visita: #" + shown.join(", #") + ".";
@@ -439,7 +457,7 @@
     }).then(function (json) {
       if (!json || !json.success) throw new Error((json && json.message) || "No se pudo guardar.");
       // Registrado en hora pasada: al cliente no se le avisa (el servidor tampoco le manda el correo).
-      json._appointments = isCita && !past ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
+      json._appointments = isCita && !past ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, lugar_cliente: clientPlace !== null ? clientPlace : location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
       return json;
     }).catch(function (error) {
       window.Swal.hideLoading();
@@ -608,6 +626,7 @@
     var agendaRequest = 0;
     var ticketRequest = 0;
     var keysLoaded = false;
+    var barriosLoaded = false;
     var tickets = [];
     var comboRoot = popup.querySelector("[data-ticket-combo]");
     var combo = comboRoot ? ticketCombo(comboRoot, onTicket) : null;
@@ -642,17 +661,20 @@
       if (hint) hint.textContent = !category ? "" : (cita ? "Se le avisa al cliente por WhatsApp y correo." : "Evento interno de la tarea: no se le avisa al cliente.");
       var confirm = window.Swal.getConfirmButton();
       if (confirm) confirm.textContent = cita ? "Agendar cita" : "Crear evento";
-      // La cita le avisa al cliente con la ubicación: no se le manda la dirección del inmueble, sino el punto de encuentro.
+      // La ubicación (dirección del inmueble) es para el equipo; al cliente le llega solo el barrio que vea abajo.
       var address = String(options.task.address || "");
       var placeHint = popup.querySelector("[data-form-place-hint]");
-      if (cita) {
-        if (address && els.ubicacion.value === address) els.ubicacion.value = "";
-        els.ubicacion.placeholder = "Punto de encuentro con el cliente u oficina";
-        if (placeHint) placeHint.textContent = "Se le envía al cliente: no escribas la dirección del inmueble.";
-      } else {
-        if (address && !els.ubicacion.value) els.ubicacion.value = address;
-        els.ubicacion.placeholder = "Dirección de la visita o lugar";
-        if (placeHint) placeHint.textContent = "";
+      var clientBox = popup.querySelector("[data-form-client-place]");
+      if (address && !els.ubicacion.value) els.ubicacion.value = address;
+      if (clientBox) clientBox.hidden = !cita;
+      if (cita && !els.lugar_cliente.value && options.task.barrio) els.lugar_cliente.value = options.task.barrio;
+      if (placeHint) placeHint.textContent = cita ? "Solo la ve el equipo: al cliente no le llega la dirección." : "";
+      if (cita && !barriosLoaded) {
+        barriosLoaded = true;
+        api("barrios", {}).then(function (json) {
+          var list = popup.querySelector("#scm-cal-barrios");
+          if (list && json && json.success) list.innerHTML = rowsFrom(json).map(function (name) { return '<option value="' + esc(name) + '"></option>'; }).join("");
+        }).catch(function () { barriosLoaded = false; });
       }
       popup.querySelector("[data-form-title]").textContent = cita ? TITLES.cita : "Nuevo evento de la tarea";
       if (isKeysCategory(category) && !keysLoaded) {
@@ -713,7 +735,7 @@
       var hint = popup.querySelector("[data-form-ticket-hint]");
       if (hint) hint.textContent = kind === "cita" && !state.ticketId() ? "Sin tarea no se avisa al cliente." : "";
       if (kind === "cita" && (!els.id_categoria.value || !isInitial)) {
-        var cita = citaCategoryId(categories);
+        var cita = options.task ? taskDefaultCategoryId(categories, options.task) : citaCategoryId(categories);
         if (cita) els.id_categoria.value = cita;
       }
       var confirm = window.Swal.getConfirmButton();
@@ -799,7 +821,11 @@
     els.titulo.addEventListener("input", function () { titleTouched = els.titulo.value.trim() !== ""; });
     form.addEventListener("click", function (event) {
       var place = event.target.closest("[data-form-place]");
-      if (place) els.ubicacion.value = place.getAttribute("data-form-place");
+      if (place) {
+        els.ubicacion.value = place.getAttribute("data-form-place");
+        // En la oficina, el cliente sí sabe a dónde ir.
+        if (els.lugar_cliente) els.lugar_cliente.value = place.getAttribute("data-form-place");
+      }
     });
     applyKind(true);
     applyTaskCategory();

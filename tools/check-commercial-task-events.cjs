@@ -11,7 +11,7 @@ const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 const tomorrow = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
 function assert(c, m) { if (!c) throw new Error(m); }
 const categories = [
-  { id: 3, nombre: 'Cita con cliente' }, { id: 26, nombre: 'Captación' }, { id: 31, nombre: 'Elaboracion de Contrato' }, { id: 33, nombre: 'Manejo de Avisos y llaves' }, { id: 12, nombre: 'Preventiva' },
+  { id: 3, nombre: 'Cita con cliente' }, { id: 26, nombre: 'Captación' }, { id: 31, nombre: 'Elaboracion de Contrato' }, { id: 33, nombre: 'Manejo de Avisos y llaves' }, { id: 12, nombre: 'Preventiva', cobro: 'reporte' }, { id: 44, nombre: 'Citas medicas', cobro: 'no' },
 ];
 const events = [{ id: 501, tipo_item: 'evento', titulo: 'Visita apartamento Manga', fecha_inicio: `${today} 09:00:00`, fecha_fin: `${today} 10:00:00`, id_empleado: '999', id_categoria: 3, categoria: 'Cita con cliente', estado: 'No', ubicacion: 'Manga', id_ticket: '1', meta: { transporte_minutos: 30, hora_cita: '09:30' } }];
 const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre', fecha_inicio: '2026-01-05 08:30:00', fecha_fin: '2026-01-05 09:30:00', id_empleado: '999', id_categoria: 33, categoria: 'Manejo de Avisos y llaves', estado: 'No', ubicacion: 'Oficina' }];
@@ -34,7 +34,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data }) });
   });
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   // Tarjeta: la cita con transporte y el botón Cancelar.
   await page.locator('[data-commercial-calendar-complete="501"]').waitFor();
   const card = await page.locator('[data-commercial-calendar-task-events]').textContent();
@@ -50,7 +50,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert(cancel && cancel.body.id_evento === '501' && cancel.body.motivo === 'El cliente canceló la cita', 'No se envió la cancelación: ' + JSON.stringify(cancel));
   // Agenda: detalle con transporte y cancelar.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-agenda]').click();
   await page.locator('.scm-task-agenda-chip.is-task').first().click();
   const detail = await page.locator('.scm-task-agenda-detail').textContent();
@@ -77,19 +77,21 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 });
   // Formulario: todas las categorías habilitadas; las de la tarea primero.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   const options = await page.locator('[name="id_categoria"] option').allTextContents();
-  assert(options.join('|') === 'Selecciona categoría|Cita con cliente|Captación|Elaboracion de Contrato|Búsqueda de llaves|Preventiva', 'Categorías de la tarea: ' + options.join(', '));
+  assert(options.join('|') === 'Selecciona categoría|Cita con cliente|Captación|Elaboracion de Contrato|Búsqueda de llaves|Preventiva', 'Categorías de la tarea (sin las personales, como Citas medicas): ' + options.join(', '));
   assert((await page.locator('.swal2-confirm').textContent()) === 'Agendar cita', 'La cita no dice Agendar cita');
   // Cita con 30 min de transporte: empieza a la salida y el aviso lleva la hora de la cita.
   await page.locator('[name="fecha"]').fill(tomorrow);
   await page.locator('[name="hora_inicio"]').fill('16:00');
   await page.locator('[name="transporte_minutos"]').selectOption('30');
-  // La ubicación de la cita le llega al cliente: no viene con la dirección del inmueble.
-  assert(await page.locator('[name="ubicacion"]').inputValue() === '', 'La cita trae la dirección del inmueble en la ubicación');
-  await page.locator('[data-form-place="Oficina Manga"]').click();
+  // La ubicación (dirección del inmueble) es para el equipo; al cliente le llega solo el barrio elegido.
+  const address = await page.locator('[name="ubicacion"]').inputValue();
+  assert(address !== '', 'La cita no trae la dirección para el equipo');
+  await page.locator('[data-form-client-place]:not([hidden])').waitFor();
+  await page.locator('[name="lugar_cliente"]').fill('Manga');
   // Los inmuebles de la visita se eligen (ninguno viene marcado) y quedan en el evento.
   await page.locator('[data-form-properties]:not([hidden])').waitFor();
   assert((await page.locator('[name="inmuebles"]').evaluate(el => Array.from(el.selectedOptions).length)) === 0, 'Los inmuebles vienen marcados');
@@ -102,11 +104,11 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert(cita.body.fecha_inicio === tomorrow + ' 15:30:00' && cita.body.fecha_fin === tomorrow + ' 17:00:00', 'Rango con transporte: ' + cita.body.fecha_inicio + ' - ' + cita.body.fecha_fin);
   assert(cita.body.es_cita === 'si' && cita.body.meta.transporte_minutos === 30 && cita.body.meta.hora_cita === '16:00', 'Meta de transporte: ' + JSON.stringify(cita.body.meta));
   assert(cita.body.descripcion.includes('Hora de la cita: 4:00 p. m. · salida: 3:30 p. m. (30 min de transporte)'), 'Descripción: ' + cita.body.descripcion);
-  assert(cita.body.ubicacion === 'Oficina Manga' && JSON.stringify(cita.body.meta.inmuebles) === '["4501","4502"]' && cita.body.descripcion.includes('Inmuebles de la visita: #4501, #4502') && !cita.body.descripcion.includes('Inmueble: #'), 'Cita: ' + JSON.stringify(cita.body));
+  assert(cita.body.ubicacion === address && cita.body.meta.lugar_cliente === 'Manga' && JSON.stringify(cita.body.meta.inmuebles) === '["4501","4502"]' && cita.body.descripcion.includes('Inmuebles de la visita: #4501, #4502') && !cita.body.descripcion.includes('Inmueble: #'), 'Cita: ' + JSON.stringify(cita.body));
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Elaboración de contrato: evento interno, sin aviso al cliente.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   await page.locator('[name="id_categoria"]').selectOption('31');
@@ -123,7 +125,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Búsqueda de llaves: trae dónde están las llaves del inmueble.
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   await page.locator('[name="id_categoria"]').selectOption('33');
@@ -137,7 +139,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const yesterday = `${y.getFullYear()}-${pad(y.getMonth() + 1)}-${pad(y.getDate())}`;
   await page.goto(endpoint + '?tab=tarea');
-  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12']; r.config = Object.assign(r.config || {}, { calendar_can_create_past: false }); app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; r.config = Object.assign(r.config || {}, { calendar_can_create_past: false }); app.setAttribute('data-scm-runtime', JSON.stringify(r)); });
   await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
   await page.locator('[data-commercial-schedule-form]').waitFor();
   assert((await page.locator('[name="fecha"]').getAttribute('min')) === null, 'Desde la tarea la fecha no debe tener mínimo');
@@ -192,6 +194,14 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert(!(await doneDetail.textContent()).includes('caso'), 'El detalle todavía habla de caso');
   assert((await doneDetail.locator('.scm-evd-note.is-done').textContent()).includes('pidió cotizar'), 'El detalle no muestra el resultado');
   if (process.env.SCM_SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: process.env.SCM_SHOT }); }
+  // Tarea de captación: la categoría que viene elegida es la de captación (no la cita con cliente).
+  await page.goto(endpoint + '?tab=tarea');
+  await page.evaluate(() => { const app = document.getElementById('scm-app'); const r = JSON.parse(app.getAttribute('data-scm-runtime')); r.calendarCategoryIds = ['3', '26', '31', '33', '12', '44']; app.setAttribute('data-scm-runtime', JSON.stringify(r)); document.querySelector('[data-commercial-calendar-task]').setAttribute('data-tema', 'Captacion'); });
+  await page.locator('[data-commercial-calendar-task] [data-commercial-calendar-schedule]').click();
+  await page.locator('[data-commercial-schedule-form]').waitFor();
+  assert(await page.locator('[name="id_categoria"]').inputValue() === '26', 'En captación no viene elegida la categoría de captación');
+  assert((await page.locator('[name="titulo"]').inputValue()).startsWith('Captación · Tarea #1'), 'Título de captación: ' + await page.locator('[name="titulo"]').inputValue());
+  await page.locator('.swal2-close').click();
   assert(errors.length === 0, 'Errores: ' + errors.join(' | '));
   console.log('OK tarea: categorías, transporte, llaves, pendientes, hora pasada y cancelar');
   await browser.close();

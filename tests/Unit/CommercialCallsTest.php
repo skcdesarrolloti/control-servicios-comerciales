@@ -830,6 +830,12 @@ final class CommercialCallsTest extends TestCase
     $notifier->notify([['es_cita' => 'si', 'id_ticket' => (string) $id, 'id_empleado' => '101', 'categoria' => 'Visita', 'fecha_inicio' => '2026-11-25 10:00:00', 'fecha_fin' => '2026-11-25 11:00:00', 'transporte_minutos' => 30]]);
     self::assertSame('10:30 a. m. a 11:00 a. m. (salida 10:00 a. m.)', $sent[0]['template_components'][0]['parameters'][4]['text']);
     self::assertSame('10:30 a. m. a 11:00 a. m.', $sent[1]['template_components'][0]['parameters'][4]['text']);
+
+    // El cliente recibe solo el barrio elegido; la dirección del inmueble es para el funcionario.
+    $sent = [];
+    $notifier->notify([['es_cita' => 'si', 'id_ticket' => (string) $id, 'id_empleado' => '101', 'categoria' => 'Visita', 'fecha_inicio' => '2026-11-26 10:00:00', 'fecha_fin' => '2026-11-26 11:00:00', 'ubicacion' => 'Cra 1 # 2-3, torre 2 apto 301', 'lugar_cliente' => 'Manga']]);
+    self::assertSame('Cra 1 # 2-3, torre 2 apto 301', $sent[0]['template_components'][0]['parameters'][5]['text']);
+    self::assertSame('Manga', $sent[1]['template_components'][0]['parameters'][5]['text'], 'Al cliente no le llega la dirección.');
   }
 
   public function testClientReplyReachesAssigneeCopiesAndTaskHistory(): void

@@ -25,6 +25,8 @@ final class CommercialCalendarApi
   /** Margen para registrar algo que acaba de empezar; commercial-calendar-form.js aplica el mismo. */
   private const CREATE_GRACE_MINUTES = 60;
 
+  private Database $db;
+  private Settings $settings;
   private CalendarStore $store;
   private CommercialAccessPolicy $policy;
   private CommercialCalendarService $calendar;
@@ -38,6 +40,8 @@ final class CommercialCalendarApi
   /** @param array<string,mixed> $config */
   public function __construct(Database $db, Settings $settings, CommercialAccessPolicy $policy, array $config, ?CalendarMailer $mailer = null)
   {
+    $this->db = $db;
+    $this->settings = $settings;
     $this->store = new CalendarStore($db);
     $this->policy = $policy;
     $this->calendar = new CommercialCalendarService($db, $settings, $policy, $config);
@@ -78,6 +82,7 @@ final class CommercialCalendarApi
       'buscar_inmuebles_reporte' => 'searchReportProperties',
       'inmuebles_tarea_reporte' => 'reportTaskProperties',
       'inmuebles_tarea' => 'taskProperties',
+      'barrios' => 'barrioNames',
       'actualizar_recordatorio' => 'updateReminder',
       'actualizar_recordatorio_estado' => 'updateReminderStatus',
     ];
@@ -98,7 +103,9 @@ final class CommercialCalendarApi
   /** @param array<string,mixed> $input @return array<string,mixed> */
   private function listCategories(array $input): array
   {
-    return self::ok('Categorías obtenidas', $this->store->categories());
+    // Con si cobra transporte (Configuración › Calendario): desde la tarea solo se ofrecen las de la tarea y las que lo piden.
+    $rows = array_map(fn(array $row): array => $row + ['cobro' => CalendarReportCategories::mode($this->settings, (int) ($row['id'] ?? 0), (string) ($row['nombre'] ?? ''))], $this->store->categories());
+    return self::ok('Categorías obtenidas', $rows);
   }
 
   /** @param array<string,mixed> $input @return array<string,mixed> */
@@ -622,6 +629,14 @@ final class CommercialCalendarApi
     }
     $rows = $this->reports->propertiesOfTask($task);
     return self::ok('Inmuebles de la tarea.', array_map(static fn(array $row): array => array_diff_key($row, ['correo_propietario' => true]), $rows));
+  }
+
+  /** Barrios para elegir el lugar que ve el cliente en la cita. @param array<string,mixed> $input @return array<string,mixed> */
+  private function barrioNames(array $input): array
+  {
+    unset($input);
+    $names = array_values(array_unique(array_map(static fn(array $row): string => $row['nombre'], CalendarTransportZones::barrioOptions($this->db))));
+    return self::ok('Barrios.', $names);
   }
 
   /** Inmuebles de la tarea elegida al finalizar un evento sin tarea. @param array<string,mixed> $input @return array<string,mixed> */

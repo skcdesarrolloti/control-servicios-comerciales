@@ -114,6 +114,8 @@ class CalendarMailer
     $employee = $this->store->employee((string) $event['id_empleado']) ?? [];
     // Con tiempo de transporte el evento empieza a la hora de salida: al cliente se le da la hora de la cita.
     $event['fecha_inicio'] = CalendarStore::appointmentStart($event);
+    // Al cliente no le llega la dirección del inmueble: solo el barrio u oficina elegido para él.
+    $event['ubicacion'] = CalendarStore::clientPlace($event);
     $intro = 'Apreciado/a <strong>' . self::e((string) ($ticket['solicitante'] ?? '')) . '</strong>, nuestro funcionario <strong>' . self::e((string) ($employee['nombre'] ?? '')) . '</strong> '
       . ($moved ? 'reprogramó su cita.' : 'le ha agendado una cita.');
     // El cliente siempre va a la vista pública de su tarea (tarea.php), nunca a la página de tickets anterior.

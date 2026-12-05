@@ -517,6 +517,14 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertArrayNotHasKey('tareas', $api->handle('preparar_reporte_comercial', ['id_evento' => 11])['data'] ?? []);
   }
 
+  public function testCategoriesSayWhetherTheyChargeTransport(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $modes = array_column($api->handle('listar_categorias', [])['data'], 'cobro', 'id');
+    self::assertSame('inmueble', $modes[3], 'La cita con cliente cobra con inmueble: se ofrece en la tarea.');
+    self::assertSame('no', $modes[8], 'Mantenimiento no es de la tarea.');
+  }
+
   public function testEventWithoutTaskTakesTheTaskOfTheCapturedProperty(): void
   {
     $api = $this->api('9', '100', self::MINE_ONLY);

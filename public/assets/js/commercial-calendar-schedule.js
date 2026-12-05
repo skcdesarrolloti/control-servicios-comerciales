@@ -76,6 +76,7 @@
       topic: String(data.tema || ""),
       requester: String(data.solicitante || ""),
       address: String(data.direccion || ""),
+      barrio: String(data.barrio || ""),
       property: String(data.inmueble || ""),
       employeeId: String(data.empleadoId || ""),
       employee: String(data.empleado || ""),

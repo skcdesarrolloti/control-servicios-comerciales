@@ -229,6 +229,20 @@ final class CalendarStore
     return max(0, min(240, (int) $minutes));
   }
 
+  /**
+   * Lugar que se le dice al cliente de la cita: el barrio u oficina elegido al agendar (meta `lugar_cliente`), nunca la
+   * dirección del inmueble. Las citas guardadas antes de ese campo siguen con su ubicación.
+   * @param array<string,mixed> $event
+   */
+  public static function clientPlace(array $event): string
+  {
+    $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
+    if (array_key_exists('lugar_cliente', $meta)) {
+      return trim(strip_tags((string) $meta['lugar_cliente']));
+    }
+    return trim(strip_tags((string) ($event['ubicacion'] ?? '')));
+  }
+
   /** Hora de la cita que se le avisa al cliente: el inicio del evento más el tiempo de transporte. @param array<string,mixed> $event */
   public static function appointmentStart(array $event): string
   {

@@ -81,6 +81,8 @@ final class CommercialCalendarNotifier
         $category = trim((string) ($ticket['tema_ayuda'] ?? $ticket['asunto'] ?? '')) ?: 'cita';
       }
       $location = trim(strip_tags((string) ($appointment['ubicacion'] ?? ''))) ?: trim((string) ($ticket['direccion'] ?? ''));
+      // El cliente recibe solo el barrio u oficina elegido al agendar (meta lugar_cliente), nunca la dirección del inmueble.
+      $clientLocation = $this->clientPlace($appointment, $ticket, $location);
       $start = trim(strip_tags((string) ($appointment['fecha_inicio'] ?? '')));
       $end = trim(strip_tags((string) ($appointment['fecha_fin'] ?? '')));
       // Con tiempo de transporte el evento empieza a la hora de salida: el cliente recibe la hora de la cita y el
@@ -142,13 +144,13 @@ final class CommercialCalendarNotifier
       }
       $requesterDedupe[$requesterKey] = true;
       $creatorContact = $this->creatorLabel($creator);
-      $ok = $this->enqueue($requesterPhone, $requesterName, $this->requesterMessage($requesterName, $category, $reference, $dateLabel, $timeLabel, $location, $creatorContact), $baseMeta + [
+      $ok = $this->enqueue($requesterPhone, $requesterName, $this->requesterMessage($requesterName, $category, $reference, $dateLabel, $timeLabel, $clientLocation, $creatorContact), $baseMeta + [
         'source_module' => 'calendar_cita_solicitante',
         'campaign_tag' => 'calendar_cita_solicitante',
         'dedupe_key' => 'calendar_cita_solicitante:' . $logicalTicket . ':' . $start,
         'template_name' => self::TEMPLATE_REQUESTER,
         'template_components' => [
-          ['type' => 'body', 'parameters' => $this->textParameters([$requesterName, $category, $reference, $dateLabel, $timeLabel, $location !== '' ? $location : '-', $creatorContact])],
+          ['type' => 'body', 'parameters' => $this->textParameters([$requesterName, $category, $reference, $dateLabel, $timeLabel, $clientLocation !== '' ? $clientLocation : '-', $creatorContact])],
           // El cliente va a la vista pública de su tarea, nunca a la página de tickets anterior.
           $button(PublicTaskAccess::url($taskId)),
         ],
@@ -176,6 +178,31 @@ final class CommercialCalendarNotifier
   }
 
   /** @return array<string,mixed> */
+  /**
+   * Lugar para el cliente: el que trae la cita; si no (p. ej. al trasladarla), el `lugar_cliente` guardado en el evento de
+   * esa tarea y hora; si el evento no lo tiene (citas anteriores), su ubicación.
+   * @param array<string,mixed> $appointment @param array<string,mixed> $ticket
+   */
+  private function clientPlace(array $appointment, array $ticket, string $location): string
+  {
+    if (array_key_exists('lugar_cliente', $appointment)) {
+      return trim(strip_tags((string) $appointment['lugar_cliente']));
+    }
+    $pk = (int) ($ticket['_ID'] ?? 0);
+    $start = trim((string) ($appointment['fecha_inicio'] ?? ''));
+    if ($pk > 0 && $start !== '') {
+      try {
+        $meta = $this->db->getVar('SELECT `meta_json` FROM `' . CalendarStore::EVENTS . '` WHERE `id_ticket` = ? AND `fecha_inicio` = ? ORDER BY `id` DESC LIMIT 1', [$pk, $start]);
+        $decoded = is_string($meta) ? json_decode($meta, true) : null;
+        if (is_array($decoded) && array_key_exists('lugar_cliente', $decoded)) {
+          return trim(strip_tags((string) $decoded['lugar_cliente']));
+        }
+      } catch (\Throwable) {
+      }
+    }
+    return $location;
+  }
+
   private function ticketRow(string $ticketLookup): array
   {
     $table = $this->db->table('jet_cct_tickets');
