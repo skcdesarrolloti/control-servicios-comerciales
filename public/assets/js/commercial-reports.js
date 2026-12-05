@@ -508,6 +508,105 @@
       }).finally(function () { content.removeAttribute("aria-busy"); content.classList.remove("opacity-60"); });
     }
 
+    // Reporte manual (Consolidado, permiso reportes_crear_manual): para lo que no pasó por el calendario. Mismas reglas
+    // que al cerrar un evento: decir qué se hizo y, en visitas, el inmueble. El servidor vuelve a validar todo.
+    function openManual(button) {
+      var label = button.innerHTML;
+      button.disabled = true;
+      button.innerHTML = '<span class="scm-config-spinner" aria-hidden="true"></span>Abriendo…';
+      post("commercial_reports_manual_options", {}).then(function (options) {
+        button.disabled = false;
+        button.innerHTML = label;
+        var FIELD = "mt-1 block w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface font-normal focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary";
+        var LABEL = "block text-xs font-semibold text-secondary";
+        var chips = [];
+        if (Number(options.base) > 0) {
+          chips.push(["Un trayecto", Number(options.base)]);
+          chips.push(["Ida y vuelta", Number(options.base) * 2]);
+        }
+        (options.zonas || []).forEach(function (zone) { chips.push([zone.nombre + " · ida y vuelta", Number(zone.valor) * 2]); });
+        var html = '<form data-manual-report class="text-left space-y-4" autocomplete="off" novalidate>' +
+          '<div class="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low text-xs text-secondary">' + icon("info", 18) + "<p>Para lo que no pasó por el calendario. Queda en <strong>Sin exportar</strong> del funcionario, con la marca de que lo creaste tú.</p></div>" +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+          '<label class="' + LABEL + '">Funcionario <span class="text-error">*</span><select name="id_empleado" required class="' + FIELD + '"><option value="">Elige…</option>' +
+          (options.employees || []).map(function (employee) { return '<option value="' + esc(employee.id) + '">' + esc(employee.nombre) + "</option>"; }).join("") + "</select></label>" +
+          '<label class="' + LABEL + '">Tipo de reporte <span class="text-error">*</span><select name="tipo_reporte" required class="' + FIELD + '">' +
+          (options.types || []).map(function (type) { return '<option value="' + esc(type) + '">' + esc(type) + "</option>"; }).join("") + "</select></label>" +
+          '<label class="' + LABEL + '">Fecha de la actividad <span class="text-error">*</span><input type="date" name="fecha" required max="' + esc(options.today) + '" value="' + esc(options.today) + '" class="' + FIELD + '"></label>' +
+          '<label class="' + LABEL + '">Tarea <span class="font-normal">(opcional)</span><input name="id_ticket" inputmode="numeric" placeholder="Ej.: 11593" class="' + FIELD + '"></label>' +
+          '<label class="' + LABEL + ' sm:col-span-2">Inmueble <span data-manual-property-required class="text-error">*</span><input name="id_inmueble" inputmode="numeric" placeholder="Código del inmueble, ej.: 101517" class="' + FIELD + '"><span data-manual-property-hint class="block mt-1 font-normal">Obligatorio en visitas.</span></label>' +
+          "</div>" +
+          '<div><label class="' + LABEL + '">Valor <span class="text-error">*</span><span class="relative mt-1 block"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-secondary" aria-hidden="true">$</span><input name="valor" type="number" min="1" max="1000000" step="1" required placeholder="0" class="block w-full pl-7 pr-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-semibold text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary"></span></label>' +
+          (chips.length ? '<div class="flex flex-wrap gap-2 mt-2">' + chips.map(function (chip) {
+            return '<button type="button" data-manual-value="' + chip[1] + '" class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container text-on-surface text-xs hover:bg-surface-container-high">' + esc(chip[0]) + " <strong>" + money(chip[1]) + "</strong></button>";
+          }).join("") + "</div>" : "") + "</div>" +
+          '<label class="' + LABEL + '">¿Qué se hizo? <span class="text-error">*</span><textarea name="observacion" rows="3" maxlength="1000" required placeholder="Ej.: Visita al apto con el cliente; le gustó y pidió cotizar." class="' + FIELD + '"></textarea><span class="block mt-1 font-normal">Quien paga necesita saberlo: no basta “Realizado”.</span></label>' +
+          "</form>";
+        return window.Swal.fire({
+          title: '<span class="scm-config-eyebrow">Reportes comerciales</span><span class="scm-config-heading">Crear reporte manual</span>',
+          html: html,
+          width: 720,
+          showCloseButton: true,
+          closeButtonHtml: '<span class="material-symbols-outlined text-[20px]">close</span>',
+          closeButtonAriaLabel: "Cerrar",
+          showCancelButton: true,
+          reverseButtons: true,
+          confirmButtonText: "Crear reporte",
+          cancelButtonText: "Cancelar",
+          focusConfirm: false,
+          customClass: { popup: "scm-calendar-swal-popup scm-config-popup" },
+          didOpen: function () {
+            var form = window.Swal.getPopup().querySelector("[data-manual-report]");
+            var syncType = function () {
+              var visit = form.elements.tipo_reporte.value === "Visita";
+              form.querySelector("[data-manual-property-required]").hidden = !visit;
+              form.querySelector("[data-manual-property-hint]").textContent = visit ? "Obligatorio en visitas." : "Opcional en este tipo de reporte.";
+            };
+            form.elements.tipo_reporte.addEventListener("change", syncType);
+            syncType();
+            form.addEventListener("click", function (event) {
+              var chip = event.target.closest("[data-manual-value]");
+              if (!chip) return;
+              form.elements.valor.value = chip.getAttribute("data-manual-value");
+              form.elements.valor.focus();
+            });
+            form.elements.id_empleado.focus();
+          },
+          preConfirm: function () {
+            var form = window.Swal.getPopup().querySelector("[data-manual-report]");
+            var data = {};
+            new FormData(form).forEach(function (value, key) { data[key] = String(value).trim(); });
+            var problem = !data.id_empleado ? "Elige el funcionario del reporte." :
+              !data.fecha ? "Indica la fecha de la actividad." :
+              !(Number(data.valor) >= 1) ? "Indica el valor del reporte." :
+              data.tipo_reporte === "Visita" && !data.id_inmueble ? "En una visita indica el código del inmueble." :
+              data.observacion.replace(/realizad[oa]s?/gi, "").replace(/[\s.,;:!?¡¿\-–—_()"'“”]+/g, " ").trim().length < 15 ? "Cuenta qué se hizo en la actividad (al menos 15 caracteres, no solo “Realizado”)." : "";
+            if (problem) {
+              window.Swal.showValidationMessage(problem);
+              return false;
+            }
+            var confirm = window.Swal.getConfirmButton();
+            confirm.innerHTML = '<span class="scm-config-spinner" aria-hidden="true"></span>Creando…';
+            return post("commercial_reports_manual_create", data).catch(function (error) {
+              confirm.innerHTML = "Crear reporte";
+              window.Swal.showValidationMessage(error.message);
+              return false;
+            });
+          },
+        }).then(function (result) {
+          if (!result.isConfirmed || !result.value) return null;
+          notify("success", result.value.message);
+          state = "sin_exportar";
+          page = 1;
+          return load();
+        });
+      }).catch(function (error) {
+        button.disabled = false;
+        button.innerHTML = label;
+        notify("error", error.message);
+      });
+    }
+
     function openAccount(id) {
       post("commercial_reports_account", { id: id }).then(function (data) {
         var account = data.account;
@@ -613,6 +712,8 @@
           if (!ok) return null;
           return post("commercial_rent_commission_unmark", { codigo: code }).then(function (data) { notify("success", data.message); return load(); });
         }).catch(function (error) { notify("error", error.message); });
+      } else if (target.hasAttribute("data-report-manual")) {
+        openManual(target);
       } else if (target.hasAttribute("data-report-pay-all")) {
         payAll(target);
       } else if (target.hasAttribute("data-report-action")) {

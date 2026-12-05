@@ -23,6 +23,7 @@ foreach (['cct_status', 'cct_author_id', 'cct_created', 'cct_modified', 'departa
   $pdo->exec("ALTER TABLE wp_jet_cct_confi_sistema ADD COLUMN `{$column}` TEXT");
 }
 $pdo->exec('CREATE TABLE wp_jet_cct_reportes_comerciales (_ID INTEGER PRIMARY KEY, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, id_ticket TEXT, id_inmueble TEXT, exportado TEXT, fue_pagado TEXT, cct_modified TEXT)');
+$db->insert('wp_jet_cct_confi_sistema', ['funcion' => 'valor_transporte', 'valor' => '4000']);
 $pdo->exec('CREATE TABLE wp_jet_cct_cuentas_cobro (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, numero_cuenta TEXT, id_empleado TEXT, fecha_creacion TEXT, fecha_inicio TEXT, fecha_fin TEXT, total_servicio TEXT, total_transporte TEXT, total_general TEXT, cantidad_reportes TEXT, archivo_pdf TEXT, reportes_incluidos TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fue_pagada TEXT)');
 foreach (['documento', 'correo_dian'] as $column) {
   try { $pdo->exec("ALTER TABLE wp_jet_cct_funcionarios ADD COLUMN `{$column}` TEXT"); } catch (\PDOException) { /* ya existe en el fixture base */ }

@@ -106,12 +106,13 @@ final class CommercialAccessPolicy
     'plan_estrategico_editar' => 'Plan estratégico: crear, editar y eliminar objetivos, metas, tareas y campañas',
     'reportes_pagar' => 'Reportes comerciales: marcar reportes y cuentas de cobro como pagados',
     'reportes_editar_valor' => 'Reportes comerciales: corregir el valor de reportes sin exportar',
+    'reportes_crear_manual' => 'Reportes comerciales: crear reportes manuales para un funcionario',
     'avisos_pagar' => 'Reportes de avisos: marcar como pagados los reportes exportados',
     'avisos_eliminar' => 'Reportes de avisos: eliminar reportes no pagados (con motivo)',
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total

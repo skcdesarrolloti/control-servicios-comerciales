@@ -3625,7 +3625,12 @@ final class CommercialDashboardView
       . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">' . esc_html($icon) . '</span></div>'
       . '<div><div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl sm:text-2xl font-bold text-on-surface">' . esc_html($labels[$sub]) . '</h1>'
       . '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-report-count hidden></span></div>'
-      . '<p class="text-sm text-secondary mt-1 max-w-3xl">' . esc_html($description) . '</p></div></div></div>'
+      . '<p class="text-sm text-secondary mt-1 max-w-3xl">' . esc_html($description) . '</p></div></div>'
+      // Consolidado: reporte manual para lo que no pasó por el calendario (permiso reportes_crear_manual).
+      . ($sub === 'reportes_consolidado' && $policy->canAct('reportes_crear_manual')
+        ? '<button type="button" data-report-manual class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-sm font-semibold shadow-xs transition-all shrink-0 disabled:opacity-60"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">note_add</span>Crear reporte manual</button>'
+        : '')
+      . '</div>'
       . '<div class="space-y-6" data-report-content>' . self::reportsLoading() . '</div></section>';
   }
 
@@ -5652,7 +5657,7 @@ final class CommercialDashboardView
 
   /** Acciones de la configuración de accesos, agrupadas por módulo. Toda acción de CommercialAccessPolicy::ACTIONS va en un grupo. */
   private const PERMISSION_ACTION_GROUPS = [
-    'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'avisos_pagar', 'avisos_eliminar'],
+    'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar'],
     'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],

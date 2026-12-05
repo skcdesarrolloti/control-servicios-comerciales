@@ -70,6 +70,8 @@ final class CommercialActionRouter
     'commercial_rent_commission_mark' => 'rentMark',
     'commercial_rent_commission_unmark' => 'rentUnmark',
     'commercial_reports_value' => 'value',
+    'commercial_reports_manual_options' => 'manualOptions',
+    'commercial_reports_manual_create' => 'manualCreate',
     'commercial_reports_accounts' => 'accounts',
     'commercial_reports_pay_accounts' => 'payAccounts',
     'commercial_reports_account' => 'account',

@@ -52,6 +52,27 @@ function assert(condition, message) {
   // Consolidado: todo el equipo, corregir valor y pagar.
   await page.goto(endpoint + '?sub=reportes_consolidado');
   await page.locator('[data-report-row="3"]').waitFor();
+  // Crear reporte manual: popup con funcionario, tipo, valor (atajos de transporte) y qué se hizo; "Realizado" no basta.
+  await page.locator('[data-report-manual]').click();
+  const manual = page.locator('[data-manual-report]');
+  await manual.waitFor();
+  const employee = await manual.locator('[name="id_empleado"] option').nth(1).getAttribute('value');
+  assert(employee, 'El reporte manual no ofrece funcionarios');
+  await manual.locator('[name="id_empleado"]').selectOption(employee);
+  await manual.locator('[name="tipo_reporte"]').selectOption('Otras actividades');
+  assert(await manual.locator('[data-manual-property-required]').isHidden(), 'Otras actividades no debe exigir el inmueble');
+  await manual.locator('[data-manual-value]').first().click();
+  assert(Number(await manual.locator('[name="valor"]').inputValue()) > 0, 'El atajo no pone el valor del transporte');
+  await manual.locator('[name="observacion"]').fill('Realizado');
+  await page.locator('.swal2-confirm').click();
+  await page.locator('.swal2-validation-message:has-text("Cuenta qué se hizo")').waitFor();
+  await manual.locator('[name="observacion"]').fill('Llevé las llaves al cerrajero para sacar copia');
+  const manualCreate = saved('commercial_reports_manual_create');
+  await page.locator('.swal2-confirm').click();
+  const manualResult = await (await manualCreate).json();
+  assert(manualResult.success && manualResult.data.id > 0 && manualResult.data.message.includes('Sin exportar'), 'No se creó el reporte manual: ' + JSON.stringify(manualResult));
+  await page.locator('[data-manual-report]').waitFor({ state: 'detached' });
+  await page.locator('[data-report-row="3"]').waitFor();
   const value = saved('commercial_reports_value');
   await page.locator('[data-report-row="3"] [data-report-value]').fill('6000');
   await page.locator('[data-report-row="3"] [data-report-value]').blur();

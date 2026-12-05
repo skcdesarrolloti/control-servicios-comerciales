@@ -6,6 +6,7 @@ namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Reports\CommercialBillingDocument;
+use SCM\Commercial\Reports\CommercialManualReport;
 use SCM\Commercial\Reports\CommercialRentCommissionService;
 use SCM\Commercial\Reports\CommercialReportsService;
 use SCM\Commercial\Reports\CommercialSignReportsService;
@@ -173,7 +174,7 @@ final class CommercialReportsApiController
   {
     $this->require($input, 'reportes_consolidado');
     $data = $this->service->consolidated((string) ($input['state'] ?? ''), self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'funcionario', 'desde', 'hasta']), (int) ($input['page'] ?? 1));
-    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('reportes_pagar'), 'can_edit' => $this->policy->canAct('reportes_editar_valor')] + $this->links());
+    JsonResponse::success($data + ['can_pay' => $this->policy->canAct('reportes_pagar'), 'can_edit' => $this->policy->canAct('reportes_editar_valor'), 'can_create' => $this->policy->canAct('reportes_crear_manual')] + $this->links());
   }
 
   /** Si el cargo puede abrir la tarea y la ficha del inmueble desde la tabla (el servidor las vuelve a validar al abrir). @return array{can_task:bool,can_property:bool} */
@@ -210,6 +211,26 @@ final class CommercialReportsApiController
       $value = CommercialReportsService::money($input['valor'] ?? '');
       $this->service->updateValue((int) ($input['id'] ?? 0), $value);
       JsonResponse::success(['valor' => $value, 'message' => 'Valor actualizado.']);
+    });
+  }
+
+  /** Lo que pide el popup Crear reporte manual (funcionarios, tipos y valores de transporte). @param array<string,mixed> $input */
+  public function manualOptions(array $input): never
+  {
+    $this->require($input, 'reportes_consolidado', 'reportes_crear_manual');
+    $this->guard(function (): void {
+      JsonResponse::success((new CommercialManualReport($this->db))->options($this->settings));
+    });
+  }
+
+  /** Crea un reporte manual para un funcionario; queda en Sin exportar con la marca de quién lo creó. @param array<string,mixed> $input */
+  public function manualCreate(array $input): never
+  {
+    $this->require($input, 'reportes_consolidado', 'reportes_crear_manual');
+    $this->guard(function () use ($input): void {
+      $me = $this->me();
+      $result = (new CommercialManualReport($this->db))->create($input, $me, $this->service->employee($me)['nombre']);
+      JsonResponse::success($result + ['message' => 'Reporte #' . $result['id'] . ' creado para ' . $result['funcionario'] . ' por $' . number_format($result['valor'], 0, ',', '.') . '. Quedó en Sin exportar.']);
     });
   }
 
