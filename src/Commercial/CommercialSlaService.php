@@ -107,24 +107,22 @@ final class CommercialSlaService
     return '';
   }
 
-  /** @param array<string,mixed> $ticket */
+  /**
+   * Última actividad de la tarea: la más reciente de sus fechas. Responder, cotizar o cambiar el estado guardan
+   * fecha_actualizacion sin tocar cct_modified, así que tomar solo cct_modified dejaba el plazo contando desde antes.
+   * @param array<string,mixed> $ticket
+   */
   private function attentionTimestamp(array $ticket): int
   {
-    foreach (['cct_modified', 'cct_created'] as $column) {
+    $latest = 0;
+    foreach (['fecha_actualizacion', 'cct_modified', 'fecha', 'cct_created'] as $column) {
       $timestamp = ColombiaBusinessCalendar::timestamp($ticket[$column] ?? null);
-      if ($timestamp !== null && $timestamp > 0) {
-        return $timestamp;
+      if ($timestamp !== null && $timestamp > $latest) {
+        $latest = $timestamp;
       }
     }
 
-    foreach (['fecha_actualizacion', 'fecha'] as $column) {
-      $timestamp = ColombiaBusinessCalendar::timestamp($ticket[$column] ?? null);
-      if ($timestamp !== null && $timestamp > 0) {
-        return $timestamp;
-      }
-    }
-
-    return 0;
+    return $latest;
   }
 
   /** @return array{status:string,label:string,priority:int,is_overdue:bool,days:int,warning_from:int,due_days:int,percent:int} */

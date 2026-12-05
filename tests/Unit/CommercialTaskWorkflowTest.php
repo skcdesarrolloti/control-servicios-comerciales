@@ -604,6 +604,12 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('Lleva 7 días hábiles sin atender y el plazo era de 5.', $late);
     self::assertStringContainsString('style="width:100%"', $late);
 
+    // El plazo cuenta desde la actividad más reciente: responder o cotizar guarda fecha_actualizacion y no cct_modified.
+    $old = date('Y-m-d H:i:s', strtotime('-30 days'));
+    $answered = (new \SCM\Commercial\CommercialSlaService($this->db))->decorateTicket(['tema_ayuda' => 'Arriendo', 'estado_comercial' => 'Mostrando', 'estado' => 'Abierto', 'cct_created' => $old, 'cct_modified' => $old, 'fecha' => strtotime('-30 days'), 'fecha_actualizacion' => time()]);
+    self::assertSame(0, $answered['scm_attention_days']);
+    self::assertSame('0', $answered['scm_sla_is_overdue']);
+
     // Servidor: sin la vista Inmuebles, solo desde una tarea visible de ese inmueble o si el inmueble está a su cargo.
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
     self::assertMatchesRegularExpression('/function canOpenPropertyFromContext.*?id_funcionario.*?authorizeTicketScope\(\$ticketPk\)/s', $source);
