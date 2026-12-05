@@ -436,7 +436,9 @@ final class CalendarCommercialReport
     if ($ticketId <= 0 || !in_array(self::taskKind((string) ($event['categoria'] ?? '')), ['cita', 'captacion'], true)) {
       return null;
     }
-    return array_values(array_unique(array_merge($this->taskPropertyIds($ticketId), array_map('strval', array_keys($this->quoteMap($ticketId))))));
+    $ids = array_values(array_unique(array_merge($this->taskPropertyIds($ticketId), array_map('strval', array_keys($this->quoteMap($ticketId))))));
+    // Sin inmuebles vinculados no se limita: la persona lo busca (si no, quedaba sin lista ni buscador).
+    return $ids === [] ? null : $ids;
   }
 
   /**
@@ -455,8 +457,12 @@ final class CalendarCommercialReport
   }
 
   /**
-   * Códigos de los inmuebles de la tarea: el vinculado en la tarea (id_inmueble o su fila id_inmueble_data, como
-   * CommercialPropertyEntryService::linkedCode) y los ingresados desde ella (jet_cct_inmuebles.id_ticket).
+   * Códigos de los inmuebles de la tarea, de todas las fuentes que usa la ventana de la tarea:
+   *  - el vinculado en la tarea: `id_inmueble`, `inmueble` (pueden traer varios códigos, separados o en lista) e
+   *    `id_inmueble_data` (fila de jet_cct_inmuebles), como CommercialTicketsRepository::propertyLookupKeys;
+   *  - los ingresados desde ella (jet_cct_inmuebles.id_ticket y el meta `id-ticket` del formulario de WordPress);
+   *  - los que ya se trabajaron en ella (historial de la tarea y del inmueble con su número).
+   * La tarea se reconoce por su _ID y por su número `id_ticket`. Cada fuente es opcional: si falta su tabla, se omite.
    * @return array<int,string>
    */
   private function taskPropertyIds(int $ticketId): array
@@ -466,15 +472,51 @@ final class CalendarCommercialReport
     }
     $properties = $this->db->table('jet_cct_inmuebles');
     $task = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ?', [$ticketId]) ?? [];
+    $keys = array_values(array_unique(array_filter([(string) $ticketId, trim((string) ($task['id_ticket'] ?? ''))], static fn(string $key): bool => $key !== '')));
+    $marks = implode(',', array_fill(0, count($keys), '?'));
     $codes = [];
-    $linked = trim((string) ($task['id_inmueble'] ?? ''), " \t\n\r\0\x0B\"[]");
-    if (ctype_digit($linked) && (int) $linked > 0) {
-      $codes[] = $linked;
-    } elseif ((int) ($task['id_inmueble_data'] ?? 0) > 0) {
-      $codes[] = trim((string) $this->db->getVar('SELECT `codigo` FROM `' . $properties . '` WHERE `_ID` = ?', [(int) $task['id_inmueble_data']]));
+    $rowIds = [];
+    foreach (['id_inmueble', 'inmueble', 'id_inmueble_data'] as $column) {
+      foreach (preg_split('/[\s,;|\[\]"\']+/', (string) ($task[$column] ?? '')) ?: [] as $value) {
+        if (ctype_digit($value) && (int) $value > 0) {
+          if ($column === 'id_inmueble_data') {
+            $rowIds[] = (int) $value;
+          } else {
+            $codes[] = $value;
+          }
+        }
+      }
     }
-    foreach ($this->db->getResults('SELECT `codigo` FROM `' . $properties . '` WHERE `id_ticket` = ?', [(string) $ticketId]) as $row) {
-      $codes[] = trim((string) ($row['codigo'] ?? ''));
+    $safe = function (string $sql, array $args) {
+      try {
+        return $this->db->getResults($sql, $args);
+      } catch (\Throwable $error) {
+        error_log('[commercial-report:inmuebles-tarea] ' . $error->getMessage());
+        return [];
+      }
+    };
+    // Un número de la tarea que no es un inmueble (post) puede ser la fila interna (_ID) de jet_cct_inmuebles.
+    if ($codes !== []) {
+      $in = implode(',', array_fill(0, count($codes), '?'));
+      $posts = array_map(static fn(array $row): string => (string) $row['ID'], $safe('SELECT `ID` FROM `' . $this->db->table('posts') . "` WHERE `post_type` = 'inmuebles' AND `ID` IN ({$in})", array_map('intval', $codes)));
+      $rowIds = array_merge($rowIds, array_map('intval', array_diff($codes, $posts)));
+    }
+    $rowIds = array_values(array_unique($rowIds));
+    if ($rowIds !== []) {
+      foreach ($safe('SELECT `codigo` FROM `' . $properties . '` WHERE `_ID` IN (' . implode(',', array_fill(0, count($rowIds), '?')) . ')', $rowIds) as $row) {
+        $codes[] = trim((string) ($row['codigo'] ?? ''));
+      }
+    }
+    $sources = [
+      'SELECT `codigo` AS code FROM `' . $properties . "` WHERE CAST(`id_ticket` AS CHAR) IN ({$marks})",
+      'SELECT `post_id` AS code FROM `' . $this->db->table('postmeta') . "` WHERE `meta_key` = 'id-ticket' AND `meta_value` IN ({$marks})",
+      'SELECT `id_inmueble` AS code FROM `' . $this->db->table('jet_cct_historial_del_ticket') . "` WHERE CAST(`id_ticket` AS CHAR) IN ({$marks})",
+      'SELECT `id_inmueble` AS code FROM `' . $this->db->table('jet_cct_historial_del_inmueble') . "` WHERE CAST(`id_ticket` AS CHAR) IN ({$marks})",
+    ];
+    foreach ($sources as $sql) {
+      foreach ($safe($sql, $keys) as $row) {
+        $codes[] = trim((string) ($row['code'] ?? ''));
+      }
     }
     return array_values(array_unique(array_filter($codes, static fn(string $code): bool => ctype_digit($code) && (int) $code > 0)));
   }

@@ -893,7 +893,9 @@
         (report.solo_tarea
           ? '<small class="scm-cal-hint">Solo los inmuebles de la tarea (cotizados o ingresados).</small>'
           : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
-            '<small class="scm-cal-hint" data-report-status>Primero aparecen los inmuebles cotizados en la tarea.</small>') +
+            '<small class="scm-cal-hint" data-report-status>' + (report.evento && report.evento.id_ticket
+              ? ((report.inmuebles || []).length ? "Arriba están los inmuebles de la tarea #" + esc(report.evento.id_ticket) + "; busca si es otro." : "La tarea #" + esc(report.evento.id_ticket) + " no tiene inmuebles vinculados: búscalo por código, título o dirección.")
+              : "Busca el inmueble por código, título o dirección.") + "</small>") +
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
         '<small class="scm-cal-hint">Obligatorio solo si cobras transporte.</small>' +
         transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
@@ -906,6 +908,8 @@
         var status = popup.querySelector("[data-report-status]");
         var select = popup.querySelector('[name="id_inmueble"]');
         var timer = 0;
+        // La tarea con un solo inmueble lo trae elegido (también su zona lejana, más abajo).
+        if ((report.inmuebles || []).length === 1) select.value = String(report.inmuebles[0].id);
         var zoneBox = popup.querySelector("[data-report-zone]");
         var taskSelect = popup.querySelector("[data-report-task]");
         if (taskSelect) {

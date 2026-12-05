@@ -513,6 +513,23 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertArrayNotHasKey('tareas', $api->handle('preparar_reporte_comercial', ['id_evento' => 11])['data'] ?? []);
   }
 
+  public function testTaskPropertiesComeFromEverySourceOfTheTask(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    foreach ([4501, 4502, 4503, 4504, 4505] as $code) {
+      $this->db->insert('wp_posts', ['ID' => $code, 'post_title' => 'Inmueble ' . $code, 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    }
+    // Varios códigos en la tarea (en lista), uno por su fila interna, uno del formulario de WordPress y uno del historial.
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => '["4501", "4502"]', 'id_inmueble_data' => '900'], ['_ID' => 5]);
+    $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => 900, 'codigo' => '4503']);
+    $this->db->insert('wp_postmeta', ['post_id' => 4504, 'meta_key' => 'id-ticket', 'meta_value' => '5']);
+    $this->db->insert('wp_jet_cct_historial_del_inmueble', ['id_inmueble' => '4505', 'id_ticket' => '5', 'tipo_reporte' => 'Actualización']);
+    $rows = $api->handle('inmuebles_tarea_reporte', ['id_evento' => 10, 'id_ticket' => '5'])['data'];
+    $ids = array_column($rows, 'id');
+    sort($ids);
+    self::assertSame(['4501', '4502', '4503', '4504', '4505'], $ids);
+  }
+
   public function testChargedTransportNeedsToSayWhatWasDone(): void
   {
     foreach (['Realizado', 'Realizado.', 'realizado - ok', 'REALIZADO visita'] as $vague) {
