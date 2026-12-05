@@ -1711,6 +1711,22 @@
     var current = null;
     var loading = first;
     var dirty = false;
+    var escGuard = null;
+    var statusTimer = 0;
+
+    function setDirty(value) {
+      dirty = value;
+      var badge = window.Swal.getPopup() && window.Swal.getPopup().querySelector("[data-config-dirty]");
+      if (badge) badge.hidden = !value;
+    }
+
+    // El cargador de SweetAlert no se ve con los botones del panel: el propio botón Guardar muestra que está guardando.
+    function setSaving(popup, on) {
+      var confirm = window.Swal.getConfirmButton();
+      popup.classList.toggle("is-saving", on);
+      popup.querySelector("[data-config-body]").setAttribute("aria-busy", on ? "true" : "false");
+      if (confirm) confirm.innerHTML = on ? '<span class="scm-config-spinner" aria-hidden="true"></span>Guardando…' : "Guardar";
+    }
 
     // Pinta la sección en un contenedor nuevo: los eventos que le pone bind() se van con ella al cambiar de pestaña.
     function render(popup, key, prepared) {
@@ -1733,14 +1749,14 @@
       var cancel = window.Swal.getCancelButton();
       if (cancel) cancel.textContent = section.manage ? "Cerrar" : "Cancelar";
       current = { key: key, section: section };
-      dirty = false;
+      setDirty(false);
     }
 
     window.Swal.fire({ title: configTitle(group), text: "Cargando configuración...", allowOutsideClick: false, customClass: { popup: "scm-calendar-swal-popup scm-config-popup" }, didOpen: function () { window.Swal.showLoading(); } });
     loadSection(first).then(function (prepared) {
       return window.Swal.fire({
         title: configTitle(group),
-        html: '<div data-config-tabs>' + tabsHtml(group, first) + '</div><div data-config-status class="flex items-center gap-2 mb-space-md px-3 py-2 rounded-xl bg-primary/10 text-primary text-sm font-semibold text-left" role="status" aria-live="polite" hidden><span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span><span data-config-status-text></span></div><div data-config-body class="text-left"></div>',
+        html: '<div data-config-tabs>' + tabsHtml(group, first) + '</div><div data-config-body class="text-left"></div>',
         showCloseButton: true,
         reverseButtons: true,
         closeButtonHtml: '<span class="material-symbols-outlined text-[20px]">close</span>',
@@ -1755,10 +1771,30 @@
           // El popup no tiene scroll propio (lo tiene el contenido): si algo lo corre, el encabezado con la X y los botones
           // quedan fuera de la vista. Se devuelve arriba.
           popup.addEventListener("scroll", function () { if (popup.scrollTop) popup.scrollTop = 0; });
+          // Aviso flotante sobre los botones (se ve aunque el contenido esté desplazado) y marca de cambios sin guardar.
+          var actions = popup.querySelector(".swal2-actions");
+          actions.insertAdjacentHTML("afterbegin", '<span data-config-dirty class="scm-config-dirty" hidden><span class="scm-config-dirty-dot" aria-hidden="true"></span>Cambios sin guardar</span>' +
+            '<div data-config-status class="scm-config-toast" role="status" aria-live="polite" hidden><span class="material-symbols-outlined scm-config-toast-icon" aria-hidden="true">check_circle</span>' +
+            '<span class="scm-config-toast-copy"><strong>Guardado</strong><span data-config-status-text></span></span>' +
+            '<button type="button" data-config-status-close class="scm-config-toast-close" title="Cerrar aviso" aria-label="Cerrar aviso"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>');
           render(popup, first, prepared);
           var body = popup.querySelector("[data-config-body]");
           var status = popup.querySelector("[data-config-status]");
-          var markDirty = function () { if (current && !current.section.manage) { dirty = true; status.hidden = true; } };
+          status.querySelector("[data-config-status-close]").addEventListener("click", function () { status.hidden = true; });
+          var markDirty = function () { if (current && !current.section.manage) { setDirty(true); status.hidden = true; } };
+          // Cerrar con la X, Cancelar o Esc con cambios sin guardar: se pregunta antes de descartarlos.
+          var guard = function (event) {
+            if (!dirty || window.confirm("Hay cambios sin guardar. ¿Cerrar sin guardar?")) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          };
+          popup.addEventListener("click", function (event) { if (event.target.closest(".swal2-close, .swal2-cancel")) guard(event); }, true);
+          escGuard = function (event) {
+            // Esc dentro de una lista abierta (selección múltiple) solo la cierra.
+            if (event.key !== "Escape" || !window.Swal.isVisible() || (event.target.closest && event.target.closest(".scm-ms.is-open"))) return;
+            guard(event);
+          };
+          window.addEventListener("keydown", escGuard, true);
           body.addEventListener("input", markDirty);
           body.addEventListener("change", markDirty);
           popup.querySelector("[data-config-tabs]").addEventListener("click", function (event) {
@@ -1769,6 +1805,7 @@
             if (dirty && !window.confirm("Hay cambios sin guardar en esta pestaña. ¿Descartarlos?")) return;
             loading = key;
             current = null;
+            setDirty(false);
             status.hidden = true;
             window.Swal.resetValidationMessage();
             popup.querySelector("[data-config-tabs]").innerHTML = tabsHtml(group, key);
@@ -1792,19 +1829,31 @@
             window.Swal.showValidationMessage(error.message);
             return false;
           }
-          // Guardar no cierra el popup: se avisa dentro y se puede seguir cambiando esta u otra pestaña.
+          // Guardar no cierra el popup: mientras guarda, el botón gira y el contenido queda bloqueado; al terminar sale el
+          // aviso flotante y se puede seguir cambiando esta u otra pestaña.
+          var popup = window.Swal.getPopup();
+          var status = popup.querySelector("[data-config-status]");
+          status.hidden = true;
+          setSaving(popup, true);
           return request("commercial_settings_save", { section: saving.key, payload: JSON.stringify(payload) }).then(function (data) {
             data = data || {};
             if (saving.section.after) saving.section.after((data.settings || {})[saving.key] || {});
-            if (current === saving) dirty = false;
-            var status = window.Swal.getPopup().querySelector("[data-config-status]");
+            if (current === saving) setDirty(false);
+            setSaving(popup, false);
             status.querySelector("[data-config-status-text]").textContent = data.message || "Configuración guardada.";
             status.hidden = false;
+            window.clearTimeout(statusTimer);
+            statusTimer = window.setTimeout(function () { status.hidden = true; }, 5000);
             return false;
           }).catch(function (error) {
+            setSaving(popup, false);
             window.Swal.showValidationMessage(error.message || "No se pudo guardar la configuración.");
             return false;
           });
+        },
+        willClose: function () {
+          if (escGuard) window.removeEventListener("keydown", escGuard, true);
+          window.clearTimeout(statusTimer);
         },
       });
     }).catch(function (error) {

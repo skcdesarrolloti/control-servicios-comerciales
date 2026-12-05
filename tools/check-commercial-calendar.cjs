@@ -43,7 +43,8 @@ async function closeSwal(page) {
   const errors = [];
   const calls = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('dialog', dialog => dialog.accept());
+  const acceptDialogs = dialog => dialog.accept();
+  page.on('dialog', acceptDialogs);
   const external = [];
   page.on('request', request => { if (/calendario-actividades|calendar-skc\.netlify/.test(request.url())) external.push(request.url()); });
   await page.route('**/calendar-api.php**', route => {
@@ -160,8 +161,18 @@ async function closeSwal(page) {
   });
   assert(!clipped, 'La lista de barrios queda cortada por el modal');
   await zoneRow.locator('.scm-ms-input').press('Escape');
+  assert(await page.locator('.scm-config-popup').isVisible(), 'Esc en la lista de barrios cerró la configuración');
+  // Cambios sin guardar: se marcan junto a los botones y la X pregunta antes de descartarlos.
+  assert(await page.locator('[data-config-dirty]').isVisible(), 'No marca los cambios sin guardar');
+  page.off('dialog', acceptDialogs);
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('.scm-config-popup .swal2-close').click();
+  page.on('dialog', acceptDialogs);
+  assert(await page.locator('.scm-config-popup').isVisible(), 'La X cerró sin preguntar por los cambios sin guardar');
   await page.locator('.swal2-confirm').click();
   await page.locator('[data-config-status]:has-text("Zonas lejanas guardadas")').waitFor();
+  assert(await page.locator('[data-config-dirty]').isHidden(), 'Sigue marcando cambios sin guardar después de guardar');
+  assert((await page.locator('.swal2-confirm').textContent()).trim() === 'Guardar', 'El botón no vuelve a Guardar');
   await closeConfig(page);
 
   // Configuración → Inmuebles → Ubicaciones: lista con píldoras, editor dentro del popup y guardado sin botón Guardar.

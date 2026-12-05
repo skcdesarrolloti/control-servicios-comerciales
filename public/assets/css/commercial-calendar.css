@@ -484,6 +484,29 @@
   color: #001944 !important;
   font-weight: 600 !important; }
 .swal2-container .swal2-popup.scm-calendar-swal-popup.scm-config-popup .swal2-actions .swal2-cancel.swal2-styled:hover { background: #e1e8ff !important; }
+/* Guardar en Configuración: el botón muestra que guarda, el contenido se bloquea y el resultado sale en un aviso flotante
+   sobre los botones (visible aunque el contenido esté desplazado). Los cambios pendientes se marcan junto a los botones. */
+.swal2-popup.scm-config-popup .swal2-actions { position: relative; align-items: center; }
+.swal2-popup.scm-config-popup .swal2-loader { display: none !important; }
+.swal2-popup.scm-config-popup .swal2-actions .swal2-confirm.swal2-styled { gap: 8px; }
+.swal2-popup.scm-config-popup.is-saving [data-config-body] { opacity: .55; pointer-events: none; transition: opacity .15s ease; }
+.swal2-popup.scm-config-popup.is-saving .swal2-actions .swal2-confirm.swal2-styled { cursor: progress; opacity: .9; }
+.scm-config-spinner { width: 16px; height: 16px; border-radius: 9999px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: scm-config-spin .7s linear infinite; }
+@keyframes scm-config-spin { to { transform: rotate(360deg); } }
+.scm-config-dirty { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; padding: 6px 12px; border-radius: 9999px; background: #fff3cd; color: #735c00; font-size: 12.5px; font-weight: 600; }
+.scm-config-dirty[hidden] { display: none; }
+.scm-config-dirty-dot { width: 8px; height: 8px; border-radius: 9999px; background: #b38a00; animation: scm-config-pulse 1.6s ease-in-out infinite; }
+@keyframes scm-config-pulse { 50% { opacity: .35; } }
+.scm-config-toast { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 5; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 48px); padding: 12px 10px 12px 16px; border-radius: 16px; background: #0b2e67; color: #fff; text-align: left; box-shadow: 0 18px 40px rgba(7, 24, 42, .28); transform: translateX(-50%); animation: scm-config-toast-in .22s ease-out; }
+.scm-config-toast[hidden] { display: none; }
+.scm-config-toast-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9999px; background: #1f8a4c; color: #fff; font-size: 20px !important; flex-shrink: 0; }
+.scm-config-toast-copy { display: flex; flex-direction: column; gap: 1px; font-size: 13px; line-height: 1.35; }
+.scm-config-toast-copy strong { font-size: 14px; font-weight: 700; }
+.scm-config-toast-copy span { color: #dbe4ff; }
+.scm-config-toast-close { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9999px; background: transparent; color: #dbe4ff; cursor: pointer; flex-shrink: 0; }
+.scm-config-toast-close:hover, .scm-config-toast-close:focus-visible { background: rgba(255, 255, 255, .14); color: #fff; outline: none; }
+.scm-config-toast-close .material-symbols-outlined { font-size: 18px; }
+@keyframes scm-config-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .swal2-popup .scm-calendar-popup-form { color: #0f2742;
   display: grid;
   gap: 18px;
