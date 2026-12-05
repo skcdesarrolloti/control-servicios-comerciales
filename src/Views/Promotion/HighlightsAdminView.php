@@ -267,7 +267,7 @@ final class HighlightsAdminView
 
   /**
    * Una tarjeta por portal con su barra: asignados de su límite general (o en uso de lo asignado si no tiene límite) y
-   * usados, pendientes, disponibles y libres. También la usa Inmuebles › Solicitudes por destacar.
+   * usados, pendientes, disponibles y libres. También la usa Inmuebles › Mis solicitudes de destacado.
    * @param array<string,array<string,mixed>> $portals CommercialHighlightsAdmin::quotaBoard()['portals']
    */
   public static function portalCards(array $portals): string

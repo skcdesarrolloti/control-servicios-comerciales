@@ -130,7 +130,7 @@ final class CommercialAccessPolicy
       'no_publicos' => 'Inmuebles no públicos',
       'todos' => 'Todos los inmuebles',
       'destacados' => 'Inmuebles destacados',
-      'mis_solicitudes' => 'Solicitudes por destacar',
+      'mis_solicitudes' => 'Mis solicitudes de destacado',
       'mis_inmuebles' => 'Mis inmuebles',
     ],
     'calendario' => [

@@ -78,7 +78,7 @@ final class CommercialHighlightsAdmin
   }
 
   /**
-   * Resumen del equipo para Inmuebles › Solicitudes por destacar de quien ve la administración de destacados
+   * Resumen del equipo para Inmuebles › Mis solicitudes de destacado de quien ve la administración de destacados
    * (Promoción › Destacados en portales); null si no la ve. Si algo falla, null: la vista personal sigue saliendo.
    * @return array{counts:array<string,int>,portals:array<string,array<string,mixed>>,can_admin:bool}|null
    */

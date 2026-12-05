@@ -22,7 +22,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',
     'destacados' => 'Inmuebles destacados',
-    'mis_solicitudes' => 'Solicitudes por destacar',
+    'mis_solicitudes' => 'Mis solicitudes de destacado',
     'mis_inmuebles' => 'Mis inmuebles',
   ];
 
@@ -120,8 +120,8 @@ final class CommercialPropertyViewsTest extends TestCase
   {
     $quotas = ['finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 1, 'available' => 1]];
     $requests = [
-      ['id' => 1, 'codigo_inmueble' => '10', 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente'],
-      ['id' => 2, 'codigo_inmueble' => '11', 'portal' => 'proppit_promocionados', 'estado' => 'destacado'],
+      ['id' => 1, 'codigo_inmueble' => '10', 'inmueble_id' => 10, 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente'],
+      ['id' => 2, 'codigo_inmueble' => '11', 'inmueble_id' => 11, 'portal' => 'proppit_promocionados', 'estado' => 'destacado'],
     ];
     $render = static fn(array $filters): string => CommercialDashboardView::renderUserHighlightRequests(['user_quotas' => $quotas, 'user_requests' => $requests], 'http://x', null, $filters);
     $all = $render([]);
@@ -134,6 +134,10 @@ final class CommercialPropertyViewsTest extends TestCase
     $proppit = $render(['portal' => 'proppit_promocionados']);
     self::assertStringContainsString('data-commercial-property-detail="11"', $proppit);
     self::assertStringNotContainsString('data-commercial-property-detail="10"', $proppit);
+    $gone = CommercialDashboardView::renderUserHighlightRequests(['user_quotas' => [], 'user_requests' => [['id' => 3, 'codigo_inmueble' => '68317', 'portal' => 'mercado_libre_destacados', 'estado' => 'destacado']]], 'http://x');
+    self::assertStringContainsString('Inmueble no encontrado en el inventario', $gone);
+    self::assertStringNotContainsString('data-commercial-property-detail=', $gone, 'Sin el inmueble no hay ficha que abrir.');
+    self::assertStringContainsString('>Por activar</span>', $all);
     self::assertStringContainsString('No hay solicitudes con estos filtros.', $render(['portal' => 'finca_raiz_gold', 'estado_solicitud' => 'destacado']));
   }
 

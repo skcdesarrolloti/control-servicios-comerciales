@@ -1269,7 +1269,8 @@ final class CommercialDashboardView
             <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'])); ?>">
               <span class="flex items-center gap-2">
                 <span class="material-symbols-outlined text-[18px] text-indigo-600">assignment_turned_in</span>
-                <span><?php echo $canSeeAll ? 'Solicitudes por destacar' : 'Mis solicitudes por destacar'; ?></span>
+                <?php // Siempre las de la persona (alcance «Sus solicitudes»): las del equipo están en Promoción › Destacados en portales › Por activar. ?>
+                <span>Mis solicitudes de destacado</span>
               </span>
               <span class="font-label-sm text-[11px] bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('mis_solicitudes', 'Cola')); ?></span>
             </a>
@@ -4298,13 +4299,13 @@ final class CommercialDashboardView
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
       'todos' => ['label' => 'Todos los inmuebles', 'icon' => 'apps', 'desc' => 'Todo el inventario en cualquier estado: elige un estado o usa los filtros para encontrar el inmueble.'],
       'destacados' => ['label' => $canSeeAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados', 'icon' => 'star', 'desc' => $canSeeAll ? 'Inmuebles destacados y promocionados en los portales.' : 'Tus inmuebles destacados y promocionados en los portales.'],
-      'mis_solicitudes' => ['label' => $canSeeAll ? 'Solicitudes por destacar' : 'Mis solicitudes por destacar', 'icon' => 'assignment_turned_in', 'desc' => 'Cupos de destacados por portal y seguimiento de las solicitudes.'],
+      'mis_solicitudes' => ['label' => 'Mis solicitudes de destacado', 'icon' => 'assignment_turned_in', 'desc' => 'Tus cupos de destacados y las solicitudes que tú hiciste: las que esperan que las activen en el portal y las que ya quedaron destacadas.'],
       'mis_inmuebles' => ['label' => 'Mis inmuebles', 'icon' => 'person_pin', 'desc' => 'Todos los inmuebles asignados a tu gestión, en cualquier estado.'],
     ];
   }
 
   /**
-   * Mis solicitudes por destacar: cupos de la persona por portal y sus solicitudes, filtradas por estado y portal.
+   * Mis solicitudes de destacado: cupos de la persona por portal y sus solicitudes, filtradas por estado y portal.
    *
    * @param array<string,mixed> $options
    * @param array<string,mixed> $filters estado_solicitud (pendiente|destacado) y portal
@@ -4336,12 +4337,12 @@ final class CommercialDashboardView
           <div class="flex items-start gap-3">
             <span class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">admin_panel_settings</span></span>
             <div>
-              <h3 class="text-base font-bold text-on-surface">Destacados del equipo</h3>
-              <p class="text-xs text-secondary mt-0.5 max-w-3xl"><?php echo !empty($team['can_admin']) ? 'Administras los destacados: activa las solicitudes en el portal y márcalas como destacadas, reparte los cupos de cada persona y libera los que ya no se usan en Promoción › Destacados en portales.' : 'Resumen de los cupos del equipo. La administración está en Promoción › Destacados en portales.'; ?></p>
+              <h3 class="text-base font-bold text-on-surface">Destacados de todo el equipo</h3>
+              <p class="text-xs text-secondary mt-0.5 max-w-3xl"><?php echo !empty($team['can_admin']) ? 'Como administras los destacados, aquí ves lo de todo el equipo. <strong>Por activar</strong> son las solicitudes de todos que esperan que las actives en el portal; se atienden en Promoción › Destacados en portales. Más abajo están solo las tuyas.' : 'Resumen de los cupos de todo el equipo (la administración está en Promoción › Destacados en portales). Más abajo están solo las tuyas.'; ?></p>
             </div>
           </div>
           <div class="flex flex-wrap gap-2 self-start">
-            <?php foreach ([['pendientes', 'pending_actions', 'Por activar'], ['activos', 'star', 'Activos'], ['cupos', 'donut_large', 'Cupos por persona']] as [$teamTab, $teamIcon, $teamLabel]): ?>
+            <?php foreach ([['pendientes', 'pending_actions', 'Por activar del equipo'], ['activos', 'star', 'Activos del equipo'], ['cupos', 'donut_large', 'Cupos por persona']] as [$teamTab, $teamIcon, $teamLabel]): ?>
               <a href="<?php echo esc_url($adminUrl($teamTab)); ?>" data-commercial-tab="destacados_portales" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all <?php echo $teamTab === 'pendientes' ? 'bg-primary text-white hover:bg-primary/90 shadow-xs' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true"><?php echo esc_html($teamIcon); ?></span>
                 <span><?php echo esc_html($teamLabel); ?></span>
@@ -4417,16 +4418,16 @@ final class CommercialDashboardView
           <div>
             <h3 class="text-base font-bold text-on-surface flex items-center gap-2">
               <span class="material-symbols-outlined text-primary text-[22px]">assignment_turned_in</span>
-              <span>Historial de solicitudes</span>
+              <span>Mis solicitudes</span>
             </h3>
-            <p class="text-xs text-secondary mt-0.5">Seguimiento de las solicitudes que has registrado para destacar inmuebles.</p>
+            <p class="text-xs text-secondary mt-0.5">Las que tú pediste. <strong>Por activar</strong>: esperan que el encargado las active en el portal. <strong>Ya destacadas</strong>: quedaron activas y usan uno de tus cupos.</p>
           </div>
         </div>
 
         <!-- Filtros: estado en píldoras con su conteo y portal -->
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <nav class="flex flex-wrap items-center gap-2" aria-label="Solicitudes por estado" data-highlight-request-states>
-            <?php foreach (['' => ['Todas', $totalRequests], 'pendiente' => ['Pendientes', $pendingCount], 'destacado' => ['Destacadas', $completedCount]] as $stateKey => [$stateLabel, $stateCount]): ?>
+            <?php foreach (['' => ['Todas', $totalRequests], 'pendiente' => ['Por activar', $pendingCount], 'destacado' => ['Ya destacadas', $completedCount]] as $stateKey => [$stateLabel, $stateCount]): ?>
               <?php $stateActive = $selectedState === $stateKey; ?>
               <a href="<?php echo esc_url($requestsUrl(['estado_solicitud' => $stateKey])); ?>" data-commercial-filter-link <?php echo $stateActive ? 'aria-current="true"' : ''; ?> class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $stateActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
                 <span><?php echo esc_html($stateLabel); ?></span>
@@ -4505,12 +4506,12 @@ final class CommercialDashboardView
                   <?php if ($reqEstado === 'destacado'): ?>
                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-inverse-surface text-on-secondary">
                       <span class="material-symbols-outlined text-[14px]">check_circle</span>
-                      <span>Destacado</span>
+                      <span>Ya destacada</span>
                     </span>
                   <?php else: ?>
                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-tertiary-fixed text-on-tertiary-fixed-variant">
                       <span class="material-symbols-outlined text-[14px]">hourglass_top</span>
-                      <span>Pendiente de gestión</span>
+                      <span>Por activar</span>
                     </span>
                   <?php endif; ?>
                 </div>
@@ -4575,10 +4576,14 @@ final class CommercialDashboardView
                 <!-- Acciones -->
                 <div class="flex items-center justify-between gap-2 pt-1 border-t border-surface-container">
                   <div class="flex items-center gap-1.5">
+                    <?php if (isset($req['inmueble_id'])): ?>
                     <button type="button" data-commercial-property-detail="<?php echo esc_attr($reqCode); ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer">
                       <span class="material-symbols-outlined text-[15px]">visibility</span>
                       <span>Ver ficha</span>
                     </button>
+                    <?php else: ?>
+                    <span class="text-[11px] text-secondary">El código ya no está en el inventario: no hay ficha que abrir.</span>
+                    <?php endif; ?>
                   </div>
 
                   <?php if ($reqEstado === 'pendiente' && (!$policy instanceof CommercialAccessPolicy || $policy->canAct('destacados_gestionar'))): ?>
@@ -5456,7 +5461,7 @@ final class CommercialDashboardView
         </div>
 
         <?php if ($pendingRequests !== []): ?>
-        <!-- Solicitudes pendientes: se piden y se cancelan desde la tarjeta del inmueble y Mis solicitudes por destacar -->
+        <!-- Solicitudes pendientes: se piden y se cancelan desde la tarjeta del inmueble y Mis solicitudes de destacado -->
         <div class="space-y-2">
           <span class="text-xs font-semibold text-secondary uppercase tracking-wider block">Solicitudes pendientes:</span>
           <div class="flex flex-wrap gap-2">
