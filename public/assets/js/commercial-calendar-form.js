@@ -898,7 +898,10 @@
               ? ((report.inmuebles || []).length ? "Arriba están los inmuebles de la tarea #" + esc(report.evento.id_ticket) + "; busca si es otro." : "La tarea #" + esc(report.evento.id_ticket) + " no tiene inmuebles vinculados: búscalo por código, título o dirección.")
               : "Busca el inmueble por código, título o dirección.") + "</small>") +
         field("Inmueble", '<select class="scm-select" name="id_inmueble">' + optionsHtml() + "</select>") +
-        '<small class="scm-cal-hint">Obligatorio solo si cobras transporte.</small>' +
+        '<small class="scm-cal-hint">' + (report.captacion ? "Si ya está ingresado, elígelo. Si aún no, deja el inmueble vacío y escribe abajo la dirección visitada." : "Obligatorio solo si cobras transporte.") + "</small>" +
+        // Captación: el inmueble por captar todavía no existe en el inventario; el transporte se cobra con su dirección.
+        (report.captacion ? '<div data-report-capture>' + field("Dirección del inmueble visitado", '<input class="scm-input" name="direccion_captacion" maxlength="200" placeholder="Ej.: Cra 45 #22-10, apto 301, barrio Manga">') +
+          '<small class="scm-cal-hint">Para cobrar transporte sin inmueble ingresado: queda escrita en el reporte para quien paga.</small></div>' : "") +
         transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
         field("¿Qué se hizo? <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" placeholder="Ej.: Visita al apto con el cliente; le gustó y pidió cotizar. Quedamos de llamar el viernes."></textarea>') +
         '<small class="scm-cal-hint" data-report-result-hint>Cuenta qué pasó: con transporte, quien paga necesita saberlo (no basta “Realizado”).</small>' +
@@ -911,6 +914,12 @@
         var timer = 0;
         // La tarea con un solo inmueble lo trae elegido (también su zona lejana, más abajo).
         if ((report.inmuebles || []).length === 1) select.value = String(report.inmuebles[0].id);
+        var captureBox = popup.querySelector("[data-report-capture]");
+        if (captureBox) {
+          var syncCapture = function () { captureBox.hidden = !!select.value; };
+          select.addEventListener("change", syncCapture);
+          syncCapture();
+        }
         var zoneBox = popup.querySelector("[data-report-zone]");
         var taskSelect = popup.querySelector("[data-report-task]");
         if (taskSelect) {
@@ -1002,9 +1011,18 @@
           return false;
         }
         // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
+        var captureAddress = report.captacion && !propertyId ? String(fd.get("direccion_captacion") || "").trim() : "";
         if (fd.get("transporte") !== "no" && ((report.tipos_con_inmueble || ["Visita"]).indexOf(String(fd.get("tipo_reporte"))) !== -1 || report.inmueble_obligatorio) && !propertyId) {
-          window.Swal.showValidationMessage("Para cobrar transporte debes seleccionar el inmueble.");
-          return false;
+          if (!report.captacion) {
+            window.Swal.showValidationMessage("Para cobrar transporte debes seleccionar el inmueble.");
+            return false;
+          }
+          if (captureAddress.length < 6) {
+            window.Swal.showValidationMessage("Selecciona el inmueble o, si aún no está ingresado, escribe la dirección del inmueble visitado.");
+            var addressInput = form.querySelector('[name="direccion_captacion"]');
+            if (addressInput) addressInput.focus();
+            return false;
+          }
         }
         // Con cobro de transporte se cuenta qué se hizo (igual que en el servidor); sin cobro basta "Realizado".
         var result = String(fd.get("observacion") || "").trim();
@@ -1023,6 +1041,7 @@
             zona: fd.get("transporte") === "zona" ? String(fd.get("zona") || "") : "",
             trayecto: fd.get("transporte") === "zona" ? String(fd.get("trayecto") || "") : "",
             id_inmueble: propertyId,
+            direccion_captacion: captureAddress,
             id_ticket: String(fd.get("id_ticket") || ""),
             id_cotizacion: known[propertyId] ? known[propertyId].id_cotizacion : "",
           },

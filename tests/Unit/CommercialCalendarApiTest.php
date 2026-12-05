@@ -551,6 +551,36 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertTrue($other['success'], (string) $other['message']);
   }
 
+  public function testCaptacionWithoutIngresadoPropertyChargesWithTheVisitedAddress(): void
+  {
+    $api = $this->api('9', '100');
+    // Tarea de captación sin inmueble ingresado, evento de visita (categoría que pide inmueble).
+    $this->db->update('wp_jet_cct_tickets', ['id_empleado' => '100', 'tema_ayuda' => 'Captacion'], ['_ID' => 6]);
+    $created = $api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 3]));
+    self::assertTrue($created['success'], (string) ($created['message'] ?? ''));
+    $event = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 3');
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $event])['data'];
+    self::assertTrue($prepared['captacion'], 'El formulario ofrece la dirección del inmueble por captar.');
+    $report = ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => ''];
+    $missing = $api->handle('cambiar_estado', ['id_evento' => $event, 'observacion' => 'Visita al propietario para captar la casa', 'reporte' => $report]);
+    self::assertFalse($missing['success']);
+    self::assertStringContainsString('dirección del inmueble visitado', (string) $missing['message']);
+    $done = $api->handle('cambiar_estado', ['id_evento' => $event, 'observacion' => 'Visita al propietario para captar la casa', 'reporte' => $report + ['direccion_captacion' => 'Cra 45 #22-10, Manga']]);
+    self::assertTrue($done['success'], (string) $done['message']);
+    $row = $this->db->getRow('SELECT valor, id_inmueble, observacion FROM wp_jet_cct_reportes_comerciales WHERE id_evento = ?', [(string) $event]);
+    self::assertSame([4000, ''], [(int) $row['valor'], (string) $row['id_inmueble']]);
+    self::assertStringContainsString('Inmueble por captar: Cra 45 #22-10, Manga', (string) $row['observacion']);
+
+    // Fuera de captación la dirección no reemplaza al inmueble.
+    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Avaluo'], ['_ID' => 6]);
+    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 3]))['success']);
+    $visit = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 3');
+    self::assertFalse($api->handle('preparar_reporte_comercial', ['id_evento' => $visit])['data']['captacion']);
+    $other = $api->handle('cambiar_estado', ['id_evento' => $visit, 'observacion' => 'Visita al inmueble con el cliente', 'reporte' => $report + ['direccion_captacion' => 'Cra 45 #22-10, Manga']]);
+    self::assertFalse($other['success']);
+    self::assertStringContainsString('Debes seleccionar un inmueble', (string) $other['message']);
+  }
+
   public function testChargedTransportNeedsToSayWhatWasDone(): void
   {
     foreach (['Realizado', 'Realizado.', 'realizado - ok', 'REALIZADO visita'] as $vague) {

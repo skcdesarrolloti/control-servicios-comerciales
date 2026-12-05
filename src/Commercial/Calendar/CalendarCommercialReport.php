@@ -137,6 +137,8 @@ final class CalendarCommercialReport
       'inmuebles' => $this->withZones($this->taskProperties($ticketId)),
       // Cita y captación de una tarea solo se reportan sobre sus inmuebles: sin buscador.
       'solo_tarea' => $this->taskOnlyIds($event) !== null,
+      // Captación: el inmueble suele no estar ingresado aún; sin él se cobra con la dirección visitada.
+      'captacion' => $this->isCaptacion($event),
     ];
   }
 
@@ -253,9 +255,19 @@ final class CalendarCommercialReport
       $chosenTask = (int) ($event['id_ticket'] ?? 0) <= 0 ? (int) preg_replace('/[^\d]/', '', (string) ($report['id_ticket'] ?? '')) : 0;
 
       $propertyId = trim((string) ($report['id_inmueble'] ?? ''));
-      // El inmueble se pide solo si se cobra transporte: no toda cita se cobra.
+      $captureAddress = $propertyId === '' && $this->isCaptacion($event) ? trim((string) (preg_replace('/\s+/u', ' ', (string) ($report['direccion_captacion'] ?? '')) ?? '')) : '';
+      // El inmueble se pide solo si se cobra transporte: no toda cita se cobra. En captación, si aún no está ingresado,
+      // basta la dirección del inmueble visitado (queda en el reporte para quien paga).
       if ($choice !== 'no' && (in_array($type, self::PROPERTY_TYPES, true) || $this->propertyRequired($event)) && $propertyId === '') {
-        throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
+        if (!$this->isCaptacion($event)) {
+          throw new \InvalidArgumentException('Debes seleccionar un inmueble.');
+        }
+        if (mb_strlen($captureAddress) < self::MIN_ADDRESS) {
+          throw new \InvalidArgumentException('Selecciona el inmueble o, si aún no está ingresado, escribe la dirección del inmueble visitado.');
+        }
+      }
+      if (mb_strlen($captureAddress) > 200) {
+        throw new \InvalidArgumentException('La dirección del inmueble admite hasta 200 caracteres.');
       }
       $allowed = $this->taskOnlyIds($event);
       if ($allowed !== null && $propertyId !== '' && !in_array($propertyId, $allowed, true)) {
@@ -282,6 +294,9 @@ final class CalendarCommercialReport
         throw new \InvalidArgumentException('El barrio del inmueble está en la zona ' . ($zone['nombre'] ?? '') . ': cóbralo con esa zona.');
       }
       [$value, $zoneNote] = $this->transportCharge($report);
+      if ($captureAddress !== '') {
+        $zoneNote = ' · Inmueble por captar: ' . $captureAddress . $zoneNote;
+      }
       // Quien paga el transporte necesita saber qué se hizo: con cobro no basta "Realizado".
       if ($choice !== 'no' && !self::describesActivity($observation)) {
         throw new \InvalidArgumentException('Cuenta qué se hizo en la actividad (al menos ' . self::MIN_RESULT . ' caracteres, no solo "Realizado"): quien paga el transporte necesita saberlo.');
@@ -399,6 +414,30 @@ final class CalendarCommercialReport
   private function categoryMode(array $event): string
   {
     return CalendarReportCategories::mode($this->settings, (int) $event['id_categoria'], (string) ($event['categoria'] ?? ''));
+  }
+
+  /** Caracteres mínimos de la dirección del inmueble por captar. */
+  public const MIN_ADDRESS = 6;
+
+  /**
+   * Evento de captación (por la categoría o por el tema de su tarea): el inmueble puede no estar ingresado todavía.
+   * @param array<string,mixed> $event
+   */
+  private function isCaptacion(array $event): bool
+  {
+    if (in_array(self::taskKind((string) ($event['categoria'] ?? '')), ['captacion', 'precaptacion'], true)) {
+      return true;
+    }
+    $ticketId = (int) ($event['id_ticket'] ?? 0);
+    if ($ticketId <= 0) {
+      return false;
+    }
+    try {
+      $theme = (string) ($this->db->getVar('SELECT `tema_ayuda` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ?', [$ticketId]) ?? '');
+    } catch (\Throwable) {
+      return false;
+    }
+    return str_contains(strtr(mb_strtolower($theme, 'UTF-8'), ['á' => 'a', 'ó' => 'o']), 'captacion');
   }
 
   /** Precaptación en campo se cobra sin inmueble, aunque su categoría esté entre las que lo piden. @param array<string,mixed> $event */
