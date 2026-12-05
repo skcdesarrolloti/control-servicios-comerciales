@@ -308,4 +308,25 @@ final class CommercialPropertyOperationTest extends TestCase
     $this->expectException(\InvalidArgumentException::class);
     $this->operations($this->entry('publicar'))->publish($this->code);
   }
+
+  public function testPublishingAgainAPphPropertyKeepsThePartnerThatAlreadyGotThePoints(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $this->db->update('wp_jet_cct_club_pph', ['tarjeta_bienvenida'=>'T-1','nombre'=>'Aliado PPH'], ['_ID'=>1]);
+    foreach (['procedencia'=>'Club PPH','id_pph'=>'1','punto_pph'=>'Si','estado'=>'No publicar'] as $key => $value) {
+      $this->db->delete('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key]);
+      $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    }
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'No publicar','procedencia'=>'Club PPH'], ['codigo'=>(string) $this->code]);
+
+    $entry = $this->entry('publicar');
+    self::assertSame('1', $entry->savedValues($this->code)['id_pph'], 'El aliado guardado se carga en el formulario.');
+    $html = CommercialPropertyEntryView::render($entry, 0, 'publicar', $this->code, $this->operations($entry));
+    self::assertMatchesRegularExpression('#<select id="cpe-id_pph" name="id_pph" data-locked[^>]*><option value="1" selected>#', $html, 'El aliado que ya dio puntos no se vuelve a pedir.');
+    self::assertStringContainsString('ya recibió los puntos', $html);
+
+    // Aunque llegue otro aliado (o ninguno), se conserva el que recibió los puntos.
+    $this->operations($entry)->save(0, 'publicar', $this->code, $this->input(['request_id'=>str_repeat('e',32),'id_pph'=>'']));
+    self::assertSame(['1','Si'], [$this->meta('id_pph'), $this->meta('punto_pph')]);
+  }
 }

@@ -312,6 +312,8 @@ final class CommercialPropertyEntryService
       elseif (str_starts_with($key, 'jet_tax__')) $raw = (string) $this->db->getVar('SELECT tt.term_id FROM `' . $this->db->table('term_relationships') . '` r JOIN `' . $this->db->table('term_taxonomy') . '` tt ON tt.term_taxonomy_id=r.term_taxonomy_id WHERE r.object_id=? AND tt.taxonomy=? LIMIT 1', [$code, $field['taxonomy']]);
       elseif ($key !== '' && $key !== 'ID' && isset($meta[$key]) && $meta[$key] !== '') $raw = $meta[$key];
       elseif ($name === 'id_propietario') $raw = $meta['id_propietario'] ?? (string) ($cct['id_propietario'] ?? '');
+      // El aliado PPH se guarda solo como metadato del post (id_pph): sin esto, editar o publicar de nuevo lo pedía otra vez.
+      elseif ($name === 'id_pph') $raw = $meta['id_pph'] ?? '';
       else { $column = (string) ($definition['cct_map'][$name] ?? ''); $raw = $column !== '' && $column !== '_ID' ? (string) ($cct[$column] ?? '') : ''; }
       $decoded = @unserialize($raw, ['allowed_classes'=>false]);
       $list = is_array($decoded) ? array_values(array_filter(array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', $decoded), static fn(string $item): bool => $item !== '')) : null;
@@ -544,6 +546,21 @@ final class CommercialPropertyEntryService
   }
 
   /**
+   * El aliado PPH del inmueble queda fijo cuando ya recibió los puntos (punto_pph = Si): al editar, actualizar o
+   * publicar de nuevo (p. ej. un inmueble no público que vuelve) no se pide ni se cambia.
+   *
+   * @param array<string,mixed> $savedValues savedValues()
+   * @return array<string,string>
+   */
+  public function pphFixed(int $code, array $savedValues): array
+  {
+    $partner = $savedValues['id_pph'] ?? '';
+    $partner = is_array($partner) ? (string) ($partner[0] ?? '') : trim((string) $partner);
+    if ($code <= 0 || $partner === '' || $partner === '0' || trim((string) ($savedValues['procedencia'] ?? '')) !== 'Club PPH') return [];
+    return $this->meta($code, 'punto_pph') === 'Si' ? ['id_pph'=>$partner] : [];
+  }
+
+  /**
    * @param string $operation ingresar (desde la tarea) o editar, actualizar y publicar sobre el inmueble $code: estas
    *   completan el mismo inmueble (como un código adelantado) y conservan su procedencia.
    */
@@ -555,7 +572,7 @@ final class CommercialPropertyEntryService
       $savedValues = $this->savedValues($code);
       $saved = trim((string) ($savedValues['procedencia'] ?? ''));
       $origin = $saved !== '' ? $saved : ($taskId > 0 ? $this->taskOrigin($this->task($taskId)) : '');
-      $fixed = $operation === 'actualizar' ? self::entryFixed($savedValues) : [];
+      $fixed = ($operation === 'actualizar' ? self::entryFixed($savedValues) : []) + ($saved === 'Club PPH' ? $this->pphFixed($code, $savedValues) : []);
     } else {
       $origin = $this->taskOrigin($this->task($taskId));
       $fixed = [];
