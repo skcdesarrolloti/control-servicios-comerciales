@@ -429,9 +429,7 @@ final class CommercialTicketModalView
           data-empleado-id="<?php echo esc_attr($assigneeId); ?>"
           data-empleado="<?php echo esc_attr($assignee); ?>"
           data-estado-comercial="<?php echo esc_attr(trim((string) ($ticket['estado_comercial'] ?? ''))); ?>"
-          data-estado-administrativo="<?php echo esc_attr(trim((string) ($ticket['estado_administrativo'] ?? ''))); ?>"
-          <?php /* Arriendo y venta: sin cotización no se agenda (CalendarCommercialReport::needsQuote también lo valida). */ ?>
-          data-requiere-cotizacion="<?php echo CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $ticket) && isset($detail['quotes_count']) && (int) $detail['quotes_count'] === 0 ? '1' : '0'; ?>">
+          data-estado-administrativo="<?php echo esc_attr(trim((string) ($ticket['estado_administrativo'] ?? ''))); ?>">
           <div class="flex items-center justify-between mb-3.5 pb-2 border-b border-surface-container">
             <span class="text-xs font-bold uppercase tracking-wider text-secondary/70">Agenda comercial</span>
             <span class="text-[11px] text-[#1E3C76] font-medium" data-commercial-calendar-task-status>Calendario de <?php echo esc_html($assignee); ?></span>

@@ -761,29 +761,33 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM calendario_actividades WHERE id_ticket = 5'));
   }
 
-  public function testTaskCitasNeedAQuoteAndCaptacionNeedsTheProperty(): void
+  public function testTaskEventsAreScheduledWithoutQuoteOrPropertyAndCloseWithTheTaskProperties(): void
   {
     $api = $this->api('9', '100');
-    // Cita con cliente: sin cotización no se agenda (luego no se podría reportar ni finalizar).
+    // Desde la tarea se agenda cualquier categoría, aunque no tenga cotización ni inmueble (antes se bloqueaba).
     $this->db->update('wp_jet_cct_tickets', ['id_empleado' => '100'], ['_ID' => 6]);
-    $noQuote = $api->handle('crear_evento', self::event(['id_ticket' => '6']));
-    self::assertFalse($noQuote['success']);
-    self::assertStringContainsString('cotización', $noQuote['message']);
-    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '5']))['success']);
-    $bulk = $api->handle('crear_eventos', ['eventos' => [self::event(['id_ticket' => '6'])], 'empleados' => ['100']]);
-    self::assertFalse($bulk['success'], 'Tampoco por la creación de varias fechas.');
+    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6']))['success'], 'Cita sin cotización.');
+    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Arriendo'], ['_ID' => 6]);
+    foreach ([3, 26, 40] as $category) {
+      self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => $category]))['success'], 'Categoría ' . $category . ' en arriendo sin cotización.');
+    }
+    self::assertTrue($api->handle('crear_eventos', ['eventos' => [self::event(['id_ticket' => '6'])], 'empleados' => ['100']])['success'], 'También varias fechas.');
+    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Avaluo'], ['_ID' => 6]);
 
-    // Captación: hace falta el inmueble de la tarea, al menos ingresado.
-    $captacion = self::event(['id_ticket' => '6', 'id_categoria' => 26]);
-    self::assertStringContainsString('inmueble', $api->handle('crear_evento', $captacion)['message']);
+    // Captación sin inmueble en la tarea: al cerrar no se limita y se puede buscar.
+    $noProperty = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 26');
+    $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $noProperty])['data'];
+    self::assertFalse($prepared['solo_tarea'], 'Sin inmuebles en la tarea se busca el inmueble.');
+    self::assertSame([], $prepared['inmuebles']);
+
+    // Con el inmueble ingresado en la tarea, se ofrece y solo se aceptan los de la tarea.
     $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '4601', 'direccion' => 'Crespo', 'id_ticket' => '6']);
-    self::assertTrue($api->handle('crear_evento', $captacion)['success']);
     $this->db->insert('wp_posts', ['ID' => 4601, 'post_title' => 'Casa Crespo', 'post_type' => 'inmuebles', 'post_status' => 'draft']);
+    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 26]))['success']);
     $event = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 26');
     $prepared = $api->handle('preparar_reporte_comercial', ['id_evento' => $event])['data'];
     self::assertTrue($prepared['inmueble_obligatorio']);
     self::assertSame(['4601'], array_column($prepared['inmuebles'], 'id'), 'Al cerrar se ofrece el inmueble ingresado de la tarea.');
-    // Solo los inmuebles de la tarea: sin buscador y el servidor rechaza cualquier otro.
     self::assertTrue($prepared['solo_tarea']);
     self::assertFalse($api->handle('buscar_inmuebles_reporte', ['id_evento' => $event, 'termino' => 'Manga'])['success']);
     $this->db->insert('wp_posts', ['ID' => 4999, 'post_title' => 'Otro inmueble', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
@@ -791,22 +795,6 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertFalse($other['success']);
     self::assertStringContainsString('no está relacionado con la tarea', $other['message']);
     self::assertTrue($api->handle('cambiar_estado', ['id_evento' => $event, 'observacion' => 'Visita al inmueble con el cliente', 'reporte' => ['tipo_reporte' => 'Otras actividades', 'transporte' => 'no', 'id_inmueble' => '4601']])['success']);
-    $cita = (int) $this->db->getVar('SELECT MAX(id) FROM calendario_actividades WHERE id_categoria = 3 AND id_ticket = 5');
-    self::assertTrue($api->handle('preparar_reporte_comercial', ['id_evento' => $cita])['data']['solo_tarea'], 'La cita de la tarea tampoco admite otros inmuebles.');
-
-    // Arriendo y venta: sin cotización no se agenda nada desde la tarea, en ninguna categoría; con cotización, sí.
-    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Arriendo'], ['_ID' => 6]);
-    foreach ([3, 26, 40] as $category) {
-      $blocked = $api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => $category]));
-      self::assertFalse($blocked['success'], 'Categoría ' . $category . ' en arriendo sin cotización.');
-      self::assertStringContainsString('cotización', $blocked['message']);
-    }
-    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Venta'], ['_ID' => 6]);
-    self::assertFalse($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 40]))['success']);
-    $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['id_ticket' => 6, 'inmuebles' => '4601']);
-    self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6']))['success']);
-    $this->db->delete('wp_jet_cct_cotizacion_inmuebles', ['id_ticket' => 6]);
-    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Avaluo'], ['_ID' => 6]);
 
     // Precaptación en campo: se agenda sin cotización ni inmueble y se cobra transporte sin inmueble.
     self::assertTrue($api->handle('crear_evento', self::event(['id_ticket' => '6', 'id_categoria' => 40]))['success']);
