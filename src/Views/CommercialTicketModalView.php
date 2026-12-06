@@ -427,6 +427,7 @@ final class CommercialTicketModalView
           data-direccion="<?php echo esc_attr(trim(implode(', ', array_filter([$address, $neighborhood, $city])))); ?>"
           data-inmueble="<?php echo esc_attr($propertyCode); ?>"
           data-barrio="<?php echo esc_attr($neighborhood); ?>"
+          data-ciudad="<?php echo esc_attr($city); ?>"
           data-empleado-id="<?php echo esc_attr($assigneeId); ?>"
           data-empleado="<?php echo esc_attr($assignee); ?>"
           data-estado-comercial="<?php echo esc_attr(trim((string) ($ticket['estado_comercial'] ?? ''))); ?>"

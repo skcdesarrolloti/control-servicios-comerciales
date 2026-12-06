@@ -87,11 +87,12 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   await page.locator('[name="fecha"]').fill(tomorrow);
   await page.locator('[name="hora_inicio"]').fill('16:00');
   await page.locator('[name="transporte_minutos"]').selectOption('30');
-  // La ubicación (dirección del inmueble) es para el equipo; al cliente le llega solo el barrio elegido.
+  // Desde la tarea la ubicación es solo barrio y ciudad (le llega al cliente), nunca la dirección del inmueble.
+  const taskCard = await page.locator('[data-commercial-calendar-task]').evaluate(el => ({ barrio: el.dataset.barrio || '', ciudad: el.dataset.ciudad || '' }));
   const address = await page.locator('[name="ubicacion"]').inputValue();
-  assert(address !== '', 'La cita no trae la dirección para el equipo');
-  await page.locator('[data-form-client-place]:not([hidden])').waitFor();
-  await page.locator('[name="lugar_cliente"]').fill('Manga');
+  assert(taskCard.barrio === '' ? address === '' : address === taskCard.barrio + ', ' + (taskCard.ciudad || 'Cartagena'), 'La ubicación no es barrio y ciudad: ' + address + ' ' + JSON.stringify(taskCard));
+  assert((await page.locator('[name="lugar_cliente"]').count()) === 0, 'Sobra el campo aparte del barrio');
+  if (address === '') await page.locator('[name="ubicacion"]').fill('Manga, Cartagena');
   // Los inmuebles de la visita se eligen (ninguno viene marcado) y quedan en el evento.
   await page.locator('[data-form-properties]:not([hidden])').waitFor();
   assert((await page.locator('[name="inmuebles"]').evaluate(el => Array.from(el.selectedOptions).length)) === 0, 'Los inmuebles vienen marcados');
@@ -104,7 +105,7 @@ const overdue = [{ id: 502, tipo_item: 'evento', titulo: 'Buscar llave Campestre
   assert(cita.body.fecha_inicio === tomorrow + ' 15:30:00' && cita.body.fecha_fin === tomorrow + ' 17:00:00', 'Rango con transporte: ' + cita.body.fecha_inicio + ' - ' + cita.body.fecha_fin);
   assert(cita.body.es_cita === 'si' && cita.body.meta.transporte_minutos === 30 && cita.body.meta.hora_cita === '16:00', 'Meta de transporte: ' + JSON.stringify(cita.body.meta));
   assert(cita.body.descripcion.includes('Hora de la cita: 4:00 p. m. · salida: 3:30 p. m. (30 min de transporte)'), 'Descripción: ' + cita.body.descripcion);
-  assert(cita.body.ubicacion === address && cita.body.meta.lugar_cliente === 'Manga' && JSON.stringify(cita.body.meta.inmuebles) === '["4501","4502"]' && cita.body.descripcion.includes('Inmuebles de la visita: #4501, #4502') && !cita.body.descripcion.includes('Inmueble: #'), 'Cita: ' + JSON.stringify(cita.body));
+  assert(cita.body.ubicacion === (address || 'Manga, Cartagena') && cita.body.meta.lugar_cliente === undefined && JSON.stringify(cita.body.meta.inmuebles) === '["4501","4502"]' && cita.body.descripcion.includes('Inmuebles de la visita: #4501, #4502') && !cita.body.descripcion.includes('Inmueble: #'), 'Cita: ' + JSON.stringify(cita.body));
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   // Elaboración de contrato: evento interno, sin aviso al cliente.
   await page.goto(endpoint + '?tab=tarea');

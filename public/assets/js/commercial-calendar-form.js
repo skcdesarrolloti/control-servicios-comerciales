@@ -292,13 +292,11 @@
       '<div data-commercial-schedule-agenda aria-live="polite"></div>' +
       '<div class="scm-cal-grid scm-cal-only-event' + (options.multiple ? " scm-cal-grid--solo" : "") + '">' +
       "<div>" +
-      // La ubicación de la cita le llega al cliente: desde la tarea no se llena con la dirección del inmueble (applyTaskCategory).
-      field("Ubicación <b>*</b>", '<input class="scm-input" name="ubicacion" value="" placeholder="Dirección de la visita o lugar">') +
+      // La ubicación de la cita le llega al cliente: desde la tarea es solo barrio y ciudad, nunca la dirección del inmueble (applyTaskCategory).
+      field("Ubicación <b>*</b>", '<input class="scm-input" name="ubicacion" value=""' + (task ? ' list="scm-cal-barrios" autocomplete="off" placeholder="Barrio, ciudad"' : ' placeholder="Dirección de la visita o lugar"') + '>') +
+      (task ? '<datalist id="scm-cal-barrios"></datalist>' : "") +
       '<div class="scm-cal-chips" data-form-places>' + OFFICES.map(function (place) { return '<button type="button" data-form-place="' + esc(place) + '">' + esc(place) + "</button>"; }).join("") + "</div>" +
       '<small class="scm-cal-hint" data-form-place-hint></small>' +
-      // Lo único del lugar que le llega al cliente: el barrio (u oficina), nunca la dirección del inmueble.
-      (task ? '<div data-form-client-place hidden>' + field("Barrio que ve el cliente", '<input class="scm-input" name="lugar_cliente" list="scm-cal-barrios" maxlength="120" autocomplete="off" placeholder="Escribe o elige el barrio">') +
-        '<datalist id="scm-cal-barrios"></datalist><small class="scm-cal-hint">Es lo único del lugar que recibe el cliente por WhatsApp y correo.</small></div>' : "") +
       "</div>" +
       taskRow +
       "</div>" +
@@ -357,7 +355,6 @@
     return dates;
   }
 
-  function hasClientPlace(form) { return !!form.elements.lugar_cliente; }
 
   function save(popup, options, state) {
     var form = popup.querySelector("[data-commercial-schedule-form]");
@@ -399,9 +396,6 @@
     var meta = { origen: "comercial", modulo: options.task ? "tarea" : "calendario", tipo: options.task && !isCita ? "evento" : kind };
     var shown = kind === "recordatorio" ? [] : fd.getAll("inmuebles").map(String).filter(Boolean);
     if (shown.length > 5) return fail("Elige hasta 5 inmuebles para la visita.");
-    // Lo que el cliente ve del lugar: el barrio u oficina (nunca la dirección del inmueble).
-    var clientPlace = isCita && hasClientPlace(form) ? String(fd.get("lugar_cliente") || "").trim() : null;
-    if (clientPlace !== null) meta.lugar_cliente = clientPlace;
     if (shown.length) {
       meta.inmuebles = shown;
       description = (description ? description + "\n" : "") + "Inmuebles de la visita: #" + shown.join(", #") + ".";
@@ -457,7 +451,7 @@
     }).then(function (json) {
       if (!json || !json.success) throw new Error((json && json.message) || "No se pudo guardar.");
       // Registrado en hora pasada: al cliente no se le avisa (el servidor tampoco le manda el correo).
-      json._appointments = isCita && !past ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, lugar_cliente: clientPlace !== null ? clientPlace : location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
+      json._appointments = isCita && !past ? [{ id_ticket: ticketId, id_empleado: selected[0], categoria: category, titulo: base.titulo, ubicacion: location, lugar_cliente: location, fecha_inicio: day + " " + startText, fecha_fin: day + " " + endText, transporte_minutos: transport, es_cita: "si" }] : [];
       return json;
     }).catch(function (error) {
       window.Swal.hideLoading();
@@ -661,19 +655,16 @@
       if (hint) hint.textContent = !category ? "" : (cita ? "Se le avisa al cliente por WhatsApp y correo." : "Evento interno de la tarea: no se le avisa al cliente.");
       var confirm = window.Swal.getConfirmButton();
       if (confirm) confirm.textContent = cita ? "Agendar cita" : "Crear evento";
-      // La ubicación (dirección del inmueble) es para el equipo; al cliente le llega solo el barrio que vea abajo.
-      var address = String(options.task.address || "");
+      // Desde la tarea la ubicación es solo barrio y ciudad (le llega al cliente): nunca la dirección del inmueble.
+      var place = [options.task.barrio, options.task.barrio ? (options.task.city || "Cartagena") : ""].filter(Boolean).join(", ");
       var placeHint = popup.querySelector("[data-form-place-hint]");
-      var clientBox = popup.querySelector("[data-form-client-place]");
-      if (address && !els.ubicacion.value) els.ubicacion.value = address;
-      if (clientBox) clientBox.hidden = !cita;
-      if (cita && !els.lugar_cliente.value && options.task.barrio) els.lugar_cliente.value = options.task.barrio;
-      if (placeHint) placeHint.textContent = cita ? "Solo la ve el equipo: al cliente no le llega la dirección." : "";
-      if (cita && !barriosLoaded) {
+      if (place && !els.ubicacion.value) els.ubicacion.value = place;
+      if (placeHint) placeHint.textContent = cita ? "Solo barrio y ciudad: es lo que recibe el cliente, nunca la dirección." : "";
+      if (!barriosLoaded) {
         barriosLoaded = true;
         api("barrios", {}).then(function (json) {
           var list = popup.querySelector("#scm-cal-barrios");
-          if (list && json && json.success) list.innerHTML = rowsFrom(json).map(function (name) { return '<option value="' + esc(name) + '"></option>'; }).join("");
+          if (list && json && json.success) list.innerHTML = rowsFrom(json).map(function (name) { return '<option value="' + esc(name + ", " + (options.task.city || "Cartagena")) + '"></option>'; }).join("");
         }).catch(function () { barriosLoaded = false; });
       }
       popup.querySelector("[data-form-title]").textContent = cita ? TITLES.cita : "Nuevo evento de la tarea";
@@ -823,8 +814,6 @@
       var place = event.target.closest("[data-form-place]");
       if (place) {
         els.ubicacion.value = place.getAttribute("data-form-place");
-        // En la oficina, el cliente sí sabe a dónde ir.
-        if (els.lugar_cliente) els.lugar_cliente.value = place.getAttribute("data-form-place");
       }
     });
     applyKind(true);

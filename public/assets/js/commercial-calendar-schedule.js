@@ -77,6 +77,7 @@
       requester: String(data.solicitante || ""),
       address: String(data.direccion || ""),
       barrio: String(data.barrio || ""),
+      city: String(data.ciudad || ""),
       property: String(data.inmueble || ""),
       employeeId: String(data.empleadoId || ""),
       employee: String(data.empleado || ""),
