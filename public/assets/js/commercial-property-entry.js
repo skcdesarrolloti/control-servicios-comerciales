@@ -64,8 +64,7 @@
   function pendingPanel(root) {
     for (var index = 0; index < LOCKED_FROM; index++) {
       var panel = root.querySelector('[data-entry-panel="' + index + '"]'); if (!panel) continue;
-      var block = root.querySelector("[data-building-block]"), id = root.querySelector("[data-building-id]");
-      if (block && !block.hidden && panel.contains(block) && id && !id.value) return panel;
+      // La copropiedad es opcional (también en propiedad horizontal): no bloquea Título ni Fotos.
       if (Array.from(panel.querySelectorAll("input,select,textarea")).some(function (node) { return node.willValidate && !node.validity.valid; })) return panel;
     }
     return null;
@@ -336,13 +335,13 @@
       if (tab) {
         // Pestaña bloqueada: se lleva al primer campo que falta, con su aviso.
         var pending = Number(tab.dataset.entryTab) >= LOCKED_FROM && pendingPanel(root);
-        if (pending) invalidField(root, pending); else step(root,tab.dataset.entryTab);
+        if (!pending || !invalidField(root, pending)) step(root,tab.dataset.entryTab);
       }
       if (event.target.closest("[data-entry-prev]")) step(root,root._step - 1);
       if (event.target.closest("[data-entry-next]")) {
         if (!invalidField(root,root.querySelector('[data-entry-panel="' + root._step + '"]'))) {
           var before = root._step + 1 >= LOCKED_FROM && pendingPanel(root);
-          if (before) invalidField(root, before); else step(root,root._step + 1);
+          if (!before || !invalidField(root, before)) step(root,root._step + 1);
         }
       }
       var button = event.target.closest("[data-choice-value]");
