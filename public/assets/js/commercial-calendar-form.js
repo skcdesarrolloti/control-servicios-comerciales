@@ -337,6 +337,11 @@
     return String((row && row.estado) || "").toLowerCase() === "si";
   }
 
+  // Un evento cancelado no ocupa la agenda: su hora queda libre para agendar otro.
+  function isCancelled(row) {
+    return String((row && row.estado) || "").toLowerCase() === "cancelado";
+  }
+
   function repeatDates(day, fd) {
     var mode = String(fd.get("repetir") || "");
     if (!mode) return [day];
@@ -750,13 +755,13 @@
         if (request !== agendaRequest) return;
         var rows = [].concat.apply([], groups);
         var busy = rows.filter(function (row) {
-          return !isDone(row) && timeLabel(row.fecha_inicio) < end && timeLabel(row.fecha_fin || row.fecha_inicio) > start;
+          return !isDone(row) && !isCancelled(row) && timeLabel(row.fecha_inicio) < end && timeLabel(row.fecha_fin || row.fecha_inicio) > start;
         });
         var status = busy.length
           ? '<div class="scm-calendar-availability-status is-busy"><strong>Horario ocupado</strong><span>' + busy.length + " evento(s) se cruzan con " + esc(start) + " - " + esc(end) + ".</span></div>"
           : '<div class="scm-calendar-availability-status is-free"><strong>Horario disponible</strong><span>Sin eventos entre ' + esc(start) + " y " + esc(end) + ".</span></div>";
         var list = rows.slice().sort(function (a, b) { return String(a.fecha_inicio).localeCompare(String(b.fecha_inicio)); }).map(function (row) {
-          return '<li><b>' + esc(timeLabel(row.fecha_inicio)) + "</b> " + esc(row.titulo || "Evento") + (ids.length > 1 ? ' <em>' + esc(employeeName(row.id_empleado)) + "</em>" : "") + "</li>";
+          return '<li><b>' + esc(timeLabel(row.fecha_inicio)) + "</b> " + esc(row.titulo || "Evento") + (isCancelled(row) ? " <em>(cancelado)</em>" : "") + (ids.length > 1 ? ' <em>' + esc(employeeName(row.id_empleado)) + "</em>" : "") + "</li>";
         }).join("");
         wrap.innerHTML = status + (rows.length ? '<details class="scm-cal-day"><summary>Ver agenda del día (' + rows.length + ")</summary><ul>" + list + "</ul></details>" : "");
       }).catch(function () {
