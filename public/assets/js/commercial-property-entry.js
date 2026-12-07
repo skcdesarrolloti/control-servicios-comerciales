@@ -69,13 +69,29 @@
     }
     return null;
   }
+  // Punto rojo en cada pestaña con cuántos datos obligatorios le faltan (y cuáles, en el tooltip).
+  function pendingFields(root, index) {
+    var panel = root.querySelector('[data-entry-panel="' + index + '"]'), names = [];
+    if (!panel || root.querySelector("form")._propertySaved) return names;
+    Array.from(panel.querySelectorAll("input,select,textarea")).forEach(function (node) {
+      if (!node.willValidate || node.validity.valid) return;
+      var label = node.classList.contains("cpe-barrio-native") ? "Barrio" : node.classList.contains("cpe-owner-native") ? "Propietario" : node.getAttribute("aria-label") || fieldLabel(root, node.name.replace(/\[\]$/, ""));
+      if (names.indexOf(label) === -1) names.push(label);
+    });
+    var media = panel.querySelector("[data-media-embedded]");
+    if (media && media._media && !media._busy) { try { window.commercialPropertyMedia.validate(media); } catch (exception) { names.push(exception.message.replace(/\.$/, "")); } }
+    return names;
+  }
   function tabLocks(root) {
     var locked = !!pendingPanel(root);
     root.querySelectorAll("[data-entry-tab]").forEach(function (button) {
-      var lock = locked && Number(button.dataset.entryTab) >= LOCKED_FROM;
+      var lock = locked && Number(button.dataset.entryTab) >= LOCKED_FROM, missing = pendingFields(root, button.dataset.entryTab), badge = button.querySelector("[data-entry-pending]");
       button.classList.toggle("is-locked", lock);
       button.setAttribute("aria-disabled", lock ? "true" : "false");
-      if (lock) button.title = "Completa primero Datos, Detalles, Ubicación y Características."; else button.removeAttribute("title");
+      if (badge) { badge.hidden = !missing.length; badge.textContent = missing.length ? String(missing.length) : ""; }
+      button.classList.toggle("has-pending", !!missing.length);
+      var tip = (lock ? "Completa primero Datos, Detalles, Ubicación y Características." : "") + (missing.length ? (lock ? " " : "") + "Falta" + (missing.length > 1 ? "n " + missing.length + " datos" : " 1 dato") + ": " + missing.join(", ") + "." : "");
+      if (tip) { button.title = tip; button.setAttribute("aria-description", tip); } else { button.removeAttribute("title"); button.removeAttribute("aria-description"); }
     });
     return locked;
   }
@@ -312,6 +328,8 @@
     var entryForm = root.querySelector("form");
     entryForm.addEventListener("input", function (event) { if (event.target.matches("[data-money]")) formatMoney(event.target); });
     ["input", "change"].forEach(function (type) {
+      // Los puntos rojos de las pestañas se ponen al día mientras se escribe (la multimedia, cuando termina de preparar las fotos).
+      entryForm.addEventListener(type, function () { window.clearTimeout(root._pendingTimer); root._pendingTimer = window.setTimeout(function () { tabLocks(root); }, type === "change" ? 600 : 150); });
       entryForm.addEventListener(type, function (event) { if (!event.isTrusted || event.target.matches("[data-owner-search],[data-owner-field],[data-feature-search]")) return; root._dirty = true; autosave(root); });
     });
     root.addEventListener("click", function (event) {

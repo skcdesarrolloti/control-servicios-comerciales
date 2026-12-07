@@ -276,6 +276,10 @@
 .cpe-step-number { background: #fff; color: var(--scm-muted); font-weight: 700; }
 .cpe-step[aria-current=step] .cpe-step-number { background: var(--scm-gold); color: var(--scm-ink); }
 .cpe-step .material-symbols-outlined { font-size: 18px; }
+/* Punto rojo: datos obligatorios que le faltan a la pestaña (commercial-property-entry.js: tabLocks). */
+.cpe-step { position: relative; }
+.cpe-step-pending { position: absolute; top: -6px; right: -4px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #ba1a1a; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(147, 0, 10, .3); pointer-events: none; }
+.cpe-step-pending[hidden] { display: none; }
 
 /* Tarjetas y encabezado de cada sección */
 .cpe-icon {
@@ -331,6 +335,8 @@
   .cpe-step[aria-current=step] > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .cpe-step:not([aria-current=step]) > span:not(.material-symbols-outlined) { display: none; }
   .cpe-step .material-symbols-outlined { font-size: 20px; }
+  /* La pestaña actual recorta lo que sobresale: el punto va dentro de la esquina. */
+  .cpe-step-pending { top: 1px; right: 1px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 3px; border-width: 1px; }
 }
 
 /* Propietario de Ingresar inmueble: buscar o registrar (CommercialPropertyEntryView::ownerPicker). */
