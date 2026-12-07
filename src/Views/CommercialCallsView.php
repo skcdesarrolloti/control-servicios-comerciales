@@ -211,17 +211,26 @@ final class CommercialCallsView
     } elseif (!$hasPartner) {
       $origin .= '<div class="ccl-card" data-ccl-pph' . ($savedMedio === $pph ? '' : ' hidden') . '><label class="ccl-field"><span>Tarjeta del aliado Club PPH' . ($editing ? '' : ' <em aria-hidden="true">*</em>') . '</span><input type="text" name="tarjeta_pph" value="" autocomplete="off"></label><p class="ccl-hint" data-ccl-card-result role="status">El aliado queda ligado a este cliente para poder sumarle los puntos.</p></div>';
     }
+    // Con tarea, corregir nombre, correo, celular o país también corrige la tarea y la ficha del cliente.
+    $taskId = (int) ($data['task_id'] ?? 0);
+    $lock = $editing && $taskId > 0 && empty($data['can_fix_contact']) ? 'readonly' : '';
+    $contactNote = !$editing || $taskId === 0 ? ''
+      : ($lock !== ''
+        ? '<p class="ccl-hint"><span class="material-symbols-outlined" aria-hidden="true">lock</span> Esta llamada tiene la tarea #' . $taskId . ': el nombre, el correo, el celular y el país los corrige quien tiene el permiso <strong>Editar datos de la tarea</strong>, porque también corrigen la tarea.</p>'
+        : '<p class="ccl-hint">Si corriges el nombre, el correo, el celular o el país, también se corrigen la tarea #' . $taskId . ' (queda una nota interna) y la ficha del cliente.</p>');
     $html = self::modalHead($title, $subtitle)
       . '<form class="ccl-form" data-ccl-form data-pph-medio="' . self::e($pph) . '" novalidate>'
       . '<input type="hidden" name="id" value="' . ($mode === 'edit' ? (int) $call['_ID'] : 0) . '">'
       . '<div class="ccl-modal-body">'
       . '<p class="ccl-error" data-ccl-error role="alert" hidden></p>'
       . ($editing ? '' : self::smartFill())
-      . '<h3>Contacto</h3><div class="ccl-grid-6">'
-      . self::input('celular', 'Celular', $v('celular'), 'tel', true, 'inputmode="numeric" data-ccl-phone placeholder="Sin indicativo"')
-      . self::input('cliente', 'Nombre', $v('cliente'), 'text', true, '', 'ccl-wide')
-      . self::input('email', 'Correo', $v('email'), 'email', !$editing || $v('email') !== '', '', 'ccl-wide')
-      . self::pairField('indicativo', 'País', $options['paises'], $v('indicativo'), !$editing || $v('indicativo') !== '')
+      . '<h3>Contacto</h3>' . $contactNote . '<div class="ccl-grid-6">'
+      . self::input('celular', 'Celular', $v('celular'), 'tel', true, 'inputmode="numeric" data-ccl-phone placeholder="Sin indicativo"' . ($lock !== '' ? ' ' . $lock : ''))
+      . self::input('cliente', 'Nombre', $v('cliente'), 'text', true, $lock, 'ccl-wide')
+      . self::input('email', 'Correo', $v('email'), 'email', !$editing || $v('email') !== '', $lock, 'ccl-wide')
+      . ($lock !== ''
+        ? str_replace('<select ', '<select disabled ', self::pairField('indicativo_bloqueado', 'País', $options['paises'], $v('indicativo'), false)) . '<input type="hidden" name="indicativo" value="' . self::e($v('indicativo')) . '">'
+        : self::pairField('indicativo', 'País', $options['paises'], $v('indicativo'), !$editing || $v('indicativo') !== ''))
       . self::input('celular_wsp', 'Celular WhatsApp', $v('celular_wsp'), 'tel', false, 'inputmode="numeric"')
       . self::input('usuario_wsp', 'Usuario WhatsApp', $v('usuario_wsp'), 'text', false, '', 'ccl-wide')
       . '</div>'

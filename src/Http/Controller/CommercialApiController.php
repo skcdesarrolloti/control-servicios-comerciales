@@ -734,7 +734,7 @@ final class CommercialApiController
   }
 
   /**
-   * Editar datos de la tarea: asunto, descripción, tema y prioridad (tarea_editar_datos). Si cambia el responsable es un
+   * Editar datos de la tarea: asunto, descripción, tema, prioridad y datos del cliente (tarea_editar_datos; ContactSync los lleva a la llamada y a la ficha del cliente). Si cambia el responsable es un
    * traslado (reasignar, con motivo) y avisa igual que Trasladar: al nuevo consultor/a y al cliente.
    * @param array<string,mixed> $input
    */

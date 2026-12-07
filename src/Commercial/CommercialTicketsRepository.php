@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+use SCM\Commercial\Calls\ContactSync;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Support\HistoryLinkMap;
@@ -2604,7 +2605,7 @@ final class CommercialTicketsRepository
   /**
    * Listas del formulario de edición: temas comerciales (glosario 816 hasta los de Entrega) y prioridades (glosario 447),
    * los mismos de Llamadas.
-   * @return array{tema_ayuda:array<int,string>,prioridad:array<int,string>}
+   * @return array{tema_ayuda:array<int,string>,prioridad:array<int,string>,paises:list<array{value:string,label:string}>}
    */
   public function taskEditOptions(): array
   {
@@ -2617,9 +2618,17 @@ final class CommercialTicketsRepository
       $topics[] = (string) $topic;
     }
     $priorities = array_map('strval', array_column($glossary->glossary(447), 'value'));
+    $countries = [];
+    try {
+      $countries = $glossary->countries();
+    } catch (\Throwable $exception) {
+      error_log('[tareas:editar-datos:paises] ' . $exception->getMessage());
+    }
     return [
       'tema_ayuda' => $topics !== [] ? $topics : self::COMMERCIAL_TOPICS,
       'prioridad' => $priorities !== [] ? $priorities : ['Prioridad comercial'],
+      // Países del cliente (valor = indicativo), los mismos de Llamadas.
+      'paises' => $countries,
     ];
   }
 
@@ -2628,7 +2637,7 @@ final class CommercialTicketsRepository
    * src/App/Concerns/HandlesMaintenanceActions.php): solo cambia lo que llega distinto, valida contra las listas (un valor
    * histórico que ya no está se conserva mientras no se cambie) y deja la trazabilidad como nota interna.
    * @param array<string,mixed> $input
-   * @param array<string,array<int,string>> $options
+   * @param array<string,array<int,mixed>> $options
    * @return array<int,string> Cambios hechos ("Campo: "antes" → "después""); vacío si no hubo.
    */
   public function updateTaskData(int $ticketPk, array $input, array $options): array
@@ -2660,6 +2669,21 @@ final class CommercialTicketsRepository
         $changes[] = $label . ': "' . $shown($before) . '" → "' . $shown($value) . '"';
       }
     }
+    // Datos del cliente (nombre, correo, celular, país): pasan también a la llamada de la tarea y a la ficha del cliente.
+    $contactBefore = ContactSync::fromTask($ticket);
+    $contactAfter = ContactSync::validatedTaskInput($input, $contactBefore);
+    $contactKeys = ContactSync::changed($contactBefore, $contactAfter);
+    $countries = array_map(static fn($country): string => is_array($country) ? (string) ($country['value'] ?? '') : '', $options['paises'] ?? []);
+    if (in_array('indicativo', $contactKeys, true) && $countries !== [] && !in_array($contactAfter['indicativo'], $countries, true)) {
+      throw new \InvalidArgumentException('País del cliente no válido.');
+    }
+    foreach ($contactKeys as $key) {
+      $column = ContactSync::TASK_COLUMNS[$key];
+      if ($this->schema->columnExists($table, $column)) {
+        $update[$column] = $contactAfter[$key];
+      }
+    }
+    $changes = array_merge($changes, ContactSync::changes($contactBefore, $contactAfter));
     if ($update === []) {
       return [];
     }
@@ -2667,7 +2691,12 @@ final class CommercialTicketsRepository
     $pdo->beginTransaction();
     try {
       $this->db->update($table, $update + TaskTouch::stamp(), ['_ID' => $ticketPk]);
-      $this->insertStatusNote($ticketPk, "Datos de la tarea editados:\n" . implode("\n", $changes));
+      $synced = [];
+      if ($contactKeys !== []) {
+        $employee = Auth::employeeId() !== '' ? Auth::employeeId() : (string) Auth::userId();
+        $synced = (new ContactSync($this->db))->propagate('task', (int) ($ticket['id_llamada'] ?? 0), $ticketPk, $contactBefore, $contactAfter, $employee);
+      }
+      $this->insertStatusNote($ticketPk, "Datos de la tarea editados:\n" . implode("\n", $changes) . ($synced !== [] ? "\nTambién se corrigió: " . implode(', ', $synced) . '.' : ''));
       $pdo->commit();
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) {
@@ -2689,6 +2718,12 @@ final class CommercialTicketsRepository
       throw new \RuntimeException('La tarea comercial no existe.');
     }
     return $row;
+  }
+
+  /** Nota interna de la tarea (el cliente no la ve). */
+  public function addInternalNote(int $ticketPk, string $message): void
+  {
+    $this->insertStatusNote($ticketPk, $message);
   }
 
   private function insertStatusNote(int $ticketPk, string $message): void

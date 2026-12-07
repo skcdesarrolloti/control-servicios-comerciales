@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,string>>,deliveries?:array<string,mixed>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -1540,7 +1540,7 @@ final class CommercialTicketModalView
    * Editar datos de la tarea (como "Editar datos del caso" del panel inmobiliario). El responsable solo sale con
    * Trasladar tareas: cambiarlo pide el motivo y avisa igual que un traslado.
    * @param array<string,mixed> $ticket
-   * @param array<string,array<int,string>> $options
+   * @param array<string,array<int,mixed>> $options
    * @param array<int,array<string,string>> $employees
    */
   private static function editForm(int $pk, array $ticket, array $options, array $employees): string
@@ -1585,6 +1585,48 @@ final class CommercialTicketModalView
         <label class="block text-xs font-semibold text-on-surface">Descripción</label>
         <textarea name="descripcion" rows="4" maxlength="5000" class="<?php echo esc_attr($field); ?>"><?php echo esc_html(trim(wp_strip_all_tags((string) ($ticket['descripcion'] ?? '')))); ?></textarea>
       </div>
+      <?php
+        $clientField = static fn(string $column): string => trim((string) ($ticket[$column] ?? ''));
+        $country = \SCM\Commercial\Calls\CommercialCallsRepository::digits($clientField('indicativo'));
+        $countries = is_array($options['paises'] ?? null) ? $options['paises'] : [];
+        // Un país guardado que no está en la lista se conserva mientras no se cambie.
+        if ($countries !== [] && $country !== '' && !in_array($country, array_map(static fn($option): string => (string) ($option['value'] ?? ''), $countries), true)) {
+          array_unshift($countries, ['value' => $country, 'label' => '+' . $country]);
+        }
+        $hasCall = (int) ($ticket['id_llamada'] ?? 0) > 0;
+      ?>
+      <fieldset class="rounded-2xl border border-surface-container bg-surface-container-low/60 p-4 space-y-3" data-commercial-edit-client>
+        <legend class="px-1 text-xs font-bold text-[#061D49] flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px] text-[#1E3C76]">person_edit</span>
+          <span>Datos del cliente</span>
+        </legend>
+        <p class="text-[11px] text-secondary">Corrige el nombre, correo, celular o país si se registraron mal. Se corrigen también <?php echo $hasCall ? 'la llamada #' . esc_html((string) (int) $ticket['id_llamada']) . ' y ' : ''; ?>la ficha del cliente. Si el celular era de otra persona, su ficha no se toca: el cliente queda con la ficha de su celular correcto.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1 sm:col-span-2">
+            <label class="block text-xs font-semibold text-on-surface">Nombre <em class="text-rose-600">*</em></label>
+            <input type="text" name="solicitante" required maxlength="190" value="<?php echo esc_attr($clientField('solicitante')); ?>" class="<?php echo esc_attr($field); ?>">
+          </div>
+          <div class="space-y-1">
+            <label class="block text-xs font-semibold text-on-surface">Correo<?php echo $clientField('correo_solicitante') !== '' ? ' <em class="text-rose-600">*</em>' : ''; ?></label>
+            <input type="email" name="correo_solicitante" maxlength="190"<?php echo $clientField('correo_solicitante') !== '' ? ' required' : ''; ?> value="<?php echo esc_attr($clientField('correo_solicitante')); ?>" class="<?php echo esc_attr($field); ?>">
+          </div>
+          <div class="space-y-1">
+            <label class="block text-xs font-semibold text-on-surface">Celular <em class="text-rose-600">*</em></label>
+            <input type="tel" name="celular_solicitante" required inputmode="numeric" maxlength="20" placeholder="Sin indicativo" value="<?php echo esc_attr($clientField('celular_solicitante')); ?>" class="<?php echo esc_attr($field); ?>">
+          </div>
+          <?php if ($countries !== []): ?>
+            <div class="space-y-1 sm:col-span-2">
+              <label class="block text-xs font-semibold text-on-surface">País</label>
+              <select name="indicativo" class="<?php echo esc_attr($field); ?>">
+                <?php if ($country === ''): ?><option value="" selected>Sin definir</option><?php endif; ?>
+                <?php foreach ($countries as $option): $code = (string) ($option['value'] ?? ''); ?>
+                  <option value="<?php echo esc_attr($code); ?>"<?php echo $code === $country ? ' selected' : ''; ?>><?php echo esc_html((string) ($option['label'] ?? $code)); ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+          <?php endif; ?>
+        </div>
+      </fieldset>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="space-y-1">
           <label class="block text-xs font-semibold text-on-surface">Tema</label>

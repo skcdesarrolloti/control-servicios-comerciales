@@ -809,4 +809,111 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertMatchesRegularExpression("/function editTicketData.*?authorize\('tarea_editar_datos'.*?canAct\('reasignar'\).*?transferTask\(/s", $source);
     self::assertMatchesRegularExpression('/function transferTask.*?->taskReassigned\(/s', $source);
   }
+
+  /** @return array<string,array<int,mixed>> */
+  private static function editOptions(): array
+  {
+    return ['tema_ayuda' => ['Arriendo', 'Venta'], 'prioridad' => ['Prioridad comercial'], 'paises' => [['value' => '57', 'label' => 'Colombia (57)'], ['value' => '1', 'label' => 'Estados Unidos (1)']]];
+  }
+
+  private function linkCallAndClient(int $callId, int $clientId, string $clientOrigin): void
+  {
+    $this->db->insert('wp_jet_cct_cct_llamadas', ['_ID' => $callId, 'id_ticket' => '900', 'id_empleado' => '101', 'cct_author_id' => '101', 'cliente' => 'Laura Prueba', 'email' => 'laura@example.test', 'celular' => '3001234567', 'indicativo' => '57', 'medio' => 'Referido', 'tema_ayuda' => 'Arriendo', 'merece_ticket' => 'Si', 'id_cliente' => (string) $clientId]);
+    $this->db->insert('wp_jet_cct_clientes', ['_ID' => $clientId, 'nombre' => 'Laura Prueba', 'correo' => 'laura@example.test', 'celular' => '3001234567', 'indicativo' => '57', 'tipo_cliente' => 'Arrendatario', 'id_cliente' => $clientOrigin]);
+    $this->db->update('wp_jet_cct_tickets', ['id_llamada' => (string) $callId, 'id_cliente' => (string) $clientId, 'id_solicitante' => (string) $clientId], ['_ID' => 900]);
+  }
+
+  public function testFixingClientDataInTheTaskAlsoFixesItsCallAndClientCard(): void
+  {
+    $this->linkCallAndClient(70, 5, '70');
+    $repository = new CommercialTicketsRepository($this->db);
+    $changes = $repository->updateTaskData(900, ['solicitante' => 'Laura Pérez', 'correo_solicitante' => 'laura.perez@example.test', 'celular_solicitante' => '300 123 4567', 'indicativo' => '57'], self::editOptions());
+    self::assertSame(['Nombre del cliente: "Laura Prueba" → "Laura Pérez"', 'Correo del cliente: "laura@example.test" → "laura.perez@example.test"'], $changes, 'El celular con espacios es el mismo.');
+    $task = $this->task();
+    self::assertSame('Laura Pérez', $task['solicitante']);
+    self::assertSame('laura.perez@example.test', $task['correo_solicitante']);
+    self::assertNotEmpty($task['fecha_actualizacion'], 'Marca las dos fechas.');
+    self::assertNotEmpty($task['cct_modified']);
+    $call = $this->db->getRow('SELECT * FROM wp_jet_cct_cct_llamadas WHERE _ID = 70') ?? [];
+    self::assertSame('Laura Pérez', $call['cliente']);
+    self::assertSame('laura.perez@example.test', $call['email']);
+    $client = $this->db->getRow('SELECT * FROM wp_jet_cct_clientes WHERE _ID = 5') ?? [];
+    self::assertSame('Laura Pérez', $client['nombre']);
+    self::assertSame('laura.perez@example.test', $client['correo']);
+    $note = $this->db->getRow('SELECT observacion FROM wp_jet_cct_notas_ticket WHERE id_ticket = ? ORDER BY _ID DESC LIMIT 1', ['900']);
+    self::assertStringContainsString('También se corrigió: la llamada #70, la ficha del cliente.', (string) $note['observacion']);
+
+    // Un celular corregido en una ficha que nació de esta llamada se corrige en la ficha.
+    $repository->updateTaskData(900, ['celular_solicitante' => '3157654321'], self::editOptions());
+    self::assertSame('3157654321', ($this->db->getRow('SELECT celular FROM wp_jet_cct_clientes WHERE _ID = 5') ?? [])['celular']);
+    self::assertSame('3157654321', ($this->db->getRow('SELECT celular FROM wp_jet_cct_cct_llamadas WHERE _ID = 70') ?? [])['celular']);
+
+    foreach ([['correo_solicitante' => 'no-es-correo'], ['celular_solicitante' => '12'], ['solicitante' => ''], ['indicativo' => '999']] as $wrong) {
+      try {
+        $repository->updateTaskData(900, $wrong, self::editOptions());
+        self::fail('Se aceptó un dato del cliente no válido: ' . json_encode($wrong));
+      } catch (\InvalidArgumentException) {
+        self::assertSame('Laura Pérez', $this->task()['solicitante']);
+      }
+    }
+  }
+
+  public function testAWrongPhoneLeavesTheOtherPersonsCardAndGivesTheClientItsOwn(): void
+  {
+    // La ficha del celular mal escrito es de otra persona (nació de otra llamada): no se toca.
+    $this->linkCallAndClient(71, 6, '11');
+    (new CommercialTicketsRepository($this->db))->updateTaskData(900, ['celular_solicitante' => '3157654321'], self::editOptions());
+    $other = $this->db->getRow('SELECT * FROM wp_jet_cct_clientes WHERE _ID = 6') ?? [];
+    self::assertSame('3001234567', $other['celular']);
+    $own = $this->db->getRow("SELECT * FROM wp_jet_cct_clientes WHERE celular = '3157654321'") ?? [];
+    self::assertSame('Laura Prueba', $own['nombre']);
+    self::assertSame('Arrendatario', $own['tipo_cliente']);
+    self::assertSame((string) $own['_ID'], $this->task()['id_cliente']);
+    self::assertSame((string) $own['_ID'], $this->task()['id_solicitante']);
+    self::assertSame((string) $own['_ID'], ($this->db->getRow('SELECT id_cliente FROM wp_jet_cct_cct_llamadas WHERE _ID = 71') ?? [])['id_cliente']);
+  }
+
+  public function testFixingTheCallContactFixesItsTaskOnlyWithTaskEditPermission(): void
+  {
+    $this->linkCallAndClient(72, 7, '72');
+    $service = static fn(Database $db): \SCM\Commercial\Calls\CommercialCallsService => new \SCM\Commercial\Calls\CommercialCallsService($db, new Settings($db), CommercialCallsDatabase::policy($db), [], new CommercialCallsNotifier($db, new Settings($db), static function (): void {}));
+    $input = CommercialCallsDatabase::validInput(['id' => '72', 'cliente' => 'Laura Pérez', 'email' => 'lp@example.test', 'celular' => '3001234567']);
+
+    // Consultor/a sin Editar datos de la tarea: el contacto de una llamada con tarea queda fijo.
+    $_SESSION['scm_user_cargo'] = '9';
+    $form = $service($this->db)->formData(['id' => '72']);
+    self::assertFalse($form['can_fix_contact']);
+    $html = \SCM\Views\CommercialCallsView::form($form, $service($this->db)->options());
+    self::assertStringContainsString('name="cliente" value="Laura Prueba" required readonly', $html);
+    self::assertStringContainsString('Editar datos de la tarea', $html);
+    $service($this->db)->save($input);
+    self::assertSame('Laura Prueba', ($this->db->getRow('SELECT cliente FROM wp_jet_cct_cct_llamadas WHERE _ID = 72') ?? [])['cliente']);
+    self::assertSame('Laura Prueba', $this->task()['solicitante']);
+
+    // Con el permiso: la tarea (con nota interna y las dos fechas) y la ficha del cliente quedan iguales a la llamada.
+    $_SESSION['scm_user_cargo'] = '13';
+    self::assertTrue($service($this->db)->formData(['id' => '72'])['can_fix_contact']);
+    $result = $service($this->db)->save($input);
+    self::assertStringContainsString('También se corrigió la tarea #900, la ficha del cliente.', $result['message']);
+    $task = $this->task();
+    self::assertSame('Laura Pérez', $task['solicitante']);
+    self::assertSame('lp@example.test', $task['correo_solicitante']);
+    self::assertNotEmpty($task['fecha_actualizacion']);
+    self::assertSame('Laura Pérez', ($this->db->getRow('SELECT nombre FROM wp_jet_cct_clientes WHERE _ID = 7') ?? [])['nombre']);
+    $note = $this->db->getRow('SELECT observacion FROM wp_jet_cct_notas_ticket WHERE id_ticket = ? ORDER BY _ID DESC LIMIT 1', ['900']);
+    self::assertStringStartsWith("Datos del cliente corregidos desde la llamada #72:\nNombre del cliente:", (string) $note['observacion']);
+  }
+
+  public function testEditTaskFormShowsTheClientData(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['id_llamada' => '70'], ['_ID' => 900]);
+    $detail = ['ticket' => $this->task(), 'timeline' => [], 'edit_options' => self::editOptions()];
+    $html = CommercialTicketModalView::render($detail, CommercialCallsDatabase::policy($this->db), []);
+    self::assertSame(1, preg_match('/data-commercial-workflow-form="edit".*?<\/form>/s', $html, $form));
+    self::assertStringContainsString('name="solicitante" required maxlength="190" value="Laura Prueba"', $form[0]);
+    self::assertStringContainsString('name="correo_solicitante"', $form[0]);
+    self::assertStringContainsString('value="3001234567"', $form[0]);
+    self::assertStringContainsString('<option value="57" selected>Colombia (57)</option>', $form[0]);
+    self::assertStringContainsString('la llamada #70', $form[0]);
+  }
 }

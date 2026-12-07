@@ -45,7 +45,7 @@ final class CommercialAccessPolicy
     'cerrar' => 'Cerrar tareas',
     'cambiar_estado' => 'Cambiar el estado comercial de la tarea',
     'reasignar' => 'Trasladar tareas a otro funcionario',
-    'tarea_editar_datos' => 'Editar datos de la tarea: asunto, descripción, tema y prioridad (cambiar el responsable además pide Trasladar tareas)',
+    'tarea_editar_datos' => 'Editar datos de la tarea: asunto, descripción, tema, prioridad y datos del cliente (nombre, correo, celular y país, que también corrigen su llamada y la ficha del cliente; cambiar el responsable además pide Trasladar tareas)',
     'tarea_agendar' => 'Agendar eventos de la tarea en el calendario comercial: citas con el cliente y eventos internos de cualquier categoría (además necesita la pestaña Calendario)',
     'calendario_crear_pasado' => 'Calendario: crear eventos en horas o días ya pasados (para registrar lo que se hizo sin agendarlo; al cliente no se le avisa)',
     'tarea_analisis' => 'Análisis de la tarea con IA: generar y eliminar resúmenes ejecutivos',

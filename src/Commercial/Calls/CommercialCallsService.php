@@ -216,7 +216,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => self::correctable($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => self::correctable($call), 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -239,6 +239,16 @@ final class CommercialCallsService
   private static function correctable(array $call): bool
   {
     return self::taskId($call) === 0;
+  }
+
+  /**
+   * Nombre, correo, celular y país del cliente: sin tarea los corrige quien edita llamadas; con tarea, como también corrigen
+   * la tarea, hace falta además Editar datos de la tarea.
+   * @param array<string,mixed> $call
+   */
+  private function canFixTaskContact(array $call): bool
+  {
+    return self::taskId($call) === 0 || $this->policy->canAct('tarea_editar_datos');
   }
 
   /** Si el contacto ya mereció tarea: alguna llamada suya la mereció o ya tiene una tarea. */
@@ -268,6 +278,7 @@ final class CommercialCallsService
     $me = $this->requireMe();
     $pdo = $this->db->pdo();
     $nowDeserves = false;
+    $synced = [];
     $pdo->beginTransaction();
     try {
       $current = null;
@@ -296,6 +307,8 @@ final class CommercialCallsService
           $data['id_cliente'] = (string) $this->ensureClient($id, $data + ['tema_ayuda' => $topic], $me);
         }
         $this->repository->update($id, $data);
+        // Los datos del cliente corregidos pasan a su tarea (con nota interna) y a su ficha de cliente.
+        $synced = (new ContactSync($this->db))->propagate('call', $id, self::taskId($current), ContactSync::fromCall($current), ContactSync::fromCall($data + $current), $me);
       }
       $pdo->commit();
     } catch (\Throwable $exception) {
@@ -305,7 +318,7 @@ final class CommercialCallsService
       throw $exception;
     }
     $next = ($current === null ? ($data['merece_ticket'] ?? '') === 'Si' : $nowDeserves) && $this->policy->canAct('llamadas_tarea') ? 'task' : 'list';
-    return ['id' => $id, 'next' => $next, 'message' => $current === null ? 'Llamada registrada.' : 'Llamada actualizada.'];
+    return ['id' => $id, 'next' => $next, 'message' => $current === null ? 'Llamada registrada.' : 'Llamada actualizada.' . ($synced !== [] ? ' También se corrigió ' . implode(', ', $synced) . '.' : '')];
   }
 
   /**
@@ -357,6 +370,12 @@ final class CommercialCallsService
    */
   private function validated(array $input, ?array $current): array
   {
+    // Con tarea, los datos del cliente también corrigen la tarea: solo quien puede editar los datos de la tarea.
+    if ($current !== null && !$this->canFixTaskContact($current)) {
+      foreach (['cliente', 'email', 'celular', 'indicativo'] as $field) {
+        $input[$field] = (string) ($current[$field] ?? '');
+      }
+    }
     $options = $this->options();
     $text = static function (string $key, int $max = 190) use ($input): string {
       return is_scalar($input[$key] ?? null) ? mb_substr(trim(strip_tags((string) $input[$key])), 0, $max) : '';
