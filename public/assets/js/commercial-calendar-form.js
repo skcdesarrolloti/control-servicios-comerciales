@@ -301,7 +301,7 @@
       taskRow +
       "</div>" +
       // Inmuebles de la tarea que se muestran en la visita (1 a 3): quedan en el evento y vienen elegidos al finalizar.
-      (task ? '<div class="scm-cal-only-event" data-form-properties hidden>' + field("Inmuebles de la visita", '<select class="scm-select" name="inmuebles" multiple data-form-property-select></select>') +
+      (task ? '<div class="scm-cal-only-event" data-form-properties hidden>' + field("Inmuebles de la visita", '<select class="scm-select" name="inmuebles" multiple data-close-on-pick data-placeholder="Buscar por código, barrio o propietario" data-form-property-select></select>') +
         '<small class="scm-cal-hint" data-form-properties-hint>Elige los que se van a mostrar; al finalizar vienen marcados y cada uno queda con su historial.</small></div>' : "") +
       '<div class="scm-cal-more"><strong class="scm-cal-more-title">Más opciones</strong><div class="scm-cal-more-body">' +
       field("Descripción", '<textarea class="scm-textarea" name="descripcion" rows="3">' + esc(options.description || "") + "</textarea>") +
@@ -692,7 +692,7 @@
         if (!rows.length) return;
         var select = box.querySelector("[data-form-property-select]");
         select.innerHTML = rows.map(function (row) {
-          return '<option value="' + esc(row.id) + '">' + esc(propertyLabel(row)) + "</option>";
+          return propertyOption(row, false);
         }).join("");
         box.hidden = false;
         if (window.SCMMultiSelect) {
@@ -888,8 +888,14 @@
     });
   }
 
-  function propertyLabel(row) {
-    return "#" + (row.codigo || row.id) + " · " + (row.titulo || "Inmueble") + (row.direccion ? " · " + row.direccion : "");
+  // Opción de inmueble para las burbujas: en la lista, código y título con el propietario y la dirección debajo; en la
+  // burbuja, solo código y barrio (el texto completo queda de tooltip).
+  function propertyOption(row, selected) {
+    var code = "#" + (row.codigo || row.id);
+    var title = String(row.titulo || "Inmueble");
+    var chip = code + " · " + (row.barrio || (title.length > 28 ? title.slice(0, 27) + "…" : title));
+    var detail = [row.propietario ? "Propietario: " + row.propietario : "Sin propietario registrado", row.direccion].filter(Boolean).join(" · ");
+    return '<option value="' + esc(row.id) + '"' + (selected ? " selected" : "") + ' data-chip="' + esc(chip) + '" data-detail="' + esc(detail) + '">' + esc(code + " · " + title) + "</option>";
   }
 
   // Igual que CalendarCommercialReport::describesActivity: sin "Realizado" ni puntuación quedan al menos 15 caracteres.
@@ -930,7 +936,7 @@
     function optionsHtml(selected) {
       selected = selected || [];
       return Object.keys(known).map(function (id) {
-        return '<option value="' + esc(id) + '"' + (selected.indexOf(id) !== -1 ? " selected" : "") + ">" + esc(propertyLabel(known[id])) + "</option>";
+        return propertyOption(known[id], selected.indexOf(id) !== -1);
       }).join("");
     }
     window.Swal.fire({
@@ -958,7 +964,7 @@
             '<small class="scm-cal-hint" data-report-status>' + (report.evento && report.evento.id_ticket
               ? ((report.inmuebles || []).length ? "Arriba están los inmuebles de la tarea #" + esc(report.evento.id_ticket) + "; busca si es otro." : "La tarea #" + esc(report.evento.id_ticket) + " no tiene inmuebles vinculados: búscalo por código, título o dirección.")
               : "Busca el inmueble por código, título o dirección.") + "</small>") +
-        field("Inmuebles", '<select class="scm-select" name="id_inmueble" multiple data-report-properties>' + optionsHtml() + "</select>") +
+        field("Inmuebles", '<select class="scm-select" name="id_inmueble" multiple data-close-on-pick data-placeholder="Buscar por código, barrio o propietario" data-report-properties>' + optionsHtml() + "</select>") +
         '<small class="scm-cal-hint">' + (report.captacion ? "Si ya está ingresado, elígelo. Si aún no, deja el inmueble vacío y escribe abajo la dirección visitada." : "Elige todos los que se mostraron en la visita (hasta " + maxProperties + "): cada uno queda con su historial. Obligatorio solo si cobras transporte.") + "</small>" +
         // Captación: el inmueble por captar todavía no existe en el inventario; el transporte se cobra con su dirección.
         (report.captacion ? '<div data-report-capture>' + field("Dirección del inmueble visitado", '<input class="scm-input" name="direccion_captacion" maxlength="200" placeholder="Ej.: Cra 45 #22-10, apto 301, barrio Manga">') +

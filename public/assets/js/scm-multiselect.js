@@ -4,6 +4,8 @@
  * formulario (oculto pero válido para reportValidity), así que los formularios lo envían y leen igual que antes.
  * Se salta los que ya tienen su propia interfaz: ocultos (tarjetas del ingreso del inmueble, precaptación), Select2
  * del calendario o con data-no-chips.
+ * Cada <option> puede traer data-chip (texto corto de su burbuja; el completo queda de tooltip) y data-detail (segunda
+ * línea en la lista, que también se busca). Con data-close-on-pick la lista se cierra al elegir.
  * Con data-allow-create el buscador ofrece «Agregar …» cuando lo escrito no está en la lista (sin tildes ni mayúsculas),
  * así nunca se repite una opción; el servidor debe aceptar y crear el valor nuevo.
  */
@@ -50,7 +52,8 @@
       options().filter(function (option) { return option.selected; }).forEach(function (option) {
         var chip = document.createElement("li"), remove = document.createElement("button");
         chip.className = "scm-ms-chip";
-        chip.textContent = option.textContent.trim();
+        chip.textContent = option.dataset.chip || option.textContent.trim();
+        if (option.dataset.chip) chip.title = option.textContent.trim();
         remove.type = "button"; remove.className = "scm-ms-remove"; remove.textContent = "×";
         remove.setAttribute("aria-label", "Quitar " + option.textContent.trim());
         remove.disabled = select.disabled;
@@ -65,7 +68,7 @@
     }
 
     function fill() {
-      var term = plain(input.value), items = options().filter(function (option) { return !option.selected && (!term || plain(option.textContent).indexOf(term) !== -1); });
+      var term = plain(input.value), items = options().filter(function (option) { return !option.selected && (!term || plain(option.textContent + " " + (option.dataset.detail || "")).indexOf(term) !== -1); });
       list.replaceChildren();
       var typed = input.value.trim().replace(/\s+/g, " "), same = typed ? options().filter(function (option) { return plain(option.textContent) === term || plain(option.value) === term; })[0] : null;
       if (creatable && typed && same && same.selected) {
@@ -91,8 +94,9 @@
         var item = document.createElement("li");
         item.className = "scm-ms-option"; item.id = id + "-opt-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false");
         item.textContent = option.textContent.trim();
+        if (option.dataset.detail) { var detail = document.createElement("small"); detail.className = "scm-ms-detail"; detail.textContent = option.dataset.detail; item.append(detail); }
         item.addEventListener("mousedown", function (event) { event.preventDefault(); });
-        item.addEventListener("click", function () { pick(item); input.focus(); });
+        item.addEventListener("click", function () { pick(item); if (list.hidden) input.blur(); else input.focus(); });
         item._option = option;
         list.append(item);
       });
@@ -105,7 +109,7 @@
       select.append(option);
       input.value = ""; setSelected(option, true); input.focus(); open();
     }
-    function pick(item) { if (item._create) add(item._create); else { input.value = ""; setSelected(item._option, true); open(); } }
+    function pick(item) { if (item._create) add(item._create); else { input.value = ""; setSelected(item._option, true); if (select.hasAttribute("data-close-on-pick")) close(); else open(); } }
     function highlight(index) {
       var items = list.querySelectorAll(".scm-ms-option");
       active = items.length ? Math.max(0, index) : -1;
