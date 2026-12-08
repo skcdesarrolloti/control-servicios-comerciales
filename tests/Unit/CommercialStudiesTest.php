@@ -515,6 +515,22 @@ final class CommercialStudiesTest extends TestCase
     self::assertStringContainsString('Se anuló la firma del mandato #650', $result['message']);
   }
 
+  public function testDesistAlsoFindsTheClosingSheetLinkedOnlyToTheUnassignedContract(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cierres (_ID INTEGER PRIMARY KEY, estado TEXT, id_contrato TEXT, id_estudio_aseguradora TEXT, id_contrato_arrendamiento TEXT, razon_desistido TEXT, fecha_desistido TEXT, desistido_por TEXT, cct_modified TEXT)');
+    $id = $this->create()['id'];
+    $this->approve($id);
+    $contractId = (string) $this->row('jet_cct_estudios_aseguradoras', $id)['id_contrato_mandato_arrendamiento'];
+    // Hoja abierta desde el mandato antes de la corrección: sin estudio, solo con el contrato "No asignado".
+    $this->db->insert('wp_jet_cct_cierres', ['_ID' => 443, 'estado' => 'En verificacion de servicios', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => $contractId]);
+    $this->db->insert('wp_jet_cct_cierres', ['_ID' => 444, 'estado' => 'Aprobada', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => '99999']);
+
+    $this->service()->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+
+    self::assertSame('Desistida', $this->row('jet_cct_cierres', 443)['estado']);
+    self::assertSame('Aprobada', $this->row('jet_cct_cierres', 444)['estado'], 'La hoja de otro contrato no se toca.');
+  }
+
   public function testDesistWarnsWhenTheSignatureCouldNotBeWithdrawn(): void
   {
     $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_contrato_mandato (_ID INTEGER PRIMARY KEY, estado TEXT, id_esignatures TEXT, id_estudio_aseguradora TEXT, id_hoja_cierre TEXT, estado_hoja_cierre TEXT, cct_modified TEXT)');

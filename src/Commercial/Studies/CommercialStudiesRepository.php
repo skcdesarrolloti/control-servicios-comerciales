@@ -355,15 +355,24 @@ final class CommercialStudiesRepository
   }
 
   /**
-   * Hojas de cierre del estudio que siguen en curso (ni desistidas ni con contrato creado).
+   * Hojas de cierre del estudio que siguen en curso (ni desistidas ni con contrato creado): las del estudio y las de
+   * su contrato "No asignado" (una hoja abierta desde el mandato puede tener solo el contrato; ClosingContractLinks
+   * del panel inmobiliario).
    * @return list<array<string,mixed>>
    */
-  public function openClosings(int $studyId): array
+  public function openClosings(int $studyId, int $contractId = 0): array
   {
-    if ($studyId <= 0 || $this->columns->columns('jet_cct_cierres') === []) {
+    $columns = $this->columns->columns('jet_cct_cierres');
+    if ($studyId <= 0 || $columns === []) {
       return [];
     }
-    return $this->db->getResults('SELECT `_ID`, `id_contrato`, `estado` FROM `' . $this->db->table('jet_cct_cierres') . "` WHERE CAST(`id_estudio_aseguradora` AS CHAR) = ? AND COALESCE(`estado`, '') NOT IN ('Desistida', 'Realizada')", [(string) $studyId]);
+    $where = 'CAST(`id_estudio_aseguradora` AS CHAR) = ?';
+    $args = [(string) $studyId];
+    if ($contractId > 0 && in_array('id_contrato_arrendamiento', $columns, true)) {
+      $where = '(' . $where . ' OR CAST(`id_contrato_arrendamiento` AS CHAR) = ?)';
+      $args[] = (string) $contractId;
+    }
+    return $this->db->getResults('SELECT `_ID`, `id_contrato`, `estado` FROM `' . $this->db->table('jet_cct_cierres') . '` WHERE ' . $where . " AND COALESCE(`estado`, '') NOT IN ('Desistida', 'Realizada')", $args);
   }
 
   /** @param array<string,mixed> $data */

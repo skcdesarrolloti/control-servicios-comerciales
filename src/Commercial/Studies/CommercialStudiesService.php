@@ -745,7 +745,7 @@ final class CommercialStudiesService
       }
       // 7. Hojas de cierre del estudio: "Desistida", y el mandato lo refleja si es su hoja actual (o no tiene ninguna),
       //    como ClosingSheetDesist::desist y mirrorMandate del panel inmobiliario.
-      foreach ($this->repository->openClosings($id) as $closing) {
+      foreach ($this->repository->openClosings($id, $contractId) as $closing) {
         $closingId = (int) $closing['_ID'];
         $this->repository->updateClosing($closingId, [
           'estado' => 'Desistida', 'razon_desistido' => $reason . ($note !== '' ? ' · ' . $note : ''),
