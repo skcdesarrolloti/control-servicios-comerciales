@@ -50,6 +50,7 @@
       '<div class="cpv-fields"><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
       '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM. Después eliges qué parte va (hasta 3 minutos) y si lleva su sonido.</small></label>' +
       '<div class="cpv-wide cpv-trim" data-clip-trim hidden><div class="cpv-trim-head"><strong>Recorte del video</strong><span data-trim-summary></span></div>' +
+      '<div class="cpv-wide cpv-trim-view"><video data-trim-video muted playsinline preload="auto" aria-label="Cuadro del recorte"></video><button type="button" class="csg-secondary" data-trim-play><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Ver el tramo</span></button></div>' +
       '<label>Desde <b data-trim-from-text>0:00</b><input type="range" data-trim="start" min="0" max="0" step="0.1" value="0" aria-label="Inicio del recorte"></label>' +
       '<label>Hasta <b data-trim-to-text>0:00</b><input type="range" data-trim="end" min="0" max="0" step="0.1" value="0" aria-label="Fin del recorte"></label>' +
       '<label class="cpv-wide">Sonido del video<select data-option="clip_sound"><option value="0">Quitar el sonido</option><option value="1">Conservar el sonido (la música baja mientras suena)</option></select></label></div></div>' +
@@ -266,7 +267,9 @@
         video.onloadeddata = function () {
           if (!isFinite(video.duration) || video.duration <= 0) { reject(new Error("No se pudo leer la duración del video.")); return; }
           video.addEventListener("seeked", function () { if (!playing && !recording) render(cursor * (plan ? plan.total : 0)); });
-          clip.video = video; resetTrim(video.duration); trimText(); resolve(video);
+          clip.video = video; resetTrim(video.duration); trimText();
+          var viewer = q("[data-trim-video]"); viewer.src = url; viewer.currentTime = 0;
+          resolve(video);
         };
         video.onerror = function () { reject(new Error("Este navegador no puede leer el video (puede ser HEVC de iPhone). Conviértelo a MP4 H.264 o grábalo en «Más compatible».")); };
       });
@@ -400,6 +403,7 @@
     }
     q("[data-play]").addEventListener("click", async function () {
       if (playing) { stopPreview(); return; }
+      trimStop();
       var built = await rebuild(); if (!built) return;
       var from = cursor >= 0.999 ? 0 : cursor * built.total, session = playing = { frame: 0, source: null };
       q("[data-play] span").textContent = "Pausar"; q("[data-play] i").className = "fa-solid fa-pause";
@@ -495,7 +499,18 @@
     q('[data-option="music"]').addEventListener("change", musicChanged);
     q("[data-audio]").addEventListener("change", function () { musicChanged(); changed(true); });
     q("[data-clip]").addEventListener("change", function () { changed(true); });
-    trimNodes().forEach(function (node) { node.addEventListener("input", function () { trimMoved(node.dataset.trim); }); });
+    // Vista del recorte: muestra el cuadro donde queda cada barra y «Ver el tramo» lo reproduce de inicio a fin.
+    var trimViewer = q("[data-trim-video]"), trimEnd = 0;
+    function trimShow(at) { trimStop(); if (isFinite(at)) trimViewer.currentTime = at; }
+    function trimStop() { trimEnd = 0; trimViewer.pause(); q("[data-trim-play] span").textContent = "Ver el tramo"; q("[data-trim-play] i").className = "fa-solid fa-play"; }
+    trimViewer.addEventListener("timeupdate", function () { if (trimEnd && trimViewer.currentTime >= trimEnd) { trimStop(); trimViewer.currentTime = trimEnd; } });
+    q("[data-trim-play]").addEventListener("click", function () {
+      var range = clipRange(); if (!range) return;
+      if (trimEnd) { trimStop(); return; }
+      stopPreview(); trimEnd = range.end; trimViewer.currentTime = range.start; trimViewer.play().catch(function () {});
+      q("[data-trim-play] span").textContent = "Detener"; q("[data-trim-play] i").className = "fa-solid fa-pause";
+    });
+    trimNodes().forEach(function (node) { node.addEventListener("input", function () { trimMoved(node.dataset.trim); trimShow(Number(trimNodes()[node.dataset.trim === "end" ? 1 : 0].value)); }); });
     q("[data-extra-photos]").addEventListener("change", function (event) {
       var files = Array.prototype.filter.call(event.target.files || [], function (file) { return /^image\//.test(file.type); }), room = MAX_PHOTOS - selected.length;
       event.target.value = "";

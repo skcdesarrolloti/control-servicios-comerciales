@@ -22,7 +22,8 @@
   function clamp(value) { return Math.max(0, Math.min(1, value)); }
   function ease(value) { value = clamp(value); return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2; }
   function surface() { var node = document.createElement("canvas"); node.width = W; node.height = H; return node; }
-  function size(image) { return { w: image.naturalWidth || image.width, h: image.naturalHeight || image.height }; }
+  // Un <video> no tiene naturalWidth: su tamaño real es videoWidth (con width daría 0 y no se pintaría nada).
+  function size(image) { return { w: image.videoWidth || image.naturalWidth || image.width, h: image.videoHeight || image.naturalHeight || image.height }; }
   function coverRect(image, width, height) {
     var s = size(image), scale = Math.max(width / s.w, height / s.h);
     return { x: (width - s.w * scale) / 2, y: (height - s.h * scale) / 2, w: s.w * scale, h: s.h * scale };
@@ -170,9 +171,19 @@
     zoomed(ctx, scene.layer, scene.index % 2 ? 1.08 - 0.07 * progress : 1.01 + 0.07 * progress);
   }
   // Video del recorrido: el cuadro actual, llenando la pantalla o completo sobre un fondo desenfocado de él mismo.
+  // Mientras el video busca otro punto (o aún no tiene cuadro) se repite el último pintado, sin parpadeos.
   function drawClip(ctx, scene) {
     var video = scene.video;
-    if (video.readyState < 2) { ctx.fillStyle = NAVY; ctx.fillRect(0, 0, W, H); return; }
+    if (video.readyState < 2 || video.seeking || !video.videoWidth) {
+      if (scene.last) ctx.drawImage(scene.last, 0, 0); else { ctx.fillStyle = NAVY; ctx.fillRect(0, 0, W, H); }
+      return;
+    }
+    if (!scene.last) scene.last = surface();
+    paintClip(scene.last.getContext("2d"), scene);
+    ctx.drawImage(scene.last, 0, 0);
+  }
+  function paintClip(ctx, scene) {
+    var video = scene.video;
     var rect = coverRect(video, W, H);
     if (scene.fill) { ctx.drawImage(video, rect.x, rect.y, rect.w, rect.h); return; }
     // Desenfoque barato: el cuadro en miniatura estirado (un filtro blur por cuadro es muy lento a 1080 × 1920).
