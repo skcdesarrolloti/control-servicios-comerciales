@@ -856,7 +856,8 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-media.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-media.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-video-scenes.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-video-scenes.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-video.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-video.js')); ?>"></script>
-  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-editor-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-editor-tools.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-ai-eraser.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-ai-eraser.js')); ?>" data-worker-version="<?php echo esc_attr(hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-ai-eraser-worker.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-editor-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-editor-tools.js')); ?>" data-worker-version="<?php echo esc_attr(hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-image-worker.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-media-editor.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-media-editor.js')); ?>"></script>
 </body>
 </html>

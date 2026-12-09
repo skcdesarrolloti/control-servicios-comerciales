@@ -1,28 +1,11 @@
-/* Local photo adjustments. Only the explicitly painted pixels are changed by healing. */
+/* Ajustes locales de la foto. El retoque solo cambia los píxeles pintados. */
 "use strict";
 self.onmessage = function (event) {
   try {
     var job = event.data, width = job.width, height = job.height, pixels = new Uint8ClampedArray(job.pixels), size = width * height;
     if (width < 1 || height < 1 || size > 2040000 || pixels.length !== size * 4) throw new Error("Tamaño de imagen no permitido.");
-    if (job.action === "enhance") {
-      var histogram = new Uint32Array(256), means = [0,0,0];
-      for (var i = 0; i < pixels.length; i += 4) { var light = Math.round(0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]); histogram[light]++; for (var c = 0; c < 3; c++) means[c] += pixels[i + c]; }
-      var count = 0, low = 0, high = 255;
-      for (i = 0; i < 256; i++) { count += histogram[i]; if (count >= size * 0.01) { low = i; break; } }
-      count = 0; for (i = 255; i >= 0; i--) { count += histogram[i]; if (count >= size * 0.01) { high = i; break; } }
-      var black = Math.min(32,low * .35), white = Math.max(high,black + 160), gray = (means[0] + means[1] + means[2]) / 3, avg = (means[0] * .2126 + means[1] * .7152 + means[2] * .0722) / size;
-      var gamma = avg < 95 ? .83 : (avg > 185 ? 1.07 : .97);
-      for (i = 0; i < pixels.length; i += 4) {
-        light = .2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2];
-        var normalized = Math.max(0,Math.min(1,(light - black) / (white - black))), ratio = Math.max(.65,Math.min(1.65,255 * Math.pow(normalized,gamma) / Math.max(1,light)));
-        for (c = 0; c < 3; c++) { var balance = Math.max(.96,Math.min(1.04,gray / Math.max(1,means[c]))); pixels[i + c] = Math.round(pixels[i + c] * (.25 + .75 * ratio * balance)); }
-      }
-      var source = new Uint8ClampedArray(pixels);
-      for (var y = 1; y < height - 1; y++) for (var x = 1; x < width - 1; x++) {
-        i = (y * width + x) * 4;
-        for (c = 0; c < 3; c++) { var surrounding = (source[i - 4 + c] + source[i + 4 + c] + source[i - width * 4 + c] + source[i + width * 4 + c]) / 4; var delta = Math.max(-10,Math.min(10,(source[i + c] - surrounding) * .3)); pixels[i + c] = source[i + c] + delta; }
-      }
-    } else if (job.action === "heal") {
+    if (job.action === "enhance") enhance(pixels, width, height);
+    else if (job.action === "heal") {
       var mask = new Uint8Array(job.mask);
       if (mask.length !== size) throw new Error("La máscara no corresponde a la imagen.");
       var marked = 0; for (i = 0; i < size; i++) if (mask[i]) marked++;
@@ -47,3 +30,53 @@ self.onmessage = function (event) {
     self.postMessage({pixels:pixels.buffer},[pixels.buffer]);
   } catch (error) { self.postMessage({error:error.message || "No se pudo procesar la imagen."}); }
 };
+
+/*
+ * Mejora automática para fotos de inmuebles (muchas tomadas con poca luz):
+ * 1) luz local: el promedio de luz alrededor de cada punto decide cuánto se aclara (sombras mucho, lo claro casi nada);
+ * 2) niveles: estira negros y blancos ignorando el 0,5 % de los extremos;
+ * 3) balance de blancos parcial (quita dominantes amarillas o azules suaves) y un poco más de color;
+ * 4) nitidez suave.
+ */
+function enhance(pixels, width, height) {
+  var size = width * height, i, c, x, y, light = new Float32Array(size);
+  for (i = 0; i < size; i++) light[i] = (0.2126 * pixels[i * 4] + 0.7152 * pixels[i * 4 + 1] + 0.0722 * pixels[i * 4 + 2]) / 255;
+  // Luz de la zona: promedio en una rejilla pequeña, desenfocada y leída con interpolación bilineal.
+  var step = Math.max(1, Math.round(Math.max(width, height) / 160)), gw = Math.ceil(width / step), gh = Math.ceil(height / step), grid = new Float32Array(gw * gh), counts = new Float32Array(gw * gh);
+  for (y = 0; y < height; y++) for (x = 0; x < width; x++) { var cell = Math.floor(y / step) * gw + Math.floor(x / step); grid[cell] += light[y * width + x]; counts[cell]++; }
+  for (i = 0; i < grid.length; i++) grid[i] /= counts[i] || 1;
+  function blurGrid(radius) {
+    var temp = new Float32Array(grid.length), gx, gy, k, sum, n;
+    for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) { sum = 0; n = 0; for (k = -radius; k <= radius; k++) { var px = gx + k; if (px >= 0 && px < gw) { sum += grid[gy * gw + px]; n++; } } temp[gy * gw + gx] = sum / n; }
+    for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) { sum = 0; n = 0; for (k = -radius; k <= radius; k++) { var py = gy + k; if (py >= 0 && py < gh) { sum += temp[py * gw + gx]; n++; } } grid[gy * gw + gx] = sum / n; }
+  }
+  blurGrid(6); blurGrid(6);
+  function area(px, py) {
+    var fx = Math.max(0, Math.min(gw - 1, px / step - 0.5)), fy = Math.max(0, Math.min(gh - 1, py / step - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
+    return (grid[y0 * gw + x0] * (1 - ax) + grid[y0 * gw + x1] * ax) * (1 - ay) + (grid[y1 * gw + x0] * (1 - ax) + grid[y1 * gw + x1] * ax) * ay;
+  }
+  var histogram = new Uint32Array(256), means = [0, 0, 0];
+  for (y = 0; y < height; y++) for (x = 0; x < width; x++) {
+    i = y * width + x;
+    var gain = Math.max(0.9, Math.min(3.6, Math.pow(0.5 / Math.max(area(x, y), 0.035), 0.75))), target = light[i] * gain;
+    if (target > 0.82) target = 0.82 + (target - 0.82) / (1 + (target - 0.82) / 0.18);
+    var ratio = target / Math.max(light[i], 0.004);
+    for (c = 0; c < 3; c++) { var value = Math.min(255, pixels[i * 4 + c] * ratio); pixels[i * 4 + c] = value; means[c] += value; }
+    histogram[Math.min(255, Math.round(target * 255))]++;
+  }
+  var count = 0, low = 0, high = 255;
+  for (i = 0; i < 256; i++) { count += histogram[i]; if (count >= size * 0.005) { low = i; break; } }
+  count = 0; for (i = 255; i >= 0; i--) { count += histogram[i]; if (count >= size * 0.005) { high = i; break; } }
+  var black = Math.min(28, low), white = Math.max(high, black + 150), gray = (means[0] + means[1] + means[2]) / 3;
+  var balance = means.map(function (mean) { return Math.max(0.92, Math.min(1.08, gray / Math.max(1, mean))); });
+  for (i = 0; i < pixels.length; i += 4) {
+    var r = (pixels[i] * balance[0] - black) * 255 / (white - black), g = (pixels[i + 1] * balance[1] - black) * 255 / (white - black), b = (pixels[i + 2] * balance[2] - black) * 255 / (white - black);
+    var mid = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    pixels[i] = mid + (r - mid) * 1.15; pixels[i + 1] = mid + (g - mid) * 1.15; pixels[i + 2] = mid + (b - mid) * 1.15;
+  }
+  var source = new Uint8ClampedArray(pixels);
+  for (y = 1; y < height - 1; y++) for (x = 1; x < width - 1; x++) {
+    i = (y * width + x) * 4;
+    for (c = 0; c < 3; c++) { var around = (source[i - 4 + c] + source[i + 4 + c] + source[i - width * 4 + c] + source[i + width * 4 + c]) / 4; pixels[i + c] = source[i + c] + Math.max(-12, Math.min(12, (source[i + c] - around) * 0.4)); }
+  }
+}
