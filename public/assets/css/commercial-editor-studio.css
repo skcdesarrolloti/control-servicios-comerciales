@@ -54,3 +54,5 @@
 @media(prefers-reduced-motion:reduce){.cpm-studio *{transition:none!important}}
 .cpm-studio-ai .cpm-studio-action{margin-top:2px}.cpm-studio-ai .cpm-studio-ai-warning{margin:10px 0 0;font-size:11px;color:#8a5a00}
 .cpm-studio-quickfix{padding:14px 12px;margin-top:12px;border:1px solid #e4e6ef;border-radius:11px}.cpm-studio-quickfix strong{font-size:12px;color:#555181}.cpm-studio-quickfix p{font-size:11px;line-height:1.6;color:#6e7190;margin:6px 0 10px}.cpm-studio-quickfix button{width:100%}
+.cpm-studio .cpm-studio-grid{position:absolute;inset:0;z-index:2;pointer-events:none;background-image:linear-gradient(to right,rgba(255,255,255,.55) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.55) 1px,transparent 1px);background-size:12.5% 12.5%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)}.cpm-studio .cpm-studio-grid[hidden]{display:none}
+.cpm-studio-slider{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 8px;margin:12px 0}.cpm-studio-slider output{font-size:12px;font-weight:700;color:#234e80}.cpm-studio-slider input{grid-column:1/-1;width:100%}.cpm-studio-hint{font-size:11px;color:#6e7190;line-height:1.5}

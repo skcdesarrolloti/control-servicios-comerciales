@@ -49,10 +49,18 @@ final class CommercialImageEditorTest extends TestCase
     self::assertStringContainsString('["wasm"]', $worker);
   }
 
-  public function testEnhanceLiftsShadowsByArea(): void
+  public function testEnhanceLensAndStraightenAreRecomputedFromTheSameStartingPhoto(): void
   {
     $worker = $this->file('public/assets/js/commercial-image-worker.js');
-    self::assertStringContainsString('if (job.action === "enhance") enhance(pixels, width, height);', $worker);
+    self::assertStringContainsString('if (job.action === "develop")', $worker);
     self::assertStringContainsString('function enhance(pixels, width, height)', $worker);
+    self::assertStringContainsString('function geometry(pixels, width, height, lens, angle)', $worker);
+    self::assertStringNotContainsString('job.action === "enhance"', $worker, 'La mejora ya no se aplica sobre la foto ya mejorada.');
+    $tools = $this->file('public/assets/js/commercial-editor-tools.js');
+    self::assertStringContainsString('tool("geometry","Corregir"', $tools);
+    foreach (['data-studio-lens', 'data-studio-angle', 'data-studio-strength', 'data-studio="enhance-off"', 'data-studio="geometry-reset"', 'cpm-studio-grid'] as $control) {
+      self::assertStringContainsString($control, $tools);
+    }
+    self::assertStringContainsString('develop.source', $tools);
   }
 }

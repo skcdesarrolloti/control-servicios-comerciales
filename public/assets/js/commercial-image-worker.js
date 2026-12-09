@@ -4,7 +4,13 @@ self.onmessage = function (event) {
   try {
     var job = event.data, width = job.width, height = job.height, pixels = new Uint8ClampedArray(job.pixels), size = width * height;
     if (width < 1 || height < 1 || size > 2040000 || pixels.length !== size * 4) throw new Error("Tamaño de imagen no permitido.");
-    if (job.action === "enhance") enhance(pixels, width, height);
+    // «develop» siempre parte de la misma foto: primero la geometría (ojo de pez y enderezar) y luego la mejora con su
+    // intensidad (0-1). Así repetir la mejora no la acumula.
+    if (job.action === "develop") {
+      if (job.lens || job.angle) pixels = geometry(pixels, width, height, Number(job.lens) || 0, Number(job.angle) || 0);
+      var strength = Math.max(0, Math.min(1, Number(job.strength) || 0));
+      if (strength > 0) { var before = new Uint8ClampedArray(pixels); enhance(pixels, width, height); for (var p = 0; p < pixels.length; p++) if (p % 4 !== 3) pixels[p] = before[p] + (pixels[p] - before[p]) * strength; }
+    }
     else if (job.action === "heal") {
       var mask = new Uint8Array(job.mask);
       if (mask.length !== size) throw new Error("La máscara no corresponde a la imagen.");
@@ -58,7 +64,7 @@ function enhance(pixels, width, height) {
   var histogram = new Uint32Array(256), means = [0, 0, 0];
   for (y = 0; y < height; y++) for (x = 0; x < width; x++) {
     i = y * width + x;
-    var gain = Math.max(0.9, Math.min(3.6, Math.pow(0.5 / Math.max(area(x, y), 0.035), 0.75))), target = light[i] * gain;
+    var gain = Math.max(0.92, Math.min(2.4, Math.pow(0.46 / Math.max(area(x, y), 0.05), 0.6))), target = light[i] * gain;
     if (target > 0.82) target = 0.82 + (target - 0.82) / (1 + (target - 0.82) / 0.18);
     var ratio = target / Math.max(light[i], 0.004);
     for (c = 0; c < 3; c++) { var value = Math.min(255, pixels[i * 4 + c] * ratio); pixels[i * 4 + c] = value; means[c] += value; }
@@ -72,11 +78,31 @@ function enhance(pixels, width, height) {
   for (i = 0; i < pixels.length; i += 4) {
     var r = (pixels[i] * balance[0] - black) * 255 / (white - black), g = (pixels[i + 1] * balance[1] - black) * 255 / (white - black), b = (pixels[i + 2] * balance[2] - black) * 255 / (white - black);
     var mid = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    pixels[i] = mid + (r - mid) * 1.15; pixels[i + 1] = mid + (g - mid) * 1.15; pixels[i + 2] = mid + (b - mid) * 1.15;
+    pixels[i] = mid + (r - mid) * 1.08; pixels[i + 1] = mid + (g - mid) * 1.08; pixels[i + 2] = mid + (b - mid) * 1.08;
   }
   var source = new Uint8ClampedArray(pixels);
   for (y = 1; y < height - 1; y++) for (x = 1; x < width - 1; x++) {
     i = (y * width + x) * 4;
-    for (c = 0; c < 3; c++) { var around = (source[i - 4 + c] + source[i + 4 + c] + source[i - width * 4 + c] + source[i + width * 4 + c]) / 4; pixels[i + c] = source[i + c] + Math.max(-12, Math.min(12, (source[i + c] - around) * 0.4)); }
+    for (c = 0; c < 3; c++) { var around = (source[i - 4 + c] + source[i + 4 + c] + source[i - width * 4 + c] + source[i + width * 4 + c]) / 4; pixels[i + c] = source[i + c] + Math.max(-6, Math.min(6, (source[i + c] - around) * 0.25)); }
   }
+}
+
+/*
+ * Ojo de pez y enderezar. lens (0-1) corrige la distorsión de barril de las cámaras gran angular (las paredes y techos
+ * curvos se vuelven rectos): cada punto toma el color de uno más cercano al centro, r / (1 + k·r²) (modelo de división,
+ * que no se dobla sobre sí mismo aunque la corrección sea fuerte). angle (grados) gira
+ * la foto. En los dos casos se amplía lo justo para llenar el cuadro, sin esquinas vacías.
+ */
+function geometry(pixels, width, height, lens, angle) {
+  var k = 0.6 * Math.max(0, Math.min(1, lens)), theta = Math.max(-20, Math.min(20, angle)) * Math.PI / 180, cos = Math.cos(theta), sin = Math.sin(theta);
+  var cx = width / 2, cy = height / 2, radius2 = cx * cx + cy * cy, out = new Uint8ClampedArray(pixels.length);
+  var zoom = Math.max((width * Math.abs(cos) + height * Math.abs(sin)) / width, (width * Math.abs(sin) + height * Math.abs(cos)) / height);
+  for (var y = 0; y < height; y++) for (var x = 0; x < width; x++) {
+    var dx = (x + 0.5 - cx) / zoom, dy = (y + 0.5 - cy) / zoom, ux = dx * cos - dy * sin, uy = dx * sin + dy * cos, f = 1 / (1 + k * (ux * ux + uy * uy) / radius2);
+    var sx = Math.max(0, Math.min(width - 1.001, cx + ux * f - 0.5)), sy = Math.max(0, Math.min(height - 1.001, cy + uy * f - 0.5)), x0 = Math.floor(sx), y0 = Math.floor(sy), ax = sx - x0, ay = sy - y0;
+    var a = (y0 * width + x0) * 4, b = a + 4, c = a + width * 4, d = c + 4, target = (y * width + x) * 4;
+    for (var ch = 0; ch < 3; ch++) out[target + ch] = (pixels[a + ch] * (1 - ax) + pixels[b + ch] * ax) * (1 - ay) + (pixels[c + ch] * (1 - ax) + pixels[d + ch] * ax) * ay;
+    out[target + 3] = 255;
+  }
+  return out;
 }
