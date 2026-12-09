@@ -25,6 +25,13 @@ final class ManualLinkTest extends TestCase
     self::assertSame(hash_hmac('sha256', 'acta-autologin|E100', self::SECRET), $query['token']);
   }
 
+  public function testBaseUrlEndingInIndexPhpDoesNotRepeatIt(): void
+  {
+    $url = ManualLink::url('https://ejemplo.test/index.php', 'comercial', 'inicio');
+
+    self::assertSame('https://ejemplo.test/index.php?app=comercial&tab=inicio', $url);
+  }
+
   public function testWithoutSecretOrEmployeeTheLinkHasNoCredentials(): void
   {
     foreach ([ManualLink::url('https://ejemplo.test/manual', 'comercial', 'inicio', '', 'E100', ''), ManualLink::url('https://ejemplo.test/manual', 'comercial', 'inicio', '', '', self::SECRET), ManualLink::url('https://ejemplo.test/manual', 'comercial', 'inicio', '', 'E100', 'corto')] as $url) {
