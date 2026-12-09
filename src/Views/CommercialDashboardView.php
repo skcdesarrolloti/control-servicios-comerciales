@@ -522,7 +522,8 @@ final class CommercialDashboardView
               $bucket,
               $bucket === 'calendario' ? $subtab : (string) ($_GET['subtab'] ?? ''),
               Auth::employeeId(),
-              defined('SCM_MANUAL_AUTOLOGIN_SECRET') ? (string) SCM_MANUAL_AUTOLOGIN_SECRET : ''
+              defined('SCM_MANUAL_TOKEN') ? (string) SCM_MANUAL_TOKEN : '',
+              Auth::user()
             );
           ?>
           <?php if ($manualUrl !== ''): ?>

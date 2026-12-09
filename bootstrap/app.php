@@ -129,5 +129,5 @@ require_once SCM_ROOT . '/src/Core/Helpers.php';
 define('SCM_BASE_URL', rtrim((string) $scmConfig['base_url'], '/'));
 define('SCM_UPLOAD_PATH', SCM_STORAGE_PATH . '/uploads');
 define('SCM_MANUAL_URL', (string) ($scmConfig['manual_url'] ?? ''));
-// Secreto del autologin del manual (el ACTA_AUTOLOGIN_SECRET del panel inmobiliario): con menos de 32 caracteres no se usa.
-define('SCM_MANUAL_AUTOLOGIN_SECRET', strlen(trim((string) ($scmConfig['acta_autologin_secret'] ?? ''))) >= 32 ? trim((string) $scmConfig['acta_autologin_secret']) : '');
+// MANUAL_TOKEN: el mismo valor en el .env del manual y del panel inmobiliario; firma el autologin del botón «Ver guía».
+define('SCM_MANUAL_TOKEN', trim((string) ($scmConfig['manual_token'] ?? '')));

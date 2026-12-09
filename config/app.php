@@ -66,7 +66,7 @@ return [
   // Manual Digital SKC (guía de uso para funcionarios): el botón «Ver guía» del encabezado abre la guía de la pestaña
   // actual. Con ACTA_AUTOLOGIN_SECRET (el mismo del panel inmobiliario y del manual) entra sin pedir la contraseña.
   'manual_url' => rtrim((string) $env('MANUAL_URL', 'https://sucasainmobiliaria.com.co/manual-digital-skc'), '/'),
-  'acta_autologin_secret' => $env('ACTA_AUTOLOGIN_SECRET', ''),
+  'manual_token' => $env('MANUAL_TOKEN', ''),
 
   // Redes sociales: las mismas variables de dashboard-marketing. Las direcciones de retorno siguen siendo las registradas
   // en Google y TikTok; legacy/dashboard-marketing las reenvía a public/social-callback.php.
