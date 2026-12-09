@@ -38,7 +38,7 @@
     dialog.setAttribute("aria-labelledby", "cpv-heading");
     dialog.innerHTML = '<header><div class="cpv-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">movie</span></span><div><span class="cpv-eyebrow">SUCASA · VIDEO STUDIO</span><h2 id="cpv-heading">Video del inmueble</h2><p>Portada con los datos del inmueble, tus fotos o el video del recorrido y el cierre de la empresa. Revisa y pulsa <strong>Crear video</strong>.</p></div></div><button type="button" class="csg-secondary" data-close aria-label="Cerrar creador de videos"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
       '<div class="cpv-layout"><section class="cpv-settings" aria-label="Configurar video">' +
-      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble. Escoge otro tipo, ciudad o barrio si lo necesitas.</p></div></div>' +
+      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble, que no se cambian aquí. Solo se escribe lo que le falte al inmueble.</p></div></div>' +
       '<div class="cpv-fields"><label>Tipo de inmueble *<select data-option="type_id" required><option value="">Selecciona el tipo</option></select></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
       '<label>Ciudad *<select data-option="city" required><option value="">Selecciona la ciudad</option></select></label>' +
       '<label>Barrio *<input data-option="barrio" list="cpv-barrios" required autocomplete="off" placeholder="Escribe para buscar"><datalist id="cpv-barrios" data-barrios></datalist></label>' +
@@ -50,7 +50,6 @@
       '<div class="cpv-step"><span data-style-number>4</span><div><h3>Estilo y música</h3><p>Ya viene listo; cámbialo solo si quieres otro ritmo o canción.</p></div></div>' +
       '<div class="cpv-fields"><label>Transiciones<select data-option="style"><option value="variada">Variadas</option><option value="alegre">Alegres y dinámicas</option><option value="encantadora">Suaves</option><option value="clasica">Clásica (hacia abajo)</option><option value="sorpresa">Sorpresa</option></select></label>' +
       '<label>Tiempo por foto<select data-option="seconds"><option value="2">2 segundos · ágil</option><option value="3" selected>3 segundos · recomendado</option><option value="4">4 segundos</option><option value="5">5 segundos</option><option value="6">6 segundos · pausado</option></select></label>' +
-      '<label>Encuadre de las fotos<select data-option="fill"><option value="0">Foto completa con fondo</option><option value="1">Llenar la pantalla</option></select></label>' +
       '<label>Cierre<select data-option="closing"><option value="image" data-closing-image>Imagen de la empresa</option><option value="card">Tarjeta con el contacto comercial</option></select></label>' +
       '<label class="cpv-wide">Música<select data-option="music"><option value="none">Sin música</option><option value="own">Mi canción (subir archivo)</option></select></label>' +
       '<label class="cpv-wide" data-own-music hidden>Tu canción<input type="file" data-audio accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,audio/aac,audio/ogg,.mp3,.m4a,.wav,.aac,.ogg"><small>Usa una canción que puedas publicar.</small></label>' +
@@ -70,7 +69,7 @@
     function status(text) { q("[data-status]").textContent = text; }
     function option(name) { return q('[data-option="' + name + '"]').value.trim(); }
     function typeLabel() { var select = q('[data-option="type_id"]'), chosen = select.selectedOptions[0]; return select.value && chosen ? chosen.textContent.trim() : ""; }
-    function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: option("fill") === "1", closing: option("closing"), music: option("music") }; }
+    function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: true, closing: option("closing"), music: option("music") }; }
     function usesPhotos() { return option("mode") !== "video"; }
     function usesClip() { return option("mode") !== "photos"; }
     function busy() { return !!recording; }
@@ -84,7 +83,7 @@
       q("[data-generate]").disabled = busy() || !plan;
       q("[data-play]").disabled = busy() || !plan;
       q("[data-cancel]").hidden = !busy();
-      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy(); });
+      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy() || node.hasAttribute("data-locked"); });
     }
 
     // Datos de la portada: lo que tiene el formulario (aunque no se haya guardado) y, si no, lo guardado del inmueble.
@@ -128,9 +127,18 @@
       ensureOption(q('[data-option="type_id"]'), typeIdValue, type);
       var cityValue = (info.catalogs.ciudades.find(function (item) { return same(item, city); }) || city);
       ensureOption(q('[data-option="city"]'), cityValue, cityValue);
-      var values = draft.options || { type_id: typeIdValue, deal: dealFor(deal), city: cityValue, barrio: barrio, code: code ? String(code) : "" };
+      // La portada es del inmueble: lo que ya trae queda bloqueado (también sobre un borrador anterior) y solo se
+      // escribe lo que le falte.
+      var own = { type_id: typeIdValue, deal: deal ? dealFor(deal) : "", city: cityValue, barrio: barrio, code: code ? String(code) : "" };
+      var values = Object.assign({}, draft.options || {}, Object.keys(own).reduce(function (acc, key) { if (own[key]) acc[key] = own[key]; return acc; }, {}));
+      if (values.type_id === typeIdValue && type) values.type = type;
       ["type_id", "city"].forEach(function (key) { if (values[key]) ensureOption(q('[data-option="' + key + '"]'), values[key], key === "type_id" ? values.type || values[key] : values[key]); });
       Object.keys(values).forEach(function (key) { var node = q('[data-option="' + key + '"]'); if (node && values[key] !== undefined && values[key] !== "") node.value = typeof values[key] === "boolean" ? (values[key] ? "1" : "0") : values[key]; });
+      Object.keys(own).forEach(function (key) {
+        var node = q('[data-option="' + key + '"]'), locked = !!own[key] && node.value === own[key];
+        node.toggleAttribute("data-locked", locked); node.disabled = locked;
+        if (locked) node.closest("label").title = "Dato del inmueble: se cambia en su ficha.";
+      });
       fillBarrios();
       if (!draft.options) q('[data-option="music"]').value = info.music.length ? (info.music.find(function (item) { return item.default; }) || info.music[0]).url : "none";
       musicChanged();
