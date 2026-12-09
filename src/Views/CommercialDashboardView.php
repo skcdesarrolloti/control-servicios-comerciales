@@ -5722,7 +5722,7 @@ final class CommercialDashboardView
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
-    'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'banner_editar'],
+    'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];
 
   /** @param array<int,string> $employeeCargoIds */

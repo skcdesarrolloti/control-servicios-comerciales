@@ -153,7 +153,7 @@ final class CommercialActionRouter
     'commercial_pph_fund' => 'fund',
   ];
 
-  /** Menú del usuario (Mi perfil, Mis políticas, Mis funciones, Mis presupuestos): CommercialProfileApiController. */
+  /** Menú del usuario (Mi perfil, Mis políticas, Mis funciones, Mis ejecuciones y presupuestos): CommercialProfileApiController. */
   public const PROFILE_ACTIONS = [
     'commercial_me_profile' => 'profile',
     'commercial_me_policies' => 'policies',
@@ -161,6 +161,7 @@ final class CommercialActionRouter
     'commercial_me_policy_confirm' => 'policyConfirm',
     'commercial_me_functions' => 'functions',
     'commercial_me_budget' => 'budget',
+    'commercial_me_reports_embed' => 'reportsEmbed',
   ];
 
   private CommercialApiController $controller;
@@ -362,6 +363,9 @@ final class CommercialActionRouter
       'commercial_image_cleanup' => 'imageCleanup',
       'commercial_property_video_config' => 'propertyVideoConfig',
       'commercial_property_video_photo' => 'propertyVideoPhoto',
+      'commercial_property_video_youtube_start' => 'propertyVideoYoutubeStart',
+      'commercial_property_video_youtube_chunk' => 'propertyVideoYoutubeChunk',
+      'commercial_property_video_youtube_finish' => 'propertyVideoYoutubeFinish',
       'commercial_property_detail' => 'propertyDetail',
       'commercial_highlight_options' => 'highlightOptions',
       'commercial_highlight_request' => 'requestHighlight',

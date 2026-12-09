@@ -62,10 +62,15 @@
       '<label class="cpv-wide">Música<select data-option="music"><option value="none">Sin música</option><option value="own">Mi canción (subir archivo)</option></select></label>' +
       '<label class="cpv-wide" data-own-music hidden>Tu canción<input type="file" data-audio accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,audio/aac,audio/ogg,.mp3,.m4a,.wav,.aac,.ogg"><small>Usa una canción que puedas publicar.</small></label>' +
       '<div class="cpv-wide cpv-music-preview"><audio controls preload="none" data-music-preview aria-label="Escuchar la canción elegida"></audio><button type="button" class="csg-secondary" data-music-random>Otra al azar del estilo</button></div></div>' +
+      // Publicar en el canal de YouTube: solo aparece a quien tiene el permiso (el servidor no manda nada a los demás).
+      '<div data-youtube-step hidden><div class="cpv-step"><span data-youtube-number>5</span><div><h3><i class="fa-brands fa-youtube" aria-hidden="true"></i> Publicar en YouTube</h3><p data-youtube-note></p></div></div>' +
+      '<div class="cpv-fields"><label class="cpv-wide cpv-check"><input type="checkbox" data-youtube-auto> Publicarlo en el canal apenas termine de crearse</label>' +
+      '<label class="cpv-wide">Título en YouTube<input data-youtube-title maxlength="100" autocomplete="off"></label>' +
+      '<label class="cpv-wide">Descripción<textarea data-youtube-description rows="7" maxlength="4800"></textarea></label></div></div>' +
       '</section><aside class="cpv-preview-panel"><div class="cpv-preview-heading"><strong>Vista previa</strong><span data-duration></span></div>' +
       '<div class="cpv-stage"><canvas width="' + scenes.WIDTH + '" height="' + scenes.HEIGHT + '" data-canvas aria-label="Vista previa del video"></canvas><div class="cpv-stage-wait" data-wait role="status"><div class="scm-loader-ring"><span class="scm-loader-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span></div><strong>Preparando el video</strong><span>Cargando las fotos del inmueble…</span></div></div>' +
       '<div class="cpv-playbar"><button type="button" class="csg-secondary" data-play disabled><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Reproducir</span></button><input type="range" min="0" max="1000" value="80" step="1" data-seek aria-label="Momento del video"></div>' +
-      '<div class="cpv-output" data-output hidden><video controls playsinline preload="metadata" aria-label="Video generado del inmueble"></video><a class="csg-primary" data-download><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar video</a><p data-output-note></p></div></aside></div>' +
+      '<div class="cpv-output" data-output hidden><video controls playsinline preload="metadata" aria-label="Video generado del inmueble"></video><a class="csg-primary" data-download><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar video</a><button type="button" class="csg-secondary" data-youtube-publish hidden><i class="fa-brands fa-youtube" aria-hidden="true"></i> Publicar en YouTube</button><div class="cpv-youtube" data-youtube-result hidden></div><p data-output-note></p></div></aside></div>' +
       '<footer><div><p data-status role="status" aria-live="polite">Preparando el estudio…</p><progress data-progress max="100" value="0" hidden aria-label="Progreso del video"></progress><p class="cpv-error" data-error role="alert" hidden></p></div><button type="button" class="csg-secondary" data-cancel hidden>Detener</button><button type="button" class="csg-primary" data-generate disabled><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Crear video</button></footer>';
     document.body.append(dialog); active = dialog; dialog.showModal();
     var q = function (selector) { return dialog.querySelector(selector); };
@@ -80,7 +85,8 @@
     function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: true, closing: option("closing"), music: option("music"), clip_sound: option("clip_sound"), clip_range: clipRange() }; }
     function usesPhotos() { return option("mode") !== "video"; }
     function usesClip() { return option("mode") !== "photos"; }
-    function busy() { return !!recording; }
+    function busy() { return !!recording || publishing; }
+    var publishing = false, lastBlob = null;
     // Recorte del video del recorrido: dos controles (desde / hasta) entre 1,5 s y 3 minutos.
     function trimNodes() { return [q('[data-trim="start"]'), q('[data-trim="end"]')]; }
     function clipRange() { if (!clip.video) return null; var nodes = trimNodes(); return { start: Number(nodes[0].value), end: Number(nodes[1].value) }; }
@@ -127,10 +133,12 @@
       q("[data-photo-count]").textContent = "· " + selected.length + " de " + Math.min(candidates.length, MAX_PHOTOS);
       q("[data-photos-step]").hidden = !usesPhotos(); q("[data-clip-field]").hidden = !usesClip();
       q("[data-style-number]").textContent = usesPhotos() ? "4" : "3";
+      q("[data-youtube-number]").textContent = usesPhotos() ? "5" : "4";
+      q("[data-youtube-publish]").hidden = !lastBlob || !youtubeReady() || busy();
       q("[data-generate]").disabled = busy() || !plan;
       q("[data-play]").disabled = busy() || !plan;
       q("[data-cancel]").hidden = !busy();
-      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy() || node.hasAttribute("data-locked"); });
+      dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings textarea,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy() || node.hasAttribute("data-locked"); });
     }
 
     // Datos de la portada: lo que tiene el formulario (aunque no se haya guardado) y, si no, lo guardado del inmueble.
@@ -490,10 +498,82 @@
         q("[data-output-note]").textContent = mp4 ? "Descárgalo para publicarlo en WhatsApp, Instagram, TikTok o YouTube." : "Este navegador solo graba WebM. Para un MP4 crea el video en Chrome o Edge actualizados.";
         q("[data-output]").hidden = false; status("Tu video está listo. Revísalo y descárgalo.");
         q("[data-output]").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        lastBlob = blob; q("[data-youtube-result]").hidden = true;
+        autoPublish = youtubeReady() && q("[data-youtube-auto]").checked;
       } catch (exception) {
         if (exception.message) { error(exception.message); status("No se pudo crear el video."); } else status("Grabación detenida.");
       } finally { recording = null; q("[data-progress]").hidden = true; seekTo(cursor); updateControls(); }
+      if (autoPublish) { autoPublish = false; publish(); }
     });
+    var autoPublish = false;
+
+    // YouTube: el video se manda por partes al panel, que las pasa a una subida reanudable del canal (el archivo no se
+    // guarda en el servidor). Al final van la portada como miniatura, las listas y el enlace queda en el inmueble.
+    function youtubeReady() { return !!(info.youtube && info.youtube.ready); }
+    function youtubeSetup() {
+      var yt = info.youtube, saved = (draft.youtube || {});
+      q("[data-youtube-step]").hidden = !yt;
+      if (!yt) return;
+      var note = yt.ready ? "Sube el video como Short público al canal" + (yt.channel ? " «" + yt.channel + "»" : "") + ", con la portada como miniatura y en sus listas de Venta o Arriendo. El enlace queda guardado en el inmueble." : yt.message;
+      if (yt.ready && yt.existing) note += " Este inmueble ya tiene video en YouTube: si publicas otro, su enlace lo reemplaza.";
+      q("[data-youtube-note]").textContent = note;
+      q("[data-youtube-title]").value = saved.title || yt.title || ""; q("[data-youtube-description]").value = saved.description || yt.description || "";
+      q("[data-youtube-auto]").checked = yt.ready && (saved.auto !== undefined ? saved.auto : !yt.existing);
+      ["[data-youtube-auto]", "[data-youtube-title]", "[data-youtube-description]"].forEach(function (selector) { q(selector).toggleAttribute("data-locked", !yt.ready); });
+      updateControls();
+    }
+    function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+    // Miniatura: la portada ya armada (tipo, negocio y datos), en JPEG de menos de 2 MB como pide YouTube.
+    async function coverThumbnail() {
+      if (!plan) return null;
+      var surface = document.createElement("canvas"); surface.width = scenes.WIDTH; surface.height = scenes.HEIGHT;
+      plan.draw(surface.getContext("2d"), 2.6);
+      for (var quality of [0.88, 0.75, 0.6]) {
+        var blob = await new Promise(function (resolve) { surface.toBlob(resolve, "image/jpeg", quality); });
+        if (blob && blob.size < 2 * 1024 * 1024) return blob;
+      }
+      return null;
+    }
+    async function publish() {
+      if (!lastBlob || busy() || !youtubeReady()) return;
+      var title = q("[data-youtube-title]").value.trim(), description = q("[data-youtube-description]").value.trim();
+      if (!title) { error("Escribe el título del video para YouTube."); q("[data-youtube-title]").focus(); return; }
+      publishing = true; updateControls(); error(""); q("[data-youtube-result]").hidden = true;
+      var bar = q("[data-progress]"); bar.hidden = false; bar.value = 0; status("Conectando con YouTube…");
+      try {
+        var mime = lastBlob.type.indexOf("mp4") >= 0 ? "video/mp4" : "video/webm";
+        var session = await request("commercial_property_video_youtube_start", { title: title, description: description, size: lastBlob.size, mime: mime }), offset = 0;
+        while (offset < lastBlob.size) {
+          var part = lastBlob.slice(offset, Math.min(lastBlob.size, offset + session.chunk)), answer = null;
+          for (var attempt = 1; !answer; attempt++) {
+            try { answer = await request("commercial_property_video_youtube_chunk", { token: session.token, offset: offset, chunk: part }); }
+            catch (exception) { if (attempt >= 3) throw exception; status("Se cortó la conexión; reintentando…"); await wait(1500 * attempt); }
+          }
+          offset = answer.offset; bar.value = Math.round(offset / lastBlob.size * 95);
+          status("Subiendo a YouTube… " + bar.value + " %. Mantén esta ventana abierta.");
+          if (answer.done) break;
+        }
+        status("Poniendo la miniatura y las listas…");
+        var thumbnail = await coverThumbnail(), fields = { token: session.token };
+        if (thumbnail) fields.thumbnail = thumbnail;
+        var result = await request("commercial_property_video_youtube_finish", fields);
+        bar.value = 100; info.youtube.existing = result.url; lastBlob = null;
+        var box = q("[data-youtube-result]"); box.replaceChildren();
+        var heading = document.createElement("strong"); heading.textContent = "Publicado en YouTube";
+        var link = document.createElement("a"); link.href = result.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = result.url;
+        box.append(heading, link);
+        var details = [result.playlists.length ? "Listas: " + result.playlists.join(", ") + "." : "", result.thumbnail ? "Con la portada como miniatura." : "", "El enlace quedó guardado en el inmueble."].filter(Boolean).join(" ");
+        [details].concat(result.warnings || []).forEach(function (text, index) { var line = document.createElement("p"); line.textContent = text; if (index) line.className = "cpv-youtube-warning"; box.append(line); });
+        box.hidden = false;
+        // El campo «Video del inmueble» del formulario abierto toma el enlace nuevo, para que al guardar no se pierda.
+        var field = root.querySelector('[name="video_del_inmueble"]') || (entry && entry.querySelector('[name="video_del_inmueble"]'));
+        if (field) { field.value = result.url; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); }
+        status((result.warnings || []).length ? "Publicado en YouTube, con avisos." : "Listo: el video quedó publicado en YouTube.");
+      } catch (exception) {
+        error(exception.message || "No se pudo publicar en YouTube."); status("No se pudo publicar en YouTube. Puedes intentarlo de nuevo.");
+      } finally { publishing = false; bar.hidden = true; updateControls(); }
+    }
+    q("[data-youtube-publish]").addEventListener("click", publish);
     q("[data-cancel]").addEventListener("click", function () { if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); } });
 
     q('[data-option="music"]').addEventListener("change", musicChanged);
@@ -534,11 +614,11 @@
     // Las listas (estilo, música, cierre, tipo…) reproducen la vista previa desde el inicio; lo que se escribe (barrio,
     // código) solo la vuelve al inicio, para no arrancarla con cada letra.
     dialog.querySelectorAll("[data-option]").forEach(function (node) { if (node.tagName === "SELECT") node.addEventListener("change", function () { changed(true); }); else node.addEventListener("input", function () { changed(); }); });
-    function close() { if (recording && !window.confirm("El video se está creando. ¿Cerrar y detenerlo?")) return; if (dialog.open) dialog.close(); }
+    function close() { if (recording && !window.confirm("El video se está creando. ¿Cerrar y detenerlo?")) return; if (publishing && !window.confirm("El video se está subiendo a YouTube. ¿Cerrar y dejar la publicación a medias?")) return; if (dialog.open) dialog.close(); }
     q("[data-close]").addEventListener("click", close);
     dialog.addEventListener("cancel", function (event) { event.preventDefault(); close(); });
     dialog.addEventListener("close", function () {
-      root._videoDraft = { selected: selected.slice(), options: options(), extras: extras };
+      root._videoDraft = { selected: selected.slice(), options: options(), extras: extras, youtube: info.youtube ? { title: q("[data-youtube-title]").value, description: q("[data-youtube-description]").value, auto: q("[data-youtube-auto]").checked } : draft.youtube };
       if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); }
       stopPreview(); clearTimeout(timer); observer.disconnect();
       urls.forEach(function (url) { URL.revokeObjectURL(url); }); if (outputUrl) URL.revokeObjectURL(outputUrl);
@@ -552,10 +632,10 @@
     renderPicker();
     if (!scenes) { error("No se cargó el creador de videos. Recarga la página."); return; }
     request("commercial_property_video_config").then(function (config) {
-      info = { closing: config.closing || { general: "", tipos: {} }, cover: config.cover || {}, music: config.music || [], contact: config.contact || {}, property: config.property || null, catalogs: config.catalogs || { tipos: [], ciudades: [], barrios: [] } };
+      info = { closing: config.closing || { general: "", tipos: {} }, cover: config.cover || {}, music: config.music || [], contact: config.contact || {}, property: config.property || null, catalogs: config.catalogs || { tipos: [], ciudades: [], barrios: [] }, youtube: config.youtube || null };
       info.closing.tipos = info.closing.tipos || {};
       fillMusic(); fillCatalogs();
-      prefill();
+      prefill(); youtubeSetup();
       var hasImage = !!closingUrl(), choice = q("[data-closing-image]");
       choice.disabled = !hasImage; choice.textContent = hasImage ? "Imagen de la empresa" : "Imagen de la empresa (no configurada)";
       if (!hasImage) q('[data-option="closing"]').value = "card";

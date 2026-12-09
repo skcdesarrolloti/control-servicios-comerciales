@@ -78,7 +78,7 @@ final class CommercialPropertyVideoTest extends TestCase
     foreach ([106, 119] as $term) $this->db->insert('wp_term_relationships', ['object_id'=>500,'term_taxonomy_id'=>$term]);
     $this->db->update('wp_jet_cct_inmuebles', ['barrio'=>'Manga','ciudad'=>'Cartagena'], ['codigo'=>'500']);
     $property = $this->media->videoProperty(100, 500);
-    self::assertSame(['codigo'=>500,'tipo_id'=>'106','tipo'=>'Casa','negocio'=>'Venta','barrio'=>'Manga','ciudad'=>'Cartagena'], $property);
+    self::assertSame(['codigo'=>500,'tipo_id'=>'106','tipo'=>'Casa','negocio'=>'Venta','barrio'=>'Manga','ciudad'=>'Cartagena','descripcion'=>'','video'=>''], $property);
   }
 
   public function testContactUsesTheCommercialCargoPhone(): void

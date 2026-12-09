@@ -1720,10 +1720,89 @@ final class CommercialApiController
       $property = null;
       try { $property = $media->videoProperty($task,$code); }
       catch (\SCM\Commercial\CommercialSignAccessDenied | \InvalidArgumentException $exception) { $property = null; }
-      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'cover'=>$video->cover(),'music'=>\SCM\Commercial\CommercialPropertyVideoService::music(SCM_PUBLIC_PATH, SCM_BASE_URL),'contact'=>$video->contact(\SCM\Core\Auth::employeeId()),'catalogs'=>$video->catalogs($entry->options())]);
+      JsonResponse::success(['property'=>$property,'closing'=>$video->closings(),'cover'=>$video->cover(),'music'=>\SCM\Commercial\CommercialPropertyVideoService::music(SCM_PUBLIC_PATH, SCM_BASE_URL),'contact'=>$video->contact(\SCM\Core\Auth::employeeId()),'catalogs'=>$video->catalogs($entry->options()),'youtube'=>$this->propertyVideoYoutubeInfo($property,$video)]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
     catch (\InvalidArgumentException | \RuntimeException $exception) { JsonResponse::error($exception->getMessage(),422); }
+  }
+
+  public function propertyVideoYoutubeStart(array $input): never { $this->propertyVideoYoutubeRequest($input, 'start'); }
+  public function propertyVideoYoutubeChunk(array $input): never { $this->propertyVideoYoutubeRequest($input, 'chunk'); }
+  public function propertyVideoYoutubeFinish(array $input): never { $this->propertyVideoYoutubeRequest($input, 'finish'); }
+
+  private function youtubeApi(): \SCM\Commercial\Promotion\Social\Sync\YouTubeApiService
+  {
+    \SCM\Commercial\Promotion\Social\Sync\SocialDb::boot($this->db, $this->config);
+    return new \SCM\Commercial\Promotion\Social\Sync\YouTubeApiService();
+  }
+
+  /**
+   * Publicar en YouTube desde el estudio: solo con el permiso videos_publicar_youtube y un inmueble ya guardado. Sin
+   * permiso no se envía nada al navegador; con permiso, el estado de la conexión y el título y la descripción sugeridos.
+   * @param array<string,mixed>|null $property
+   * @return array<string,mixed>|null
+   */
+  private function propertyVideoYoutubeInfo(?array $property, \SCM\Commercial\CommercialPropertyVideoService $video): ?array
+  {
+    if (!$this->policy->canAct('videos_publicar_youtube')) return null;
+    try { $status = $this->youtubeApi()->uploadStatus(); }
+    catch (\Throwable $exception) { $status = ['connected' => false, 'can_upload' => false, 'channel' => '', 'message' => 'No se pudo revisar la conexión con YouTube.']; }
+    if (!$property) return ['ready' => false, 'message' => 'Guarda primero el inmueble para publicar su video en YouTube.', 'channel' => $status['channel']];
+    $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
+    $phone = $video->contact(\SCM\Core\Auth::employeeId())['phone'];
+    return ['ready' => $status['can_upload'], 'message' => $status['message'], 'channel' => $status['channel'], 'existing' => (string) ($property['video'] ?? ''),
+      'title' => \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::title($property),
+      'description' => \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::description($property, $url, $phone)];
+  }
+
+  /**
+   * Sube el video del estudio al canal: start abre la subida (con el título y la descripción revisados), chunk pasa cada
+   * parte de 4 MB y finish pone la miniatura, las listas y guarda el enlace en el inmueble.
+   */
+  private function propertyVideoYoutubeRequest(array $input, string $operation): never
+  {
+    $this->verify($input);
+    $this->authorize('inmueble_multimedia', 'No tienes permiso para la multimedia del inmueble.');
+    $this->authorize('videos_publicar_youtube', 'No tienes permiso para publicar videos en YouTube.');
+    @set_time_limit(280);
+    try {
+      $task = (int) ($input['ticket_pk'] ?? 0); $code = (int) ($input['id_inmueble'] ?? 0);
+      $employee = \SCM\Core\Auth::employeeId();
+      if ($employee === '') throw new \SCM\Commercial\CommercialSignAccessDenied('No se pudo identificar al funcionario.');
+      $entry = new \SCM\Commercial\CommercialPropertyEntryService($this->db,$this->policy,$this->entryConfig($input));
+      $entry->task($task, 'inmueble_multimedia');
+      $media = new \SCM\Commercial\CommercialPropertyMediaService($this->db,$this->policy,$this->entryConfig($input));
+      $api = $this->youtubeApi();
+      $uploads = new \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService($api, SCM_STORAGE_PATH . '/cache/youtube-uploads');
+      if ($operation === 'start') {
+        $status = $api->uploadStatus();
+        if (!$status['can_upload']) throw new \InvalidArgumentException($status['message']);
+        $property = $media->videoProperty($task, $code);
+        if (!$property) throw new \InvalidArgumentException('Guarda primero el inmueble para publicar su video en YouTube.');
+        $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
+        JsonResponse::success($uploads->start((string) ($input['title'] ?? ''), (string) ($input['description'] ?? ''), (int) ($input['size'] ?? 0), (string) ($input['mime'] ?? ''), $employee, (int) $property['codigo'], $url));
+      }
+      $token = (string) ($input['token'] ?? '');
+      if ($operation === 'chunk') {
+        $file = $_FILES['chunk'] ?? null;
+        if (!is_array($file) || (int) ($file['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $file['tmp_name'])) throw new \InvalidArgumentException('No llegó la parte del video. Intenta de nuevo.');
+        $bytes = (string) file_get_contents((string) $file['tmp_name']);
+        JsonResponse::success($uploads->chunk($token, $employee, (int) ($input['offset'] ?? -1), $bytes));
+      }
+      $property = $media->videoProperty($task, $uploads->code($token, $employee));
+      if (!$property) throw new \InvalidArgumentException('No se encontró el inmueble del video.');
+      $thumbnail = null;
+      $image = $_FILES['thumbnail'] ?? null;
+      if (is_array($image) && (int) ($image['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file((string) $image['tmp_name']) && (int) $image['size'] <= 2 * 1024 * 1024) {
+        $info = @getimagesize((string) $image['tmp_name']);
+        if ($info && $info['mime'] === 'image/jpeg') $thumbnail = (string) file_get_contents((string) $image['tmp_name']);
+      }
+      $result = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']), $thumbnail);
+      $media->saveVideoUrl($task, (int) $property['codigo'], $result['url']);
+      JsonResponse::success($result + ['saved' => true]);
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
+    catch (\PDOException $exception) { throw $exception; }
+    catch (\InvalidArgumentException | \RuntimeException | \JsonException $exception) { JsonResponse::error($exception->getMessage(),422); }
   }
 
   private function imageCleanupRequest(array $input, bool $process): never

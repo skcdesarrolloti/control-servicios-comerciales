@@ -11,7 +11,7 @@ use RuntimeException;
  * Copia de dashboard-marketing app/YouTubeApiService.php (mismas llamadas y tablas); el acceso a datos pasa por SocialDb y
  * las tablas ya existen, así que aquí no se crean.
  */
-final class YouTubeApiService
+final class YouTubeApiService implements YouTubeRequestSender
 {
   private YouTubeRepository $repo;
   private string $clientId;
@@ -65,6 +65,9 @@ final class YouTubeApiService
       'scope' => implode(' ', [
         'https://www.googleapis.com/auth/youtube.readonly',
         'https://www.googleapis.com/auth/yt-analytics.readonly',
+        // Publicar desde el estudio de video del inmueble: subir el video, su miniatura y agregarlo a las listas.
+        'https://www.googleapis.com/auth/youtube.upload',
+        'https://www.googleapis.com/auth/youtube',
       ]),
       'access_type' => 'offline',
       // Fuerza una selección explícita para no reutilizar silenciosamente
@@ -180,6 +183,73 @@ final class YouTubeApiService
       $params,
       $this->accessToken()
     );
+  }
+
+  /**
+   * Estado de la conexión para publicar videos: conectada al canal configurado y con permiso de subida (las conexiones
+   * hechas antes de agregar los permisos de subida hay que reconectarlas una vez).
+   * @return array{connected:bool,can_upload:bool,channel:string,message:string}
+   */
+  public function uploadStatus(): array
+  {
+    if (!$this->isConfigured()) {
+      return ['connected' => false, 'can_upload' => false, 'channel' => '', 'message' => 'YouTube no está configurado en el servidor (GOOGLE_YOUTUBE_CLIENT_ID y GOOGLE_YOUTUBE_CLIENT_SECRET).'];
+    }
+    $connection = $this->repo->connection();
+    if (!$connection || (int) ($connection['connected'] ?? 0) !== 1) {
+      return ['connected' => false, 'can_upload' => false, 'channel' => '', 'message' => 'El canal de YouTube no está conectado. Conéctalo en Promoción › Redes sociales.'];
+    }
+    $channel = trim((string) ($connection['channel_title'] ?? ''));
+    if (!$this->connectionMatchesConfiguration($connection)) {
+      return ['connected' => true, 'can_upload' => false, 'channel' => $channel, 'message' => 'El canal conectado no es el de la empresa. Reconéctalo en Promoción › Redes sociales.'];
+    }
+    $scopes = ' ' . str_replace(["
+", ','], ' ', (string) ($connection['scopes'] ?? '')) . ' ';
+    $canUpload = str_contains($scopes, '/auth/youtube.upload') || str_contains($scopes, '/auth/youtube ') || str_contains($scopes, '/auth/youtube.force-ssl');
+    return ['connected' => true, 'can_upload' => $canUpload, 'channel' => $channel,
+      'message' => $canUpload ? '' : 'Falta dar permiso para publicar videos: desconecta y vuelve a conectar YouTube en Promoción › Redes sociales y acepta todos los permisos.'];
+  }
+
+  /**
+   * Petición autorizada con cuerpo propio (JSON o binario) a las API de YouTube: la subida reanudable, la miniatura y las
+   * listas. Devuelve el código, los encabezados (en minúscula) y el JSON de la respuesta, sin lanzar por códigos 3xx/4xx.
+   * @param array<int,string> $headers
+   * @return array{status:int,headers:array<string,string>,json:array<string,mixed>}
+   */
+  public function send(string $method, string $url, string $body = '', array $headers = []): array
+  {
+    if (!function_exists('curl_init')) {
+      throw new RuntimeException('El servidor no tiene cURL para publicar en YouTube.');
+    }
+    $headers[] = 'Authorization: Bearer ' . $this->accessToken();
+    $received = [];
+    $curl = curl_init($url);
+    curl_setopt_array($curl, [
+      CURLOPT_CUSTOMREQUEST => strtoupper($method),
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_CONNECTTIMEOUT => 15,
+      CURLOPT_TIMEOUT => 240,
+      CURLOPT_SSL_VERIFYPEER => true,
+      CURLOPT_USERAGENT => 'SKC Dashboard Comercial/1.0',
+      CURLOPT_HTTPHEADER => $headers,
+      CURLOPT_POSTFIELDS => $body,
+      CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$received): int {
+        $parts = explode(':', $line, 2);
+        if (count($parts) === 2) {
+          $received[strtolower(trim($parts[0]))] = trim($parts[1]);
+        }
+        return strlen($line);
+      },
+    ]);
+    $response = curl_exec($curl);
+    $error = curl_error($curl);
+    $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    curl_close($curl);
+    if ($response === false || $error !== '') {
+      throw new RuntimeException('No fue posible conectar con YouTube: ' . $error);
+    }
+    $decoded = json_decode((string) $response, true);
+    return ['status' => $status, 'headers' => $received, 'json' => is_array($decoded) ? $decoded : []];
   }
 
   public function disconnect(): void
