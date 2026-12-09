@@ -565,3 +565,8 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 .cqt-empty-card { display: flex; align-items: center; gap: 10px; padding: 18px; border: 1px dashed var(--scm-line); border-radius: 16px; background: var(--scm-soft); color: var(--scm-muted); font-size: 13px; }
 .cqt-empty-card p { margin: 0; }
 .cqt-empty-card .material-symbols-outlined { color: var(--scm-primary); }
+/* La solicitud que abrió el aviso (StaffPanelLink con ca_id). */
+.cqt-auth tr.is-target td { background: #fef3d0; }
+.cqt-auth tr.is-target td:first-child { box-shadow: inset 4px 0 0 var(--scm-gold); }
+.cqt-auth-notice { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--scm-soft); color: var(--scm-ink); font-size: 13px; font-weight: 600; }
+.cqt-auth-notice .material-symbols-outlined { color: var(--scm-primary); font-size: 20px; }

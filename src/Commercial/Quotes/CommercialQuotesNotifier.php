@@ -112,8 +112,8 @@ final class CommercialQuotesNotifier
 
   /**
    * Pide a gerencia autorizar una cotización con menos de 3 inmuebles: un solo correo a los marcados en AUTH_EVENT (el
-   * primero como destinatario y los demás en copia) y un WhatsApp a cada uno con su enlace firmado a Cotizaciones › Por
-   * autorizar. Quien la pidió no se avisa a sí mismo.
+   * primero como destinatario y los demás en copia) y un WhatsApp a cada uno con su enlace firmado; los dos abren esa
+   * solicitud en Cotizaciones › Autorizaciones de gerencia. Quien la pidió no se avisa a sí mismo.
    * @param array{id:string,nombre:string,correo:string,celular:string} $advisor Quien la pide.
    * @param array{tipo:string,cliente:string,codigos:list<string>,consultado:string} $draft
    * @return int Cuántas personas recibieron el aviso (por correo o WhatsApp).
@@ -129,7 +129,7 @@ final class CommercialQuotesNotifier
       '<p><strong>' . $e($advisor['nombre']) . '</strong> pide autorización para enviarle a <strong>' . $e($draft['cliente']) . '</strong> una cotización con <strong>' . $e($summary) . '</strong> (menos de 3) en la tarea <strong>#' . $ticketPk . '</strong>.</p>'
       . '<p><strong>Inmuebles:</strong> ' . $e($codes) . '</p><p><strong>Motivo:</strong> ' . nl2br($e($reason)) . '</p>'
       . '<p>La cotización no se le ha enviado al cliente: sale sola cuando la autorices. Si la rechazas, le avisamos al consultor/a con tu motivo.</p>',
-      [['url' => StaffPanelLink::openUrl(StaffPanelLink::QUOTES_TO_AUTHORIZE), 'label' => 'Revisar solicitud']], 'cotizaciones:autorizacion:' . $requestId . ':equipo', $advisor['correo'])) {
+      [['url' => StaffPanelLink::openUrl(StaffPanelLink::QUOTES_TO_AUTHORIZE, $requestId), 'label' => 'Revisar solicitud']], 'cotizaciones:autorizacion:' . $requestId . ':equipo', $advisor['correo'])) {
       foreach ($this->internal->recipients(self::AUTH_EVENT, 'correo') as $person) {
         if (in_array($person['correo'], $emails, true)) $reached[$person['id']] = true;
       }
@@ -139,7 +139,7 @@ final class CommercialQuotesNotifier
       if ($person['id'] === $advisor['id']) continue;
       // Botón dinámico: en Meta la URL fija termina en index.php?ir={{1}}; aquí va el enlace firmado de la persona.
       if ($this->staffWhatsapp($person['celular'], self::TEMPLATE_AUTH_REQUESTED, [trim((string) strtok($person['nombre'], ' ')) ?: 'equipo', (string) $ticketPk, $summary . ' (' . $codes . ')', $draft['cliente'], $reason, $contact],
-        StaffPanelLink::reference(StaffPanelLink::QUOTES_TO_AUTHORIZE, $person['id']), 'cotizaciones:autorizacion:' . $requestId . ':whatsapp:' . $person['id'])) {
+        StaffPanelLink::reference(StaffPanelLink::QUOTES_TO_AUTHORIZE, $person['id'], null, $requestId), 'cotizaciones:autorizacion:' . $requestId . ':whatsapp:' . $person['id'])) {
         $reached[$person['id']] = true;
       }
     }

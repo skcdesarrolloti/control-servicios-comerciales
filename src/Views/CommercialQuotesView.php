@@ -313,7 +313,7 @@ final class CommercialQuotesView
   /**
    * Solicitudes para cotizar menos de 3 inmuebles: píldoras por estado y la tabla. Gerencia (cotizacion_autorizar) ve las
    * de todos con los botones Autorizar y Rechazar; los demás, las suyas.
-   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,puede_autorizar:bool} $listing
+   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,puede_autorizar:bool,objetivo:int,aviso:string} $listing
    */
   public static function authorizations(array $listing, CommercialAccessPolicy $policy, bool $mine): string
   {
@@ -324,6 +324,9 @@ final class CommercialQuotesView
       $html .= '<button type="button" class="cst-pill" data-cqt-auth-state="' . $key . '" aria-pressed="' . ($key === $state ? 'true' : 'false') . '">' . $plural . ' <strong>' . (int) ($listing['counts'][$key] ?? 0) . '</strong></button>';
     }
     $html .= '</div>';
+    if ($listing['aviso'] !== '') {
+      $html .= '<p class="cqt-auth-notice" role="status">' . self::icon('info') . self::e($listing['aviso']) . '</p>';
+    }
     if ($listing['rows'] === []) {
       return $html . '<div class="cqt-empty-card">' . self::icon('verified') . '<p>' . ($state === 'pendiente' ? 'No hay solicitudes esperando autorización.' : 'No hay solicitudes en este estado en los últimos 30 días.') . '</p></div>';
     }
@@ -344,7 +347,7 @@ final class CommercialQuotesView
         $last = '<strong>' . self::e($row['revisor'] ?: 'Sistema') . '</strong><small>' . self::e($row['revisado']) . '</small>' . ($row['respuesta'] !== '' ? '<small>' . self::e($row['respuesta']) . '</small>' : '')
           . ($row['id_cotizacion'] > 0 ? '<button type="button" class="cqt-link" data-cqt-view="' . $row['id_cotizacion'] . '">Ver cotización #' . $row['id_cotizacion'] . '</button>' : '');
       }
-      $html .= '<tr>'
+      $html .= ($row['id'] === $listing['objetivo'] ? '<tr class="is-target" data-cqt-auth-target>' : '<tr>')
         . '<td data-label="Solicitud"><strong>#' . $row['id'] . '</strong><small>' . self::e($row['fecha']) . '</small>' . self::stateTag($row['estado']) . '</td>'
         . '<td data-label="Consultor/a">' . self::e($row['consultor'] ?: 'Sin consultor/a') . '</td>'
         . '<td data-label="Cliente"><strong>' . self::e($row['cliente'] ?: 'Sin nombre') . '</strong>' . ($row['tipo'] !== '' ? '<span class="cqt-tag">' . self::e($row['tipo']) . '</span>' : '') . '</td>'

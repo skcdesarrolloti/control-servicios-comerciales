@@ -636,7 +636,7 @@ final class CommercialQuotesService
    * Solicitudes de autorización en la pestaña Cotizaciones. Gerencia (quien puede autorizar) y quien ve al equipo ven las
    * de todos; los demás, y Mis cotizaciones, solo las suyas.
    * @param array<string,mixed> $input
-   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,puede_autorizar:bool}
+   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,puede_autorizar:bool,objetivo:int,aviso:string}
    */
   public function authorizationListing(array $input): array
   {
@@ -646,15 +646,30 @@ final class CommercialQuotesService
     $state = is_scalar($input['ca_estado'] ?? null) && isset(QuoteAuthorizationRepository::STATES[(string) $input['ca_estado']]) ? (string) $input['ca_estado'] : QuoteAuthorizationRepository::PENDING;
     $mine = (string) ($input['portafolio'] ?? '') === '1';
     $scope = !$mine && ($this->canAuthorize() || $this->seesTeam($input)) ? null : trim(Auth::employeeId());
-    $empty = ['rows' => [], 'counts' => array_fill_keys(array_keys(QuoteAuthorizationRepository::STATES), 0), 'estado' => $state, 'puede_autorizar' => $this->canAuthorize()];
+    $empty = ['rows' => [], 'counts' => array_fill_keys(array_keys(QuoteAuthorizationRepository::STATES), 0), 'estado' => $state, 'puede_autorizar' => $this->canAuthorize(), 'objetivo' => 0, 'aviso' => ''];
     if ($scope === '') {
       return $empty;
+    }
+    // Desde el aviso (ca_id): abre el estado de esa solicitud y la resalta; si ya se respondió, lo dice.
+    $target = is_scalar($input['ca_id'] ?? null) ? (int) $input['ca_id'] : 0;
+    $notice = '';
+    $request = $target > 0 ? $this->authorizations->find($target) : null;
+    if ($request !== null && ($scope === null || trim((string) $request['id_empleado']) === $scope)) {
+      $state = (string) $request['estado'];
+      if ($state !== QuoteAuthorizationRepository::PENDING) {
+        $notice = 'La solicitud #' . $target . ' ya está ' . mb_strtolower(QuoteAuthorizationRepository::STATES[$state] ?? $state, 'UTF-8')
+          . (trim((string) $request['nombre_revisor']) !== '' ? ' por ' . trim((string) $request['nombre_revisor']) : '') . ': no hay nada pendiente.';
+      }
+    } else {
+      $target = 0;
     }
     return [
       'rows' => array_map(fn(array $row): array => $this->requestRow($row), $this->authorizations->search($state, $scope)),
       'counts' => $this->authorizations->counts($scope),
       'estado' => $state,
       'puede_autorizar' => $this->canAuthorize() && !$mine,
+      'objetivo' => $target,
+      'aviso' => $notice,
     ];
   }
 

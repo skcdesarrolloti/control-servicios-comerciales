@@ -31,7 +31,7 @@ final class CommercialQuotesTest extends TestCase
 {
   private Database $db;
   private array $previousSession;
-  /** @var list<array{to:mixed,subject:string,options:array<string,mixed>}> */
+  /** @var list<array{to:mixed,subject:string,options:array<string,mixed>,html:string}> */
   private array $emails = [];
   /** @var list<array{phone:string,template:string,components:array<int,mixed>}> */
   private array $whatsapps = [];
@@ -86,7 +86,7 @@ final class CommercialQuotesTest extends TestCase
   {
     $settings = new Settings($this->db);
     $notifier = new CommercialQuotesNotifier($this->db, $settings,
-      function ($to, string $subject, string $html, array $options): void { $this->emails[] = ['to' => $to, 'subject' => $subject, 'options' => $options]; },
+      function ($to, string $subject, string $html, array $options): void { $this->emails[] = ['to' => $to, 'subject' => $subject, 'options' => $options, 'html' => $html]; },
       function (string $phone, string $template, array $components, array $options): void { $this->whatsapps[] = ['phone' => $phone, 'template' => $template, 'components' => $components]; }
     );
     return new CommercialQuotesService(new CommercialQuotesRepository($this->db), $settings, CommercialQuotesDatabase::policy($this->db), $notifier, $this->pdfs());
@@ -598,7 +598,8 @@ final class CommercialQuotesTest extends TestCase
     self::assertSame(CommercialQuotesNotifier::TEMPLATE_AUTH_REQUESTED, $this->whatsapps[0]['template']);
     $components = array_column($this->whatsapps[0]['components'], null, 'type');
     self::assertSame(['Coordinación', '700', '2 inmuebles en arriendo (501, 502)', 'Laura Cliente', 'El cliente solo quiere comparar estos dos.', 'Consultora Uno · Correo: 101@example.test · Celular: 3000000101'], array_column($components['body']['parameters'], 'text'));
-    self::assertSame(['destination' => StaffPanelLink::QUOTES_TO_AUTHORIZE, 'employee' => '303'], StaffPanelLink::verify($components['button']['parameters'][0]['text']), 'Enlace firmado de la persona a Por autorizar.');
+    self::assertSame(['destination' => StaffPanelLink::QUOTES_TO_AUTHORIZE, 'employee' => '303', 'record' => $result['solicitud']], StaffPanelLink::verify($components['button']['parameters'][0]['text']), 'Enlace firmado de la persona a esa solicitud.');
+    self::assertStringContainsString('/index.php?tab=cotizaciones&amp;ca_estado=pendiente&amp;ca_id=' . $result['solicitud'] . '"', $this->emails[0]['html'], 'El correo también abre esa solicitud.');
 
     try {
       $this->requestTwo();
@@ -757,5 +758,26 @@ final class CommercialQuotesTest extends TestCase
     self::assertStringContainsString('data-cqt-authorize="' . $request['solicitud'] . '" data-decision="autorizar"', $page);
     self::assertStringContainsString('data-cqt-authorize="' . $request['solicitud'] . '" data-decision="rechazar"', $page);
     self::assertSame([], $this->service()->authorizationListing(['portafolio' => '1'])['rows'], 'Mis cotizaciones de gerencia: solo las suyas.');
+
+    // Desde el aviso (ca_id) la solicitud sale resaltada; ya respondida, se abre su estado con el aviso.
+    self::assertStringContainsString('<tr class="is-target" data-cqt-auth-target>', CommercialQuotesView::page(['ca_id' => (string) $request['solicitud']], $this->service(), CommercialQuotesDatabase::policy($this->db)));
+    $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'rechazar', 'respuesta' => 'Agrega al menos un similar.']);
+    $answered = $this->service()->authorizationListing(['ca_id' => (string) $request['solicitud'], 'ca_estado' => 'pendiente']);
+    self::assertSame('rechazada', $answered['estado']);
+    self::assertSame('La solicitud #' . $request['solicitud'] . ' ya está rechazada por Coordinación: no hay nada pendiente.', $answered['aviso']);
+    $this->login('202', '9');
+    self::assertSame(0, $this->service()->authorizationListing(['ca_id' => (string) $request['solicitud']])['objetivo'], 'Una solicitud ajena no se abre.');
+  }
+
+  public function testPanelLinkToOneRequestIsSignedWithItsNumber(): void
+  {
+    $reference = StaffPanelLink::reference(StaffPanelLink::QUOTES_TO_AUTHORIZE, '303', null, 12);
+    self::assertStringStartsWith('cotizaciones_por_autorizar-12.', $reference);
+    self::assertSame(['destination' => StaffPanelLink::QUOTES_TO_AUTHORIZE, 'employee' => '303', 'record' => 12], StaffPanelLink::verify($reference));
+    self::assertNull(StaffPanelLink::verify(str_replace('-12.', '-13.', $reference)), 'Cambiar el número rompe la firma.');
+    self::assertSame(['destination' => StaffPanelLink::QUOTES_TO_AUTHORIZE, 'employee' => '303'], StaffPanelLink::verify(StaffPanelLink::reference(StaffPanelLink::QUOTES_TO_AUTHORIZE, '303')), 'Sin número, la lista.');
+    self::assertSame('https://panel.test/public/index.php?tab=cotizaciones&ca_estado=pendiente&ca_id=12', StaffPanelLink::openUrl(StaffPanelLink::QUOTES_TO_AUTHORIZE, 12));
+    $this->expectException(\InvalidArgumentException::class);
+    StaffPanelLink::reference('destacados_pendientes', '303', null, 5);
   }
 }

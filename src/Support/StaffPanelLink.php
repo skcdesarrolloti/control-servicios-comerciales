@@ -26,38 +26,54 @@ final class StaffPanelLink
   ];
   /** Cotizaciones con menos de 3 inmuebles que esperan la autorización de gerencia. */
   public const QUOTES_TO_AUTHORIZE = 'cotizaciones_por_autorizar';
+  /**
+   * Destinos que abren un registro puntual: el número va en el enlace (destino-número, firmado con él) y llega a la vista
+   * en este parámetro. Así el aviso de una solicitud abre esa solicitud y no solo la lista.
+   */
+  public const RECORD_PARAMS = [self::QUOTES_TO_AUTHORIZE => 'ca_id'];
   private const EMPLOYEE = '[0-9A-Za-z_-]{1,40}';
 
-  /** Lo que va en el {{1}} del botón dinámico (destino.vence.id_empleado.firma). */
-  public static function reference(string $destination, string $employeeId, ?int $expires = null): string
+  /** Lo que va en el {{1}} del botón dinámico (destino[-número].vence.id_empleado.firma). */
+  public static function reference(string $destination, string $employeeId, ?int $expires = null, int $record = 0): string
   {
     $employeeId = trim($employeeId);
-    if (!isset(self::DESTINATIONS[$destination]) || preg_match('/^' . self::EMPLOYEE . '$/D', $employeeId) !== 1) {
+    if (!isset(self::DESTINATIONS[$destination]) || preg_match('/^' . self::EMPLOYEE . '$/D', $employeeId) !== 1 || ($record > 0 && !isset(self::RECORD_PARAMS[$destination]))) {
       throw new \InvalidArgumentException('Destino o funcionario inválido.');
     }
     $expires ??= time() + StaffTaskLink::TTL;
-    return $destination . '.' . $expires . '.' . $employeeId . '.' . self::signature($destination, $expires, $employeeId);
+    $target = $destination . ($record > 0 ? '-' . $record : '');
+    return $target . '.' . $expires . '.' . $employeeId . '.' . self::signature($target, $expires, $employeeId);
   }
 
-  public static function url(string $destination, string $employeeId): string
+  public static function url(string $destination, string $employeeId, int $record = 0): string
   {
-    return self::base() . '/index.php?ir=' . self::reference($destination, $employeeId);
+    return self::base() . '/index.php?ir=' . self::reference($destination, $employeeId, null, $record);
   }
 
-  /** Vista del panel sin firma (correos con copias). */
-  public static function openUrl(string $destination): string
+  /** Vista del panel sin firma (correos con copias); con $record, abre ese registro. */
+  public static function openUrl(string $destination, int $record = 0): string
   {
-    return self::base() . '/index.php?' . http_build_query(self::DESTINATIONS[$destination] ?? [], '', '&', PHP_QUERY_RFC3986);
+    $query = self::DESTINATIONS[$destination] ?? [];
+    if ($record > 0 && isset(self::RECORD_PARAMS[$destination])) {
+      $query[self::RECORD_PARAMS[$destination]] = (string) $record;
+    }
+    return self::base() . '/index.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
   }
 
-  /** @return array{destination:string,employee:string}|null */
+  /** @return array{destination:string,employee:string,record?:int}|null record solo si el enlace abre un registro. */
   public static function verify(string $reference): ?array
   {
     $parts = self::parse($reference);
-    if ($parts === null || $parts['expires'] <= time() || !hash_equals(self::signature($parts['destination'], $parts['expires'], $parts['employee']), $parts['signature'])) {
+    if ($parts === null || $parts['expires'] <= time() || !hash_equals(self::signature(self::target($parts), $parts['expires'], $parts['employee']), $parts['signature'])) {
       return null;
     }
-    return ['destination' => $parts['destination'], 'employee' => $parts['employee']];
+    return ['destination' => $parts['destination'], 'employee' => $parts['employee']] + ($parts['record'] > 0 ? ['record' => $parts['record']] : []);
+  }
+
+  /** @param array{destination:string,record:int} $parts */
+  private static function target(array $parts): string
+  {
+    return $parts['destination'] . ($parts['record'] > 0 ? '-' . $parts['record'] : '');
   }
 
   /**
@@ -70,7 +86,7 @@ final class StaffPanelLink
     if ($parts === null) {
       return null;
     }
-    $open = self::openUrl($parts['destination']);
+    $open = self::openUrl($parts['destination'], $parts['record']);
     if (Auth::isLoggedIn()) {
       return $open;
     }
@@ -80,16 +96,24 @@ final class StaffPanelLink
     }
     $reason = $parts['expires'] <= time() ? 'vencido' : ($link === null ? 'firma' : 'funcionario');
     error_log(sprintf('[staff-panel-link] %s, funcionario %s: no se inició sesión (%s)', $parts['destination'], $parts['employee'], $reason));
-    return StaffTaskLink::loginUrl(self::DESTINATIONS[$parts['destination']]);
+    $query = self::DESTINATIONS[$parts['destination']];
+    if ($parts['record'] > 0) {
+      $query[self::RECORD_PARAMS[$parts['destination']]] = (string) $parts['record'];
+    }
+    return StaffTaskLink::loginUrl($query);
   }
 
-  /** @return array{destination:string,expires:int,employee:string,signature:string}|null */
+  /** @return array{destination:string,record:int,expires:int,employee:string,signature:string}|null */
   private static function parse(string $reference): ?array
   {
-    if (preg_match('/^([a-z_]{1,40})\.([0-9]{10})\.(' . self::EMPLOYEE . ')\.([a-f0-9]{64})$/D', $reference, $parts) !== 1 || !isset(self::DESTINATIONS[$parts[1]])) {
+    if (preg_match('/^([a-z_]{1,40})(?:-([1-9][0-9]{0,11}))?\.([0-9]{10})\.(' . self::EMPLOYEE . ')\.([a-f0-9]{64})$/D', $reference, $parts) !== 1 || !isset(self::DESTINATIONS[$parts[1]])) {
       return null;
     }
-    return ['destination' => $parts[1], 'expires' => (int) $parts[2], 'employee' => $parts[3], 'signature' => $parts[4]];
+    $record = (int) $parts[2];
+    if ($record > 0 && !isset(self::RECORD_PARAMS[$parts[1]])) {
+      return null;
+    }
+    return ['destination' => $parts[1], 'record' => $record, 'expires' => (int) $parts[3], 'employee' => $parts[4], 'signature' => $parts[5]];
   }
 
   private static function base(): string

@@ -294,6 +294,13 @@
     }).catch(function (error) { notify("error", error.message); button.disabled = false; });
   }
 
+  // Al llegar desde el aviso de una solicitud, la pantalla va a esa fila resaltada.
+  function focusAuthTarget() {
+    var target = document.querySelector("[data-cqt-auth-target]");
+    if (target && !target._cqtSeen) { target._cqtSeen = true; target.scrollIntoView({ block: "center" }); }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", focusAuthTarget); else focusAuthTarget();
+
   // ── Visor ──────────────────────────────────────────
   function closeViewer() {
     var viewer = document.getElementById("cqt-viewer");

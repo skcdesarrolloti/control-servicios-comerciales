@@ -304,7 +304,7 @@ Tiene menos de 3 inmuebles y no se le ha enviado al cliente: autorízala o rech�
 
 Ejemplos: `{{1}}` Nassif · `{{2}}` 1686 · `{{3}}` 2 inmuebles en arriendo (84016 (consultado), 81187) · `{{4}}` Luis Prada · `{{5}}` El cliente solo quiere ver el inmueble que consultó y uno parecido · `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
-Botón `Revisar solicitud` (abre Cotizaciones › Autorizaciones de gerencia › Pendientes con la sesión de quien lo toca, `StaffPanelLink`). URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=cotizaciones_por_autorizar.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Revisar solicitud` (abre Cotizaciones › Autorizaciones de gerencia con esa solicitud resaltada y sus botones Autorizar y Rechazar, con la sesión de quien lo toca, `StaffPanelLink`; si ya la respondió otra persona, lo dice). El enlace lleva el número de la solicitud (`cotizaciones_por_autorizar-12…`). URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=cotizaciones_por_autorizar-12.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ## 18. `scm_cotizacion_autorizacion_respuesta_v1`
 
