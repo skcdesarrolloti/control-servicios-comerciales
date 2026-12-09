@@ -84,17 +84,17 @@ final class PropertySearchFiltersTest extends TestCase
 
   public function testPostMetaFiltersUseThePropertyPost(): void
   {
-    $filters = PropertySearchFilters::clean(['turistico' => 'Si', 'administracion_incluida' => 'no', 'tipo_apartamento' => 'Loft', 'piso_min' => '3', 'piso_max' => '8']);
-    self::assertSame('Si', $filters['turistico']);
-    self::assertSame('No', $filters['administracion_incluida']);
+    $filters = PropertySearchFilters::clean(['turistico' => 'No', 'administracion_incluida' => 'no', 'tipo_apartamento' => 'Loft', 'piso_min' => '3', 'piso_max' => '8']);
+    self::assertSame('No', $filters['turistico']);
+    self::assertArrayNotHasKey('administracion_incluida', $filters, 'Administración incluida ya no es un filtro.');
     self::assertSame('', PropertySearchFilters::clean(['tipo_apartamento' => "Loft' OR 1=1"])['tipo_apartamento']);
 
     [$where, $args] = PropertySearchFilters::sql($filters, '', true, 'pre_postmeta');
     $sql = implode(' AND ', $where);
-    self::assertCount(4, $where);
+    self::assertCount(3, $where);
     self::assertSame([], $args);
-    self::assertStringContainsString("FROM `pre_postmeta` pm WHERE pm.`post_id` = i.`codigo` AND pm.`meta_key` = 'tiene-rnt'", $sql);
-    self::assertStringContainsString("NOT EXISTS (SELECT 1 FROM `pre_postmeta` pm WHERE pm.`post_id` = i.`codigo` AND pm.`meta_key` = 'administracion-incluida'", $sql);
+    self::assertStringContainsString("NOT EXISTS (SELECT 1 FROM `pre_postmeta` pm WHERE pm.`post_id` = i.`codigo` AND pm.`meta_key` = 'tiene-rnt'", $sql);
+    self::assertStringNotContainsString('administracion-incluida', $sql);
     self::assertStringContainsString('"Loft";s:5:"false"', $sql);
     self::assertStringContainsString(">= 3", $sql);
     self::assertStringContainsString("<= 8", $sql);

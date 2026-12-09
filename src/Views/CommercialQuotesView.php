@@ -98,7 +98,6 @@ final class CommercialQuotesView
       . self::select('vigilancia', 'Vigilancia', $yesNo, '', 'Todos')
       . self::select('negociable', 'Negociable', $yesNo, '', 'Todos')
       . self::select('turistico', 'Turístico (con RNT)', $yesNo, '', 'Todos')
-      . self::select('administracion_incluida', 'Administración incluida', $yesNo, '', 'Todos')
       . self::select('tipo_apartamento', 'Tipo de apartamento', PropertySearchFilters::APARTMENT_TYPES, '', 'Todos')
       . '<label class="cqt-field"><span>Piso desde</span><input name="piso_min" inputmode="numeric" placeholder="Piso"></label>'
       . '<label class="cqt-field"><span>Piso hasta</span><input name="piso_max" inputmode="numeric" placeholder="Piso"></label>'

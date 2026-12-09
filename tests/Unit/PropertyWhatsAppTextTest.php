@@ -44,11 +44,12 @@ final class PropertyWhatsAppTextTest extends TestCase
     );
   }
 
-  public function testIncludedAdministrationIsNotAddedToTheTotal(): void
+  public function testAdministrationIsAlwaysAddedEvenIfAnOldPostMarkedItIncluded(): void
   {
     $row = ['codigo' => '7', 'tipo_inmueble' => 'Apartamento', 'precio_arriendo' => '1.500.000', 'precio_admin' => '200.000', 'administracion_incluida' => 'a:1:{i:0;s:2:"Si";}'];
     $text = PropertyWhatsAppText::build($row, 'arriendo');
-    self::assertStringContainsString("💰 Canon: \$1.500.000\n🏢 Administración: incluida\n✅ Total mensual: $1.500.000", $text);
+    self::assertStringContainsString("💰 Canon: \$1.500.000\n🏢 Administración: \$200.000\n✅ Total mensual: \$1.700.000", $text);
+    self::assertStringNotContainsString('incluida', $text);
 
     $noAdmin = PropertyWhatsAppText::build(['codigo' => '7', 'precio_arriendo' => '900000', 'precio_admin' => '0'], 'arriendo');
     self::assertStringNotContainsString('Administración', $noAdmin);
@@ -60,7 +61,7 @@ final class PropertyWhatsAppTextTest extends TestCase
     $row = ['codigo' => '16088', 'tipo_inmueble' => 'Local', 'tipo_negocio' => 'Arriendo/Venta', 'barrio' => 'Getsemani', 'banos' => '1', 'area_construida' => '100', 'precio_arriendo' => '6000000', 'precio_venta' => '1500000000', 'precio_admin' => '0', 'iva_canon' => 'Si'];
     $text = PropertyWhatsAppText::build($row, 'arriendo');
     self::assertStringContainsString("💰 Canon: \$6.000.000\n🧾 IVA (19 %): \$1.140.000\n✅ Total mensual: \$7.140.000", $text);
-    self::assertSame(['canon' => 6000000.0, 'admin' => 0.0, 'admin_included' => false, 'iva' => 1140000.0, 'total' => 7140000.0], PropertyWhatsAppText::rentAmounts($row));
+    self::assertSame(['canon' => 6000000.0, 'admin' => 0.0, 'iva' => 1140000.0, 'total' => 7140000.0], PropertyWhatsAppText::rentAmounts($row));
 
     $withAdmin = PropertyWhatsAppText::build(['precio_arriendo' => '1000000', 'precio_admin' => '200000', 'iva_canon' => 'Si'], 'arriendo');
     self::assertStringContainsString("🧾 IVA (19 %): \$190.000\n🏢 Administración: \$200.000\n✅ Total mensual: \$1.390.000", $withAdmin, 'El IVA es sobre el canon, no sobre la administración.');
@@ -84,7 +85,7 @@ final class PropertyWhatsAppTextTest extends TestCase
     $pdo->exec("INSERT INTO wp_term_taxonomy VALUES (50, 122, 'destinacion'), (51, 121, 'destinacion')");
     $pdo->exec('INSERT INTO wp_term_relationships VALUES (201, 50), (202, 51), (203, 50)');
     $repository = new CommercialPropertiesRepository(new Database($pdo));
-    $rows = (new \ReflectionMethod($repository, 'attachAdminIncluded'))->invoke($repository, [['codigo' => '201'], ['codigo' => '202'], ['codigo' => '203']]);
+    $rows = (new \ReflectionMethod($repository, 'attachRentData'))->invoke($repository, [['codigo' => '201'], ['codigo' => '202'], ['codigo' => '203']]);
     self::assertSame(['Si', 'No', 'No'], array_column($rows, 'iva_canon'), 'Solo comercial (122) y responsable de IVA.');
   }
 
@@ -145,24 +146,5 @@ final class PropertyWhatsAppTextTest extends TestCase
     self::assertStringContainsString('aria-disabled="true"', $missing);
     self::assertStringContainsString('Falta el canon', $missing);
     self::assertSame('', CommercialDashboardView::renderPropertyWhatsAppButton(['codigo' => '9'], 'btn'), 'Sin negocio ni precios no hay botón.');
-  }
-
-  public function testTheListingReadsIncludedAdministrationFromThePostInOneQuery(): void
-  {
-    $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
-    $pdo->exec('CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
-    $pdo->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (101, 'administracion-incluida', 'Si'), (102, 'administracion-incluida', 'No'), (103, 'otro', 'Si')");
-    $repository = new CommercialPropertiesRepository(new Database($pdo));
-    $method = new \ReflectionMethod($repository, 'attachAdminIncluded');
-    $rows = $method->invoke($repository, [['codigo' => '101'], ['codigo' => '102'], ['codigo' => '103'], ['codigo' => '']]);
-    self::assertSame('Si', $rows[0]['administracion_incluida']);
-    self::assertSame('No', $rows[1]['administracion_incluida']);
-    self::assertArrayNotHasKey('administracion_incluida', $rows[2]);
-    self::assertTrue(PropertyWhatsAppText::isYes($rows[0]['administracion_incluida']));
-    self::assertFalse(PropertyWhatsAppText::isYes($rows[1]['administracion_incluida']));
-
-    // Sin la tabla, las filas siguen como estaban.
-    $broken = new CommercialPropertiesRepository(new Database(new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION])));
-    self::assertSame([['codigo' => '101']], (new \ReflectionMethod($broken, 'attachAdminIncluded'))->invoke($broken, [['codigo' => '101']]));
   }
 }

@@ -385,7 +385,7 @@
     card.dataset.registered = data.registrado ? "1" : "";
     if (data.registrado) {
       var registered = card.querySelector("[data-pre-source-policy]");
-      registered.textContent = "Inmueble registrado sin contrato ni mandato: se simula con su canon" + (data.administracion_incluida ? " (el precio menos la administración, que viene incluida)" : "") + ", su administración y las tarifas de SuCasa. Revisa los valores y quítalo si no está en arriendo.";
+      registered.textContent = "Inmueble registrado sin contrato ni mandato: se simula con su canon, su administración y las tarifas de SuCasa. Revisa los valores y quítalo si no está en arriendo.";
       registered.hidden = false;
     }
     card.querySelector("[data-pre-source-meta]").textContent = data.contrato ? ["Contrato " + data.contrato, data.inmueble ? "SIMI " + data.inmueble : "", data.direccion, data.estado].filter(Boolean).join(" · ")

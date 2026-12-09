@@ -8,8 +8,7 @@ use SCM\Views\CommercialDashboardView;
 
 /**
  * Texto listo para pegar en WhatsApp con los datos de un inmueble (arriendo o venta), para responder a los clientes
- * desde la tarjeta de Inmuebles y la ficha. Sale de una fila de jet_cct_inmuebles (más `administracion_incluida`, del
- * post del inmueble) y nunca escribe datos vacíos: sin código, ubicación o área se quita esa parte, y sin el precio
+ * desde la tarjeta de Inmuebles y la ficha. Sale de una fila de jet_cct_inmuebles y nunca escribe datos vacíos: sin código, ubicación o área se quita esa parte, y sin el precio
  * del negocio no hay texto (se dice qué falta). No lleva datos del propietario.
  */
 final class PropertyWhatsAppText
@@ -93,9 +92,7 @@ final class PropertyWhatsAppText
     if ($rent['iva'] > 0) {
       $lines[] = '🧾 IVA (' . self::IVA_RATE . ' %): ' . self::money($rent['iva']);
     }
-    if ($rent['admin_included']) {
-      $lines[] = '🏢 Administración: incluida';
-    } elseif ($rent['admin'] > 0) {
+    if ($rent['admin'] > 0) {
       $lines[] = '🏢 Administración: ' . self::money($rent['admin']);
     }
     $lines[] = '✅ Total mensual: ' . self::money($rent['total']);
@@ -104,24 +101,22 @@ final class PropertyWhatsAppText
 
   /**
    * Lo que paga el arrendatario cada mes, igual que la ficha de la web (sucasa-inmuebles-premium,
-   * Property::financial_amounts): canon + administración (salvo incluida) + IVA del 19 % sobre el canon cuando el
+   * Property::financial_amounts): canon + administración + IVA del 19 % sobre el canon cuando el
    * inmueble es de destinación comercial y su propietario es responsable de IVA (`iva_canon`, que pone
-   * CommercialPropertiesRepository).
+   * CommercialPropertiesRepository). La administración siempre se suma aparte: ya no se marca "incluida".
    * @param array<string,mixed> $row
-   * @return array{canon:float,admin:float,admin_included:bool,iva:float,total:float}
+   * @return array{canon:float,admin:float,iva:float,total:float}
    */
   public static function rentAmounts(array $row): array
   {
     $canon = self::price($row, 'arriendo');
     $admin = CommercialDashboardView::parsePrice($row['precio_admin'] ?? $row['precio_administracion'] ?? null);
-    $included = self::isYes($row['administracion_incluida'] ?? '');
     $iva = $canon > 0 && self::isYes($row['iva_canon'] ?? '') ? round($canon * self::IVA_RATE / 100) : 0.0;
     return [
       'canon' => $canon,
-      'admin' => $included ? 0.0 : $admin,
-      'admin_included' => $included,
+      'admin' => $admin,
       'iva' => $iva,
-      'total' => $canon > 0 ? $canon + ($included ? 0.0 : $admin) + $iva : 0.0,
+      'total' => $canon > 0 ? $canon + $admin + $iva : 0.0,
     ];
   }
 

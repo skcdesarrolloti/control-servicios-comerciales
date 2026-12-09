@@ -23,7 +23,7 @@ final class CommercialPropertyAssistant
   private const RETRY_WITHIN = 22;
 
   /** Campos de una opción que la IA puede llenar (valor del catálogo). */
-  private const CHOICES = ['tipo_oferta', 'tipo_inmueble', 'destinacion', 'pertenece_regimen', 'tiene_parqueadero', 'tiene_deposito', 'tiene_vigilancia', 'amoblado', 'estrato', 'administracion_incluida'];
+  private const CHOICES = ['tipo_oferta', 'tipo_inmueble', 'destinacion', 'pertenece_regimen', 'tiene_parqueadero', 'tiene_deposito', 'tiene_vigilancia', 'amoblado', 'estrato'];
   /** Campos numéricos. */
   private const NUMBERS = ['habitaciones', 'banos', 'parqueaderos', 'piso', 'area_construida', 'area_privada', 'area_terreno', 'precio_arriendo', 'precio_venta', 'precio_administracion', 'ano_construccion'];
   /** Características (varias opciones del catálogo). */

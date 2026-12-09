@@ -430,7 +430,7 @@ final class CommercialPropertyViewsTest extends TestCase
     $rent = $card(['tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1500000', 'precio_admin' => '200000']);
     self::assertStringContainsString('$ 1.700.000', $rent, 'Arriendo: canon + administración.');
     self::assertStringNotContainsString('Admin', $rent, 'El desglose queda en la ficha.');
-    self::assertStringContainsString('$ 1.500.000', $card(['tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1500000', 'precio_admin' => '200000', 'administracion_incluida' => 'Si']));
+    self::assertStringContainsString('$ 1.700.000', $card(['tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1500000', 'precio_admin' => '200000', 'administracion_incluida' => 'Si']), 'La administración ya no se marca incluida: siempre se suma.');
     $sale = $card(['tipo_negocio' => 'Venta', 'precio_venta' => '280000000', 'precio_admin' => '100000']);
     self::assertStringContainsString('$ 280.000.000', $sale);
     self::assertStringNotContainsString('Admin', $sale, 'En venta no se suma ni se muestra la administración.');
@@ -454,8 +454,9 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringNotContainsString('data-commercial-property-video open', $sheet);
 
     $included = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'precio_arriendo' => '950000', 'precio_admin' => '250000', 'administracion_incluida' => 'Si'], false);
-    self::assertStringContainsString('Total arriendo mensual (administración incluida):', $included);
-    self::assertStringContainsString('$ 950.000</strong>', $included);
+    self::assertMatchesRegularExpression('#Total arriendo mensual \(canon \+ administración\):</span>\s*<strong[^>]*>\$ 1\.200\.000</strong>#u', $included, 'Un post viejo marcado "incluida" ya no cambia el desglose.');
+    self::assertStringNotContainsString('Incluida en el canon', $included);
+    self::assertStringContainsString('$ 250.000', $included);
     self::assertStringNotContainsString('Total arriendo', CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '1', 'precio_venta' => '280000000'], false), 'En venta no hay total mensual.');
   }
 }

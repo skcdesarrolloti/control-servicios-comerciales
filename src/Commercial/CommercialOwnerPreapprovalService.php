@@ -270,11 +270,10 @@ final class CommercialOwnerPreapprovalService
       $price = self::money($property['precio_arriendo'] ?? '');
       if ($price <= 0) continue;
       $admin = self::money($property['precio_administracion'] ?? '');
-      $included = self::isYes($property['administracion_incluida'] ?? '') && $admin > 0 && $admin < $price;
       $result['contracts'][] = [
         'id' => 0, 'contrato' => '', 'inmueble' => $code, 'direccion' => trim((string) ($property['direccion'] ?? '')), 'estado' => $state,
-        'fin' => '', 'max_months' => 0, 'por_entregar' => false, 'registrado' => true, 'administracion_incluida' => $included,
-        'canon' => $included ? $price - $admin : $price, 'administracion' => $admin,
+        'fin' => '', 'max_months' => 0, 'por_entregar' => false, 'registrado' => true,
+        'canon' => $price, 'administracion' => $admin,
         'comision' => 0.0, 'garantia' => 0.0, 'seguro' => 0.0, 'intereses' => 0.0, 'otros' => 0.0, 'servicios' => null,
       ];
     }

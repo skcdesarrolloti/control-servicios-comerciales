@@ -10,7 +10,7 @@ use SCM\Views\CommercialDashboardView;
 /**
  * Filtros de las características de un inmueble (precio, área en m², habitaciones, baños, parqueaderos, estrato,
  * antigüedad, amoblado, permuta, depósito, vigilancia, negociable y, del post del inmueble, turístico (RNT),
- * administración incluida, tipo de apartamento y piso) que comparten las vistas de Inmuebles y el buscador
+ * tipo de apartamento y piso) que comparten las vistas de Inmuebles y el buscador
  * de la cotización. Trabaja sobre `jet_cct_inmuebles` con el alias `i`; los números se guardan como texto (el arriendo
  * a veces con puntos de miles), así que se convierten en SQL igual que CommercialDashboardView::parsePrice.
  */
@@ -32,10 +32,10 @@ final class PropertySearchFilters
    * Datos que solo están en el post del inmueble (wp_postmeta, post_id = codigo), no en jet_cct_inmuebles:
    * filtro => meta_key. "Turístico" es tener RNT (Registro Nacional de Turismo, pestaña Turismo del inmueble).
    */
-  public const META_YES_NO = ['turistico' => 'tiene-rnt', 'administracion_incluida' => 'administracion-incluida'];
+  public const META_YES_NO = ['turistico' => 'tiene-rnt'];
   /** Tipo de apartamento (meta tipo-apartamento): valor guardado => texto visible. */
   public const APARTMENT_TYPES = ['Loft' => 'Loft', 'Duplex' => 'Dúplex', 'PentHouse' => 'Penthouse'];
-  public const KEYS = ['precio_min', 'precio_max', 'area_min', 'area_max', 'habitaciones', 'banos', 'parqueaderos', 'estrato', 'edad_max', 'amoblado', 'acepta_permuta', 'tipo_permuta', 'deposito', 'vigilancia', 'negociable', 'turistico', 'administracion_incluida', 'tipo_apartamento', 'piso_min', 'piso_max'];
+  public const KEYS = ['precio_min', 'precio_max', 'area_min', 'area_max', 'habitaciones', 'banos', 'parqueaderos', 'estrato', 'edad_max', 'amoblado', 'acepta_permuta', 'tipo_permuta', 'deposito', 'vigilancia', 'negociable', 'turistico', 'tipo_apartamento', 'piso_min', 'piso_max'];
   /** Opciones de "N o más". */
   public const MIN_OPTIONS = ['1' => '1 o más', '2' => '2 o más', '3' => '3 o más', '4' => '4 o más', '5' => '5 o más'];
   /** Antigüedad máxima en años. */

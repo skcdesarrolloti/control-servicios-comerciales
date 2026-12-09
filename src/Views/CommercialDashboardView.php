@@ -3986,7 +3986,6 @@ final class CommercialDashboardView
       . $label('Vigilancia', $select('vigilancia', $yesNo, 'Todos'))
       . $label('Negociable', $select('negociable', $yesNo, 'Todos'))
       . $label('Turístico (con RNT)', $select('turistico', $yesNo, 'Todos'))
-      . $label('Administración incluida', $select('administracion_incluida', $yesNo, 'Todos'))
       . $label('Tipo de apartamento', $select('tipo_apartamento', PropertySearchFilters::APARTMENT_TYPES, 'Todos'))
       . $label('Piso desde', $number('piso_min', 'Piso', false))
       . $label('Piso hasta', $number('piso_max', 'Piso', false))
@@ -4660,7 +4659,7 @@ final class CommercialDashboardView
       $precioArriendoVal = self::parsePrice($row['precio_arriendo'] ?? null);
       $precioVentaVal = self::parsePrice($row['precio_venta'] ?? null);
       $precioAdminVal = self::parsePrice($row['precio_admin'] ?? null);
-      // La tarjeta muestra el valor completo: en arriendo, canon + administración (salvo incluida) + IVA del canon si
+      // La tarjeta muestra el valor completo: en arriendo, canon + administración + IVA del canon si
       // aplica, como la web y el texto de WhatsApp; la venta no suma administración. El desglose queda en la ficha.
       $arriendoTotalVal = \SCM\Commercial\PropertyWhatsAppText::rentAmounts($row)['total'];
 
@@ -5020,12 +5019,11 @@ final class CommercialDashboardView
     $precioVentaVal = self::parsePrice($property['precio_venta'] ?? null);
     $precioAdminVal = self::parsePrice($property['precio_admin'] ?? null);
     $rentAmounts = \SCM\Commercial\PropertyWhatsAppText::rentAmounts($property);
-    $adminIncluida = $rentAmounts['admin_included'];
     $ivaCanonVal = $rentAmounts['iva'];
     $arriendoTotalVal = $rentAmounts['total'];
-    // Qué suma el total, para el rótulo: "canon + IVA + administración" o "administración incluida".
-    $totalParts = array_merge(['canon'], $ivaCanonVal > 0 ? ['IVA'] : [], !$adminIncluida && $precioAdminVal > 0 ? ['administración'] : []);
-    $totalNote = $adminIncluida ? ($ivaCanonVal > 0 ? 'canon + IVA, administración incluida' : 'administración incluida') : (count($totalParts) > 1 ? implode(' + ', $totalParts) : '');
+    // Qué suma el total, para el rótulo: "canon + IVA + administración". La administración siempre va aparte.
+    $totalParts = array_merge(['canon'], $ivaCanonVal > 0 ? ['IVA'] : [], $precioAdminVal > 0 ? ['administración'] : []);
+    $totalNote = count($totalParts) > 1 ? implode(' + ', $totalParts) : '';
 
     $habs = trim((string) ($property['habitaciones'] ?? ''));
     $banos = trim((string) ($property['banos'] ?? ''));
@@ -5205,7 +5203,7 @@ final class CommercialDashboardView
             </div>
             <div>
               <span class="text-secondary block">Administración:</span>
-              <strong class="text-on-surface"><?php echo $adminIncluida ? 'Incluida en el canon' : ($precioAdminVal > 0 ? esc_html(self::formatPrice($precioAdminVal)) : 'Sin administración'); ?></strong>
+              <strong class="text-on-surface"><?php echo $precioAdminVal > 0 ? esc_html(self::formatPrice($precioAdminVal)) : 'Sin administración'; ?></strong>
             </div>
             <div>
               <span class="text-secondary block">Tipo Negocio:</span>
@@ -5220,7 +5218,7 @@ final class CommercialDashboardView
               </div>
             <?php endif; ?>
             <?php if ($precioArriendoVal > 0): ?>
-              <?php // Lo que paga el arrendatario cada mes: canon + administración (salvo incluida) + IVA del canon si aplica. ?>
+              <?php // Lo que paga el arrendatario cada mes: canon + administración + IVA del canon si aplica. ?>
               <div class="col-span-2 flex items-center justify-between gap-3 rounded-xl bg-primary/10 px-3 py-2.5">
                 <span class="text-on-surface font-semibold">Total arriendo mensual<?php echo $totalNote !== '' ? ' (' . esc_html($totalNote) . ')' : ''; ?>:</span>
                 <strong class="text-base text-primary"><?php echo esc_html(self::formatPrice($arriendoTotalVal)); ?></strong>

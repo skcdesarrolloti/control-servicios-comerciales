@@ -636,29 +636,6 @@
       "when": []
     },
     {
-      "name": "administracion_incluida",
-      "type": "checkbox",
-      "label": "¿Administración incluida?",
-      "section": "Datos comerciales adicionales",
-      "required": true,
-      "multiple": true,
-      "source": "glossary",
-      "glossary": 175,
-      "query": "",
-      "taxonomy": "",
-      "when": [
-        [
-          [
-            {
-              "field": "pertenece_regimen",
-              "operator": "one_of",
-              "value": "Si"
-            }
-          ]
-        ]
-      ]
-    },
-    {
       "name": "amoblado",
       "type": "checkbox",
       "label": "¿Es amoblado?",
@@ -2370,7 +2347,6 @@
     "procedencia": "procedencia",
     "restricciones": "restricciones",
     "observaciones_internas": "observaciones-internas",
-    "administracion_incluida": "administracion-incluida",
     "amoblado": "amoblado",
     "desea_aviso": "desea-aviso",
     "pais": "pais",

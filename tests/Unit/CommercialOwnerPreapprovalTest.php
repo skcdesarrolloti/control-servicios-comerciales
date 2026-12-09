@@ -86,13 +86,12 @@ final class CommercialOwnerPreapprovalTest extends TestCase
 
   public function testRegisteredOwnerWithoutContractsBringsTheirPropertiesWithCanon(): void
   {
-    // Solo inmuebles registrados: llegan con canon y administración (incluida: el canon es el precio menos la
-    // administración); el vendido no cuenta y los datos del propietario salen de su ficha.
+    // Solo inmuebles registrados: llegan con canon (el precio de arriendo) y administración aparte; el vendido no cuenta y los datos del propietario salen de su ficha.
     $result = $this->service()->lookup('22334455');
     self::assertSame(['name'=>'Marta Registrada', 'document'=>'22.334.455', 'email'=>'marta@example.test', 'phone'=>'573001234567'], $result['owner']);
     self::assertSame(['951', '950'], array_column($result['contracts'], 'inmueble'));
     self::assertSame([true, true], array_column($result['contracts'], 'registrado'));
-    self::assertEquals([[1000000, 200000, true], [900000, 100000, false]], array_map(static fn(array $item): array => [$item['canon'], $item['administracion'], $item['administracion_incluida']], $result['contracts']));
+    self::assertEquals([[1200000, 200000], [900000, 100000]], array_map(static fn(array $item): array => [$item['canon'], $item['administracion']], $result['contracts']));
     self::assertSame(['', ''], array_column($result['contracts'], 'contrato'));
     self::assertNull($result['contracts'][0]['servicios']);
 
