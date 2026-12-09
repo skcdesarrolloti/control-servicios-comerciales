@@ -514,10 +514,37 @@ final class CommercialDashboardView
         </div>
 
         <div class="flex items-center gap-space-md">
-          <button type="button" class="hidden lg:flex items-center gap-space-xs font-label-md text-label-md text-secondary-fixed hover:text-on-primary transition-colors cursor-pointer" id="scm-open-guide">
-            <span class="material-symbols-outlined text-[18px]">menu_book</span>
-            <span>Ver guías</span>
-          </button>
+          <?php
+            // «Ver guía»: abre en el Manual Digital SKC la guía de la pestaña actual, con el autologin del funcionario.
+            $manualUrl = \SCM\Support\ManualLink::url(
+              defined('SCM_MANUAL_URL') ? (string) SCM_MANUAL_URL : '',
+              'comercial',
+              $bucket,
+              $bucket === 'calendario' ? $subtab : (string) ($_GET['subtab'] ?? ''),
+              Auth::employeeId(),
+              defined('SCM_MANUAL_AUTOLOGIN_SECRET') ? (string) SCM_MANUAL_AUTOLOGIN_SECRET : ''
+            );
+          ?>
+          <?php if ($manualUrl !== ''): ?>
+            <a href="<?php echo esc_url($manualUrl); ?>" target="_blank" rel="noopener" data-scm-manual-link class="hidden lg:flex items-center gap-space-xs font-label-md text-label-md text-secondary-fixed hover:text-on-primary transition-colors cursor-pointer" data-scm-tip="Ver guía" data-scm-tip-detail="Abre el manual de uso en la guía de esta pantalla.">
+              <span class="material-symbols-outlined text-[18px]">menu_book</span>
+              <span>Ver guía</span>
+            </a>
+            <script>
+              // La pestaña puede cambiar sin recargar la página: al hacer clic se toma la de la dirección actual.
+              document.addEventListener('click', function (event) {
+                var link = event.target.closest('[data-scm-manual-link]');
+                if (!link) return;
+                var current = new URLSearchParams(window.location.search);
+                var url = new URL(link.href);
+                if (current.get('tab')) {
+                  url.searchParams.set('tab', current.get('tab'));
+                  if (current.get('subtab')) { url.searchParams.set('subtab', current.get('subtab')); } else { url.searchParams.delete('subtab'); }
+                }
+                link.href = url.toString();
+              });
+            </script>
+          <?php endif; ?>
           <?php if ($policy instanceof CommercialAccessPolicy && $policy->canManage()): ?>
             <!-- Configuración: toda configuración del panel se abre desde este menú -->
             <div class="relative" data-commercial-config>
