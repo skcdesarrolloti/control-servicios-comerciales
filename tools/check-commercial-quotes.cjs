@@ -52,7 +52,8 @@ async function routePhotos(context) {
     assert.equal(await task.locator('[name="tipo"]').inputValue(), 'Arriendo', 'El tipo sale del motivo de la tarea');
     assert.equal(await task.locator('[name="cliente"]').inputValue(), 'Laura Cliente');
     const codes = await task.locator('[data-cqt-prop]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-code')).sort());
-    assert.deepEqual(codes, ['501', '502', '503'], 'Solo públicos en arriendo');
+    assert.deepEqual(codes, ['501', '502', '503', '508'], 'Solo públicos en arriendo');
+    assert.equal(await task.locator('[data-cqt-similar]').count(), 0, 'Sin inmueble consultado no hay similares');
     const expired = task.locator('[data-cqt-prop][data-code="503"]');
     assert.equal(await expired.locator('[data-cqt-toggle]').count(), 0, 'Un vencido no se puede agregar');
     assert.ok((await expired.innerText()).includes('Ir a actualizar'));
@@ -70,10 +71,10 @@ async function routePhotos(context) {
     await task.locator('[name="precio_max"]').pressSequentially('3000000');
     assert.equal(await task.locator('[name="precio_max"]').inputValue(), '$ 3.000.000');
     await task.locator('[data-cqt-search] [type="submit"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 2);
     assert.equal(await task.locator('[data-cqt-count]').innerText(), '2', 'Filtrar no borra lo elegido');
     await task.locator('[data-cqt-search] [type="reset"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 4);
 
     // "Ver ficha" abre la ficha completa del panel encima de la cotización, con su botón a la página web.
     await task.locator('[data-cqt-prop][data-code="501"] [data-commercial-property-detail]').click();
@@ -103,12 +104,18 @@ async function routePhotos(context) {
     assert.equal(await swap.isVisible(), true, 'En venta se filtra por permuta');
     assert.equal(await task.locator('[name="tipo_permuta"]').isEnabled(), true);
     await task.locator('[data-cqt-business]').selectOption('Arriendo');
-    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 4);
     assert.equal(await swap.isVisible(), false);
     await task.locator('[data-cqt-search] [type="reset"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-prop]').length === 4);
     if (shots) await page.screenshot({ path: path.join(shots, 'cotizacion-formulario.png') });
 
+    // Con 2 inmuebles se pide el motivo y el botón pide la autorización; con 3 se envía.
+    assert.equal(await task.locator('[data-cqt-reason]').isVisible(), true, 'Con menos de 3 se pide el motivo');
+    assert.equal(await task.locator('[data-cqt-send-label]').innerText(), 'Solicitar autorización a gerencia');
+    await task.locator('[data-cqt-prop][data-code="508"] [data-cqt-toggle]').click();
+    assert.equal(await task.locator('[data-cqt-reason]').isVisible(), false, 'Con 3 ya no se pide');
+    assert.equal(await task.locator('[data-cqt-send-label]').innerText(), 'Crear y enviar cotización');
     await task.locator('[name="observaciones"]').fill('Podemos visitarlos el sábado en la mañana.');
     await task.locator('[data-cqt-send]').click();
     await page.locator('[data-cqt-done]').waitFor();
@@ -135,7 +142,7 @@ async function routePhotos(context) {
     await page.locator('[data-cqt-done] [data-cqt-view]').click();
     const frame = page.frameLocator('#cqt-viewer iframe');
     await frame.locator('#comparacion').waitFor();
-    assert.equal(await frame.locator('.pq-card').count(), 2);
+    assert.equal(await frame.locator('.pq-card').count(), 3);
     assert.ok((await frame.locator('.pq-adv').first().innerText()).includes('El canon más bajo'));
     assert.ok((await frame.locator('.pq-block').filter({ hasText: 'Observaciones de tu consultor/a' }).innerText()).includes('sábado'));
     assert.equal(await frame.locator('.pq-advisor a[href*="formato=pdf"]').count(), 1, 'El cliente puede descargar el PDF');
@@ -176,6 +183,62 @@ async function routePhotos(context) {
       if (shots) await view.screenshot({ path: path.join(shots, `cotizacion-publica-${name}.png`), fullPage: true });
       await client.close();
     }
+    // Tarea 701, de una llamada por el 501: sale el consultado con sus similares y entra solo, marcado, a la bandeja.
+    // Con 2 inmuebles la cotización queda como solicitud para gerencia.
+    const consultant = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    // Misma base SQLite que el administrador (la cookie solo elige la base; ?as= cambia de usuario).
+    await consultant.addCookies(await context.cookies());
+    await routePhotos(consultant);
+    const asker = await consultant.newPage();
+    asker.on('pageerror', error => errors.push(error.message));
+    asker.on('dialog', dialog => dialog.dismiss());
+    await asker.goto(endpoint + '?as=202');
+    await asker.locator('[data-cqt-page]').waitFor();
+    await asker.evaluate(() => {
+      const modal = document.getElementById('commercial-case-modal');
+      modal.classList.add('open');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('data-commercial-task-form', 'quote');
+      button.setAttribute('data-ticket-pk', '701');
+      modal.querySelector('[data-commercial-case-content]').appendChild(button);
+      button.click();
+    });
+    const askTask = asker.locator('[data-cqt-task]');
+    const similar = askTask.locator('[data-cqt-similar]');
+    await similar.locator('.cqt-similar-title').waitFor();
+    assert.ok((await similar.locator('.cqt-similar-title').innerText()).includes('#501'));
+    assert.deepEqual(await similar.locator('[data-cqt-prop]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-code'))), ['501', '508'], 'El consultado y su similar del mismo barrio');
+    await asker.waitForFunction(() => document.querySelector('[data-cqt-count]').textContent === '1');
+    assert.ok((await askTask.locator('[data-cqt-selected] li').first().innerText()).includes('Consultado'), 'El consultado entra solo y marcado');
+    await similar.locator('[data-cqt-prop][data-code="508"] [data-cqt-toggle]').click();
+    assert.equal(await askTask.locator('[data-cqt-send-label]').innerText(), 'Solicitar autorización a gerencia');
+    if (shots) await asker.screenshot({ path: path.join(shots, 'cotizacion-similares.png') });
+    await askTask.locator('[data-cqt-send]').click();
+    assert.ok((await askTask.locator('[data-cqt-error]').innerText()).includes('escribe el motivo'), 'Sin motivo no se envía');
+    await askTask.locator('[name="motivo_autorizacion"]').fill('El cliente solo quiere comparar estos dos.');
+    await askTask.locator('[data-cqt-send]').click();
+    await asker.locator('[data-cqt-done]').waitFor();
+    assert.ok((await asker.locator('[data-cqt-done] h1').innerText()).includes('enviada a gerencia'));
+    await asker.goto(endpoint + '?as=202');
+    assert.ok((await asker.locator('#cqt-autorizaciones').innerText()).includes('Esperando a gerencia'), 'Quien la pidió la ve pendiente');
+    assert.equal(await asker.locator('[data-cqt-authorize]').count(), 0, 'El consultor/a no se autoriza');
+    await consultant.close();
+
+    // Gerencia (administrador) la autoriza desde Cotizaciones: sale la cotización a nombre del consultor/a.
+    await page.goto(endpoint + '?ca_estado=pendiente');
+    const auth = page.locator('#cqt-autorizaciones');
+    await auth.locator('[data-cqt-authorize][data-decision="autorizar"]').waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'cotizacion-autorizaciones.png') });
+    await auth.locator('[data-cqt-authorize][data-decision="autorizar"]').click();
+    await page.locator('.swal2-popup textarea').fill('Adelante.');
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => document.querySelector('[data-cqt-auth-state="autorizada"] strong').textContent === '1');
+    await page.waitForFunction(() => document.querySelectorAll('[data-cqt-list] tbody tr').length === 2);
+    await auth.locator('[data-cqt-auth-state="autorizada"]').click();
+    await auth.locator('tbody tr').first().waitFor();
+    assert.ok((await auth.locator('tbody tr').first().innerText()).includes('Ver cotización #'), 'La autorizada enlaza su cotización');
+
     const invalid = await context.newPage();
     const response = await invalid.goto(endpoint + '?c=1.1999999999.' + 'a'.repeat(64));
     assert.equal(response.status(), 403);

@@ -169,6 +169,7 @@ final class QuotePdf
       $html .= '</div>';
     }
     $html .= '<div class="qd-card-head"><div><p class="qd-eyebrow">' . ($count > 1 ? 'Opción ' . ($index + 1) . ' · ' : '') . 'Código ' . self::e($code) . '</p>'
+      . (!empty($item['consultado']) ? '<p class="qd-asked">El inmueble por el que consultó</p>' : '')
       . '<h2>' . self::e($item['tipo_inmueble']) . ($place !== '' ? ' en ' . self::e($place) : '') . '</h2>'
       . ($item['copropiedad'] !== '' ? '<p class="qd-sub">' . self::e($item['copropiedad']) . '</p>' : '')
       . '<p class="qd-portal">Ver en la página web: <a href="' . self::e($item['url_portal']) . '">' . self::e(self::shortUrl((string) $item['url_portal'])) . '</a></p></div><div class="qd-price">';

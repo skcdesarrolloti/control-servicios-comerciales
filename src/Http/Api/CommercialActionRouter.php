@@ -111,6 +111,9 @@ final class CommercialActionRouter
     'commercial_quote_create' => 'create',
     'commercial_quotes_list' => 'list',
     'commercial_quote_view' => 'view',
+    'commercial_quote_similar' => 'similar',
+    'commercial_quote_authorizations' => 'authorizations',
+    'commercial_quote_authorize' => 'authorize',
   ];
 
   /** Estudios de aseguradora (popup de la tarea y Actividades comerciales › Estudios): CommercialStudiesApiController. */

@@ -50,6 +50,7 @@ final class CommercialInternalNotifications
       'label' => 'Cotizaciones de inmuebles',
       'items' => [
         'cotizacion_creada' => ['label' => 'Cotización enviada a un cliente', 'description' => 'Copia del correo con la cotización, los inmuebles y el enlace. Quien la hizo la recibe siempre.', 'channel' => 'Correo'],
+        'cotizacion_autorizacion' => ['label' => 'Cotización con menos de 3 inmuebles por autorizar', 'description' => 'Marca a gerencia: recibe la solicitud con los inmuebles y el motivo, y la autoriza o la rechaza en Cotizaciones. Quien la pidió recibe siempre la respuesta por correo y WhatsApp; los marcados, copia de la respuesta.', 'channel' => 'Correo y WhatsApp'],
       ],
     ],
     'estudios' => [

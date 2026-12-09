@@ -111,6 +111,35 @@ final class CommercialQuotesApiController
     });
   }
 
+  /** @param array<string,mixed> $input El inmueble por el que preguntó el cliente (el de la tarea) y sus similares. */
+  public function similar(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $pk = $this->taskPk($input);
+      $result = $this->service->similarProperties($pk, is_scalar($input['tipo'] ?? null) ? (string) $input['tipo'] : '');
+      return ['html' => CommercialQuotesView::similar($result, $pk), 'base' => $result['base']['codigo'] ?? '', 'agregable' => (bool) ($result['base']['quotable'] ?? false)];
+    });
+  }
+
+  /** @param array<string,mixed> $input Solicitudes de autorización (pendientes, autorizadas, rechazadas, anuladas). */
+  public function authorizations(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $this->requireView();
+      return ['html' => CommercialQuotesView::authorizations($this->service->authorizationListing($input), $this->policy, (string) ($input['portafolio'] ?? '') === '1')];
+    });
+  }
+
+  /** @param array<string,mixed> $input Gerencia autoriza o rechaza una solicitud; el servicio valida cotizacion_autorizar. */
+  public function authorize(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $this->requireView();
+      $result = $this->service->answerAuthorization((int) ($input['id'] ?? 0), $input);
+      return $result + ['html' => CommercialQuotesView::authorizations($this->service->authorizationListing($input), $this->policy, false)];
+    });
+  }
+
   /** @param array<string,mixed> $input */
   public function list(array $input): never
   {

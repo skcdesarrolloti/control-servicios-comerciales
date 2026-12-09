@@ -18,7 +18,10 @@
     });
   }
   // Crear la cotización (con sus inmuebles, enlace público y avisos) muestra el loader de la marca.
-  var LOADERS = { commercial_quote_create: { title: "Creando la cotización", detail: "Armamos la cotización con los inmuebles elegidos, generamos su PDF y se la enviamos al cliente. Puede tardar unos segundos.", icon: "pdf" } };
+  var LOADERS = {
+    commercial_quote_create: { title: "Creando la cotización", detail: "Armamos la cotización con los inmuebles elegidos, generamos su PDF y se la enviamos al cliente. Puede tardar unos segundos.", icon: "pdf" },
+    commercial_quote_authorize: { title: "Respondiendo la solicitud", detail: "Si la autorizas, armamos la cotización, generamos su PDF y se la enviamos al cliente. Puede tardar unos segundos.", icon: "pdf" }
+  };
   function request(action, data) {
     if (LOADERS[action] && window.SCMLoader) return window.SCMLoader.run(LOADERS[action], function () { return sendRequest(action, data); });
     return sendRequest(action, data);
@@ -41,6 +44,8 @@
     return task._cqtSelected;
   }
   function max(task) { return parseInt(task.getAttribute("data-max") || "20", 10) || 20; }
+  function min(task) { return parseInt(task.getAttribute("data-min") || "3", 10) || 3; }
+  function consulted(task) { return task.getAttribute("data-consultado") || ""; }
   function showError(task, message) {
     var box = task.querySelector("[data-cqt-error]");
     if (!box) { notify("error", message); return; }
@@ -54,10 +59,18 @@
     task.querySelector("[data-cqt-count]").textContent = String(selected.length);
     task.querySelector("[data-cqt-tray-empty]").hidden = selected.length > 0;
     task.querySelector("[data-cqt-send]").disabled = selected.length === 0;
+    // Menos del mínimo: se pide el motivo y, sin el permiso de gerencia, el botón pide la autorización.
+    var short = selected.length > 0 && selected.length < min(task);
+    var reason = task.querySelector("[data-cqt-reason]");
+    if (reason) { reason.hidden = !short; reason.querySelector("textarea").required = short; }
+    var minNote = task.querySelector("[data-cqt-min]");
+    if (minNote) minNote.classList.toggle("is-short", short);
+    var label = task.querySelector("[data-cqt-send-label]");
+    if (label) label.textContent = short && !task.hasAttribute("data-puede-autorizar") ? "Solicitar autorización a gerencia" : "Crear y enviar cotización";
     list.innerHTML = selected.map(function (item, index) {
       return '<li data-code="' + esc(item.code) + '">' +
         (item.photo ? '<img src="' + esc(item.photo) + '" alt="">' : '<span class="cqt-thumb material-symbols-outlined" aria-hidden="true">apartment</span>') +
-        '<span class="cqt-selected-text"><strong>' + (index + 1) + ". " + esc(item.label) + "</strong><small>#" + esc(item.code) + " · " + esc(item.price) + "</small></span>" +
+        '<span class="cqt-selected-text"><strong>' + (index + 1) + ". " + esc(item.label) + "</strong>" + (item.code === consulted(task) ? '<em class="cqt-tag">Consultado</em>' : "") + "<small>#" + esc(item.code) + " · " + esc(item.price) + "</small></span>" +
         '<button type="button" class="cqt-icon" data-cqt-remove="' + esc(item.code) + '" aria-label="Quitar ' + esc(item.label) + '"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></li>';
     }).join("");
     syncCards(task);
@@ -80,7 +93,11 @@
     var index = selected.findIndex(function (item) { return item.code === code; });
     if (index >= 0) selected.splice(index, 1);
     else if (selected.length >= max(task)) { showError(task, "Puedes cotizar hasta " + max(task) + " inmuebles a la vez."); return; }
-    else selected.push({ code: code, label: card.getAttribute("data-label"), price: card.getAttribute("data-price"), photo: card.getAttribute("data-photo") });
+    else {
+      var entry = { code: code, label: card.getAttribute("data-label"), price: card.getAttribute("data-price"), photo: card.getAttribute("data-photo") };
+      // El inmueble por el que preguntó el cliente va siempre de primero.
+      if (code === consulted(task)) selected.unshift(entry); else selected.push(entry);
+    }
     showError(task, "");
     renderTray(task);
   }
@@ -139,10 +156,37 @@
       holder.querySelector("p").textContent = error.message;
     }).finally(function () { holder.removeAttribute("aria-busy"); });
   }
+  // El inmueble por el que preguntó el cliente y sus similares: se cargan con el tipo de cotización y el consultado entra
+  // solo a la bandeja (marcado) la primera vez, si se puede cotizar.
+  function loadSimilar(task) {
+    var holder = task.querySelector("[data-cqt-similar]");
+    if (!holder) return;
+    var type = task.querySelector("[data-cqt-type]");
+    holder.setAttribute("aria-busy", "true");
+    request("commercial_quote_similar", { ticket_pk: task.getAttribute("data-ticket-pk"), tipo: type ? type.value : "" }).then(function (result) {
+      holder.innerHTML = result.html || "";
+      if (result.agregable && !task._cqtAutoAdded && !state(task).some(function (item) { return item.code === result.base; })) {
+        task._cqtAutoAdded = true;
+        var card = Array.prototype.find.call(holder.querySelectorAll("[data-cqt-prop]"), function (node) { return node.getAttribute("data-code") === result.base; });
+        if (card) { toggle(task, card); return; }
+      }
+      syncCards(task);
+    }).catch(function (error) {
+      holder.innerHTML = '<p class="cqt-error"></p>';
+      holder.querySelector("p").textContent = error.message;
+    }).finally(function () { holder.removeAttribute("aria-busy"); });
+  }
   function create(task, form) {
     var selected = state(task);
-    if (!form.reportValidity()) return;
     if (!selected.length) { showError(task, "Elige al menos un inmueble para cotizar."); return; }
+    // El motivo (menos del mínimo) se revisa antes que el formulario: así sale el mensaje del panel y no el del navegador.
+    var reasonField = task.querySelector("[data-cqt-reason] textarea");
+    if (selected.length < min(task) && reasonField && reasonField.value.trim().length < 15) {
+      showError(task, "Cotizar menos de " + min(task) + " inmuebles requiere autorización de gerencia: escribe el motivo (mínimo 15 caracteres) o agrega más inmuebles.");
+      reasonField.focus();
+      return;
+    }
+    if (!form.reportValidity()) return;
     var send = task.querySelector("[data-cqt-send]");
     var data = new FormData(form);
     selected.forEach(function (item) { data.append("inmuebles[]", item.code); });
@@ -155,7 +199,7 @@
       holder.innerHTML = result.html || "";
       var heading = holder.querySelector("h1");
       if (heading) heading.focus({ preventScroll: true });
-      app.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: data.get("ticket_pk"), quoted: true } }));
+      app.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: data.get("ticket_pk"), quoted: !result.pendiente } }));
     }).catch(function (error) {
       showError(task, error.message);
       send.disabled = false;
@@ -170,6 +214,7 @@
     if (!task || task._cqtReady) return;
     task._cqtReady = true;
     renderTray(task);
+    loadSimilar(task);
     search(task, 1);
   };
 
@@ -198,6 +243,55 @@
       });
       window.history.replaceState(window.history.state, "", url);
     }).catch(function (error) { notify("error", error.message); }).finally(function () { holder.removeAttribute("aria-busy"); });
+  }
+
+  // ── Autorizaciones de gerencia ─────────────────────
+  // Cotizaciones con menos del mínimo: píldoras por estado y, para gerencia, Autorizar o Rechazar con su comentario.
+  function authState() {
+    var active = document.querySelector('[data-cqt-auth-state][aria-pressed="true"]');
+    return active ? active.getAttribute("data-cqt-auth-state") : "pendiente";
+  }
+  function authBase(stateValue) {
+    var data = { ca_estado: stateValue || authState() };
+    var form = document.querySelector("[data-cqt-list-filters]");
+    if (form && form.elements.portafolio) data.portafolio = form.elements.portafolio.value;
+    return data;
+  }
+  function refreshAuth(stateValue) {
+    var holder = document.querySelector("[data-cqt-auth-list]");
+    if (!holder) return;
+    holder.setAttribute("aria-busy", "true");
+    request("commercial_quote_authorizations", authBase(stateValue)).then(function (result) {
+      holder.innerHTML = result.html || "";
+    }).catch(function (error) { notify("error", error.message); }).finally(function () { holder.removeAttribute("aria-busy"); });
+  }
+  async function answerAuth(button) {
+    var approve = button.getAttribute("data-decision") === "autorizar";
+    var id = button.getAttribute("data-cqt-authorize");
+    if (!window.Swal) return;
+    var answer = await window.Swal.fire({
+      title: approve ? "¿Autorizar la solicitud #" + id + "?" : "Rechazar la solicitud #" + id,
+      text: approve ? "La cotización se crea a nombre del consultor/a y se le envía al cliente por correo y WhatsApp." : "Le avisamos al consultor/a con tu motivo para que agregue más inmuebles.",
+      input: "textarea",
+      inputLabel: approve ? "Comentario (opcional)" : "Motivo del rechazo",
+      inputAttributes: { maxlength: "1000" },
+      showCancelButton: true,
+      confirmButtonText: approve ? "Autorizar y enviar" : "Rechazar",
+      cancelButtonText: "Cancelar",
+      inputValidator: function (value) { if (!approve && String(value || "").trim().length < 10) return "Escribe el motivo (mínimo 10 caracteres)."; }
+    });
+    if (!answer.isConfirmed) return;
+    var data = authBase("pendiente");
+    data.id = id;
+    data.decision = approve ? "autorizar" : "rechazar";
+    data.respuesta = String(answer.value || "").trim();
+    button.disabled = true;
+    request("commercial_quote_authorize", data).then(function (result) {
+      notify("success", result.message || "Solicitud respondida.");
+      var holder = document.querySelector("[data-cqt-auth-list]");
+      if (holder) holder.innerHTML = result.html || "";
+      if (approve) refreshList(1);
+    }).catch(function (error) { notify("error", error.message); button.disabled = false; });
   }
 
   // ── Visor ──────────────────────────────────────────
@@ -270,6 +364,14 @@
         return;
       }
     }
+    var authButton = target.closest("[data-cqt-authorize]");
+    if (authButton) { event.preventDefault(); answerAuth(authButton); return; }
+    var authPill = target.closest("[data-cqt-auth-state]");
+    if (authPill) {
+      document.querySelectorAll("[data-cqt-auth-state]").forEach(function (pill) { pill.setAttribute("aria-pressed", pill === authPill ? "true" : "false"); });
+      refreshAuth(authPill.getAttribute("data-cqt-auth-state"));
+      return;
+    }
     var listPage = target.closest("[data-cqt-list-page]");
     if (listPage) { refreshList(parseInt(listPage.getAttribute("data-cqt-list-page"), 10)); return; }
     if (target.closest("[data-cqt-list-clear]")) {
@@ -299,6 +401,7 @@
     if (!(field instanceof Element)) return;
     var task = field.closest("[data-cqt-task]");
     if (!task) return;
+    if (field.matches("[data-cqt-type]")) loadSimilar(task);
     if (field.matches("[data-cqt-type]") || (field.closest("[data-cqt-search]") && field.tagName === "SELECT") || field.matches("[name=ocultar_vencidos]")) search(task, 1);
   });
   document.addEventListener("input", function (event) {

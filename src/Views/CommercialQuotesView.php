@@ -56,10 +56,10 @@ final class CommercialQuotesView
     $swapOn = PropertySearchFilters::allowsSwap('', (string) $data['tipo']);
     $swapOff = $swapOn ? '' : ' disabled';
     $swapField = static fn(string $html): string => str_replace('<label class="cqt-field">', '<label class="cqt-field" data-cqt-swap' . ($swapOn ? '' : ' style="display:none"') . '>', $html);
-    $html = '<section class="cqt cqt-task" data-cqt-task data-ticket-pk="' . $pk . '" data-max="' . (int) $data['max'] . '">'
+    $html = '<section class="cqt cqt-task" data-cqt-task data-ticket-pk="' . $pk . '" data-max="' . (int) $data['max'] . '" data-min="' . (int) $data['min'] . '" data-consultado="' . self::e($data['consultado']) . '"' . ($data['puede_autorizar'] ? ' data-puede-autorizar' : '') . '>'
       . '<header class="cqt-task-head"><button type="button" class="cqt-back" data-commercial-return-case="' . $pk . '">' . self::icon('arrow_back') . 'Volver a la tarea</button>'
       . '<div><p class="cqt-eyebrow">Tarea #' . $pk . ($data['asunto'] !== '' ? ' · ' . self::e($data['asunto']) : '') . '</p><h1 tabindex="-1">Cotización de inmuebles</h1>'
-      . '<p>Elige los inmuebles, revisa los datos del cliente y envíala: le llega por correo y WhatsApp con fotos y la comparación entre ellos.</p></div>'
+      . '<p>Elige mínimo ' . (int) $data['min'] . ' inmuebles, revisa los datos del cliente y envíala: le llega por correo y WhatsApp con fotos y la comparación entre ellos.</p></div>'
       . '<button type="button" class="cqt-icon" data-commercial-close-case aria-label="Cerrar">' . self::icon('close') . '</button></header>'
       . '<div class="cqt-task-body"><div class="cqt-main">'
       . '<form class="cqt-panel" id="' . $formId . '" data-cqt-create novalidate><input type="hidden" name="ticket_pk" value="' . $pk . '">'
@@ -72,6 +72,8 @@ final class CommercialQuotesView
       . '</div></form>'
       . '<section class="cqt-panel" aria-labelledby="cqt-search-title-' . $pk . '"><h2 id="cqt-search-title-' . $pk . '"><span class="cqt-step">2</span>Elige los inmuebles</h2>'
       . '<p class="cqt-hint">Solo salen inmuebles públicos. Los que tienen la actualización vencida no se pueden cotizar hasta actualizarlos.</p>'
+      // El inmueble por el que preguntó el cliente y sus similares (commercial_quote_similar), arriba del buscador.
+      . ($data['consultado'] !== '' ? '<div class="cqt-similar" data-cqt-similar aria-live="polite"><p class="cqt-empty">Buscando inmuebles similares al #' . self::e($data['consultado']) . '…</p></div>' : '')
       . '<form class="cqt-filters" data-cqt-search role="search">'
       . '<label class="cqt-field cqt-wide"><span>Buscar</span><input type="search" name="q" placeholder="Código, barrio, conjunto o tipo"></label>'
       . self::select('negocio', 'Arriendo o venta', PropertySearchFilters::BUSINESS, '', 'Según la cotización', false, ' data-cqt-business')
@@ -111,9 +113,19 @@ final class CommercialQuotesView
       . '<h2 id="cqt-tray-title-' . $pk . '">Seleccionados <span data-cqt-count>0</span>/' . (int) $data['max'] . '</h2>'
       . '<p class="cqt-empty cqt-tray-empty" data-cqt-tray-empty>Agrega inmuebles desde los resultados. Puedes cotizar varios a la vez.</p>'
       . '<ol class="cqt-selected" data-cqt-selected></ol>'
+      . '<p class="cqt-min" data-cqt-min>Mínimo ' . (int) $data['min'] . ' inmuebles. ' . ($data['puede_autorizar'] ? 'Con menos, escribe el motivo: queda en la tarea.' : 'Con menos, gerencia debe autorizarla antes de enviarla.') . '</p>'
+      . '<label class="cqt-field cqt-reason" data-cqt-reason hidden><span>' . ($data['puede_autorizar'] ? 'Motivo para cotizar menos de ' : 'Motivo para pedir autorización (menos de ') . (int) $data['min'] . ($data['puede_autorizar'] ? '' : ')') . ' <em aria-hidden="true">*</em></span>'
+      . '<textarea name="motivo_autorizacion" form="' . $formId . '" rows="3" maxlength="1000" minlength="' . CommercialQuotesService::MIN_REASON . '" placeholder="Ej.: el cliente solo quiere ver el inmueble que consultó y no hay similares disponibles."></textarea></label>'
       . '<p class="cqt-error" data-cqt-error role="alert" hidden></p>'
-      . '<button type="submit" form="' . $formId . '" class="cqt-primary cqt-send" data-cqt-send disabled>' . self::icon('send') . 'Crear y enviar cotización</button>'
+      . '<button type="submit" form="' . $formId . '" class="cqt-primary cqt-send" data-cqt-send disabled>' . self::icon('send') . '<span data-cqt-send-label>Crear y enviar cotización</span></button>'
       . '<p class="cqt-hint">Se envía al cliente por correo y WhatsApp, queda en el historial de la tarea y en el de cada inmueble.</p>';
+    if ($data['solicitudes'] !== []) {
+      $html .= '<div class="cqt-previous"><h3>Solicitudes de autorización</h3><ul>';
+      foreach ($data['solicitudes'] as $row) {
+        $html .= '<li><span><strong>#' . (int) $row['id'] . '</strong> · ' . self::e($row['fecha']) . '<small>' . count($row['codigos']) . ' ' . (count($row['codigos']) === 1 ? 'inmueble' : 'inmuebles') . ($row['respuesta'] !== '' ? ' · ' . self::e($row['respuesta']) : '') . '</small></span>' . self::stateTag($row['estado']) . '</li>';
+      }
+      $html .= '</ul></div>';
+    }
     if ($data['previous'] !== []) {
       $html .= '<div class="cqt-previous"><h3>Cotizaciones de esta tarea</h3><ul>';
       foreach ($data['previous'] as $row) {
@@ -134,35 +146,7 @@ final class CommercialQuotesView
     $html = '<p class="cqt-summary">' . number_format($result['total'], 0, ',', '.') . ' ' . ($result['total'] === 1 ? 'inmueble' : 'inmuebles')
       . ($result['vencidos'] > 0 ? ' · <span class="cqt-warn">' . number_format($result['vencidos'], 0, ',', '.') . ' con la actualización vencida</span>' : '') . '</p><div class="cqt-cards">';
     foreach ($result['items'] as $item) {
-      $code = (string) $item['codigo'];
-      $place = implode(', ', array_filter([$item['barrio'], $item['ciudad']]));
-      $label = $item['tipo_inmueble'] . ($place !== '' ? ' en ' . $place : '');
-      $price = $item['precio'] > 0 ? QuoteComparison::money((float) $item['precio']) : 'Precio a consultar';
-      $specs = array_filter([
-        $item['area'] > 0 ? QuoteComparison::area((float) $item['area']) : '',
-        $item['habitaciones'] > 0 ? $item['habitaciones'] . ' hab.' : '',
-        $item['banos'] > 0 ? $item['banos'] . ' baños' : '',
-        $item['parqueaderos'] > 0 ? $item['parqueaderos'] . ' parq.' : '',
-        $item['estrato'] > 0 ? 'Estrato ' . $item['estrato'] : '',
-      ]);
-      $state = $item['estado_actualizacion'];
-      $html .= '<article class="cqt-prop' . ($item['quotable'] ? '' : ' is-blocked') . '" data-cqt-prop data-code="' . self::e($code) . '" data-label="' . self::e($label) . '" data-price="' . self::e($price) . '" data-photo="' . self::e($item['foto']) . '">'
-        . '<div class="cqt-photo">' . ($item['foto'] !== '' ? '<img src="' . self::e($item['foto']) . '" alt="" loading="lazy">' : self::icon('apartment'))
-        . '<span class="cqt-code">#' . self::e($code) . '</span>'
-        . ($item['quotable'] && $state['status'] === 'alerta' ? '<span class="cqt-badge is-alert" title="' . self::e($state['days'] . ' días sin actualizar') . '">Por vencer</span>' : '') . '</div>'
-        . '<div class="cqt-prop-body"><p class="cqt-price">' . self::e($price) . ($item['precio_tipo'] !== '' ? ' <small>' . self::e(mb_strtolower($item['precio_tipo'], 'UTF-8')) . '</small>' : '') . '</p>'
-        . '<p class="cqt-prop-title">' . self::e($label) . '</p>'
-        . ($specs !== [] ? '<p class="cqt-specs">' . self::e(implode(' · ', $specs)) . '</p>' : '');
-      if ($item['quotable']) {
-        $html .= '<div class="cqt-prop-actions"><button type="button" class="cqt-add" data-cqt-toggle aria-pressed="false" aria-label="Agregar ' . self::e($label . ', código ' . $code) . '">' . self::icon('add') . '<span>Agregar</span></button>'
-          // La ficha completa del panel (la de Inmuebles), con su botón para verla en la web.
-          . '<button type="button" class="cqt-link" data-commercial-property-detail="' . self::e($code) . '" data-property-origin="cotizacion"' . ($ticketPk > 0 ? ' data-ticket-pk="' . $ticketPk . '"' : '') . '>Ver ficha</button></div>';
-      } else {
-        $html .= '<div class="cqt-blocked" role="note">' . self::icon('warning') . '<div><strong>Actualización vencida</strong><span>' . (int) $state['days'] . ' días sin actualizar. No se puede cotizar hasta actualizarlo.</span>'
-          // El formulario interno del panel en otra pestaña, para no perder la cotización que se está armando.
-          . ($item['url_actualizar'] !== '' ? '<a href="' . self::e($item['url_actualizar']) . '" target="_blank" rel="noopener" data-scm-new-tab>Ir a actualizar</a>' : '') . '</div></div>';
-      }
-      $html .= '</div></article>';
+      $html .= self::card($item, $ticketPk);
     }
     $html .= '</div>';
     if ($result['pages'] > 1) {
@@ -172,9 +156,89 @@ final class CommercialQuotesView
     return $html;
   }
 
-  /** @param array{id:int,url:string,message:string,enviado:array{correo:bool,whatsapp:bool}} $result */
+  /**
+   * Tarjeta de un inmueble para elegir. $flag: 'consultado' (por el que preguntó el cliente) o 'similar' (sugerido).
+   * @param array<string,mixed> $item
+   */
+  private static function card(array $item, int $ticketPk, string $flag = ''): string
+  {
+    $code = (string) $item['codigo'];
+    $place = implode(', ', array_filter([$item['barrio'], $item['ciudad']]));
+    $label = $item['tipo_inmueble'] . ($place !== '' ? ' en ' . $place : '');
+    $price = $item['precio'] > 0 ? QuoteComparison::money((float) $item['precio']) : 'Precio a consultar';
+    $specs = array_filter([
+      $item['area'] > 0 ? QuoteComparison::area((float) $item['area']) : '',
+      $item['habitaciones'] > 0 ? $item['habitaciones'] . ' hab.' : '',
+      $item['banos'] > 0 ? $item['banos'] . ' baños' : '',
+      $item['parqueaderos'] > 0 ? $item['parqueaderos'] . ' parq.' : '',
+      $item['estrato'] > 0 ? 'Estrato ' . $item['estrato'] : '',
+    ]);
+    $state = $item['estado_actualizacion'];
+    $html = '<article class="cqt-prop' . ($item['quotable'] ? '' : ' is-blocked') . ($flag === 'consultado' ? ' is-asked' : '') . '" data-cqt-prop data-code="' . self::e($code) . '" data-label="' . self::e($label) . '" data-price="' . self::e($price) . '" data-photo="' . self::e($item['foto']) . '">'
+      . '<div class="cqt-photo">' . ($item['foto'] !== '' ? '<img src="' . self::e($item['foto']) . '" alt="" loading="lazy">' : self::icon('apartment'))
+      . '<span class="cqt-code">#' . self::e($code) . '</span>'
+      . ($item['quotable'] && $state['status'] === 'alerta' ? '<span class="cqt-badge is-alert" title="' . self::e($state['days'] . ' días sin actualizar') . '">Por vencer</span>' : '') . '</div>'
+      . '<div class="cqt-prop-body"><p class="cqt-price">' . self::e($price) . ($item['precio_tipo'] !== '' ? ' <small>' . self::e(mb_strtolower($item['precio_tipo'], 'UTF-8')) . '</small>' : '') . '</p>'
+      . ($flag === 'consultado' ? '<p class="cqt-flag">' . self::icon('star') . 'Consultado por el cliente</p>' : '')
+      . ($flag === 'similar' && !empty($item['mismo_barrio']) ? '<p class="cqt-flag is-soft">' . self::icon('location_on') . 'Mismo barrio</p>' : '')
+      . '<p class="cqt-prop-title">' . self::e($label) . '</p>'
+      . ($specs !== [] ? '<p class="cqt-specs">' . self::e(implode(' · ', $specs)) . '</p>' : '');
+    if ($item['quotable']) {
+      $html .= '<div class="cqt-prop-actions"><button type="button" class="cqt-add" data-cqt-toggle aria-pressed="false" aria-label="Agregar ' . self::e($label . ', código ' . $code) . '">' . self::icon('add') . '<span>Agregar</span></button>'
+        // La ficha completa del panel (la de Inmuebles), con su botón para verla en la web.
+        . '<button type="button" class="cqt-link" data-commercial-property-detail="' . self::e($code) . '" data-property-origin="cotizacion"' . ($ticketPk > 0 ? ' data-ticket-pk="' . $ticketPk . '"' : '') . '>Ver ficha</button></div>';
+    } elseif (isset($item['publico']) && !$item['publico']) {
+      $html .= '<div class="cqt-blocked" role="note">' . self::icon('block') . '<div><strong>No está público</strong><span>Este inmueble no se puede cotizar. Ofrécele al cliente los similares.</span></div></div>';
+    } else {
+      $html .= '<div class="cqt-blocked" role="note">' . self::icon('warning') . '<div><strong>Actualización vencida</strong><span>' . (int) $state['days'] . ' días sin actualizar. No se puede cotizar hasta actualizarlo.</span>'
+        // El formulario interno del panel en otra pestaña, para no perder la cotización que se está armando.
+        . ($item['url_actualizar'] !== '' ? '<a href="' . self::e($item['url_actualizar']) . '" target="_blank" rel="noopener" data-scm-new-tab>Ir a actualizar</a>' : '') . '</div></div>';
+    }
+    return $html . '</div></article>';
+  }
+
+  /**
+   * El inmueble por el que preguntó el cliente y los similares que se le sugieren (CommercialQuotesService::similarProperties).
+   * @param array{base:array<string,mixed>|null,items:list<array<string,mixed>>} $result
+   */
+  public static function similar(array $result, int $ticketPk): string
+  {
+    if ($result['base'] === null) {
+      return '';
+    }
+    $base = $result['base'];
+    $html = '<h3 class="cqt-similar-title">' . self::icon('star') . 'El cliente preguntó por el #' . self::e($base['codigo']) . '</h3>'
+      . '<p class="cqt-hint">' . ($base['quotable'] ? 'Ya va en la cotización, marcado como el consultado. ' : '') . 'Agrega similares para completar mínimo ' . CommercialQuotesService::MIN_PROPERTIES . ' inmuebles.</p>'
+      . '<div class="cqt-cards">' . self::card($base, $ticketPk, 'consultado');
+    foreach ($result['items'] as $item) {
+      $html .= self::card($item, $ticketPk, 'similar');
+    }
+    $html .= '</div>';
+    if ($result['items'] === []) {
+      $html .= '<p class="cqt-empty">No encontramos similares (mismo tipo y ciudad, precio ±' . (int) round(CommercialQuotesService::SIMILAR_RANGE * 100) . ' %, al día). Búscalos abajo con otros filtros.</p>';
+    } else {
+      $html .= '<p class="cqt-hint">Similares: mismo tipo de inmueble y ciudad, precio ±' . (int) round(CommercialQuotesService::SIMILAR_RANGE * 100) . ' % y al día; primero los del mismo barrio.</p>';
+    }
+    return $html;
+  }
+
+  /** Etiqueta del estado de una solicitud de autorización. */
+  private static function stateTag(string $state): string
+  {
+    $class = ['pendiente' => 'cpph-tag--warn', 'autorizada' => 'cpph-tag--ok', 'rechazada' => 'cpph-tag--off'][$state] ?? '';
+    return '<span class="cqt-tag ' . $class . '">' . self::e(\SCM\Commercial\Quotes\QuoteAuthorizationRepository::STATES[$state] ?? $state) . '</span>';
+  }
+
+  /** @param array<string,mixed> $result Con pendiente = true: la solicitud quedó para gerencia y no se envió nada al cliente. */
   public static function created(array $result, int $ticketPk): string
   {
+    if (!empty($result['pendiente'])) {
+      return '<section class="cqt cqt-task cqt-done" data-cqt-done><div class="cqt-done-card">'
+        . '<span class="cqt-done-icon is-wait">' . self::icon('hourglass_top') . '</span><h1 tabindex="-1">Solicitud #' . (int) $result['solicitud'] . ' enviada a gerencia</h1><p>' . self::e($result['message']) . '</p>'
+        . '<p class="cqt-hint">Cuando gerencia responda te llega un correo y un WhatsApp, y queda anotado en la tarea. Si la autoriza, la cotización sale sola al cliente.</p>'
+        . '<div class="cqt-done-actions"><button type="button" class="cqt-secondary" data-commercial-return-case="' . $ticketPk . '">' . self::icon('arrow_back') . 'Volver a la tarea</button></div>'
+        . '</div></section>';
+    }
     $id = (int) $result['id'];
     $channels = [];
     foreach (['correo' => ['mail', 'Correo'], 'whatsapp' => ['chat', 'WhatsApp']] as $key => [$icon, $label]) {
@@ -215,6 +279,7 @@ final class CommercialQuotesView
       . '<header class="cqt-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">request_quote</span></span><div><p class="cqt-eyebrow">Actividades comerciales</p><h1>' . $title . '</h1><p>'
       . ($mine ? 'Las cotizaciones que has enviado a tus clientes.' : 'Las cotizaciones que el equipo ha enviado a los clientes.')
       . ' Se crean desde el popup de cada tarea con el botón Cotizar inmuebles.</p></div></header>'
+      . self::authorizationBlock($input, $service, $policy, $listing['mine'])
       . '<form class="cqt-filters cqt-list-filters" data-cqt-list-filters aria-label="Filtros de cotizaciones">'
       . ($listing['mine'] ? '<input type="hidden" name="portafolio" value="1">' : '')
       . '<label class="cqt-field cqt-wide"><span>Buscar</span><input type="search" name="cq_q" value="' . self::e($f['q']) . '" placeholder="Cliente, celular, correo, número, tarea o código"></label>'
@@ -225,6 +290,71 @@ final class CommercialQuotesView
       . '<div class="cqt-filter-actions"><button type="submit" class="cqt-primary">Filtrar</button><button type="button" class="cqt-secondary" data-cqt-list-clear>Limpiar</button></div>'
       . '</form><div data-cqt-list aria-live="polite">' . self::results($listing, $policy) . '</div></section>';
     return $html;
+  }
+
+  /**
+   * Bloque de solicitudes de autorización en la pestaña: sale a gerencia siempre y a los demás solo si tienen alguna.
+   * @param array<string,mixed> $input
+   */
+  private static function authorizationBlock(array $input, CommercialQuotesService $service, CommercialAccessPolicy $policy, bool $mine): string
+  {
+    $listing = $service->authorizationListing($input);
+    if (!$listing['puede_autorizar'] && array_sum($listing['counts']) === 0) {
+      return '';
+    }
+    $pending = (int) ($listing['counts']['pendiente'] ?? 0);
+    return '<section class="cqt-auth" id="cqt-autorizaciones" aria-labelledby="cqt-auth-title">'
+      . '<header class="cqt-auth-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">approval</span></span><div>'
+      . '<h2 id="cqt-auth-title">Autorizaciones de gerencia' . ($pending > 0 ? ' <span class="cqt-count">' . $pending . '</span>' : '') . '</h2>'
+      . '<p>' . ($listing['puede_autorizar'] && !$mine ? 'Cotizaciones con menos de ' . CommercialQuotesService::MIN_PROPERTIES . ' inmuebles que esperan tu respuesta. Al autorizarla, sale sola al cliente a nombre del consultor/a.' : 'Tus solicitudes para enviar cotizaciones con menos de ' . CommercialQuotesService::MIN_PROPERTIES . ' inmuebles.') . '</p></div></header>'
+      . '<div data-cqt-auth-list aria-live="polite">' . self::authorizations($listing, $policy, $mine) . '</div></section>';
+  }
+
+  /**
+   * Solicitudes para cotizar menos de 3 inmuebles: píldoras por estado y la tabla. Gerencia (cotizacion_autorizar) ve las
+   * de todos con los botones Autorizar y Rechazar; los demás, las suyas.
+   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,puede_autorizar:bool} $listing
+   */
+  public static function authorizations(array $listing, CommercialAccessPolicy $policy, bool $mine): string
+  {
+    $state = $listing['estado'];
+    $html = '<div class="cst-pills" role="group" aria-label="Estado de las solicitudes">';
+    foreach (\SCM\Commercial\Quotes\QuoteAuthorizationRepository::STATES as $key => $label) {
+      $plural = ['pendiente' => 'Pendientes', 'autorizada' => 'Autorizadas', 'rechazada' => 'Rechazadas', 'anulada' => 'Anuladas'][$key];
+      $html .= '<button type="button" class="cst-pill" data-cqt-auth-state="' . $key . '" aria-pressed="' . ($key === $state ? 'true' : 'false') . '">' . $plural . ' <strong>' . (int) ($listing['counts'][$key] ?? 0) . '</strong></button>';
+    }
+    $html .= '</div>';
+    if ($listing['rows'] === []) {
+      return $html . '<div class="cqt-empty-card">' . self::icon('verified') . '<p>' . ($state === 'pendiente' ? 'No hay solicitudes esperando autorización.' : 'No hay solicitudes en este estado en los últimos 30 días.') . '</p></div>';
+    }
+    $canOpenTask = $policy->canAct('ver_ticket');
+    $html .= '<div class="cqt-table-wrap"><table class="cqt-table"><thead><tr><th>Solicitud</th><th>Consultor/a</th><th>Cliente</th><th>Inmuebles</th><th>Motivo</th><th>Tarea</th><th>' . ($state === 'pendiente' ? '<span class="sr-only">Acciones</span>' : 'Respuesta') . '</th></tr></thead><tbody>';
+    foreach ($listing['rows'] as $row) {
+      $codes = [];
+      foreach ($row['codigos'] as $code) {
+        $codes[] = '<button type="button" class="cqt-link" data-commercial-property-detail="' . self::e($code) . '" data-property-origin="cotizacion">#' . self::e($code) . '</button>' . ($code === $row['consultado'] ? ' <span class="cqt-tag">Consultado</span>' : '');
+      }
+      $task = $canOpenTask ? '<button type="button" class="cqt-link" data-commercial-open-case="' . $row['tarea'] . '">#' . $row['tarea'] . '</button>' : '#' . $row['tarea'];
+      if ($state === 'pendiente') {
+        $last = $listing['puede_autorizar'] && !$mine
+          ? '<div class="cqt-row-actions"><button type="button" class="cqt-primary cqt-small" data-cqt-authorize="' . $row['id'] . '" data-decision="autorizar">' . self::icon('check') . 'Autorizar</button>'
+            . '<button type="button" class="cqt-secondary cqt-small" data-cqt-authorize="' . $row['id'] . '" data-decision="rechazar">' . self::icon('close') . 'Rechazar</button></div>'
+          : '<span class="cqt-muted">Esperando a gerencia</span>';
+      } else {
+        $last = '<strong>' . self::e($row['revisor'] ?: 'Sistema') . '</strong><small>' . self::e($row['revisado']) . '</small>' . ($row['respuesta'] !== '' ? '<small>' . self::e($row['respuesta']) . '</small>' : '')
+          . ($row['id_cotizacion'] > 0 ? '<button type="button" class="cqt-link" data-cqt-view="' . $row['id_cotizacion'] . '">Ver cotización #' . $row['id_cotizacion'] . '</button>' : '');
+      }
+      $html .= '<tr>'
+        . '<td data-label="Solicitud"><strong>#' . $row['id'] . '</strong><small>' . self::e($row['fecha']) . '</small>' . self::stateTag($row['estado']) . '</td>'
+        . '<td data-label="Consultor/a">' . self::e($row['consultor'] ?: 'Sin consultor/a') . '</td>'
+        . '<td data-label="Cliente"><strong>' . self::e($row['cliente'] ?: 'Sin nombre') . '</strong>' . ($row['tipo'] !== '' ? '<span class="cqt-tag">' . self::e($row['tipo']) . '</span>' : '') . '</td>'
+        . '<td data-label="Inmuebles"><span class="cqt-count">' . count($row['codigos']) . '</span> ' . implode(', ', $codes) . '</td>'
+        . '<td data-label="Motivo">' . self::e($row['motivo']) . '</td>'
+        . '<td data-label="Tarea">' . $task . '</td>'
+        . '<td data-label="' . ($state === 'pendiente' ? 'Acciones' : 'Respuesta') . '">' . $last . '</td>'
+        . '</tr>';
+    }
+    return $html . '</tbody></table></div>';
   }
 
   /** @param array<string,mixed> $listing */

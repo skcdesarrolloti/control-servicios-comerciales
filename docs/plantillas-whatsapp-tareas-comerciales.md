@@ -1,6 +1,6 @@
 # Plantillas de WhatsApp de las tareas comerciales
 
-Crea las plantillas 1 a 5 y 9 a 16 en **Meta Business Suite → Administrador de WhatsApp → Plantillas de mensajes → Crear plantilla**, en la misma cuenta que usa el panel.
+Crea las plantillas 1 a 5 y 9 a 18 en **Meta Business Suite → Administrador de WhatsApp → Plantillas de mensajes → Crear plantilla**, en la misma cuenta que usa el panel.
 
 Para todas: categoría **Utilidad**, idioma **Spanish (COL)** (`es_CO`), tipo de variable **Número**, pie de página `SKC SuCasa Inmobiliaria` y un botón **Ir al sitio web** con URL **Dinámica**. Usa los nombres exactos. La 2 y la 14 llevan encabezado de imagen y la 5 de documento (PDF).
 
@@ -8,7 +8,7 @@ Cada dato es una sola variable: el contacto de un funcionario (nombre, correo y 
 
 En el botón, **URL del sitio web** lleva todo lo que está antes de `{{1}}` (Meta pone `{{1}}` al final) y el panel completa solo el final. En **URL de muestra** va la URL completa. Deja sin marcar **Permite que Meta use el seguimiento de enlaces**.
 
-En las plantillas para funcionarios (1, 3, 13 y 16) el final de `ticket_id=` es el enlace individual firmado de quien recibe el mensaje (`StaffTaskLink::reference`, por ejemplo `1686.1893456000.101.<firma>`): al tocar **Ver tarea** inicia su sesión y abre la tarea en su ventana. Si el enlace venció (30 días), pasa por el login y vuelve a la misma tarea. Las plantillas ya aprobadas no cambian.
+En las plantillas para funcionarios (1, 3, 13, 16 y 18) el final de `ticket_id=` es el enlace individual firmado de quien recibe el mensaje (`StaffTaskLink::reference`, por ejemplo `1686.1893456000.101.<firma>`): al tocar **Ver tarea** inicia su sesión y abre la tarea en su ventana. Si el enlace venció (30 días), pasa por el login y vuelve a la misma tarea. Las plantillas ya aprobadas no cambian.
 
 Los WhatsApp siempre están activos y los nombres de las plantillas son fijos en el código (`CommercialCallsNotifier::TEMPLATE_*`, idioma `es_CO`): llegan en cuanto Meta apruebe cada plantilla.
 
@@ -282,6 +282,51 @@ Consulta los detalles en el panel.
 Ejemplos: `{{1}}` Jocabeth Cantillo · `{{2}}` Royner Guardo · `{{3}}` 1686 · `{{4}}` Luis Prada · `{{5}}` Postergada hasta el lunes 7 de diciembre de 2026 · `{{6}}` El propietario viaja y retomamos las visitas a su regreso
 
 Botón `Ver tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686`.
+
+## 17. `scm_cotizacion_autorizacion_funcionario_v1`
+
+Para gerencia, cuando un consultor/a pide autorización para enviar una cotización con menos de 3 inmuebles. La reciben los marcados en **Configuración › Notificaciones internas › Cotización con menos de 3 inmuebles por autorizar** (nadie recibe la de su propia solicitud). `{{3}}` es el resumen que arma el sistema con los códigos (el consultado por el cliente lleva `(consultado)`) y `{{6}}` el contacto de quien la pide. Código: `CommercialQuotesNotifier::TEMPLATE_AUTH_REQUESTED`. Sin encabezado.
+
+```text
+Hola *{{1}}.*
+
+Hay una cotización por autorizar en la tarea comercial *#{{2}}*.
+
+*Inmuebles:* {{3}}.
+*Cliente:* {{4}}.
+*Motivo:* {{5}}.
+*Solicitada por:* {{6}}.
+
+Tiene menos de 3 inmuebles y no se le ha enviado al cliente: autorízala o recházala en el panel.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos: `{{1}}` Nassif · `{{2}}` 1686 · `{{3}}` 2 inmuebles en arriendo (84016 (consultado), 81187) · `{{4}}` Luis Prada · `{{5}}` El cliente solo quiere ver el inmueble que consultó y uno parecido · `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
+
+Botón `Revisar solicitud` (abre Cotizaciones › Autorizaciones de gerencia › Pendientes con la sesión de quien lo toca, `StaffPanelLink`). URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=cotizaciones_por_autorizar.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+
+## 18. `scm_cotizacion_autorizacion_respuesta_v1`
+
+Para el consultor/a que pidió la autorización, cuando gerencia la autoriza o la rechaza. Le llega siempre (también por correo, con copia a los marcados del mismo evento). `{{4}}` es el resultado que arma el sistema (`Autorizada: se envió la cotización #5868 al cliente por correo y WhatsApp.` o `Rechazada. Agrega más inmuebles a la cotización o habla con gerencia.`), `{{5}}` el comentario de gerencia y `{{6}}` el contacto de quien respondió. Código: `CommercialQuotesNotifier::TEMPLATE_AUTH_ANSWERED`. Sin encabezado.
+
+```text
+Hola *{{1}}.*
+
+Gerencia respondió tu solicitud *#{{2}}* para cotizar menos de 3 inmuebles en la tarea comercial *#{{3}}*.
+
+*Resultado:* {{4}}
+*Comentario:* {{5}}.
+*Respondió:* {{6}}.
+
+Consulta los detalles en el panel.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos: `{{1}}` Jocabeth · `{{2}}` 12 · `{{3}}` 1686 · `{{4}}` Autorizada: se envió la cotización #5868 al cliente por correo y WhatsApp. · `{{5}}` Adelante, el cliente es de confianza · `{{6}}` Nassif Abuita · Correo: gerencia@ejemplo.com · Celular: 3001234567
+
+Botón `Ver tarea` (enlace individual firmado: inicia la sesión de quien lo toca y abre la tarea). URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686.1893456000.101.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ## Plantillas compartidas con el panel inmobiliario (6, 7 y 8)
 

@@ -21,6 +21,7 @@ use SCM\Http\Controller\PublicQuotePageController;
 use SCM\Support\CctFieldInstaller;
 use SCM\Support\FileRateLimiter;
 use SCM\Support\PublicQuoteAccess;
+use SCM\Support\StaffPanelLink;
 use SCM\Views\CommercialDashboardView;
 use SCM\Views\CommercialQuotesView;
 use SCM\Views\PublicQuoteView;
@@ -94,7 +95,7 @@ final class CommercialQuotesTest extends TestCase
   /** @param array<string,mixed> $override */
   private function create(array $override = [], int $task = 700): array
   {
-    return $this->service()->create($task, $override + ['tipo' => 'Arriendo', 'cliente' => 'Laura Cliente', 'email' => 'laura@example.test', 'celular' => '3001234567', 'inmuebles' => ['501', '502']]);
+    return $this->service()->create($task, $override + ['tipo' => 'Arriendo', 'cliente' => 'Laura Cliente', 'email' => 'laura@example.test', 'celular' => '3001234567', 'inmuebles' => ['501', '502', '508']]);
   }
 
   // ── Registro en permisos, router, configuración y avisos ──
@@ -197,7 +198,7 @@ final class CommercialQuotesTest extends TestCase
     $result = $this->service()->searchProperties(['tipo' => 'Arriendo']);
     $codes = array_column($result['items'], 'codigo');
     sort($codes);
-    self::assertSame(['501', '502', '503'], $codes, 'Ni el arrendado ni el de venta salen en una cotización de arriendo.');
+    self::assertSame(['501', '502', '503', '508'], $codes, 'Ni el arrendado ni el de venta salen en una cotización de arriendo.');
     $byCode = array_column($result['items'], null, 'codigo');
     self::assertFalse($byCode['503']['quotable']);
     self::assertTrue($byCode['501']['quotable']);
@@ -207,7 +208,7 @@ final class CommercialQuotesTest extends TestCase
     $hidden = $this->service()->searchProperties(['tipo' => 'Arriendo', 'ocultar_vencidos' => '1']);
     self::assertNotContains('503', array_column($hidden['items'], 'codigo'));
     $cheap = $this->service()->searchProperties(['tipo' => 'Arriendo', 'precio_max' => '$ 3.000.000']);
-    self::assertSame(['501'], array_column($cheap['items'], 'codigo'));
+    self::assertSame(['508', '501'], array_column($cheap['items'], 'codigo'));
     $rooms = $this->service()->searchProperties(['tipo' => 'Arriendo', 'habitaciones' => '4']);
     self::assertSame(['502'], array_column($rooms['items'], 'codigo'));
 
@@ -218,7 +219,7 @@ final class CommercialQuotesTest extends TestCase
     // La permuta solo filtra en venta: en arriendo se ignora aunque llegue.
     $this->db->update('wp_jet_cct_inmuebles', ['acepta_permuta' => 'No'], ['codigo' => '505']);
     self::assertSame([], $this->service()->searchProperties(['tipo' => 'Venta', 'acepta_permuta' => 'Si'])['items']);
-    self::assertCount(3, $this->service()->searchProperties(['tipo' => 'Arriendo', 'acepta_permuta' => 'Si'])['items']);
+    self::assertCount(4, $this->service()->searchProperties(['tipo' => 'Arriendo', 'acepta_permuta' => 'Si'])['items']);
     // Turístico y piso salen del post del inmueble (wp_postmeta, post_id = código).
     $this->db->insert('wp_postmeta', ['post_id' => 501, 'meta_key' => 'tiene-rnt', 'meta_value' => 'Si']);
     $this->db->insert('wp_postmeta', ['post_id' => 502, 'meta_key' => 'tiene-rnt', 'meta_value' => 'No']);
@@ -226,7 +227,7 @@ final class CommercialQuotesTest extends TestCase
     self::assertSame(['501'], array_column($this->service()->searchProperties(['tipo' => 'Arriendo', 'turistico' => 'Si'])['items'], 'codigo'));
     $notTourist = array_column($this->service()->searchProperties(['tipo' => 'Arriendo', 'turistico' => 'No'])['items'], 'codigo');
     sort($notTourist);
-    self::assertSame(['502', '503'], $notTourist, 'Sin el dato cuenta como no turístico.');
+    self::assertSame(['502', '503', '508'], $notTourist, 'Sin el dato cuenta como no turístico.');
     self::assertSame(['502'], array_column($this->service()->searchProperties(['tipo' => 'Arriendo', 'piso_min' => '5'])['items'], 'codigo'));
   }
 
@@ -256,7 +257,8 @@ final class CommercialQuotesTest extends TestCase
   {
     $result = $this->create();
     $quote = $this->db->getRow('SELECT * FROM wp_jet_cct_cotizacion_inmuebles WHERE _ID = ?', [$result['id']]);
-    self::assertSame(serialize(['501', '502']), $quote['inmuebles'], 'Serializado como lo guardaba JetEngine: lo leen las otras apps.');
+    self::assertSame(serialize(['501', '502', '508']), $quote['inmuebles'], 'Serializado como lo guardaba JetEngine: lo leen las otras apps.');
+    self::assertSame('', $quote['inmueble_consultado'], 'La tarea no tiene inmueble consultado.');
     self::assertSame('101', $quote['cct_author_id']);
     self::assertSame('101', $quote['id_empleado']);
     self::assertSame('700', $quote['id_ticket']);
@@ -267,8 +269,8 @@ final class CommercialQuotesTest extends TestCase
     self::assertStringStartsWith('https://panel.test/public/cotizacion.php?c=', $quote['url_cotizacion']);
 
     $history = $this->db->getResults('SELECT * FROM wp_jet_cct_historial_del_inmueble ORDER BY _ID');
-    self::assertCount(2, $history, 'Un registro por inmueble, no uno con todos.');
-    self::assertSame(['501', '502'], array_column($history, 'id_inmueble'));
+    self::assertCount(3, $history, 'Un registro por inmueble, no uno con todos.');
+    self::assertSame(['501', '502', '508'], array_column($history, 'id_inmueble'));
     self::assertSame(serialize(['501']), $history[0]['inmuebles_cotizados']);
     self::assertSame('Cotizacion', $history[0]['tipo_reporte']);
     self::assertSame('101', $history[0]['cct_author_id']);
@@ -300,7 +302,7 @@ final class CommercialQuotesTest extends TestCase
     self::assertSame($result['id'], self::linkedQuote($document['document']['link']), 'Enlace firmado del PDF de esta cotización.');
     self::assertStringEndsWith('&formato=pdf', $document['document']['link']);
     self::assertSame('cotizacion-inmuebles-' . $result['id'] . '.pdf', $document['document']['filename']);
-    self::assertSame(['Laura Cliente', (string) $result['id'], '2 inmuebles en arriendo', 'Consultora Uno · Correo: 101@example.test · Celular: 3000000101'], array_column($components['body']['parameters'], 'text'));
+    self::assertSame(['Laura Cliente', (string) $result['id'], '3 inmuebles en arriendo', 'Consultora Uno · Correo: 101@example.test · Celular: 3000000101'], array_column($components['body']['parameters'], 'text'));
     self::assertSame($result['id'], PublicQuoteAccess::verify($components['button']['parameters'][0]['text']));
   }
 
@@ -508,7 +510,7 @@ final class CommercialQuotesTest extends TestCase
     self::assertStringContainsString('data-commercial-return-case="700"', $form);
     $results = CommercialQuotesView::propertyResults($this->service()->searchProperties(['tipo' => 'Arriendo']));
     self::assertStringContainsString('Ir a actualizar', $results);
-    self::assertSame(2, substr_count($results, 'data-cqt-toggle'), 'Solo los que se pueden cotizar tienen botón Agregar.');
+    self::assertSame(3, substr_count($results, 'data-cqt-toggle'), 'Solo los que se pueden cotizar tienen botón Agregar.');
     // "Ver ficha" abre la ficha completa del panel (la de Inmuebles), no el portal en otra pestaña.
     $withTask = CommercialQuotesView::propertyResults($this->service()->searchProperties(['tipo' => 'Arriendo']), 700);
     self::assertStringContainsString('data-commercial-property-detail="501" data-property-origin="cotizacion" data-ticket-pk="700">Ver ficha</button>', $withTask);
@@ -530,5 +532,230 @@ final class CommercialQuotesTest extends TestCase
     $listing = CommercialQuotesView::page([], $this->service(), CommercialQuotesDatabase::policy($this->db));
     self::assertStringContainsString('Cotizaciones de inmuebles', $listing);
     self::assertStringContainsString('data-cqt-view=', $listing);
+  }
+
+  // ── Mínimo de inmuebles y autorización de gerencia ──
+
+  private function markManagers(): void
+  {
+    (new Settings($this->db))->set(CommercialInternalNotifications::SETTING, [CommercialQuotesNotifier::AUTH_EVENT => ['303']], 1);
+  }
+
+  /** @return array<string,mixed> Solicitud de 101 en la tarea 700 con dos inmuebles. */
+  private function requestTwo(): array
+  {
+    return $this->create(['inmuebles' => ['501', '502'], 'motivo_autorizacion' => 'El cliente solo quiere comparar estos dos.']);
+  }
+
+  public function testAuthorizationIsRegisteredInPermissionsRouterAndNotifications(): void
+  {
+    self::assertSame(3, CommercialQuotesService::MIN_PROPERTIES);
+    self::assertArrayHasKey(CommercialQuotesService::AUTHORIZE_ACTION, CommercialAccessPolicy::ACTIONS);
+    self::assertContains(CommercialQuotesService::AUTHORIZE_ACTION, CommercialAccessPolicy::OPT_IN_ACTIONS, 'Solo la tiene quien se marque (gerencia).');
+    $groups = (new \ReflectionClassConstant(CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
+    self::assertContains(CommercialQuotesService::AUTHORIZE_ACTION, $groups['Cotizaciones']);
+    foreach (['commercial_quote_similar' => 'similar', 'commercial_quote_authorizations' => 'authorizations', 'commercial_quote_authorize' => 'authorize'] as $action => $method) {
+      self::assertSame($method, CommercialActionRouter::QUOTE_ACTIONS[$action]);
+    }
+    self::assertContains(CommercialQuotesNotifier::AUTH_EVENT, CommercialInternalNotifications::events());
+    self::assertSame(['correo', 'whatsapp'], CommercialInternalNotifications::offered(CommercialQuotesNotifier::AUTH_EVENT));
+    self::assertSame(['tab' => 'cotizaciones', 'ca_estado' => 'pendiente'], StaffPanelLink::DESTINATIONS[StaffPanelLink::QUOTES_TO_AUTHORIZE]);
+  }
+
+  public function testFewerThanThreeNeedsAReasonAndOnlyCreatesARequest(): void
+  {
+    $this->markManagers();
+    try {
+      $this->create(['inmuebles' => ['501', '502']]);
+      self::fail('Con menos de 3 inmuebles se pide el motivo.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('requiere autorización de gerencia', $exception->getMessage());
+    }
+    $result = $this->requestTwo();
+    self::assertTrue($result['pendiente']);
+    self::assertSame(1, $result['notificados']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_cotizacion_inmuebles'), 'No se crea la cotización: el portal y los reportes leen esa tabla.');
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'));
+    $request = $this->db->getRow('SELECT * FROM wp_scm_quote_authorizations WHERE id = ?', [$result['solicitud']]);
+    self::assertSame('pendiente', $request['estado']);
+    self::assertSame('101', $request['id_empleado']);
+    self::assertSame('501,502', $request['inmuebles']);
+
+    $task = $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = 700');
+    self::assertSame('Nuevo', $task['estado_comercial'], 'Sigue igual hasta que se envíe la cotización.');
+    self::assertNotEmpty($task['fecha_actualizacion']);
+    self::assertNotEmpty($task['cct_modified'], 'Marca las dos fechas de la tarea.');
+    $note = (string) $this->db->getVar("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700' ORDER BY _ID DESC LIMIT 1");
+    self::assertStringContainsString('Solicitó autorización a gerencia (#' . $result['solicitud'] . ')', $note);
+    self::assertStringContainsString('El cliente solo quiere comparar estos dos.', $note);
+
+    // Nada al cliente: solo el aviso a gerencia (los marcados en Notificaciones internas).
+    self::assertCount(1, $this->emails);
+    self::assertSame(['303@example.test'], $this->emails[0]['to']);
+    self::assertStringContainsString('Autorizar cotización con 2 inmuebles en arriendo', $this->emails[0]['subject']);
+    self::assertCount(1, $this->whatsapps);
+    self::assertSame('+573000000303', $this->whatsapps[0]['phone']);
+    self::assertSame(CommercialQuotesNotifier::TEMPLATE_AUTH_REQUESTED, $this->whatsapps[0]['template']);
+    $components = array_column($this->whatsapps[0]['components'], null, 'type');
+    self::assertSame(['Coordinación', '700', '2 inmuebles en arriendo (501, 502)', 'Laura Cliente', 'El cliente solo quiere comparar estos dos.', 'Consultora Uno · Correo: 101@example.test · Celular: 3000000101'], array_column($components['body']['parameters'], 'text'));
+    self::assertSame(['destination' => StaffPanelLink::QUOTES_TO_AUTHORIZE, 'employee' => '303'], StaffPanelLink::verify($components['button']['parameters'][0]['text']), 'Enlace firmado de la persona a Por autorizar.');
+
+    try {
+      $this->requestTwo();
+      self::fail('Una tarea no tiene dos solicitudes pendientes.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('ya tiene una solicitud de autorización pendiente', $exception->getMessage());
+    }
+  }
+
+  public function testManagerAuthorizesAndTheQuoteGoesOutInTheConsultantsName(): void
+  {
+    $this->markManagers();
+    $request = $this->requestTwo();
+    try {
+      $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'autorizar']);
+      self::fail('El consultor/a no se autoriza a sí mismo.');
+    } catch (\RuntimeException $exception) {
+      self::assertStringContainsString('No tienes permiso', $exception->getMessage());
+    }
+    $this->emails = $this->whatsapps = [];
+    $this->login('303', '13');
+    $answer = $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'autorizar', 'respuesta' => 'Adelante.']);
+    self::assertSame('autorizada', $answer['estado']);
+    $quote = $this->db->getRow('SELECT * FROM wp_jet_cct_cotizacion_inmuebles WHERE _ID = ?', [$answer['id_cotizacion']]);
+    self::assertSame(serialize(['501', '502']), $quote['inmuebles']);
+    self::assertSame('101', $quote['id_empleado'], 'A nombre de quien la pidió.');
+    self::assertSame('101', $quote['cct_author_id']);
+    self::assertSame('Mostrando', $this->db->getVar('SELECT estado_comercial FROM wp_jet_cct_tickets WHERE _ID = 700'));
+    $row = $this->db->getRow('SELECT * FROM wp_scm_quote_authorizations WHERE id = ?', [$request['solicitud']]);
+    self::assertSame('autorizada', $row['estado']);
+    self::assertSame('303', $row['revisado_por']);
+    self::assertSame($answer['id_cotizacion'], (int) $row['id_cotizacion']);
+    $notes = implode("\n", $this->db->getCol("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700'"));
+    self::assertStringContainsString('autorizada por Coordinación', $notes);
+
+    self::assertSame('laura@example.test', $this->emails[0]['to'], 'La cotización le llega al cliente.');
+    $answered = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialQuotesNotifier::TEMPLATE_AUTH_ANSWERED));
+    self::assertCount(1, $answered);
+    self::assertSame('+573000000101', $answered[0]['phone'], 'Quien la pidió recibe la respuesta por WhatsApp.');
+    $components = array_column($answered[0]['components'], null, 'type');
+    self::assertStringStartsWith('Autorizada: se envió la cotización #' . $answer['id_cotizacion'], $components['body']['parameters'][3]['text']);
+    self::assertSame(['id' => 700, 'employee' => '101'], array_intersect_key((array) \SCM\Support\StaffTaskLink::verify($components['button']['parameters'][0]['text']), ['id' => 1, 'employee' => 1]));
+    $mail = array_values(array_filter($this->emails, static fn(array $email): bool => str_contains($email['subject'], 'autorizada')));
+    self::assertSame(['101@example.test'], $mail[0]['to'], 'Quien respondió no se copia a sí mismo.');
+
+    try {
+      $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'rechazar', 'respuesta' => 'Ya no aplica para esta tarea.']);
+      self::fail('Una solicitud respondida no se responde otra vez.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('ya está autorizada', $exception->getMessage());
+    }
+  }
+
+  public function testRejectionNeedsAReasonAndAPropertyThatChangedBlocksTheAuthorization(): void
+  {
+    $request = $this->requestTwo();
+    $this->login('303', '13');
+    try {
+      $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'rechazar', 'respuesta' => 'No']);
+      self::fail('Rechazar pide el motivo.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('por qué la rechazas', $exception->getMessage());
+    }
+    // Si un inmueble dejó de estar público mientras gerencia respondía, no se envía.
+    $this->db->update('wp_jet_cct_inmuebles', ['estado' => 'Arrendado'], ['codigo' => '502']);
+    try {
+      $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'autorizar']);
+      self::fail('No se autoriza con un inmueble que ya no está público.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('No se puede autorizar: El inmueble 502 no está público', $exception->getMessage());
+    }
+    self::assertSame('pendiente', $this->db->getVar('SELECT estado FROM wp_scm_quote_authorizations WHERE id = ?', [$request['solicitud']]));
+    $answer = $this->service()->answerAuthorization($request['solicitud'], ['decision' => 'rechazar', 'respuesta' => 'Agrega al menos un similar.']);
+    self::assertSame('rechazada', $answer['estado']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_cotizacion_inmuebles'));
+    self::assertStringContainsString('rechazó la solicitud de autorización', (string) $this->db->getVar("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700' ORDER BY _ID DESC LIMIT 1"));
+    $rejected = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialQuotesNotifier::TEMPLATE_AUTH_ANSWERED));
+    self::assertSame('Agrega al menos un similar.', array_column(array_column($rejected[0]['components'], null, 'type')['body']['parameters'], 'text')[4]);
+  }
+
+  public function testWhoCanAuthorizeSendsDirectlyWithAReasonAndAFullQuoteCancelsThePendingRequest(): void
+  {
+    $request = $this->requestTwo();
+    // Una cotización completa en la misma tarea reemplaza la solicitud pendiente.
+    $full = $this->create();
+    self::assertFalse($full['pendiente']);
+    self::assertSame('anulada', $this->db->getVar('SELECT estado FROM wp_scm_quote_authorizations WHERE id = ?', [$request['solicitud']]));
+
+    $this->login('303', '13');
+    try {
+      $this->create(['inmuebles' => ['501']]);
+      self::fail('Gerencia también deja el motivo.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('escribe el motivo', $exception->getMessage());
+    }
+    $direct = $this->create(['inmuebles' => ['501'], 'motivo_autorizacion' => 'Cliente de confianza, solo este.']);
+    self::assertFalse($direct['pendiente']);
+    self::assertGreaterThan(0, $direct['id']);
+    self::assertStringContainsString('autorizada por Coordinación. Motivo: Cliente de confianza, solo este.', implode("\n", $this->db->getCol("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700'")));
+  }
+
+  public function testConsultedPropertyGoesFirstMarkedInTheViewAndPdf(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => '502'], ['_ID' => 700]);
+    $result = $this->create();
+    $quote = $this->db->getRow('SELECT * FROM wp_jet_cct_cotizacion_inmuebles WHERE _ID = ?', [$result['id']]);
+    self::assertSame(serialize(['502', '501', '508']), $quote['inmuebles'], 'El consultado va de primero.');
+    self::assertSame('502', $quote['inmueble_consultado']);
+    $data = $this->service()->publicData($result['id']);
+    self::assertSame([true, false, false], array_column($data['inmuebles'], 'consultado'));
+    self::assertSame(1, substr_count(PublicQuoteView::render($data, '/q.css', '', ''), 'El inmueble por el que consultó'));
+    self::assertSame(1, substr_count((string) $this->pdfHtml, 'El inmueble por el que consultó'));
+  }
+
+  public function testSimilarPropertiesShareTypeCityAndPriceRangeSameNeighborhoodFirst(): void
+  {
+    self::assertSame(['base' => null, 'items' => []], $this->service()->similarProperties(700, 'Arriendo'), 'Sin inmueble consultado no hay sugerencias.');
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble' => '501'], ['_ID' => 700]);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '509', 'estado' => 'Publico', 'tipo_negocio' => 'Arriendo', 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Crespo', 'ciudad' => 'Cartagena', 'precio_arriendo' => '2.450.000', 'fecha_actualizacion' => (string) time()]);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '510', 'estado' => 'Publico', 'tipo_negocio' => 'Arriendo', 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga', 'ciudad' => 'Cartagena', 'precio_arriendo' => '3.100.000', 'fecha_actualizacion' => (string) time()]);
+    $result = $this->service()->similarProperties(700, 'Arriendo');
+    self::assertSame('501', $result['base']['codigo']);
+    self::assertTrue($result['base']['quotable']);
+    // 508 (Manga, 2.700.000) antes que 509 (Crespo, más cerca de precio); 502 es casa, 503 vencido y 510 pasa del 20 %.
+    self::assertSame(['508', '509'], array_column($result['items'], 'codigo'));
+    $html = CommercialQuotesView::similar($result, 700);
+    self::assertStringContainsString('El cliente preguntó por el #501', $html);
+    self::assertSame(1, substr_count($html, 'Consultado por el cliente'));
+    self::assertSame(1, substr_count($html, 'Mismo barrio'));
+
+    $form = CommercialQuotesView::taskForm($this->service()->formData(700));
+    self::assertStringContainsString('data-consultado="501"', $form);
+    self::assertStringContainsString('data-min="3"', $form);
+    self::assertStringContainsString('data-cqt-similar', $form);
+    self::assertStringContainsString('name="motivo_autorizacion"', $form);
+  }
+
+  public function testAuthorizationListingScopeAndButtons(): void
+  {
+    $request = $this->requestTwo();
+    $this->login('202', '9');
+    self::assertSame([], $this->service()->authorizationListing([])['rows'], 'Otro consultor/a no ve las solicitudes ajenas.');
+    self::assertStringNotContainsString('Autorizaciones de gerencia', CommercialQuotesView::page([], $this->service(), CommercialQuotesDatabase::policy($this->db)), 'Sin solicitudes ni permiso no sale el bloque.');
+
+    $this->login('101', '9');
+    $own = CommercialQuotesView::page([], $this->service(), CommercialQuotesDatabase::policy($this->db));
+    self::assertStringContainsString('Autorizaciones de gerencia', $own);
+    self::assertStringContainsString('Esperando a gerencia', $own);
+    self::assertStringNotContainsString('data-cqt-authorize', $own);
+
+    $this->login('303', '13');
+    $listing = $this->service()->authorizationListing([]);
+    self::assertSame([$request['solicitud']], array_column($listing['rows'], 'id'));
+    self::assertSame(1, $listing['counts']['pendiente']);
+    $page = CommercialQuotesView::page(['ca_estado' => 'pendiente'], $this->service(), CommercialQuotesDatabase::policy($this->db));
+    self::assertStringContainsString('data-cqt-authorize="' . $request['solicitud'] . '" data-decision="autorizar"', $page);
+    self::assertStringContainsString('data-cqt-authorize="' . $request['solicitud'] . '" data-decision="rechazar"', $page);
+    self::assertSame([], $this->service()->authorizationListing(['portafolio' => '1'])['rows'], 'Mis cotizaciones de gerencia: solo las suyas.');
   }
 }

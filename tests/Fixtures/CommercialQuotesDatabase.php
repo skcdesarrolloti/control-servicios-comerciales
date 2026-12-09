@@ -12,8 +12,9 @@ use SCM\Core\Settings;
 /**
  * Base SQLite de las cotizaciones. Cargos: 13 acceso total; 9 crea cotizaciones y ve solo las suyas; 7 ve la pestaña pero
  * no crea. Funcionarios 101 (cargo 9), 202 (cargo 9), 303 (cargo 13) y 707 (cargo 7).
- * Inmuebles: 501 y 502 públicos en arriendo al día, 503 público vencido, 504 arrendado, 505 público en venta.
- * Tareas: 700 de 101 y 701 de 202.
+ * Inmuebles: 501 y 502 públicos en arriendo al día, 503 público vencido, 504 arrendado, 505 público en venta y 508 público
+ * en arriendo al día (apartamento en Manga como el 501, para completar el mínimo de 3 y los similares).
+ * Tareas: 700 de 101 y 701 de 202 (con el inmueble consultado 501).
  */
 final class CommercialQuotesDatabase
 {
@@ -30,8 +31,8 @@ final class CommercialQuotesDatabase
     'jet_cct_sucursales' => ['nombre', 'gerente_comercial', 'celular_ge_comercial'],
     'jet_cct_clientes' => ['nombre', 'celular', 'correo', 'indicativo', 'tipo_cliente', 'id_cliente', 'bloqueo_email', 'bloqueo_whatsapp'],
     'jet_cct_inmuebles' => ['codigo', 'estado', 'tipo_negocio', 'tipo_inmueble', 'barrio', 'ciudad', 'direccion', 'copropiedad', 'precio_arriendo', 'precio_venta', 'precio_admin', 'habitaciones', 'banos', 'parqueaderos', 'area_construida', 'area_privada', 'area_terreno', 'estrato', 'edad', 'destinacion', 'amoblado', 'acepta_permuta', 'tipo_permuta', 'deposito', 'vigilancia', 'negociable', 'interiores', 'exteriores', 'zonas_sociales', 'alrededores', 'descripcion', 'foto_portada', 'galeria', 'video', 'id_funcionario', 'id_propietario', 'funcionario', 'propietario', 'fecha_actualizacion', 'fecha_publicacion'],
-    'jet_cct_cotizacion_inmuebles' => ['id_empleado', 'creador', 'inmuebles', 'destinatario', 'direccion', 'email', 'celular', 'observaciones', 'sucursal', 'id_ticket', 'email_creador', 'celular_creador', 'tipo', 'id_cliente', 'url_cotizacion', 'url_pdf'],
-    'jet_cct_tickets' => ['id_empleado', 'nombre_empleado', 'correo_empleado', 'celular_empleado', 'asunto', 'tema_ayuda', 'estado', 'estado_comercial', 'estado_administrativo', 'solicitante', 'correo_solicitante', 'celular_solicitante', 'id_solicitante', 'indicativo', 'celular_wsp', 'id_cotizacion_comercial', 'fecha_actualizacion'],
+    'jet_cct_cotizacion_inmuebles' => ['id_empleado', 'creador', 'inmuebles', 'destinatario', 'direccion', 'email', 'celular', 'observaciones', 'sucursal', 'id_ticket', 'email_creador', 'celular_creador', 'tipo', 'id_cliente', 'url_cotizacion', 'url_pdf', 'inmueble_consultado'],
+    'jet_cct_tickets' => ['id_empleado', 'nombre_empleado', 'correo_empleado', 'celular_empleado', 'asunto', 'tema_ayuda', 'estado', 'estado_comercial', 'estado_administrativo', 'solicitante', 'correo_solicitante', 'celular_solicitante', 'id_solicitante', 'indicativo', 'celular_wsp', 'id_cotizacion_comercial', 'fecha_actualizacion', 'id_inmueble'],
     'jet_cct_historial_del_ticket' => ['id_ticket', 'nombre', 'correo', 'celular', 'respuesta', 'id_empleado', 'fue_editada', 'id_cotizacion_comercial'],
     'jet_cct_historial_del_inmueble' => ['id_inmueble', 'inmuebles_cotizados', 'funcionario', 'observacion', 'id_empleado', 'id_ticket', 'tipo_reporte'],
   ];
@@ -64,6 +65,7 @@ final class CommercialQuotesDatabase
       ['502', 'Publico', 'Arriendo', 'Casa', 'Crespo', '3.200.000', '', '', '4', '3', '2', '140', '5', serialize(['Cocina integral', 'Patio']), '', time() - 5 * $day, '', ''],
       ['503', 'Publico', 'Arriendo', 'Apartamento', 'Bocagrande', '4.000.000', '', '', '2', '2', '1', '70', '6', '', '', time() - 200 * $day, '', ''],
       ['504', 'Arrendado', 'Arriendo', 'Local', 'Centro', '5.000.000', '', '', '', '1', '', '60', '', '', '', time() - 2 * $day, '', ''],
+      ['508', 'Publico', 'Arriendo', 'Apartamento', 'Manga', '2.700.000', '', '', '3', '2', '1', '85', '4', '', '', time() - 8 * $day, '', ''],
       ['505', 'Publico', 'Venta', 'Apartamento', 'Castillogrande', '', '400.000.000', '', '3', '3', '2', '120', '6', '', '', time() - 3 * $day, '', ''],
     ];
     foreach ($properties as [$code, $state, $business, $type, $barrio, $rent, $sale, $admin, $rooms, $baths, $parking, $area, $estrato, $interior, $social, $updated, $cover, $gallery]) {
@@ -74,10 +76,11 @@ final class CommercialQuotesDatabase
         'id_funcionario' => '101', 'propietario' => 'Propietario reservado', 'descripcion' => 'Inmueble ' . $code . ' bien ubicado.',
       ]);
     }
-    foreach ([[700, '101', 'Consultora Uno'], [701, '202', 'Consultor Dos']] as [$id, $employee, $name]) {
+    // La 701 viene de una llamada por el inmueble 501 (el consultado, con sus similares).
+    foreach ([[700, '101', 'Consultora Uno', ''], [701, '202', 'Consultor Dos', '501']] as [$id, $employee, $name, $asked]) {
       $db->insert('wp_jet_cct_tickets', [
         '_ID' => $id, 'id_empleado' => $employee, 'nombre_empleado' => $name, 'asunto' => 'Busca arriendo', 'tema_ayuda' => 'Arriendo', 'estado' => 'Abierto', 'estado_comercial' => 'Nuevo',
-        'estado_administrativo' => 'Pendiente', 'solicitante' => 'Laura Cliente', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'id_solicitante' => '55',
+        'estado_administrativo' => 'Pendiente', 'solicitante' => 'Laura Cliente', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'id_solicitante' => '55', 'id_inmueble' => $asked,
       ]);
     }
     $db->insert('wp_jet_cct_confi_sistema', ['funcion' => Settings::FUNCTION_KEY, 'valor' => (string) json_encode([

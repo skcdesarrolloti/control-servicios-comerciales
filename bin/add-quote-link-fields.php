@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/bootstrap/app.php';
 
 // Enlaces de la cotización de inmuebles en el CCT "cotizacion_inmuebles" (pestaña Complementarios): url_cotizacion (la
-// vista pública firmada, public/cotizacion.php) y url_pdf (su PDF). El panel los llena al crear cada cotización; así los
+// vista pública firmada, public/cotizacion.php), url_pdf (su PDF) e inmueble_consultado (el que preguntó el cliente). El panel los llena al crear cada cotización; así los
 // pueden abrir el portal del cliente y los demás paneles. Ver docs/cct-agregar-columnas.md.
 //
 // Uso: php bin/add-quote-link-fields.php                        (solo muestra lo que haría)
@@ -24,6 +24,8 @@ try {
   $result = (new CctFieldInstaller($db, dirname(__DIR__) . '/storage/data/cct-backups'))->run('cotizacion_inmuebles', ['complementarios_tab' => [
     'url_cotizacion' => ['URL de la cotización'],
     'url_pdf' => ['URL del PDF de la cotización'],
+    // Código del inmueble por el que preguntó el cliente: va de primero y marcado en la vista y el PDF.
+    'inmueble_consultado' => ['Inmueble consultado'],
   ]], $apply);
   echo implode("\n", $result['lines']), "\n";
 } catch (Throwable $error) {

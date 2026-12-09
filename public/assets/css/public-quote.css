@@ -115,3 +115,5 @@ a:focus-visible,summary:focus-visible,[tabindex]:focus-visible { outline:3px sol
   .pq-details { break-inside:avoid; }
   .pq-details:not([open]) > *:not(summary) { display:block; }
 }
+/* El inmueble por el que preguntó el cliente (CommercialQuotesService::publicData, `consultado`). */
+.pq-asked { display:inline-block; margin:6px 0 2px; padding:3px 10px; border-radius:999px; background:var(--pq-gold); color:#061d49; font-size:12px; font-weight:800; }

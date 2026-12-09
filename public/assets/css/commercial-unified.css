@@ -539,3 +539,29 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 /* En el modal de permisos, las notas usan "flex" y esa clase le ganaba al atributo hidden: se veían aunque se ocultaran. */
 #commercial-permissions-modal [hidden] { display: none !important; }
 
+
+/* Cotizaciones: mínimo de inmuebles, el consultado por el cliente con sus similares y las autorizaciones de gerencia. */
+.cqt-similar { margin: 0 0 18px; padding: 16px; border: 1px solid var(--scm-line); border-radius: 16px; background: var(--scm-soft); }
+.cqt-similar:empty { display: none; }
+.cqt-similar-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--scm-ink); }
+.cqt-similar-title .material-symbols-outlined { color: var(--scm-primary); font-size: 20px; }
+.cqt-prop.is-asked { border-color: var(--scm-gold); box-shadow: 0 0 0 2px var(--scm-gold); }
+.cqt-flag { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0; padding: 1px 8px; border-radius: 999px; background: var(--scm-gold); color: var(--scm-ink); font-size: 11px; font-weight: 700; }
+.cqt-flag.is-soft { background: var(--scm-line); color: var(--scm-active); }
+.cqt-flag .material-symbols-outlined { font-size: 14px; }
+.cqt-selected-text .cqt-tag { margin: 0 0 0 6px; font-style: normal; background: var(--scm-gold); color: var(--scm-ink); }
+.cqt-min { margin: 8px 0 0; font-size: 12px; color: var(--scm-muted); }
+.cqt-min.is-short { padding: 8px 10px; border-radius: 12px; background: #fef3d0; color: #7a5200; font-weight: 600; }
+.cqt-reason { display: grid; margin: 8px 0 0; }
+.cqt-reason[hidden] { display: none; }
+.cqt-done-icon.is-wait { background: #fef3d0; color: #7a5200; }
+.cqt-auth { margin: 0 0 24px; padding: 20px; background: #fff; border: 1px solid var(--scm-line); border-radius: 24px; }
+.cqt-auth-head { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }
+.cqt-auth-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; font-weight: 700; color: var(--scm-ink); }
+.cqt-auth-head p { margin: 4px 0 0; font-size: 13px; color: var(--scm-muted); }
+.cqt-auth .cqt-table td small { display: block; }
+.cqt-auth .cqt-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cqt-auth .cqt-row-actions .material-symbols-outlined { font-size: 16px; vertical-align: -3px; }
+.cqt-empty-card { display: flex; align-items: center; gap: 10px; padding: 18px; border: 1px dashed var(--scm-line); border-radius: 16px; background: var(--scm-soft); color: var(--scm-muted); font-size: 13px; }
+.cqt-empty-card p { margin: 0; }
+.cqt-empty-card .material-symbols-outlined { color: var(--scm-primary); }

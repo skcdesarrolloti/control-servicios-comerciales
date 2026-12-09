@@ -121,6 +121,7 @@ final class PublicQuoteView
     }
     $html .= '<div class="pq-card-body"><div class="pq-card-head"><div>'
       . '<p class="pq-eyebrow">' . ($count > 1 ? 'Opción ' . ($index + 1) . ' · ' : '') . 'Código ' . self::e($code) . '</p>'
+      . (!empty($item['consultado']) ? '<p class="pq-asked">El inmueble por el que consultó</p>' : '')
       . '<h2 id="pq-title-' . self::e($code) . '">' . self::e($item['tipo_inmueble']) . ($place !== '' ? ' en ' . self::e($place) : '') . '</h2>'
       . ($item['copropiedad'] !== '' ? '<p class="pq-sub">' . self::e($item['copropiedad']) . '</p>' : '')
       . '</div><div class="pq-price">';

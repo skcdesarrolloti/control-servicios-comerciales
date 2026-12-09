@@ -22,7 +22,10 @@ final class StaffPanelLink
     'destacados_activos' => ['tab' => 'destacados_portales', 'dp_tab' => 'activos'],
     'destacados_historial' => ['tab' => 'destacados_portales', 'dp_tab' => 'historial'],
     'mis_destacados' => ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'],
+    self::QUOTES_TO_AUTHORIZE => ['tab' => 'cotizaciones', 'ca_estado' => 'pendiente'],
   ];
+  /** Cotizaciones con menos de 3 inmuebles que esperan la autorización de gerencia. */
+  public const QUOTES_TO_AUTHORIZE = 'cotizaciones_por_autorizar';
   private const EMPLOYEE = '[0-9A-Za-z_-]{1,40}';
 
   /** Lo que va en el {{1}} del botón dinámico (destino.vence.id_empleado.firma). */
