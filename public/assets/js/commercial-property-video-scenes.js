@@ -252,7 +252,7 @@
 
   /**
    * Arma el video: options = {cover, photos[], clip (HTMLVideoElement), clipFirst, type, deal, details, fill, seconds,
-   * style, closingImage, contact, design: {frame (imagen), type, band, bandText, haze (0–95), height (35–65)}}.
+   * clipStart, clipEnd, style, closingImage, contact, design: {frame (imagen), type, band, bandText, haze (0–95), height (35–65)}}.
    * Devuelve {total, draw(ctx, t), sync(t, playing), stop()}: draw pinta el instante t (segundos) en un lienzo de
    * 1080 × 1920 y sync pone el video del recorrido en ese instante (reproduciéndolo o detenido).
    */
@@ -268,7 +268,10 @@
       var clip = [];
       if (options.clip) {
         var small = document.createElement("canvas"); small.width = 54; small.height = 96;
-        clip.push({ kind: "clip", seconds: Math.max(1.5, options.clip.duration), video: options.clip, fill: options.fill, small: small });
+        // Recorte: solo el tramo elegido (desde clipStart hasta clipEnd, en segundos del video original).
+        var from = Math.max(0, Math.min(options.clip.duration, Number(options.clipStart) || 0));
+        var to = Math.max(from, Math.min(options.clip.duration, Number(options.clipEnd) || options.clip.duration));
+        clip.push({ kind: "clip", seconds: Math.max(1.5, to - from), offset: from, video: options.clip, fill: options.fill, small: small });
       }
       scenes = scenes.concat(options.clipFirst === false ? photos.concat(clip) : clip.concat(photos));
       var closing = null;
@@ -281,14 +284,17 @@
         scene.transition = index === scenes.length - 1 ? "fade" : transitions[(index - 1 + transitions.length) % transitions.length];
       });
       var total = scenes[scenes.length - 1].start + CLOSING_SECONDS, bufferA = surface(), bufferB = surface();
+      var clipScene = scenes.find(function (scene) { return scene.kind === "clip"; });
       return {
         total: total,
+        // Dónde queda el video del recorrido: start/end en segundos del video final y visible, el primer instante ya sin transición.
+        clip: clipScene ? { start: clipScene.start, end: clipScene.start + clipScene.seconds, visible: clipScene.start + TRANSITION } : null,
         sync: function (t, playing) {
           scenes.forEach(function (scene) {
             if (scene.kind !== "clip") return;
             var video = scene.video, local = t - scene.start;
             if (local < 0 || local >= scene.seconds) { if (!video.paused) video.pause(); return; }
-            local = Math.min(local, Math.max(0, video.duration - 0.05));
+            local = Math.min(local + scene.offset, Math.max(0, video.duration - 0.05));
             if (playing) {
               if (video.paused) { video.currentTime = local; video.play().catch(function () {}); }
               else if (Math.abs(video.currentTime - local) > 0.3) video.currentTime = local;

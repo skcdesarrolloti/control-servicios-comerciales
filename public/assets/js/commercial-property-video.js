@@ -8,7 +8,7 @@
   var app = document.getElementById("scm-app"), active = null, runtime = {};
   if (!app) return;
   try { runtime = JSON.parse(app.dataset.scmRuntime || "{}"); } catch (_error) {}
-  var MAX_PHOTOS = 20, MAX_CLIP_SECONDS = 180;
+  var MAX_PHOTOS = 20, MAX_CLIP_SECONDS = 180, MIN_CLIP_SECONDS = 1.5;
   // Qué va entre la portada y el cierre: fotos, el video del recorrido o los dos (como en la app de piezas).
   var MODES = [["photos", "Solo fotos"], ["video", "Solo el video del inmueble"], ["video_photos", "Video y luego fotos"], ["photos_video", "Fotos y luego video"]];
   var DEALS = ["EN VENTA", "EN ARRIENDO", "EN ARRIENDO Y VENTA"];
@@ -21,6 +21,7 @@
   }
   function esc(value) { return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
   function seconds(value) { return value.toFixed(1).replace(".", ",") + " s"; }
+  function clock(value) { var whole = Math.max(0, Math.floor(value)); return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0"); }
   // MP4 primero (H.264 + AAC), que aceptan WhatsApp, Instagram y TikTok; WebM solo si el navegador no graba MP4.
   function recorderType() {
     if (!window.MediaRecorder) return "";
@@ -31,7 +32,9 @@
     if (active) { active.focus(); return; }
     var scenes = window.SCMPropertyVideoScenes;
     var opener = document.activeElement, media = root._media, draft = root._videoDraft || {};
-    var candidates = (media.portada ? [media.portada] : []).concat(media.galeria).filter(function (item, index, list) { return item && list.indexOf(item) === index; });
+    // Fotos agregadas desde el equipo solo para el video: no se guardan en la galería y siguen ahí si se vuelve a abrir.
+    var extras = draft.extras || [];
+    var candidates = (media.portada ? [media.portada] : []).concat(media.galeria, extras).filter(function (item, index, list) { return item && list.indexOf(item) === index; });
     var selected = (draft.selected || candidates.slice(0, MAX_PHOTOS)).filter(function (item) { return candidates.indexOf(item) >= 0; });
     var entry = root.closest("[data-commercial-property-entry]");
     var dialog = document.createElement("dialog"); dialog.className = "cpv-dialog";
@@ -45,8 +48,12 @@
       '<label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
       '<div class="cpv-step"><span>2</span><div><h3>Contenido</h3><p>Lo que va entre la portada y el cierre. Si el inmueble ya tiene un video del recorrido, súbelo aquí.</p></div></div>' +
       '<div class="cpv-fields"><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
-      '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM, hasta 3 minutos. Va completo y sin su sonido.</small></label></div>' +
-      '<div data-photos-step><div class="cpv-step"><span>3</span><div><h3>Fotos <small data-photo-count></small></h3><p>Van todas las de la galería en su orden. Quita las que no quieras o cámbialas de lugar con las flechas.</p></div></div><div class="cpv-picker" data-picker></div></div>' +
+      '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM. Después eliges qué parte va (hasta 3 minutos) y si lleva su sonido.</small></label>' +
+      '<div class="cpv-wide cpv-trim" data-clip-trim hidden><div class="cpv-trim-head"><strong>Recorte del video</strong><span data-trim-summary></span></div>' +
+      '<label>Desde <b data-trim-from-text>0:00</b><input type="range" data-trim="start" min="0" max="0" step="0.1" value="0" aria-label="Inicio del recorte"></label>' +
+      '<label>Hasta <b data-trim-to-text>0:00</b><input type="range" data-trim="end" min="0" max="0" step="0.1" value="0" aria-label="Fin del recorte"></label>' +
+      '<label class="cpv-wide">Sonido del video<select data-option="clip_sound"><option value="0">Quitar el sonido</option><option value="1">Conservar el sonido (la música baja mientras suena)</option></select></label></div></div>' +
+      '<div data-photos-step><div class="cpv-step"><span>3</span><div><h3>Fotos <small data-photo-count></small></h3><p>Van todas las de la galería en su orden. Quita las que no quieras o cámbialas de lugar con las flechas.</p></div></div><div class="cpv-picker" data-picker></div><div class="cpv-add-photos"><label class="csg-secondary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar fotos<input type="file" data-extra-photos accept="image/jpeg,image/png,image/webp" multiple hidden></label><small>Desde tu equipo o pegando con Ctrl + V. Solo van en este video: no se guardan en la galería del inmueble.</small></div></div>' +
       '<div class="cpv-step"><span data-style-number>4</span><div><h3>Estilo y música</h3><p>Ya viene listo; cámbialo solo si quieres otro ritmo o canción.</p></div></div>' +
       '<div class="cpv-fields"><label>Transiciones<select data-option="style"><option value="variada">Variadas</option><option value="alegre">Alegres y dinámicas</option><option value="encantadora">Suaves</option><option value="clasica">Clásica (hacia abajo)</option><option value="sorpresa">Sorpresa</option></select></label>' +
       '<label>Tiempo por foto<select data-option="seconds"><option value="2">2 segundos · ágil</option><option value="3" selected>3 segundos · recomendado</option><option value="4">4 segundos</option><option value="5">5 segundos</option><option value="6">6 segundos · pausado</option></select></label>' +
@@ -69,12 +76,51 @@
     function status(text) { q("[data-status]").textContent = text; }
     function option(name) { return q('[data-option="' + name + '"]').value.trim(); }
     function typeLabel() { var select = q('[data-option="type_id"]'), chosen = select.selectedOptions[0]; return select.value && chosen ? chosen.textContent.trim() : ""; }
-    function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: true, closing: option("closing"), music: option("music") }; }
+    function options() { return { type_id: option("type_id"), type: typeLabel(), city: option("city"), barrio: option("barrio"), deal: option("deal"), location: [option("barrio"), option("city")].filter(Boolean).join(", "), code: option("code"), mode: option("mode"), style: option("style"), seconds: Number(option("seconds")), fill: true, closing: option("closing"), music: option("music"), clip_sound: option("clip_sound"), clip_range: clipRange() }; }
     function usesPhotos() { return option("mode") !== "video"; }
     function usesClip() { return option("mode") !== "photos"; }
     function busy() { return !!recording; }
+    // Recorte del video del recorrido: dos controles (desde / hasta) entre 1,5 s y 3 minutos.
+    function trimNodes() { return [q('[data-trim="start"]'), q('[data-trim="end"]')]; }
+    function clipRange() { if (!clip.video) return null; var nodes = trimNodes(); return { start: Number(nodes[0].value), end: Number(nodes[1].value) }; }
+    function clipLength() { var range = clipRange(); return range ? range.end - range.start : 0; }
+    function trimText() {
+      var range = clipRange();
+      q("[data-clip-trim]").hidden = !range || !usesClip();
+      if (!range) return;
+      q("[data-trim-from-text]").textContent = clock(range.start); q("[data-trim-to-text]").textContent = clock(range.end);
+      q("[data-trim-summary]").textContent = "Van " + seconds(range.end - range.start) + " de " + clock(clip.video.duration);
+    }
+    function resetTrim(duration) {
+      var nodes = trimNodes(), top = Math.floor(duration * 10) / 10;
+      nodes.forEach(function (node) { node.max = String(top); });
+      nodes[0].value = "0"; nodes[1].value = String(Math.min(top, MAX_CLIP_SECONDS));
+    }
+    function trimMoved(which) {
+      var nodes = trimNodes(), top = Number(nodes[1].max), start = Number(nodes[0].value), end = Number(nodes[1].value);
+      if (which === "start") {
+        if (end - start < MIN_CLIP_SECONDS) { end = Math.min(top, start + MIN_CLIP_SECONDS); start = Math.max(0, Math.min(start, end - MIN_CLIP_SECONDS)); }
+        if (end - start > MAX_CLIP_SECONDS) end = start + MAX_CLIP_SECONDS;
+      } else {
+        if (end - start < MIN_CLIP_SECONDS) { start = Math.max(0, end - MIN_CLIP_SECONDS); end = Math.min(top, Math.max(end, start + MIN_CLIP_SECONDS)); }
+        if (end - start > MAX_CLIP_SECONDS) start = end - MAX_CLIP_SECONDS;
+      }
+      nodes[0].value = String(start); nodes[1].value = String(end);
+      trimText(); changed(false, which);
+    }
+    // Sonido del video: pasa por el AudioContext para grabarse con la música; si se quita, el video va silenciado.
+    function clipSound() { return option("clip_sound") === "1"; }
+    function clipAudio(context) {
+      if (!clip.video) return null;
+      clip.video.muted = !clipSound();
+      if (!clipSound()) { if (clip.gain) clip.gain.disconnect(); return null; }
+      if (!clip.gain) { clip.gain = context.createGain(); context.createMediaElementSource(clip.video).connect(clip.gain); }
+      clip.gain.disconnect();
+      return clip.gain;
+    }
     function updateControls() {
-      var count = usesPhotos() ? selected.length : 0, clipSeconds = usesClip() && clip.video ? clip.video.duration : 0;
+      var count = usesPhotos() ? selected.length : 0, clipSeconds = usesClip() && clip.video ? clipLength() : 0;
+      trimText();
       var total = scenes.duration(count, Number(option("seconds")), clipSeconds);
       q("[data-duration]").textContent = [count ? count + " fotos" : "", clipSeconds ? "video de " + seconds(clipSeconds) : "", seconds(total)].filter(Boolean).join(" · ");
       q("[data-photo-count]").textContent = "· " + selected.length + " de " + Math.min(candidates.length, MAX_PHOTOS);
@@ -211,15 +257,16 @@
       var key = file.name + ":" + file.size + ":" + file.lastModified;
       if (clip.key === key && clip.video) return Promise.resolve(clip.video);
       if (clip.url) URL.revokeObjectURL(clip.url);
+      if (clip.gain) clip.gain.disconnect();
+      if (clip.video) clip.video.pause();
       var video = document.createElement("video"), url = URL.createObjectURL(file);
       video.muted = true; video.playsInline = true; video.preload = "auto"; video.src = url;
       clip = { key: key, video: null, url: url };
       return new Promise(function (resolve, reject) {
         video.onloadeddata = function () {
           if (!isFinite(video.duration) || video.duration <= 0) { reject(new Error("No se pudo leer la duración del video.")); return; }
-          if (video.duration > MAX_CLIP_SECONDS) { reject(new Error("El video dura más de 3 minutos. Recórtalo antes de subirlo.")); return; }
           video.addEventListener("seeked", function () { if (!playing && !recording) render(cursor * (plan ? plan.total : 0)); });
-          clip.video = video; resolve(video);
+          clip.video = video; resetTrim(video.duration); trimText(); resolve(video);
         };
         video.onerror = function () { reject(new Error("Este navegador no puede leer el video (puede ser HEVC de iPhone). Conviértelo a MP4 H.264 o grábalo en «Más compatible».")); };
       });
@@ -228,8 +275,12 @@
     function render(t) { if (plan) plan.draw(ctx, t); }
     function seekTo(fraction) { cursor = Math.max(0, Math.min(1, fraction)); q("[data-seek]").value = Math.round(cursor * 1000); if (plan) { plan.sync(cursor * plan.total, false); render(cursor * plan.total); } }
     // Rehace el video cuando cambia algo; una reconstrucción vieja no pisa a la más reciente.
+    function keyNow() {
+      var clipFile = q("[data-clip]").files[0];
+      return JSON.stringify([options(), selected.map(function (item) { return item.id || item.url; }), closingUrl(), designFrame(), clipFile ? clipFile.name + clipFile.size + clipFile.lastModified : ""]);
+    }
     function rebuild() {
-      var config = options(), clipFile = q("[data-clip]").files[0], key = JSON.stringify([config, selected.map(function (item) { return item.id || item.url; }), closingUrl(), designFrame(), clipFile ? clipFile.name + clipFile.size + clipFile.lastModified : ""]);
+      var config = options(), key = keyNow();
       if (key === planKey && plan) return Promise.resolve(plan);
       planKey = key;
       q("[data-wait]").hidden = false;
@@ -241,11 +292,13 @@
         if (usesPhotos() && !images.length) throw new Error(chosen.length ? "No se pudo cargar ninguna de las fotos elegidas. Revisa la galería del inmueble." : "Elige al menos una foto o cambia el contenido a «Solo el video».");
         warning = missing ? (missing === 1 ? "Una foto no se pudo cargar y no va en el video." : missing + " fotos no se pudieron cargar y no van en el video.") : "";
         var cover = info.cover || {};
-        return scenes.build({ cover: loaded[1] || images[0], photos: images, clip: loaded[4], clipFirst: config.mode !== "photos_video", type: config.type || "Inmueble", deal: config.deal, details: [config.location, config.code ? "Cód. " + config.code.replace(/^#/, "") : ""].filter(Boolean).join(" · "), fill: config.fill, seconds: config.seconds, style: config.style, closingImage: loaded[2], contact: config.closing === "card" || !loaded[2] ? info.contact : null,
+        // El recorte se lee ahora: un video recién cargado acaba de poner sus límites.
+        var range = clipRange() || {};
+        return scenes.build({ cover: loaded[1] || images[0], photos: images, clip: loaded[4], clipStart: range.start, clipEnd: range.end, clipFirst: config.mode !== "photos_video", type: config.type || "Inmueble", deal: config.deal, details: [config.location, config.code ? "Cód. " + config.code.replace(/^#/, "") : ""].filter(Boolean).join(" · "), fill: config.fill, seconds: config.seconds, style: config.style, closingImage: loaded[2], contact: config.closing === "card" || !loaded[2] ? info.contact : null,
           design: { frame: loaded[3], type: cover.color_tipo, band: cover.color_franja, bandText: cover.color_texto_franja, haze: cover.aclarado, height: cover.altura } });
       }).then(function (built) {
         if (current !== building) return plan;
-        plan = built; error(warning); seekTo(cursor); return plan;
+        plan = built; planKey = keyNow(); error(warning); seekTo(cursor); return plan;
       }).catch(function (exception) {
         if (current === building) { plan = null; planKey = ""; error(exception.message); }
         return null;
@@ -257,14 +310,16 @@
     // Cualquier cambio (fotos, estilo, música, cierre…) vuelve la vista previa al inicio. Los de estilo y música
     // (autoplay) la reproducen de una vez desde el principio para ver cómo queda; al elegir o mover fotos solo vuelve
     // a reproducirse si ya estaba sonando.
-    function changed(autoplay) {
+    // Al mover el recorte (focus «start» o «end») la vista previa se para en ese punto del video.
+    function changed(autoplay, focus) {
       var wasPlaying = !!playing || autoplay === true;
       stopPreview(); clearTimeout(timer);
       cursor = 0; q("[data-seek]").value = 0;
       timer = setTimeout(function () {
         rebuild().then(function (built) {
           if (!built || recording) return;
-          seekTo(0);
+          if (focus && built.clip) seekTo((focus === "end" ? built.clip.end - 0.1 : built.clip.visible) / built.total);
+          else seekTo(0);
           if (wasPlaying && !playing) q("[data-play]").click();
         });
       }, 180);
@@ -273,7 +328,7 @@
 
     function renderPicker() {
       var picker = q("[data-picker]"); picker.replaceChildren();
-      if (!candidates.length) { var empty = document.createElement("p"); empty.className = "cpv-empty"; empty.textContent = "Añade primero la portada y las fotos de la galería. Después podrás crear el video aquí."; picker.append(empty); }
+      if (!candidates.length) { var empty = document.createElement("p"); empty.className = "cpv-empty"; empty.textContent = "El inmueble aún no tiene fotos en la galería. Agrégalas con el botón de abajo o usa solo el video."; picker.append(empty); }
       selected.concat(candidates.filter(function (item) { return selected.indexOf(item) < 0; })).forEach(function (item) {
         var position = selected.indexOf(item), card = document.createElement("div"), image = document.createElement("img"), toggle = document.createElement("label"), checkbox = document.createElement("input");
         card.className = "cpv-photo" + (position >= 0 ? " is-selected" : "");
@@ -288,7 +343,7 @@
         toggle.className = "cpv-photo-check"; toggle.append(checkbox);
         var badge = document.createElement("span"); badge.className = "cpv-photo-number"; badge.textContent = position >= 0 ? String(position + 1) : "";
         card.append(image, toggle, badge);
-        if (media.portada === item) { var tag = document.createElement("span"); tag.className = "cpv-photo-tag"; tag.textContent = "Portada"; card.append(tag); }
+        if (media.portada === item || extras.indexOf(item) >= 0) { var tag = document.createElement("span"); tag.className = "cpv-photo-tag" + (media.portada === item ? "" : " is-extra"); tag.textContent = media.portada === item ? "Portada" : "Agregada"; card.append(tag); }
         if (position >= 0) {
           var moves = document.createElement("div"); moves.className = "cpv-photo-moves";
           [["←", -1, "antes"], ["→", 1, "después"]].forEach(function (move) {
@@ -315,13 +370,24 @@
       }
       return music.buffer;
     }
-    // Música de fondo: entra suave, se repite si es corta y baja en el último segundo.
-    function startMusic(context, buffer, target, from, total) {
+    // Música de fondo: entra suave, se repite si es corta, baja en el último segundo y, si el video del recorrido
+    // conserva su sonido (duck = [inicio, fin] en segundos del video final), queda bajita mientras suena.
+    function startMusic(context, buffer, target, from, total, duck) {
       var source = context.createBufferSource(), gain = context.createGain(), now = context.currentTime;
       source.buffer = buffer; source.loop = true;
-      gain.gain.setValueAtTime(0.0001, now); gain.gain.linearRampToValueAtTime(0.4, now + 0.6);
-      var fade = Math.max(now + 0.7, now + total - from - 1.2);
-      gain.gain.setValueAtTime(0.4, fade); gain.gain.linearRampToValueAtTime(0.0001, now + Math.max(0.8, total - from));
+      function level(t) {
+        var value = 0.4;
+        if (duck) {
+          if (t >= duck[0] && t <= duck[1]) value = 0.08;
+          else if (t > duck[0] - 0.5 && t < duck[0]) value = 0.4 - 0.32 * (t - (duck[0] - 0.5)) / 0.5;
+          else if (t > duck[1] && t < duck[1] + 0.5) value = 0.08 + 0.32 * (t - duck[1]) / 0.5;
+        }
+        if (t > total - 1.2) value = Math.min(value, 0.4 * Math.max(0, (total - t) / 1.2));
+        return Math.max(0.0001, value);
+      }
+      var first = from + 0.6, points = [first].concat(duck ? [duck[0] - 0.5, duck[0], duck[1], duck[1] + 0.5] : [], [total - 1.2, total]);
+      gain.gain.setValueAtTime(0.0001, now);
+      points.filter(function (t) { return t >= first && t <= total; }).sort(function (a, b) { return a - b; }).forEach(function (t) { gain.gain.linearRampToValueAtTime(level(t), now + t - from); });
       source.connect(gain).connect(target); source.start(now, from % buffer.duration);
       return source;
     }
@@ -342,8 +408,9 @@
         audio = audio || new AudioContext(); await audio.resume();
         var buffer = await musicBuffer(audio);
         if (playing !== session) return;
-        if (buffer) session.source = startMusic(audio, buffer, audio.destination, from, built.total);
+        if (buffer) session.source = startMusic(audio, buffer, audio.destination, from, built.total, duckRange(built));
       } catch (_error) { /* La vista previa sigue sin música. */ }
+      try { var voice = clipAudio(audio); if (voice) voice.connect(audio.destination); } catch (_error) { /* Sigue sin el sonido del video. */ }
       var start = performance.now() - from * 1000;
       (function tick(now) {
         if (playing !== session) return;
@@ -354,6 +421,7 @@
       })(performance.now());
     });
     q("[data-seek]").addEventListener("input", function (event) { stopPreview(); seekTo(Number(event.target.value) / 1000); });
+    function duckRange(built) { return clipSound() && built.clip ? [built.clip.start, built.clip.end] : null; }
 
     // Grabación: el lienzo se pinta en tiempo real y MediaRecorder lo guarda con la música. Si la pestaña se oculta,
     // el navegador deja de pintar: se pausa la grabación y la música, y sigue al volver.
@@ -364,8 +432,8 @@
       stopPreview(); q("[data-music-preview]").pause();
       audio = audio || new AudioContext(); await audio.resume();
       var buffer = await musicBuffer(audio).catch(function () { throw new Error("No se pudo leer la canción. Prueba con otro archivo MP3 o M4A."); });
-      var stream = canvas.captureStream(30), destination = null;
-      if (buffer) { destination = audio.createMediaStreamDestination(); destination.stream.getAudioTracks().forEach(function (track) { stream.addTrack(track); }); }
+      var stream = canvas.captureStream(30), destination = null, voice = clipAudio(audio);
+      if (buffer || voice) { destination = audio.createMediaStreamDestination(); destination.stream.getAudioTracks().forEach(function (track) { stream.addTrack(track); }); }
       var recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10000000, audioBitsPerSecond: 160000 });
       var chunks = [], session = recording = { recorder: recorder, cancelled: false, frame: 0 };
       updateControls();
@@ -376,14 +444,15 @@
           if (document.hidden) { recorder.pause(); audio.suspend(); built.stop(); status("Grabación en pausa: vuelve a esta pestaña para continuar."); }
           else { last = performance.now(); recorder.resume(); audio.resume(); }
         }
-        function finish() { built.stop(); document.removeEventListener("visibilitychange", visibility); cancelAnimationFrame(session.frame); if (source) try { source.stop(); } catch (_error) {} stream.getTracks().forEach(function (track) { track.stop(); }); }
+        function finish() { built.stop(); if (voice) voice.disconnect(); document.removeEventListener("visibilitychange", visibility); cancelAnimationFrame(session.frame); if (source) try { source.stop(); } catch (_error) {} stream.getTracks().forEach(function (track) { track.stop(); }); }
         recorder.ondataavailable = function (event) { if (event.data && event.data.size) chunks.push(event.data); };
         recorder.onerror = function () { finish(); reject(new Error("El navegador no pudo grabar el video. Intenta de nuevo.")); };
         recorder.onstop = function () { finish(); if (session.cancelled) reject(new Error("")); else resolve(new Blob(chunks, { type: type.split(";")[0] })); };
         document.addEventListener("visibilitychange", visibility);
         built.sync(0, true); built.draw(ctx, 0);
         recorder.start(1000);
-        if (buffer) source = startMusic(audio, buffer, destination, 0, built.total);
+        if (voice) voice.connect(destination);
+        if (buffer) source = startMusic(audio, buffer, destination, 0, built.total, duckRange(built));
         last = performance.now();
         (function tick(now) {
           if (recording !== session || recorder.state === "inactive") return;
@@ -426,6 +495,20 @@
     q('[data-option="music"]').addEventListener("change", musicChanged);
     q("[data-audio]").addEventListener("change", function () { musicChanged(); changed(true); });
     q("[data-clip]").addEventListener("change", function () { changed(true); });
+    trimNodes().forEach(function (node) { node.addEventListener("input", function () { trimMoved(node.dataset.trim); }); });
+    q("[data-extra-photos]").addEventListener("change", function (event) {
+      var files = Array.prototype.filter.call(event.target.files || [], function (file) { return /^image\//.test(file.type); }), room = MAX_PHOTOS - selected.length;
+      event.target.value = "";
+      if (!files.length) return;
+      files.forEach(function (file, index) {
+        var item = { id: 0, file: file, url: URL.createObjectURL(file) };
+        extras.push(item); candidates.push(item);
+        if (index < room) selected.push(item);
+      });
+      error(files.length > room ? "El video admite hasta " + MAX_PHOTOS + " fotos: las que no cupieron quedaron sin marcar." : "");
+      if (option("mode") === "video") q('[data-option="mode"]').value = "video_photos";
+      renderPicker(); changed();
+    });
     q('[data-option="city"]').addEventListener("change", function () { fillBarrios(); if (!knownBarrio()) q('[data-option="barrio"]').value = ""; });
     q("[data-music-random]").addEventListener("click", function () {
       var current = song(); if (!current) return;
@@ -440,7 +523,7 @@
     q("[data-close]").addEventListener("click", close);
     dialog.addEventListener("cancel", function (event) { event.preventDefault(); close(); });
     dialog.addEventListener("close", function () {
-      root._videoDraft = { selected: selected.slice(), options: options() };
+      root._videoDraft = { selected: selected.slice(), options: options(), extras: extras };
       if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); }
       stopPreview(); clearTimeout(timer); observer.disconnect();
       urls.forEach(function (url) { URL.revokeObjectURL(url); }); if (outputUrl) URL.revokeObjectURL(outputUrl);
