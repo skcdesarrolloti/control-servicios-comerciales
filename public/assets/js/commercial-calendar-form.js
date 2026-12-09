@@ -976,7 +976,7 @@
           '<small class="scm-cal-hint">Para cobrar transporte sin inmueble ingresado: queda escrita en el reporte para quien paga.</small></div>' : "") +
         transportQuestionHtml(Number(report.valor_transporte || 0), report.zonas || []) +
         field("¿Qué se hizo? <b>*</b>", '<textarea class="scm-textarea" name="observacion" rows="3" placeholder="Ej.: Visita al apto con el cliente; le gustó y pidió cotizar. Quedamos de llamar el viernes."></textarea>') +
-        '<small class="scm-cal-hint" data-report-result-hint>Cuenta qué pasó: con transporte, quien paga necesita saberlo (no basta “Realizado”).</small>' +
+        '<small class="scm-cal-hint" data-report-result-hint>Cuenta qué pasó (al menos 15 caracteres), se cobre o no transporte: no basta “Realizado”.</small>' +
         "</form></div>",
       didOpen: function () {
         var popup = window.Swal.getPopup();
@@ -1120,17 +1120,17 @@
             return false;
           }
         }
-        // Con cobro de transporte se cuenta qué se hizo (igual que en el servidor); sin cobro basta "Realizado".
+        // Todo reporte cuenta qué se hizo, se cobre o no transporte (igual que en el servidor): no basta "Realizado".
         var result = String(fd.get("observacion") || "").trim();
-        if (fd.get("transporte") !== "no" && !describesActivity(result)) {
-          window.Swal.showValidationMessage("Cuenta qué se hizo en la actividad (al menos 15 caracteres, no solo “Realizado”): quien paga el transporte necesita saberlo.");
+        if (!describesActivity(result)) {
+          window.Swal.showValidationMessage("Cuenta qué se hizo en la actividad (al menos 15 caracteres, no solo “Realizado”).");
           form.querySelector('[name="observacion"]').focus();
           return false;
         }
         window.Swal.showLoading();
         return api("cambiar_estado", {
           id_evento: options.eventId,
-          observacion: result || "Realizado",
+          observacion: result,
           reporte: {
             tipo_reporte: String(fd.get("tipo_reporte") || ""),
             transporte: String(fd.get("transporte")),

@@ -642,7 +642,7 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertStringContainsString('Debes seleccionar un inmueble', (string) $other['message']);
   }
 
-  public function testChargedTransportNeedsToSayWhatWasDone(): void
+  public function testEveryReportNeedsToSayWhatWasDone(): void
   {
     foreach (['Realizado', 'Realizado.', 'realizado - ok', 'REALIZADO visita'] as $vague) {
       self::assertFalse(CalendarCommercialReport::describesActivity($vague), $vague);
@@ -653,8 +653,12 @@ final class CommercialCalendarApiTest extends TestCase
     $vague = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Realizado', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'ida', 'id_inmueble' => '4501']]);
     self::assertStringContainsString('Cuenta qué se hizo', $vague['message']);
     self::assertSame('No', $this->db->getVar('SELECT estado FROM calendario_actividades WHERE id = 10'), 'Sin decir qué se hizo no se cierra ni se cobra.');
-    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Realizado', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'no', 'id_inmueble' => '']]);
-    self::assertTrue($done['success'], 'Sin cobro basta "Realizado".');
+    $free = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Realizado', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'no', 'id_inmueble' => '']]);
+    self::assertFalse($free['success'], 'Sin cobro tampoco basta "Realizado".');
+    self::assertStringContainsString('Cuenta qué se hizo', (string) $free['message']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_reportes_comerciales'));
+    $done = $api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'El cliente no llegó; se reprograma', 'reporte' => ['tipo_reporte' => 'Visita', 'transporte' => 'no', 'id_inmueble' => '']]);
+    self::assertTrue($done['success'], 'Sin cobro, contando qué pasó, se cierra con valor 0.');
   }
 
   public function testTransportCannotBeChargedWithoutConfiguredValue(): void

@@ -292,7 +292,7 @@ final class CalendarCommercialReport
    * @param array<string,mixed> $report
    * @return array{creado:bool,evento:array<string,mixed>,reporte:array<string,mixed>,inmueble:array<string,string>|null}
    */
-  /** Caracteres mínimos del resultado cuando se cobra transporte (sin contar "Realizado"). */
+  /** Caracteres mínimos del resultado de todo reporte, se cobre o no transporte (sin contar "Realizado"). */
   public const MIN_RESULT = 15;
 
   /** El resultado cuenta qué se hizo: quitando "Realizado" y la puntuación, quedan al menos MIN_RESULT caracteres. */
@@ -403,9 +403,9 @@ final class CalendarCommercialReport
       if (count($propertyIds) > 1) {
         $zoneNote = ' · Inmuebles mostrados: #' . implode(', #', $propertyIds) . $zoneNote;
       }
-      // Quien paga el transporte necesita saber qué se hizo: con cobro no basta "Realizado".
-      if ($choice !== 'no' && !self::describesActivity($observation)) {
-        throw new \InvalidArgumentException('Cuenta qué se hizo en la actividad (al menos ' . self::MIN_RESULT . ' caracteres, no solo "Realizado"): quien paga el transporte necesita saberlo.');
+      // Todo reporte cuenta qué se hizo, se cobre o no transporte: no basta "Realizado" (queda en el consolidado y el historial del inmueble).
+      if (!self::describesActivity($observation)) {
+        throw new \InvalidArgumentException('Cuenta qué se hizo en la actividad (al menos ' . self::MIN_RESULT . ' caracteres, no solo "Realizado").');
       }
 
       $now = (new \DateTimeImmutable('now', new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE)))->format('Y-m-d H:i:s');
