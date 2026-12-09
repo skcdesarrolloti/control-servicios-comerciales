@@ -148,6 +148,9 @@ final class CommercialReportsService
     foreach ($this->db->getResults('SELECT * FROM `' . $this->reports() . "` WHERE TRIM(COALESCE(`id_empleado`, '')) = ? ORDER BY `_ID` DESC", [$employeeId]) as $row) {
       $item = self::present($row);
       $itemState = $item['pagado'] ? 'pagados' : ($item['exportado'] ? 'en_cobro' : 'no_exportados');
+      if ($itemState === 'no_exportados' && $item['valor'] <= 0) {
+        continue; // Sin cobro ($0): queda como registro de la actividad, no hay nada que exportar ni cobrar.
+      }
       $counts[$itemState]++;
       if ($itemState === $state && self::matches($item, $filters)) {
         $items[] = $this->withDeadline($item);
@@ -196,6 +199,9 @@ final class CommercialReportsService
     foreach ($this->db->getResults('SELECT * FROM `' . $this->reports() . '` ORDER BY `_ID` DESC') as $row) {
       $item = self::present($row);
       $itemState = $item['pagado'] ? 'pagados' : ($item['exportado'] ? 'no_pagados' : 'sin_exportar');
+      if ($itemState === 'sin_exportar' && $item['valor'] <= 0) {
+        continue; // Sin cobro ($0): queda como registro de la actividad, no hay nada que exportar ni pagar.
+      }
       $counts[$itemState]++;
       if ($item['id_empleado'] !== '') {
         $employees[$item['id_empleado']] = $item['funcionario'] !== '' ? $item['funcionario'] : $item['id_empleado'];

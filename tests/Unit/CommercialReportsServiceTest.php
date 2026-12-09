@@ -52,6 +52,17 @@ final class CommercialReportsServiceTest extends TestCase
     self::assertSame([], $this->service->ownReports('', 'no_exportados')['items']);
   }
 
+  public function testReportsWithoutChargeAreNotPendingExport(): void
+  {
+    $this->db->insert('wp_jet_cct_reportes_comerciales', ['_ID' => 8, 'fecha' => strtotime('2026-10-08'), 'tipo_reporte' => 'Visita', 'observacion' => 'Sin transporte', 'valor' => 0, 'funcionario' => 'Ana', 'id_empleado' => '100', 'exportado' => 'No', 'fue_pagado' => 'No']);
+    $own = $this->service->ownReports('100', 'no_exportados');
+    self::assertSame([2, 1], array_column($own['items'], 'id'), 'El de $0 no se exporta ni se cobra.');
+    self::assertSame(2, $own['counts']['no_exportados']);
+    $all = $this->service->consolidated('sin_exportar', [], 1);
+    self::assertNotContains(8, array_column($all['items'], 'id'));
+    self::assertSame(3, $all['counts']['sin_exportar']);
+  }
+
   public function testAccountTotalsComeFromTheDatabaseAndUseCommercialNumber(): void
   {
     $created = $this->service->createAccount('100', [1, 2]);
