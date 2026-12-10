@@ -148,6 +148,10 @@ final class CommercialSocialSyncTest extends TestCase
     self::assertStringContainsString('social-callback.php?network=youtube&amp;start=1', $youtube);
     self::assertStringContainsString('Reconectar', $youtube);
     self::assertStringContainsString('data-social-disconnect="youtube"', $youtube);
+    if (getenv('GOOGLE_YOUTUBE_REDIRECT_URI') === false) {
+      self::assertStringContainsString('<code data-social-redirect>/public/social-callback.php</code>', $youtube);
+    }
+    self::assertStringNotContainsString('data-social-redirect', $page('6', []));
     $this->db->pdo()->exec('UPDATE wp_marketing_youtube_connections SET connected = 0');
     $off = $page('6', ['pr_red' => 'youtube']);
     self::assertStringContainsString('Conectar cuenta', $off);

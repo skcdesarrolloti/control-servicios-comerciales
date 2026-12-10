@@ -77,6 +77,23 @@ final class SocialView
     return '<div class="cpr-toolbar__actions">' . $html . '</div>';
   }
 
+  /**
+   * La dirección de retorno que el panel manda a Google o TikTok (la de config/app.php: la variable del .env o
+   * APP_URL/social-callback.php), para copiarla tal cual en su consola si dice redirect_uri_mismatch.
+   * @param array<string,mixed> $context
+   */
+  private static function redirectNote(array $context, string $baseUrl): string
+  {
+    $network = $context['filters']['network'] ?? '';
+    if (empty($context['can_sync']) || !in_array($network, ['youtube', 'tiktok'], true)) {
+      return '';
+    }
+    $variable = $network === 'youtube' ? 'GOOGLE_YOUTUBE_REDIRECT_URI' : 'TIKTOK_REDIRECT_URI';
+    $redirect = trim((string) (getenv($variable) ?: rtrim($baseUrl, '/') . '/social-callback.php'));
+    $console = $network === 'youtube' ? 'Google Cloud › Credenciales › cliente OAuth › URI de redireccionamiento autorizados' : 'la consola de desarrolladores de TikTok › Redirect URI';
+    return '<p class="cpr-note">Dirección de retorno que el panel envía: <code data-social-redirect>' . PromotionUi::e($redirect) . '</code>. Debe estar idéntica en ' . PromotionUi::e($console) . '.</p>';
+  }
+
   private static function disconnectDialog(): string
   {
     return '<dialog class="cpr-dialog" data-social-dialog><form method="dialog" data-social-disconnect-form><div class="cpr-dialog__head"><h2>Desconectar cuenta</h2><button type="button" class="cpr-ghost is-small" data-social-close>Cerrar</button></div>'
@@ -109,7 +126,7 @@ final class SocialView
     if (!empty($context['flash']['message'])) {
       $html .= '<p class="cpr-alert' . (($context['flash']['type'] ?? '') === 'error' ? ' is-error' : '') . '">' . PromotionUi::e($context['flash']['message']) . '</p>';
     }
-    $html .= '<div class="cpr-toolbar"><nav class="cpr-tabs" aria-label="Redes">' . $tabs . '</nav>' . self::syncActions($context, $baseUrl) . '</div>';
+    $html .= '<div class="cpr-toolbar"><nav class="cpr-tabs" aria-label="Redes">' . $tabs . '</nav>' . self::syncActions($context, $baseUrl) . '</div>' . self::redirectNote($context, $baseUrl);
     if (!empty($context['can_sync'])) {
       $html .= self::disconnectDialog();
     }
