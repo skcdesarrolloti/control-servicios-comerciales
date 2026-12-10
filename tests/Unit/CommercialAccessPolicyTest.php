@@ -245,6 +245,29 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertSame(array_keys(CommercialAccessPolicy::ACTIONS), $saved['actions_known']);
   }
 
+  public function testPublishingToYouTubeIsOnlyForAdminsAndManagementForNow(): void
+  {
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (funcion TEXT, valor TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_cargos (_ID INTEGER, nombre_cargo TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_cargos VALUES (9, 'Consultor de Arriendo'), (15, 'Gerente Comercial'), (13, 'TI')");
+    $marked = ['views' => ['inmuebles'], 'actions' => ['videos_publicar_youtube', 'videos_editar']];
+    $pdo->prepare('INSERT INTO wp_jet_cct_confi_sistema VALUES (?, ?)')->execute([Settings::FUNCTION_KEY, json_encode([
+      'commercial_permissions' => ['9' => $marked, '15' => ['views' => ['inmuebles'], 'actions' => []]],
+      'commercial_admin_cargos' => ['13'],
+    ], JSON_THROW_ON_ERROR)]);
+    $db = new Database($pdo);
+    $can = static function (string $cargo, string $action) use ($db): bool {
+      $_SESSION = ['scm_user_cargo' => $cargo];
+      return (new CommercialAccessPolicy(new Settings($db), $db, ['13']))->canAct($action);
+    };
+    self::assertContains('videos_publicar_youtube', CommercialAccessPolicy::MANAGEMENT_ONLY_ACTIONS);
+    self::assertFalse($can('9', 'videos_publicar_youtube'), 'Marcado a un consultor/a, por ahora no publica.');
+    self::assertTrue($can('9', 'videos_editar'), 'Las demás acciones marcadas siguen igual.');
+    self::assertTrue($can('15', 'videos_publicar_youtube'), 'Gerencia publica aunque no esté marcado.');
+    self::assertTrue($can('13', 'videos_publicar_youtube'), 'Acceso total publica.');
+  }
+
   public function testReportCargosAreMarkedInPermissionsAndKeepTheSharedRow(): void
   {
     $pdo = new PDO('sqlite::memory:');
