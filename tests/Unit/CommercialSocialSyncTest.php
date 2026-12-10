@@ -196,14 +196,20 @@ final class CommercialSocialSyncTest extends TestCase
     self::assertSame(422, self::endpoint('13', '101', 'commercial_social_disconnect', ['network' => 'instagram', 'confirm' => '1'])['status']);
   }
 
-  public function testLegacyFolderForwardsTheRegisteredCallbacks(): void
+  public function testCallbacksReturnToThePanelAndLegacyStillForwards(): void
   {
     $stub = (string) file_get_contents(dirname(__DIR__, 2) . '/legacy/dashboard-marketing/public/index.php');
     self::assertStringContainsString('social-callback.php?network=', $stub);
     self::assertSame(1, preg_match('#/(youtube|tiktok)/callback/?$#', '/dashboard-marketing/youtube/callback'));
-    self::assertSame('https://sucasainmobiliaria.com.co/dashboard-marketing/tiktok/callback', (static function (): string {
-      $config = require dirname(__DIR__, 2) . '/config/app.php';
-      return getenv('TIKTOK_REDIRECT_URI') ?: (string) $config['tiktok']['redirect_uri'];
-    })());
+    // Sin variable propia, el retorno de Google y TikTok es el del panel (dashboard-marketing sigue instalado).
+    $config = require dirname(__DIR__, 2) . '/config/app.php';
+    foreach (['youtube' => 'GOOGLE_YOUTUBE_REDIRECT_URI', 'tiktok' => 'TIKTOK_REDIRECT_URI'] as $network => $variable) {
+      if (getenv($variable) === false) {
+        self::assertStringEndsWith('/social-callback.php', (string) $config[$network]['redirect_uri']);
+        self::assertStringNotContainsString('dashboard-marketing', (string) $config[$network]['redirect_uri']);
+      }
+    }
+    $callback = (string) file_get_contents(dirname(__DIR__, 2) . '/public/social-callback.php');
+    self::assertStringContainsString('$_SESSION[$candidate . \'_oauth_state\']', $callback);
   }
 }

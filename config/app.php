@@ -68,8 +68,8 @@ return [
   'manual_url' => rtrim((string) $env('MANUAL_URL', 'https://sucasainmobiliaria.com.co/manual-digital-skc'), '/'),
   'manual_token' => $env('MANUAL_TOKEN', ''),
 
-  // Redes sociales: las mismas variables de dashboard-marketing. Las direcciones de retorno siguen siendo las registradas
-  // en Google y TikTok; legacy/dashboard-marketing las reenvía a public/social-callback.php.
+  // Redes sociales: las mismas variables de dashboard-marketing. La dirección de retorno de Google y TikTok es la del
+  // panel (APP_URL/social-callback.php), registrada en sus consolas; no la de dashboard-marketing, que sigue instalado.
   'meta' => [
     'graph_version' => $env('META_GRAPH_VERSION', 'v25.0'),
     'access_token' => $env('META_ACCESS_TOKEN', ''),
@@ -80,7 +80,7 @@ return [
   'youtube' => [
     'client_id' => $env('GOOGLE_YOUTUBE_CLIENT_ID', ''),
     'client_secret' => $env('GOOGLE_YOUTUBE_CLIENT_SECRET', ''),
-    'redirect_uri' => $env('GOOGLE_YOUTUBE_REDIRECT_URI', 'https://sucasainmobiliaria.com.co/dashboard-marketing/youtube/callback'),
+    'redirect_uri' => $env('GOOGLE_YOUTUBE_REDIRECT_URI', rtrim((string) $env('APP_URL', ''), '/') . '/social-callback.php'),
     'channel_id' => $env('GOOGLE_YOUTUBE_CHANNEL_ID', ''),
     'channel_name' => $env('GOOGLE_YOUTUBE_CHANNEL_NAME', ''),
     'token_key' => $env('GOOGLE_YOUTUBE_TOKEN_KEY', ''),
@@ -88,7 +88,7 @@ return [
   'tiktok' => [
     'client_key' => $env('TIKTOK_CLIENT_KEY', ''),
     'client_secret' => $env('TIKTOK_CLIENT_SECRET', ''),
-    'redirect_uri' => $env('TIKTOK_REDIRECT_URI', 'https://sucasainmobiliaria.com.co/dashboard-marketing/tiktok/callback'),
+    'redirect_uri' => $env('TIKTOK_REDIRECT_URI', rtrim((string) $env('APP_URL', ''), '/') . '/social-callback.php'),
     'scopes' => $env('TIKTOK_SCOPES', 'user.info.basic,video.list'),
     'token_key' => $env('TIKTOK_TOKEN_KEY', ''),
   ],

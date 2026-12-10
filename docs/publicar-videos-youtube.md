@@ -36,6 +36,11 @@ para subir videos:
    - Si la app está en modo **Prueba**, la cuenta que conecta el canal debe estar en *Usuarios de prueba*, y Google vence
      la autorización a los 7 días. Para que no venza hay que **publicar la app** (pasar a *En producción*). Como los
      permisos de YouTube son sensibles, Google pide verificarla.
+   - En *Credenciales › (el cliente OAuth) › URI de redireccionamiento autorizados*, agrega
+     `https://sucasainmobiliaria.com.co/dashboard-comercial/public/social-callback.php` (puede quedar también la de
+     `dashboard-marketing`). Si el `.env` del servidor tiene `GOOGLE_YOUTUBE_REDIRECT_URI` con la dirección de
+     `dashboard-marketing/youtube/callback`, bórrala: sin esa variable el panel usa `APP_URL/social-callback.php`.
+     Lo mismo para TikTok (`TIKTOK_REDIRECT_URI`, en su consola de desarrolladores).
 2. **En el panel:** Promoción › Redes sociales › YouTube › **Desconectar** y **Conectar** de nuevo con la cuenta dueña
    del canal «Sucasa Inmobiliaria Cartagena Colombia». Acepta **todos** los permisos, incluido «Administrar tus videos de
    YouTube».

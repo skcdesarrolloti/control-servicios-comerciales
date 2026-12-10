@@ -5,7 +5,8 @@ declare(strict_types=1);
 // Conectar YouTube o TikTok desde Promoción › Redes sociales (necesita la sesión para guardar el "state" de OAuth, por
 // eso no pasa por api.php, que la cierra antes).
 //   ?network=youtube&start=1&nonce=...  Lleva a la autorización de Google o TikTok.
-//   ?network=youtube&code=...&state=... Vuelve de la autorización; guarda la conexión y regresa a la pantalla.
+//   ?code=...&state=...                 Vuelve de la autorización (Google o TikTok, según lo que devuelvan); guarda la
+//                                       conexión y regresa a la pantalla. También acepta ?network=youtube|tiktok.
 // Pide sesión, la subpestaña de Redes sociales y el permiso redes_sincronizar.
 require_once dirname(__DIR__) . '/bootstrap/app.php';
 
@@ -13,6 +14,20 @@ use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Promotion\Social\SocialSyncRunner;
 
 $network = is_string($_GET['network'] ?? null) ? $_GET['network'] : '';
+// La dirección de retorno registrada en Google y TikTok es la misma (sin ?network=): la red sale del state que guardó
+// la sesión al pedir la autorización; si no está, de lo que devuelve Google (iss y scope con googleapis.com).
+if ($network === '' && is_string($_GET['state'] ?? null) && $_GET['state'] !== '') {
+  foreach (['youtube', 'tiktok'] as $candidate) {
+    $stored = $_SESSION[$candidate . '_oauth_state']['value'] ?? null;
+    if (is_string($stored) && hash_equals($stored, $_GET['state'])) {
+      $network = $candidate;
+    }
+  }
+  if ($network === '') {
+    $google = str_contains((string) ($_GET['iss'] ?? ''), 'google') || str_contains((string) ($_GET['scope'] ?? ''), 'googleapis.com');
+    $network = $google ? 'youtube' : 'tiktok';
+  }
+}
 $back = rtrim((string) SCM_BASE_URL, '/') . '/index.php?tab=redes_sociales&pr_red=' . rawurlencode(in_array($network, ['youtube', 'tiktok'], true) ? $network : 'instagram');
 $finish = static function (string $type, string $message) use ($back): never {
   $_SESSION['social_flash'] = ['type' => $type, 'message' => mb_substr($message, 0, 500, 'UTF-8')];
