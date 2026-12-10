@@ -469,6 +469,13 @@
       ok: function (n) { return n + " precaptaciones quedaron como no efectivas."; },
       left: " no se pudieron cerrar y deben revisarse una por una."
     },
+    link: {
+      action: "precaptaciones_vincular_tareas", done: "linked", title: "Vincular captaciones hechas desde Llamadas", working: "Vinculando precaptaciones con su tarea",
+      ask: function (n) { return n + " precaptaciones tienen una tarea de captación creada desde Llamadas con su mismo celular o correo. Quedarán «Convertida a tarea», con esa tarea vinculada y una nota en su historial. ¿Continuar?"; },
+      confirm: function (n) { return "Sí, vincular " + n; },
+      ok: function (n) { return n + " precaptaciones quedaron vinculadas con su tarea."; },
+      left: " no se pudieron vincular."
+    },
     reassign: {
       action: "precaptaciones_repartir_retirados", done: "moved", title: "Repartir pendientes de retirados", working: "Repartiendo precaptaciones",
       ask: function (n) { return "Las " + n + " precaptaciones abiertas de funcionarios retirados pasarán a consultores/as activos: las de arriendo a los de arriendo y las de venta a los de venta, siempre a quien tenga menos pendientes. Cada cambio queda en el historial. ¿Continuar?"; },
@@ -514,6 +521,8 @@
       if (filter) { applyPendingFilter(filter.dataset.precapPendingFilter); return; }
       var purge = event.target.closest("[data-precap-purge-old]");
       if (purge) { runBulk("purge", purge); return; }
+      var link = event.target.closest("[data-precap-link-tasks]");
+      if (link) { runBulk("link", link); return; }
       var reassign = event.target.closest("[data-precap-reassign-retired]");
       if (reassign) runBulk("reassign", reassign);
     });

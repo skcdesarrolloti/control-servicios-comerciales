@@ -155,6 +155,14 @@ final class Module
       $summary = LegacyPanel::pending_summary($team);
       JsonResponse::success(['total'=>(int) $summary['total'], 'html'=>LegacyPanel::render_pending_body($summary, $team)]);
     }
+    if ($action === 'precaptaciones_vincular_tareas') {
+      if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
+      self::db()->pdo()->beginTransaction();
+      try { $result = (new TaskMatcher(self::db()))->linkAll(200); }
+      catch (\Throwable $exception) { self::rollback(); throw $exception; }
+      self::commit();
+      JsonResponse::success($result + ['message'=>sprintf('Se vincularon %s precaptaciones con su tarea.', number_format($result['linked'], 0, ',', '.'))]);
+    }
     if ($action === 'precaptaciones_repartir_retirados') {
       if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
       self::db()->pdo()->beginTransaction();

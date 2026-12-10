@@ -323,7 +323,7 @@ final class LegacyPanel
         $table = self::table_name('jet_cct_precaptaciones');
         $keys = ['por_llamar', 'no_contesto', 'contactado', 'seguimiento', 'pendiente_tarea'];
         $s = array_fill_keys(array_merge($keys, ['total', 'vencidas', 'sin_agenda', 'antiguas']), 0) + ['people' => [], 'antiguas_estado' => []];
-        $s += ['retired' => [], 'receivers' => ['arriendo' => [], 'venta' => []], 'retired_total' => 0];
+        $s += ['retired' => [], 'receivers' => ['arriendo' => [], 'venta' => []], 'retired_total' => 0, 'linkable' => 0];
         if (!self::table_exists($table)) return $s;
         $staff = self::staff_directory();
         $names = array_map(static fn(array $person): string => $person['name'], $staff);
@@ -364,6 +364,8 @@ final class LegacyPanel
             }
             $s['retired'] = array_values($s['retired']);
             foreach (self::receivers($staff) as $kind => $people) $s['receivers'][$kind] = array_column($people, 'name');
+            // Captaciones hechas desde Llamadas con el celular o correo de una precaptación (TaskMatcher).
+            $s['linkable'] = count((new TaskMatcher(Module::db()))->matches());
         }
         return $s;
     }
@@ -503,7 +505,7 @@ final class LegacyPanel
                             <li>Registra la llamada el mismo día y escribe en la nota lo que dijo la persona.</li>
                             <li>Nunca dejes una en «No contestó» o «En seguimiento» sin la fecha de la próxima llamada.</li>
                             <li>Si la oportunidad ya estaba registrada, usa <strong>Duplicada</strong>; si faltan datos para contactarla, <strong>Sin información</strong>.</li>
-                            <li>Las que ya tienen tarea no se editan aquí: se gestionan desde la tarea.</li>
+                            <li>Las que ya tienen tarea no se editan aquí: se gestionan desde la tarea. Si la captación se crea desde <strong>Llamadas</strong> con el mismo celular o correo, la precaptación se vincula sola y cuenta como convertida.</li>
                             <?php if ($is_control): ?><li>Administración: <strong>Pendientes</strong> muestra la carga por responsable; desde ahí se reparten las de funcionarios retirados y se depura lo de años anteriores. Una cerrada se reabre desde sus detalles con un motivo.</li><?php endif; ?>
                         </ul>
                     </section>
@@ -637,6 +639,15 @@ final class LegacyPanel
                         <?php endforeach; ?>
                         </tbody>
                     </table></div>
+                </section>
+            <?php endif; ?>
+            <?php if ($is_control && self::current_user_can_bulk_update() && (int) ($s['linkable'] ?? 0) > 0): ?>
+                <section class="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-semibold text-on-surface flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">link</span>Captaciones hechas desde Llamadas</h3>
+                        <p class="text-xs text-secondary mt-1"><strong class="text-on-surface"><?php echo $num($s['linkable']); ?></strong> precaptaciones ya tienen una tarea de captación creada desde Llamadas con su mismo celular o correo, después de registrarlas. Al vincularlas quedan «Convertida a tarea» y cuentan en la conversión. Las nuevas se vinculan solas al crear la tarea.</p>
+                    </div>
+                    <?php echo $tool('data-precap-link-tasks data-count="' . (int) $s['linkable'] . '"', 'Vincular ' . $num($s['linkable'])); ?>
                 </section>
             <?php endif; ?>
             <?php if ($is_control && self::current_user_can_bulk_update() && (int) ($s['retired_total'] ?? 0) > 0): ?>

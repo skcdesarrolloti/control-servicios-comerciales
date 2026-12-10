@@ -612,6 +612,26 @@ final class PrecaptacionTest extends TestCase
     self::assertSame((string) $callId, $this->db->getVar('SELECT id_llamada FROM wp_jet_cct_tickets WHERE _ID = 77'));
   }
 
+  public function testCaptacionTasksMadeFromCallsWithTheSamePhoneConvertThePrecaptacion(): void
+  {
+    $registered = (int) $this->db->getVar('SELECT fecha FROM wp_jet_cct_precaptaciones WHERE _ID = 1');
+    // Antes de la precaptación (no cuenta), de otro tema (no cuenta) y la buena, con el celular escrito con indicativo y espacios.
+    $this->db->insert('wp_jet_cct_tickets', ['_ID'=>80,'tema_ayuda'=>'Captacion','celular_solicitante'=>'3001234567','fecha'=>(string) ($registered - 86400)]);
+    $this->db->insert('wp_jet_cct_tickets', ['_ID'=>81,'tema_ayuda'=>'Cliente para arriendo','celular_solicitante'=>'3001234567','fecha'=>(string) ($registered + 60)]);
+    $this->db->insert('wp_jet_cct_tickets', ['_ID'=>82,'tema_ayuda'=>'Captación','celular_solicitante'=>'+57 300 123 4567','fecha'=>(string) ($registered + 3600)]);
+    $matcher = new \SCM\Precaptacion\TaskMatcher($this->db);
+    self::assertSame([['precaptacion'=>1, 'task'=>82, 'by'=>'celular']], $matcher->matches());
+    $_SESSION['scm_user_cargo'] = '13';
+    self::assertSame(1, LegacyPanel::pending_summary(true)['linkable']);
+    self::assertSame(1, $matcher->linkTask(82));
+    self::assertSame('convertida', Module::workflow()->get(1)['status']);
+    self::assertSame(82, (int) Module::workflow()->get(1)['task_id']);
+    self::assertSame('82', $this->db->getVar('SELECT id_ticket_asignado FROM wp_jet_cct_precaptaciones WHERE _ID = 1'));
+    self::assertSame('vinculada', Module::history()->latest(1)['event_type']);
+    self::assertSame([], $matcher->matches(), 'Una tarea y una precaptación se vinculan una sola vez.');
+    self::assertSame(['linked'=>0, 'remaining'=>0], (new \SCM\Precaptacion\TaskMatcher($this->db))->linkAll());
+  }
+
   public function testHomePopupShowsThePendingSummaryAndOpensOnEntry(): void
   {
     $_SESSION['scm_user_cargo'] = '13';

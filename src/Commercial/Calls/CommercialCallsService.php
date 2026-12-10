@@ -698,6 +698,12 @@ final class CommercialCallsService
       throw $exception;
     }
     $this->notify($taskId, $task);
+    // Si esa captación ya estaba como precaptación (mismo celular o correo), la precaptación queda convertida con esta tarea.
+    try {
+      (new \SCM\Precaptacion\TaskMatcher($this->db))->linkTask($taskId);
+    } catch (\Throwable $exception) {
+      error_log('[llamadas:precaptacion] ' . $exception->getMessage());
+    }
     $canOpen = $this->policy->canAct('ver_ticket') && ($task['id_empleado'] === $me || $this->policy->canSeeAllTasks());
     return ['id' => $taskId, 'open' => $canOpen, 'message' => 'Tarea #' . $taskId . ' creada.'];
   }
