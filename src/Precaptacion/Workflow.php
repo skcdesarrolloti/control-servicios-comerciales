@@ -13,6 +13,9 @@ final class Workflow
     public const LABELS = ['por_llamar'=>'Por llamar','no_contesto'=>'No contestó','contactado'=>'Contactado',
         'seguimiento'=>'En seguimiento','pendiente_tarea'=>'Pendiente de crear tarea','cerrada'=>'Cerrada','convertida'=>'Convertida a tarea'];
     public const REASONS = ['Sin contacto: 3 intentos agotados','No interesado','Teléfono inválido','Duplicada','Sin información','Otro'];
+    /** Depuración de años anteriores: lo abierto registrado antes de esta fecha se cierra como no efectivo. */
+    public const CUTOFF = '2026-01-01';
+    public const OLD_REASON = 'No efectiva: registro anterior a 2026';
 
     public function __construct(private Database $db, private ManagementHistory $history)
     {

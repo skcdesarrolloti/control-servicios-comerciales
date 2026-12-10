@@ -111,6 +111,7 @@ final class LegacyPanel
             ob_start();
             $filtered_total = self::render_state_pills($table, $filters, $is_control);
             $state_pills = (string) ob_get_clean();
+            $pending = self::pending_summary($is_control);
             ?>
             <header class="precap-head flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs">
                 <div class="precap-head-copy flex items-start gap-4">
@@ -126,6 +127,7 @@ final class LegacyPanel
                     </div>
                 </div>
                 <div class="precap-heading-actions">
+                    <button type="button" class="precap-export precap-pending-open" data-precap-pending-open data-scm-tip="Pendientes" data-scm-tip-detail="Cuántas faltan por contactar y por determinar, por responsable."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications_active</span> Pendientes <span class="precap-pending-count" data-precap-pending-count><?php echo esc_html(number_format_i18n((int) $pending['total'])); ?></span></button>
                     <button type="button" class="precap-export" data-precap-export>↓ Exportar CSV</button>
                     <?php if ($is_control && self::current_user_can_bulk_update()) : ?>
                         <?php self::render_bulk_promocionado_por_button(self::count_promocionado_por_por_normalizar($table)); ?>
@@ -138,6 +140,7 @@ final class LegacyPanel
             <?php self::render_filters($table, $filters, $is_control); ?>
             <details class="precap-state-help"><summary>¿Qué significa cada estado?</summary><dl><div><dt>Todos</dt><dd>Muestra todos los registros, sin filtrar por contacto.</dd></div><div><dt>Por llamar / Sin llamada registrada</dt><dd>Todavía no tiene una llamada registrada. Las ediciones administrativas no cuentan como llamadas.</dd></div><div><dt>No contestó</dt><dd>La última gestión confirmó que se intentó contactar y no contestaron. Requiere otra llamada con fecha programada. Se cierra automáticamente después de tres llamadas consecutivas sin respuesta; las gestiones históricas no consumen intentos.</dd></div><div><dt>Contactados</dt><dd>La última gestión confirmó que la persona contestó y no se seleccionó Seguir llamando.</dd></div><div><dt>En seguimiento</dt><dd>La persona contestó, pero requiere otra llamada programada. Si no contestó, aparece en No contestó con su próxima llamada. Puedes ver detalles y editar si aún no tiene tarea y tu cargo tiene permiso.</dd></div><div><dt>Pendiente de crear tarea</dt><dd>La persona contestó y la oportunidad fue aprobada. Falta completar la creación de la tarea.</dd></div><div><dt>Cerrada</dt><dd>Se archivó con un motivo o se agotaron los tres intentos. Conserva los detalles y el historial; un administrador puede reabrirla con un motivo.</dd></div><div><dt>Convertida a tarea</dt><dd>Ya tiene una tarea vinculada. Su gestión continúa desde esa tarea y su estado aparece en los detalles.</dd></div></dl></details>
 
+            <?php self::render_pending_dialog($pending, $is_control); ?>
             <div class="precaptaciones__estado" data-precaptaciones-status aria-live="polite"></div>
             <div data-precaptaciones-results>
                 <?php self::render_results($table, $filters, $is_control, $per_page, 1); ?>
@@ -266,6 +269,206 @@ final class LegacyPanel
     {
         $table = self::table_name('jet_cct_precaptaciones');
         return self::table_exists($table) ? array_sum(self::state_counts($table, self::read_filters([]), false)) : 0;
+    }
+
+    /** Si la fecha de registro (marca de tiempo o texto) es anterior al corte de depuración (Workflow::CUTOFF). */
+    public static function registered_before_cutoff(string $raw): bool
+    {
+        $raw = trim($raw);
+        if ($raw === '' || $raw === '0') return false;
+        $time = ctype_digit($raw) ? (int) $raw : strtotime($raw);
+        return $time !== false && $time > 0 && $time < strtotime(Workflow::CUTOFF . ' 00:00:00');
+    }
+
+    /**
+     * Precaptaciones abiertas (ni cerradas ni convertidas) que la persona puede ver, sin los filtros del listado.
+     * @return list<array{id:int,estado:string,proxima:string,responsable:string,antigua:bool}>
+     */
+    private static function open_rows(string $table, bool $is_control): array
+    {
+        global $wpdb;
+        [$where, $values] = self::build_where($table, self::read_filters([]), $is_control);
+        $date = self::first_existing_column($table, ['fecha', 'cct_created', '_created']);
+        $owners = array_values(array_filter([self::first_existing_column($table, ['id_empleado']), self::first_existing_column($table, ['cct_author_id'])]));
+        $select = '_ID, (' . self::contact_state_expression($table) . ') AS estado, ' . Module::history()->expression($table, 'next_contact_at') . ' AS proxima, '
+            . Module::workflow()->expression($table, 'responsible_id') . ' AS proceso_responsable, ' . ($date ? "`{$date}`" : "''") . ' AS registro';
+        foreach ($owners as $index => $column) $select .= ", `{$column}` AS owner_{$index}";
+        $sql = "SELECT {$select} FROM {$table} {$where}";
+        $rows = [];
+        foreach ($wpdb->get_results($values ? $wpdb->prepare($sql, $values) : $sql, ARRAY_A) ?: [] as $row) {
+            $state = (string) ($row['estado'] ?? '');
+            if (in_array($state, ['cerrada', 'convertida'], true)) continue;
+            // El mismo orden que Workflow::responsible(): proceso, quien registró, autor.
+            $owner = '';
+            foreach (array_merge([$row['proceso_responsable'] ?? ''], array_map(static fn(int $i) => $row['owner_' . $i] ?? '', array_keys($owners))) as $candidate) {
+                if (trim((string) $candidate) !== '') { $owner = trim((string) $candidate); break; }
+            }
+            $rows[] = ['id'=>(int) $row['_ID'], 'estado'=>$state, 'proxima'=>(string) ($row['proxima'] ?? ''), 'responsable'=>$owner,
+                'antigua'=>self::registered_before_cutoff((string) ($row['registro'] ?? ''))];
+        }
+        return $rows;
+    }
+
+    /**
+     * Cuántas precaptaciones faltan por contactar y por determinar, en total y por responsable, y cuántas siguen abiertas
+     * desde antes del corte de depuración.
+     * @return array<string,mixed>
+     */
+    public static function pending_summary(bool $is_control): array
+    {
+        $table = self::table_name('jet_cct_precaptaciones');
+        $keys = ['por_llamar', 'no_contesto', 'contactado', 'seguimiento', 'pendiente_tarea'];
+        $s = array_fill_keys(array_merge($keys, ['total', 'vencidas', 'sin_agenda', 'antiguas']), 0) + ['people' => [], 'antiguas_estado' => []];
+        if (!self::table_exists($table)) return $s;
+        $names = [];
+        foreach (self::funcionarios_table() === '' ? [] : Module::db()->getResults('SELECT id_empleado, nombre FROM `' . self::funcionarios_table() . '`') as $actor) $names[(string) $actor['id_empleado']] = trim((string) $actor['nombre']);
+        $now = current_time('mysql');
+        foreach (self::open_rows($table, $is_control) as $row) {
+            if ($row['antigua']) {
+                $s['antiguas']++;
+                $s['antiguas_estado'][$row['estado']] = ($s['antiguas_estado'][$row['estado']] ?? 0) + 1;
+            }
+            if (!in_array($row['estado'], $keys, true)) continue;
+            $s[$row['estado']]++;
+            $s['total']++;
+            $overdue = $row['proxima'] !== '' && $row['proxima'] <= $now;
+            $unscheduled = $row['proxima'] === '' && in_array($row['estado'], ['no_contesto', 'seguimiento'], true);
+            $s['vencidas'] += $overdue ? 1 : 0;
+            $s['sin_agenda'] += $unscheduled ? 1 : 0;
+            $owner = $row['responsable'];
+            $s['people'][$owner] ??= ['id'=>$owner, 'name'=>$owner === '' ? 'Sin responsable' : ($names[$owner] ?? 'Funcionario ' . $owner),
+                'por_contactar'=>0, 'por_determinar'=>0, 'pendiente_tarea'=>0, 'vencidas'=>0, 'antiguas'=>0, 'total'=>0];
+            $person = &$s['people'][$owner];
+            $person[in_array($row['estado'], ['por_llamar', 'no_contesto'], true) ? 'por_contactar' : ($row['estado'] === 'pendiente_tarea' ? 'pendiente_tarea' : 'por_determinar')]++;
+            $person['vencidas'] += $overdue ? 1 : 0;
+            $person['antiguas'] += $row['antigua'] ? 1 : 0;
+            $person['total']++;
+            unset($person);
+        }
+        $s['people'] = array_values($s['people']);
+        usort($s['people'], static fn(array $a, array $b): int => [$b['total'], $a['name']] <=> [$a['total'], $b['name']]);
+        return $s;
+    }
+
+    /**
+     * Cierra como no efectivas, en tandas, las precaptaciones abiertas registradas antes del corte. Cada una queda con su
+     * motivo y una entrada en el historial de gestiones; las que ya tienen tarea no se tocan.
+     * @return array{closed:int,remaining:int}
+     */
+    public static function purge_old(int $limit = 200): array
+    {
+        $table = self::table_name('jet_cct_precaptaciones');
+        $ids = array_column(array_filter(self::open_rows($table, true), static fn(array $row): bool => $row['antigua']), 'id');
+        $closed = 0;
+        foreach (array_slice($ids, 0, max(1, $limit)) as $id) {
+            $row = Module::db()->getRow('SELECT * FROM `' . $table . '` WHERE _ID = ?', [$id]);
+            if (!$row || self::row_has_ticket($table, $row)) continue;
+            try {
+                Module::workflow()->administrative($row, 'cerrar', Workflow::OLD_REASON);
+                $closed++;
+            } catch (\InvalidArgumentException $exception) {
+                continue;
+            }
+        }
+        return ['closed'=>$closed, 'remaining'=>max(0, count($ids) - $closed)];
+    }
+
+    /** Ventana de pendientes por contactar y por determinar (se abre con el botón del encabezado y una vez al día). */
+    private static function render_pending_dialog(array $s, bool $is_control): void
+    {
+        ?>
+        <dialog class="precap-pending-dialog" data-precap-pending data-precap-pending-total="<?php echo (int) $s['total']; ?>" data-precap-pending-mode="<?php echo $is_control ? 'control' : 'mis'; ?>" aria-labelledby="precap-pending-title">
+            <div data-precap-pending-body><?php echo self::render_pending_body($s, $is_control); ?></div>
+        </dialog>
+        <?php
+    }
+
+    public static function render_pending_body(array $s, bool $is_control): string
+    {
+        $num = static fn($value): string => esc_html(number_format_i18n((int) $value));
+        $contact = (int) $s['por_llamar'] + (int) $s['no_contesto'];
+        $decide = (int) $s['contactado'] + (int) $s['seguimiento'];
+        $cards = [
+            ['call', 'Por llamar', 'Nunca se han llamado.', $s['por_llamar'], 'estado', 'por_llamar', false],
+            ['phone_missed', 'No contestó', 'Hay que volver a llamar (se cierran solas al tercer intento sin respuesta).', $s['no_contesto'], 'estado', 'no_contesto', false],
+            ['help', 'Por determinar', 'Contestaron y falta decidir si merece tarea.', $s['contactado'], 'estado', 'contactado', false],
+            ['event_repeat', 'En seguimiento', 'Contestaron y piden otra llamada.', $s['seguimiento'], 'estado', 'seguimiento', false],
+            ['assignment_add', 'Tarea por crear', 'Aprobadas: falta crear la tarea.', $s['pendiente_tarea'], 'estado', 'pendiente_tarea', false],
+            ['alarm', 'Llamadas vencidas', 'La próxima llamada ya pasó.', $s['vencidas'], 'agenda', 'vencidas', true],
+        ];
+        $labels = Workflow::LABELS;
+        ob_start();
+        ?>
+        <header class="flex items-start justify-between gap-4 p-6 border-b border-surface-container bg-surface-container-lowest">
+            <div class="flex items-start gap-4">
+                <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">notifications_active</span></div>
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-secondary"><?php echo $is_control ? 'Seguimiento de todo el equipo' : 'Mis precaptaciones'; ?></p>
+                    <div class="flex items-center gap-2.5 flex-wrap"><h2 id="precap-pending-title" class="text-xl font-bold text-on-surface">Pendientes de precaptación</h2><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"><?php echo $num($s['total']); ?> abiertas</span></div>
+                    <p class="text-sm text-secondary mt-1"><strong class="text-on-surface"><?php echo $num($contact); ?></strong> por contactar · <strong class="text-on-surface"><?php echo $num($decide); ?></strong> por determinar · <strong class="text-on-surface"><?php echo $num($s['pendiente_tarea']); ?></strong> con tarea por crear</p>
+                </div>
+            </div>
+            <button type="button" class="w-9 h-9 rounded-full bg-surface-container-low text-secondary flex items-center justify-center shrink-0" data-precap-pending-close aria-label="Cerrar pendientes"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span></button>
+        </header>
+        <div class="p-6 space-y-5 overflow-y-auto min-h-0">
+            <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                <?php foreach ($cards as [$icon, $label, $detail, $value, $kind, $filter, $alert]): ?>
+                    <button type="button" class="text-left rounded-2xl border p-4 transition-colors <?php echo $alert && $value > 0 ? 'border-error/30 bg-error-container/40 hover:bg-error-container/60' : 'border-surface-container bg-surface-container-low hover:bg-surface-container'; ?>" data-precap-pending-filter="<?php echo esc_attr($kind . ':' . $filter); ?>">
+                        <span class="flex items-center gap-2 text-xs font-semibold <?php echo $alert && $value > 0 ? 'text-error' : 'text-secondary'; ?>"><span class="material-symbols-outlined text-[18px]" aria-hidden="true"><?php echo esc_html($icon); ?></span><?php echo esc_html($label); ?></span>
+                        <strong class="block text-[26px] leading-tight font-bold mt-1 <?php echo $alert && $value > 0 ? 'text-error' : 'text-on-surface'; ?>"><?php echo $num($value); ?></strong>
+                        <span class="block text-[11px] text-secondary mt-1"><?php echo esc_html($detail); ?></span>
+                    </button>
+                <?php endforeach; ?>
+            </div>
+            <?php if ((int) $s['sin_agenda'] > 0): ?>
+                <p class="flex items-start gap-2 rounded-xl bg-surface-container-low border border-surface-container p-3 text-xs text-secondary"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">event_busy</span><span><strong class="text-on-surface"><?php echo $num($s['sin_agenda']); ?></strong> en No contestó o En seguimiento no tienen la próxima llamada programada. Al registrar la gestión, deja siempre la fecha de la siguiente llamada.</span></p>
+            <?php endif; ?>
+            <?php if ($s['people'] !== []): ?>
+                <section class="rounded-2xl border border-surface-container overflow-hidden">
+                    <h3 class="px-4 py-3 text-sm font-semibold text-on-surface bg-surface-container-low"><?php echo $is_control ? 'Por responsable' : 'Resumen'; ?></h3>
+                    <div class="overflow-x-auto"><table class="w-full text-xs">
+                        <thead class="text-secondary"><tr><th class="text-left px-4 py-2 font-semibold">Responsable</th><th class="px-2 py-2 font-semibold">Por contactar</th><th class="px-2 py-2 font-semibold">Por determinar</th><th class="px-2 py-2 font-semibold">Tarea por crear</th><th class="px-2 py-2 font-semibold">Vencidas</th><th class="px-2 py-2 font-semibold">Antes de 2026</th><th class="px-4 py-2 font-semibold">Total</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($s['people'] as $person): ?>
+                            <tr class="border-t border-surface-container">
+                                <td class="px-4 py-2 text-left"><?php if ($is_control && $person['id'] !== ''): ?><button type="button" class="font-semibold text-on-surface hover:underline text-left" data-precap-pending-filter="<?php echo esc_attr('funcionario:' . $person['id']); ?>"><?php echo esc_html($person['name']); ?></button><?php else: ?><span class="font-semibold text-on-surface"><?php echo esc_html($person['name']); ?></span><?php endif; ?></td>
+                                <td class="px-2 py-2 text-center"><?php echo $num($person['por_contactar']); ?></td>
+                                <td class="px-2 py-2 text-center"><?php echo $num($person['por_determinar']); ?></td>
+                                <td class="px-2 py-2 text-center"><?php echo $num($person['pendiente_tarea']); ?></td>
+                                <td class="px-2 py-2 text-center <?php echo $person['vencidas'] ? 'text-error font-semibold' : ''; ?>"><?php echo $num($person['vencidas']); ?></td>
+                                <td class="px-2 py-2 text-center text-secondary"><?php echo $num($person['antiguas']); ?></td>
+                                <td class="px-4 py-2 text-center font-semibold text-on-surface"><?php echo $num($person['total']); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table></div>
+                </section>
+            <?php endif; ?>
+            <?php if ($is_control && self::current_user_can_bulk_update()): ?>
+                <section class="rounded-2xl border border-surface-container bg-surface-container-low p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-semibold text-on-surface flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">inventory_2</span>Depurar años anteriores</h3>
+                        <p class="text-xs text-secondary mt-1">
+                            <?php if ((int) $s['antiguas'] > 0): ?>
+                                <strong class="text-on-surface"><?php echo $num($s['antiguas']); ?></strong> siguen abiertas desde antes del 1 de enero de 2026<?php
+                                $parts = [];
+                                foreach ($s['antiguas_estado'] as $state => $count) $parts[] = ($labels[$state] ?? $state) . ': ' . number_format_i18n((int) $count);
+                                echo $parts ? ' (' . esc_html(implode(' · ', $parts)) . ')' : ''; ?>. Se cierran como «<?php echo esc_html(Workflow::OLD_REASON); ?>»; conservan su historial y se pueden reabrir una por una.
+                            <?php else: ?>
+                                No queda nada abierto de antes del 1 de enero de 2026: el seguimiento es solo de este año.
+                            <?php endif; ?>
+                        </p>
+                    </div>
+                    <?php if ((int) $s['antiguas'] > 0): ?><button type="button" class="shrink-0 rounded-xl bg-primary text-white px-4 py-2.5 text-sm font-semibold" data-precap-purge-old data-count="<?php echo (int) $s['antiguas']; ?>">Marcar <?php echo $num($s['antiguas']); ?> no efectivas</button><?php endif; ?>
+                </section>
+            <?php endif; ?>
+        </div>
+        <footer class="flex flex-wrap justify-end gap-3 p-5 border-t border-surface-container bg-surface-container-low">
+            <button type="button" class="rounded-xl px-4 py-2 text-sm text-secondary bg-surface-container-lowest border border-outline-variant/40" data-precap-pending-close>Cerrar</button>
+            <button type="button" class="rounded-xl bg-primary text-white px-4 py-2 text-sm font-semibold" data-precap-pending-filter="pendientes:1">Ver todos los pendientes</button>
+        </footer>
+        <?php
+        return (string) ob_get_clean();
     }
 
     /**

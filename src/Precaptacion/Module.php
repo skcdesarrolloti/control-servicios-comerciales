@@ -145,6 +145,23 @@ final class Module
       JsonResponse::error('Los registros antiguos deben verificarse individualmente. No se pueden confirmar llamadas ni mensajes de forma automática.', 409);
     }
     if ($action === 'precaptaciones_exportar') LegacyPanel::export_csv($input);
+    if ($action === 'precaptaciones_pendientes') {
+      $team = in_array((string) ($input['mode'] ?? ''), ['control', 'admin', 'administrador'], true);
+      if ($team && (!self::policy()->canSubview(PageView::VIEW, 'listado') || !(self::policy()->canManage() || self::policy()->canSeeAll('precaptacion')))) {
+        JsonResponse::error('No tienes permiso para ver los pendientes de todo el equipo.', 403);
+      }
+      $summary = LegacyPanel::pending_summary($team);
+      JsonResponse::success(['total'=>(int) $summary['total'], 'html'=>LegacyPanel::render_pending_body($summary, $team)]);
+    }
+    if ($action === 'precaptaciones_depurar_antiguas') {
+      // Cierra lo abierto de años anteriores como no efectivo, en tandas para no agotar el tiempo de la petición.
+      if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
+      self::db()->pdo()->beginTransaction();
+      try { $result = LegacyPanel::purge_old(200); }
+      catch (\Throwable $exception) { self::rollback(); throw $exception; }
+      self::commit();
+      JsonResponse::success($result + ['message'=>sprintf('Se marcaron %s precaptaciones como no efectivas. Quedan %s de antes de 2026.', number_format($result['closed'], 0, ',', '.'), number_format($result['remaining'], 0, ',', '.'))]);
+    }
     $repository = new Repository(self::db());
     if (in_array($action, ['precaptaciones_reabrir','precaptaciones_asignar','precaptaciones_cerrar'], true)) {
       if (!self::policy()->canManage()) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);

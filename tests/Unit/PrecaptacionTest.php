@@ -12,6 +12,7 @@ use SCM\Precaptacion\FormView;
 use SCM\Precaptacion\Module;
 use SCM\Precaptacion\LegacyPanel;
 use SCM\Precaptacion\Repository;
+use SCM\Precaptacion\Workflow;
 use Tests\Fixtures\PrecaptacionDatabase;
 
 require_once dirname(__DIR__) . '/Fixtures/PrecaptacionDatabase.php';
@@ -494,5 +495,67 @@ final class PrecaptacionTest extends TestCase
     $adapter = new DatabaseAdapter($this->db);
     $sql = $adapter->prepare("SELECT * FROM wp_jet_cct_inmobiliarias WHERE inmobiliaria = '%s'", "x' OR 1=1 --");
     self::assertSame([], $adapter->get_results($sql, 'ARRAY_A'));
+  }
+
+  public function testRegistrationDatesBeforeTheCutoffAreRecognisedAsTimestampsOrText(): void
+  {
+    self::assertTrue(LegacyPanel::registered_before_cutoff((string) strtotime('2025-12-31 23:00:00')));
+    self::assertTrue(LegacyPanel::registered_before_cutoff('2024-05-10 10:00:00'));
+    self::assertFalse(LegacyPanel::registered_before_cutoff((string) strtotime('2026-01-01 00:00:00')));
+    self::assertFalse(LegacyPanel::registered_before_cutoff('2026-03-02'));
+    self::assertFalse(LegacyPanel::registered_before_cutoff(''), 'Sin fecha no se da por antigua.');
+  }
+
+  public function testPendingSummaryCountsWhatIsLeftToContactAndToDecidePerResponsible(): void
+  {
+    $old = (string) strtotime('2025-06-01 09:00:00');
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>40,'id_empleado'=>'101','contacto'=>'Contestó sin decisión','contactado'=>'Si','fecha'=>$old]);
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>41,'id_empleado'=>'202','contacto'=>'Aprobada','contactado'=>'Si','merece_ticket'=>'Si','fecha'=>(string) time()]);
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>42,'id_empleado'=>'202','contacto'=>'Con tarea','id_ticket_asignado'=>'9','fecha'=>$old]);
+    $mine = LegacyPanel::pending_summary(false);
+    self::assertSame(2, $mine['total'], 'Solo las del funcionario 101: la 1 (por llamar) y la 40 (por determinar).');
+    self::assertSame(1, $mine['por_llamar']);
+    self::assertSame(1, $mine['contactado']);
+    self::assertSame(1, $mine['antiguas']);
+    $team = LegacyPanel::pending_summary(true);
+    self::assertSame(4, $team['total'], 'La que ya tiene tarea no está pendiente.');
+    self::assertSame(1, $team['pendiente_tarea']);
+    self::assertSame(['Funcionario de prueba', 'Segundo consultor'], array_column($team['people'], 'name'));
+    self::assertSame(1, $team['people'][0]['por_determinar']);
+    self::assertSame(1, $team['people'][1]['pendiente_tarea']);
+  }
+
+  public function testPendingDialogShowsTheCleanupOnlyToAdministrators(): void
+  {
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>40,'id_empleado'=>'101','contacto'=>'Antigua','contactado'=>'No','fecha'=>(string) strtotime('2025-06-01')]);
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    self::assertStringContainsString('data-precap-pending ', $html);
+    self::assertStringContainsString('Pendientes de precaptación', $html);
+    self::assertStringNotContainsString('data-precap-purge-old', $html);
+    $_SESSION['scm_user_cargo'] = '13';
+    $html = LegacyPanel::render_shortcode(['modo'=>'control']);
+    self::assertStringContainsString('data-precap-purge-old data-count="1"', $html);
+    self::assertStringContainsString('Por responsable', $html);
+  }
+
+  public function testPurgeClosesOnlyOpenRecordsFromBeforeTheCutoffWithTraceability(): void
+  {
+    $old = (string) strtotime('2025-06-01 09:00:00');
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>40,'id_empleado'=>'101','contacto'=>'Antigua por llamar','contactado'=>'No','fecha'=>$old]);
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>41,'id_empleado'=>'202','contacto'=>'Antigua en seguimiento','merece_ticket'=>'Seguir llamando','fecha'=>'2024-11-20 10:00:00']);
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>42,'id_empleado'=>'202','contacto'=>'Antigua con tarea','id_ticket_asignado'=>'9','fecha'=>$old]);
+    $_SESSION['scm_user_cargo'] = '13';
+    $first = LegacyPanel::purge_old(1);
+    self::assertSame(['closed'=>1, 'remaining'=>1], $first, 'Va en tandas.');
+    self::assertSame(['closed'=>1, 'remaining'=>0], LegacyPanel::purge_old(200));
+    foreach ([40, 41] as $id) {
+      self::assertSame('cerrada', Module::workflow()->get($id)['status']);
+      self::assertSame(Workflow::OLD_REASON, Module::workflow()->get($id)['closure_reason']);
+      self::assertSame('cerrar', Module::history()->latest($id)['event_type']);
+    }
+    self::assertNull(Module::workflow()->get(42), 'La que tiene tarea no se toca.');
+    self::assertNull(Module::workflow()->get(1), 'Lo de 2026 sigue abierto.');
+    self::assertSame(0, LegacyPanel::pending_summary(true)['antiguas']);
+    self::assertSame(['closed'=>0, 'remaining'=>0], LegacyPanel::purge_old(200));
   }
 }

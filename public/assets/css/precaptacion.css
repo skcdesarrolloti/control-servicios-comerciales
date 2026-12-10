@@ -270,3 +270,12 @@ section#precap-create.csg{max-width:none;margin:0;padding:0;font-size:14px}
   .precap-success{flex-direction:column;padding:18px}
   .precap-success-actions>*{width:100%}
 }
+/* Pendientes de precaptación (LegacyPanel::render_pending_dialog). */
+.precap-pending-dialog{padding:0;width:min(900px,calc(100vw - 32px));max-height:92vh;overflow:hidden;border-radius:24px}
+.precap-pending-dialog [data-precap-pending-body]{display:flex;flex-direction:column;max-height:92vh}
+.precap-pending-dialog [data-precap-pending-body][aria-busy]{opacity:.6;pointer-events:none}
+.precap-pending-dialog header{align-items:flex-start}
+.precap-pending-dialog header h2{font-size:20px;margin:0}
+.precap-pending-dialog footer{margin-top:0}
+.precap-pending-open{display:inline-flex;align-items:center;gap:5px}
+.precap-pending-count{border-radius:999px;padding:1px 7px;font-size:10px;font-weight:600;background:#fff1be;color:#735600}

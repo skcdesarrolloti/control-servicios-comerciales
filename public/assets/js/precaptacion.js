@@ -420,4 +420,93 @@
     } catch (error) { message.textContent = error.message; }
     finally { button.disabled = false; }
   });
+
+  // Pendientes por contactar y por determinar: se abre con el botón del encabezado y sola una vez al día.
+  var pendingDialog = document.querySelector("[data-precap-pending]");
+  async function pendingPost(action) {
+    var data = new FormData();
+    data.set("action", action);
+    data.set("nonce", body.dataset.precapNonce || "");
+    data.set("mode", pendingDialog.dataset.precapPendingMode || "mis");
+    var response = await fetch(body.dataset.precapApi, {method:"POST", credentials:"same-origin", body:data});
+    var payload = await response.json();
+    if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo consultar los pendientes.");
+    return payload.data;
+  }
+  async function refreshPending() {
+    var target = pendingDialog.querySelector("[data-precap-pending-body]");
+    target.setAttribute("aria-busy", "true");
+    try {
+      var result = await pendingPost("precaptaciones_pendientes");
+      target.innerHTML = result.html;
+      pendingDialog.dataset.precapPendingTotal = String(result.total);
+      document.querySelectorAll("[data-precap-pending-count]").forEach(function (badge) { badge.textContent = Number(result.total).toLocaleString("es-CO"); });
+    } catch (error) { /* Se conserva el resumen que ya se mostraba. */ }
+    finally { target.removeAttribute("aria-busy"); }
+  }
+  function applyPendingFilter(spec) {
+    var panel = document.querySelector("[data-precaptaciones-panel]");
+    var form = panel && panel.querySelector("[data-precaptaciones-filters]");
+    if (!form) return;
+    var cut = spec.indexOf(":");
+    var kind = spec.slice(0, cut), value = spec.slice(cut + 1);
+    var set = function (name, val) { var field = form.elements[name]; if (field) { field.value = val; if (window.SCMMultiSelect && field.multiple) window.SCMMultiSelect.refresh(field); } };
+    ["precaptaciones_estado_contacto", "precaptaciones_agenda", "precaptaciones_pendientes", "precaptaciones_funcionario", "precaptaciones_id"].forEach(function (name) { set(name, ""); });
+    if (kind === "estado") set("precaptaciones_estado_contacto", value);
+    if (kind === "agenda") set("precaptaciones_agenda", value);
+    if (kind === "pendientes") set("precaptaciones_pendientes", "1");
+    if (kind === "funcionario") { set("precaptaciones_funcionario", value); set("precaptaciones_pendientes", "1"); }
+    pendingDialog.close();
+    form.elements.precaptaciones_estado_contacto.dispatchEvent(new Event("change", {bubbles:true}));
+    panel.scrollIntoView({block:"start", behavior:"smooth"});
+  }
+  async function purgeOld(button) {
+    var count = Number(button.dataset.count || "0");
+    var answer = await window.PrecapUI.fire({
+      icon: "warning", title: "Marcar como no efectivas", showCancelButton: true, cancelButtonText: "Cancelar",
+      confirmButtonText: "Sí, marcar " + count.toLocaleString("es-CO"),
+      text: "Se cerrarán " + count.toLocaleString("es-CO") + " precaptaciones abiertas registradas antes del 1 de enero de 2026, con el motivo «No efectiva: registro anterior a 2026». Las que ya tienen tarea no se tocan. Cada una conserva su historial y se puede reabrir después. ¿Continuar?"
+    });
+    if (!answer.isConfirmed) return;
+    var closed = 0, result = null;
+    button.disabled = true;
+    try {
+      do {
+        if (window.SCMLoader) window.SCMLoader.show({title: "Depurando precaptaciones antiguas", detail: closed.toLocaleString("es-CO") + " de " + count.toLocaleString("es-CO") + " marcadas. No cierres esta ventana.", icon: "pdf"});
+        result = await pendingPost("precaptaciones_depurar_antiguas");
+        closed += Number(result.closed || 0);
+      } while (Number(result.remaining || 0) > 0 && Number(result.closed || 0) > 0);
+      if (window.SCMLoader) window.SCMLoader.hide();
+      await window.PrecapUI.fire({icon: "success", title: "Depuración terminada", text: closed.toLocaleString("es-CO") + " precaptaciones quedaron como no efectivas." + (Number(result.remaining || 0) > 0 ? " " + Number(result.remaining).toLocaleString("es-CO") + " no se pudieron cerrar y deben revisarse una por una." : "")});
+    } catch (error) {
+      if (window.SCMLoader) window.SCMLoader.hide();
+      await window.PrecapUI.fire({icon: "error", title: "No se completó la depuración", text: (closed ? closed.toLocaleString("es-CO") + " quedaron marcadas. " : "") + error.message});
+    } finally {
+      button.disabled = false;
+      if (!pendingDialog.open) pendingDialog.showModal();
+      await refreshPending();
+      var form = document.querySelector("[data-precaptaciones-filters]");
+      if (form) form.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
+    }
+  }
+  if (pendingDialog) {
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-precap-pending-open]")) { pendingDialog.showModal(); refreshPending(); return; }
+      if (!pendingDialog.contains(event.target)) return;
+      if (event.target === pendingDialog || event.target.closest("[data-precap-pending-close]")) { pendingDialog.close(); return; }
+      var filter = event.target.closest("[data-precap-pending-filter]");
+      if (filter) { applyPendingFilter(filter.dataset.precapPendingFilter); return; }
+      var purge = event.target.closest("[data-precap-purge-old]");
+      if (purge) purgeOld(purge);
+    });
+    var today = new Date().toISOString().slice(0, 10);
+    var seenKey = "precap-pendientes-" + (pendingDialog.dataset.precapPendingMode || "mis");
+    var opening = /[?&](abrir|precaptaciones_id)=/.test(window.location.search);
+    try {
+      if (!opening && Number(pendingDialog.dataset.precapPendingTotal || "0") > 0 && window.localStorage.getItem(seenKey) !== today) {
+        window.localStorage.setItem(seenKey, today);
+        pendingDialog.showModal();
+      }
+    } catch (error) { /* Sin almacenamiento local no se abre solo. */ }
+  }
 })();
