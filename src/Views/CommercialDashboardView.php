@@ -4199,6 +4199,15 @@ final class CommercialDashboardView
               </select>
             </div>
 
+            <!-- Video de YouTube: con o sin enlace guardado -->
+            <div>
+              <select name="video" aria-label="Filtrar por video de YouTube" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
+                <option value="">Video: todos</option>
+                <option value="sin_video" <?php echo ($filters['video'] ?? '') === 'sin_video' ? 'selected' : ''; ?>>Sin video de YouTube</option>
+                <option value="con_video" <?php echo ($filters['video'] ?? '') === 'con_video' ? 'selected' : ''; ?>>Con video de YouTube</option>
+              </select>
+            </div>
+
             <!-- Ciudad -->
             <div>
               <select name="ciudad" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">

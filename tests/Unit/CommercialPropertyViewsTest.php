@@ -116,6 +116,31 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertSame($base, $unknown, 'Un producto que no existe no llega al SQL.');
   }
 
+  public function testVideoFilterFindsPropertiesWithoutYouTubeLink(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    $page = $this->page('publicos', $policy);
+    self::assertStringContainsString('name="video"', $page);
+    self::assertStringContainsString('value="sin_video"', $page);
+
+    // Con enlace en la columna, en el postmeta (formulario de Multimedia o estudio de video) o en ninguno.
+    $pdo = new \PDO('sqlite::memory:');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (codigo TEXT, video TEXT)');
+    $pdo->exec('CREATE TABLE wp_postmeta (post_id TEXT, meta_key TEXT, meta_value TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_inmuebles VALUES ('1', 'https://youtube.com/shorts/a'), ('2', ''), ('3', NULL), ('4', ' ')");
+    $pdo->exec("INSERT INTO wp_postmeta VALUES ('2', 'video_del_inmueble', 'https://youtube.com/shorts/b'), ('4', 'video_del_inmueble', ''), ('3', 'otro', 'x')");
+    $db = new \SCM\Core\Database($pdo);
+    $where = new \ReflectionMethod(CommercialPropertiesRepository::class, 'buildWhereClauses');
+    $codes = function (string $video) use ($db, $where): array {
+      [$clauses] = $where->invoke(new CommercialPropertiesRepository($db), ['property_subtab' => 'todos', 'video' => $video], true);
+      $clause = array_values(array_filter($clauses, static fn(string $c): bool => str_contains($c, 'video_del_inmueble')));
+      self::assertCount(1, $clause);
+      return array_column($db->getResults('SELECT i.codigo FROM wp_jet_cct_inmuebles i WHERE ' . $clause[0] . ' ORDER BY i.codigo'), 'codigo');
+    };
+    self::assertSame(['3', '4'], $codes('sin_video'));
+    self::assertSame(['1', '2'], $codes('con_video'));
+  }
+
   public function testMyRequestsShowQuotasAndFilterByStateAndPortal(): void
   {
     $quotas = ['finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 1, 'available' => 1]];

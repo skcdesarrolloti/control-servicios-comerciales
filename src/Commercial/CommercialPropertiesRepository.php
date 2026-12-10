@@ -923,6 +923,14 @@ final class CommercialPropertiesRepository
       }
     }
 
+    // Video de YouTube: el enlace está en la columna video o en el postmeta video_del_inmueble (el que guardan el
+    // formulario de Multimedia y la publicación desde el estudio de video).
+    $video = trim((string) ($filters['video'] ?? ''));
+    if ($video === 'con_video' || $video === 'sin_video') {
+      $hasVideo = "(TRIM(COALESCE(i.`video`, '')) <> '' OR EXISTS (SELECT 1 FROM `" . $this->db->table('postmeta') . "` vm WHERE vm.`post_id` = i.`codigo` AND vm.`meta_key` = 'video_del_inmueble' AND TRIM(COALESCE(vm.`meta_value`, '')) <> ''))";
+      $where[] = $video === 'con_video' ? $hasVideo : 'NOT ' . $hasVideo;
+    }
+
     $estado = trim((string) ($filters['estado'] ?? ''));
     if ($estado === self::ADVANCE_STATE) {
       $where[] = self::ADVANCE_SQL;

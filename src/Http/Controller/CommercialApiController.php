@@ -2509,6 +2509,7 @@ final class CommercialApiController
       'barrio' => $clean('barrio'),
       'destinacion' => $clean('destinacion'),
       'destacado' => $clean('destacado'),
+      'video' => in_array($clean('video'), ['con_video', 'sin_video'], true) ? $clean('video') : '',
       'estado' => $clean('estado'),
       'id_funcionario' => $clean('id_funcionario'),
       'estado_solicitud' => $clean('estado_solicitud'),
