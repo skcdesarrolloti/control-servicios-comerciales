@@ -23,7 +23,7 @@ estudio** (Permisos › Promoción). Se marca a mano: ningún cargo lo recibe po
 
 **Por ahora (mientras se prueba con el canal real) solo publican los cargos con acceso total y los de gerencia** (cargo
 con «gerente» o «gerencia» en el nombre), aunque el permiso se marque a otro cargo
-(). Para abrirlo a los cargos marcados, se quita de esa lista.
+(`CommercialAccessPolicy::MANAGEMENT_ONLY_ACTIONS`). Para abrirlo a los cargos marcados, se quita de esa lista.
 
 El paso trae la casilla **Publicarlo en el canal apenas termine de crearse** marcada. Si el inmueble ya tenía video en
 YouTube viene desmarcada, para no repetirlo. Si se desmarca, después de crear el video queda el botón
