@@ -977,7 +977,7 @@
     if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "generador_utm", "plan_estrategico"].indexOf(tab) >= 0) return "herramientas";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
-    if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo"].indexOf(tab) >= 0) return "reportes_comerciales";
+    if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
     return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos"].indexOf(tab) >= 0 ? "comerciales" : tab;
   }

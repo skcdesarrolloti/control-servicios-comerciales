@@ -830,6 +830,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-dashboard.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-dashboard.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-settings.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-settings.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-reports.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-reports.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-budget-views.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-budget-views.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-my-space.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-my-space.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calls.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calls.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-tooltip.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-tooltip.js')); ?>"></script>
@@ -1563,7 +1564,7 @@ final class CommercialDashboardView
     ['perfil', 'badge', 'Mi perfil', 'Tus datos, tu cargo y su perfil'],
     ['politicas', 'policy', 'Mis políticas', 'Léelas y confirma «Leí y entiendo»'],
     ['funciones', 'checklist', 'Mis funciones', 'Lo que le corresponde a tu cargo'],
-    ['presupuestos', 'query_stats', 'Mis presupuestos', 'Metas y ejecución comercial del mes y del año'],
+    ['presupuestos', 'query_stats', 'Mis ejecuciones y presupuestos', 'Tus metas, tu ejecución del año y del mes, y tu presupuesto'],
   ];
 
   /**
@@ -3660,7 +3661,9 @@ final class CommercialDashboardView
     }
     [$icon, , $description] = self::REPORT_MENU[$sub];
     // Mismo diseño que las vistas de Inmuebles (renderPropertiesPage): encabezado en tarjeta, filtros y tabla en tarjetas.
-    return '<section class="w-full px-margin py-6 space-y-6" data-commercial-reports data-sub="' . esc_attr($sub) . '">'
+    // Presupuesto y resultado lo dibuja commercial-budget-views.js (el mismo de Mis ejecuciones y presupuestos).
+    $hook = $sub === 'presupuesto_resultado' ? 'data-commercial-budget-results' : 'data-commercial-reports';
+    return '<section class="w-full px-margin py-6 space-y-6" ' . $hook . ' data-sub="' . esc_attr($sub) . '">'
       . '<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs">'
       . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">' . esc_html($icon) . '</span></div>'
       . '<div><div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl sm:text-2xl font-bold text-on-surface">' . esc_html($labels[$sub]) . '</h1>'
@@ -5694,6 +5697,7 @@ final class CommercialDashboardView
     'mis_reportes_avisos' => ['signpost', 'Tus retoques de aviso por cobrar', 'Tus reportes de retoques de aviso: crea la cuenta de cobro (PDF y Excel) con los que vas a cobrar y sigue los que están en cobro y pagados.'],
     'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo y sus cuentas de cobro: paga las cuentas completas o marca pagados los pendientes con el nombre de quien autoriza.'],
     'comisiones_arriendo' => ['key', 'Comisión por primer arriendo', 'Inmuebles arrendados por primera vez y la comisión de su captador: los que faltan por cobrar, los cobrados y los que ya se pagaron. Marca los ya pagados para que no se cobren dos veces.'],
+    'presupuesto_resultado' => ['monitoring', 'Metas y ejecución de la empresa y por funcionario', 'Metas y ejecución de toda la empresa o de cada funcionario, con las cifras de Reportes: el mes, lo acumulado del año y el año completo, mes a mes y las metas de cada mes.'],
   ];
 
   private const NOTIFICATION_MENU = [
@@ -5844,7 +5848,7 @@ final class CommercialDashboardView
                                   <?php foreach ($subviews as $subKey => $subLabel): ?>
                                     <?php $subScope = CommercialAccessPolicy::SCOPES[$viewKey . '.' . $subKey] ?? ''; ?>
                                     <label class="flex items-center gap-2 text-[11px] text-on-surface cursor-pointer">
-                                      <input type="checkbox" name="<?php echo esc_attr($field); ?>[subviews][<?php echo esc_attr($viewKey); ?>][]" value="<?php echo esc_attr($subKey); ?>"<?php checked(in_array($subKey, $current['subviews'][$viewKey] ?? array_keys($subviews), true)); ?> class="rounded text-primary">
+                                      <input type="checkbox" name="<?php echo esc_attr($field); ?>[subviews][<?php echo esc_attr($viewKey); ?>][]" value="<?php echo esc_attr($subKey); ?>"<?php checked(in_array($subKey, $current['subviews'][$viewKey] ?? CommercialAccessPolicy::defaultSubviews($viewKey), true)); ?> class="rounded text-primary">
                                       <span><?php echo esc_html($subLabel); ?><?php if ($subScope !== ''): ?> <span class="text-secondary">· <?php echo esc_html($subScope); ?></span><?php endif; ?></span>
                                     </label>
                                   <?php endforeach; ?>

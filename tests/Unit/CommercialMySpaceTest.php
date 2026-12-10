@@ -7,12 +7,13 @@ namespace Tests\Unit;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\Profile\CommercialBudgetReport;
+use SCM\Commercial\Profile\BudgetReportCache;
 use SCM\Commercial\Profile\StaffProfileRepository;
 use SCM\Core\Database;
 use SCM\Http\Api\CommercialActionRouter;
 use SCM\Views\CommercialDashboardView;
 
-/** Menú del usuario: Mi perfil, Mis políticas, Mis funciones y Mis presupuestos (solo lo de la persona). */
+/** Menú del usuario: Mi perfil, Mis políticas, Mis funciones y Mis ejecuciones y presupuestos (solo lo de la persona). */
 final class CommercialMySpaceTest extends TestCase
 {
   private Database $db;
@@ -136,6 +137,116 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame([], $calls, 'Sin id no se consulta Reportes (devolvería a todos).');
   }
 
+  public function testBudgetCarriesTheWholeYearTargets(): void
+  {
+    $fetch = static fn(array $requests): array => array_map(static fn(array $request): array => match ($request['route']) {
+      'presupuestos/list' => ['success' => true, 'presupuestos' => [
+        ['tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 1, 'value' => 4],
+        ['tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6],
+        ['tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 12, 'value' => 10],
+        ['tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 1, 'value' => 30],
+        ['tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 6, 'value' => 40],
+      ]],
+      'ejecucion/funcionario-mensual' => ['success' => true, 'items' => [['month' => 1, 'ejecutado' => 4], ['month' => 2, 'ejecutado' => 3]]],
+      'ejecucion/snapshot-mes' => ['success' => true, 'ejecutado' => 20 + (int) $request['mes']],
+      default => ['success' => false],
+    }, $requests);
+    $byName = array_column((new CommercialBudgetReport(\Closure::fromCallable($fetch)))->build('100', 2026, 2)['activities'], null, 'name');
+    self::assertSame(['target' => 20.0, 'done' => 7.0, 'pct' => 35.0], $byName['Captaciones']['year'], 'La meta de los 12 meses frente a lo ejecutado a la fecha.');
+    self::assertSame(10.0, $byName['Captaciones']['targets'][12]);
+    self::assertCount(12, $byName['Captaciones']['targets']);
+    self::assertSame(40.0, $byName['Oferta inmobiliaria']['year']['target'], 'La oferta es un inventario: la meta del último mes con meta.');
+    self::assertSame(22.0, $byName['Oferta inmobiliaria']['year']['done'], 'Y lo ejecutado al cierre del mes de corte.');
+  }
+
+  public function testTeamBudgetSumsEveryoneAndUsesTheGeneralExecution(): void
+  {
+    $calls = [];
+    $fetch = static function (array $requests) use (&$calls): array {
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls[] = $request;
+        $out[$index] = match ($request['route']) {
+          'presupuestos/list' => ['success' => true, 'presupuestos' => [
+            ['id_empleado' => '100', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6],
+            ['id_empleado' => '200', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 4],
+            ['id_empleado' => '300', 'tipo_presupuesto' => 'Numero de llamadas recibidas en Venta', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 9],
+            ['id_empleado' => '100', 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 50],
+            ['id_empleado' => '200', 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 30],
+            ['id_empleado' => '400', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 0],
+          ]],
+          'ejecucion/mensual' => ['success' => true, 'items' => $request['tipo'] === 'Oferta inmobiliaria'
+            ? [['month' => 1, 'ejecutado' => 70], ['month' => 2, 'ejecutado' => 72]]
+            : [['month' => 1, 'ejecutado' => 3], ['month' => 2, 'ejecutado' => 5]]],
+          default => null,
+        };
+      }
+      return $out;
+    };
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $byName = array_column($report->buildTeam(2026, 2)['activities'], null, 'name');
+    self::assertSame(['Captaciones', 'Oferta inmobiliaria'], array_keys($byName), 'Sin actividades retiradas.');
+    self::assertSame(['target' => 10.0, 'done' => 5.0, 'pct' => 50.0], $byName['Captaciones']['month'], 'Las metas de todos sumadas.');
+    self::assertSame(8.0, $byName['Captaciones']['accumulated']['done']);
+    self::assertSame(['target' => 80.0, 'done' => 72.0, 'pct' => 90.0], $byName['Oferta inmobiliaria']['month'], 'La oferta de la empresa se toma al cierre, no se suma.');
+    foreach ($calls as $call) {
+      self::assertArrayNotHasKey('id_empleado', $call, 'Toda la empresa: sin funcionario.');
+    }
+    self::assertCount(1, array_filter($calls, static fn(array $call): bool => $call['route'] === 'presupuestos/list'), 'Una sola lectura de presupuestos.');
+    self::assertSame(['100', '200'], $report->employeeIds(2026), 'Solo quien tiene metas vigentes (no retiradas ni en cero).');
+  }
+
+  public function testBudgetPeriodNeverPassesTheCurrentMonth(): void
+  {
+    $now = new \DateTimeImmutable('2026-12-09', new \DateTimeZone('America/Bogota'));
+    self::assertSame(['year' => 2026, 'month' => 12, 'current_year' => 2026, 'current_month' => 12], CommercialBudgetReport::period([], $now));
+    self::assertSame(['year' => 2025, 'month' => 12, 'current_year' => 2026, 'current_month' => 12], CommercialBudgetReport::period(['year' => '2025', 'month' => '13'], $now));
+    self::assertSame(2026, CommercialBudgetReport::period(['year' => '2030'], $now)['year']);
+    $june = new \DateTimeImmutable('2026-06-01', new \DateTimeZone('America/Bogota'));
+    self::assertSame(6, CommercialBudgetReport::period(['year' => 2026, 'month' => 9], $june)['month']);
+  }
+
+  public function testBudgetCacheKeepsTheResultUntilRefresh(): void
+  {
+    $directory = sys_get_temp_dir() . '/scm-budget-cache-test-' . bin2hex(random_bytes(4));
+    $cache = new BudgetReportCache($directory, 600);
+    $runs = 0;
+    $work = static function () use (&$runs): array { $runs++; return ['value' => $runs]; };
+    self::assertSame(1, $cache->remember('empresa|2026|12', false, $work)['value']);
+    self::assertSame(1, $cache->remember('empresa|2026|12', false, $work)['value'], 'Mientras no venza, no se consulta de nuevo.');
+    self::assertArrayHasKey('cached_at', $cache->remember('empresa|2026|12', false, $work));
+    self::assertSame(2, $cache->remember('empresa|2026|12', true, $work)['value'], 'Actualizar vuelve a consultar.');
+    self::assertSame(3, $cache->remember('empresa|2026|11', false, $work)['value'], 'Cada filtro tiene lo suyo.');
+    array_map('unlink', glob($directory . '/*') ?: []);
+    rmdir($directory);
+  }
+
+  public function testBudgetViewsReplaceTheEmbeddedReports(): void
+  {
+    $script = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-budget-views.js');
+    foreach (['Resumen del mes', 'Ejecución anual', 'Ejecución mensual', 'Presupuesto', 'commercial_budget_results', 'data-commercial-budget-results'] as $needle) {
+      self::assertStringContainsString($needle, $script);
+    }
+    $mine = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-my-space.js');
+    self::assertStringContainsString('SCMBudgetViews.mount(body, { action: "commercial_me_budget"', $mine);
+    self::assertStringNotContainsString('<iframe', $mine, 'Sin reportes embebidos.');
+    self::assertSame('budgetResults', CommercialActionRouter::REPORT_ACTIONS['commercial_budget_results']);
+
+    // Gerencia (acceso total): la página de Reportes la dibuja commercial-budget-views.js, no commercial-reports.js.
+    $previous = $_SESSION ?? [];
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (funcion TEXT, valor TEXT)');
+    $db = new Database($pdo);
+    $_SESSION = ['scm_user_cargo' => '13'];
+    try {
+      $html = CommercialDashboardView::renderReportsPage('presupuesto_resultado', new \SCM\Commercial\CommercialAccessPolicy(new \SCM\Core\Settings($db), $db, ['13']));
+    } finally {
+      $_SESSION = $previous;
+    }
+    self::assertStringContainsString('data-commercial-budget-results', $html);
+    self::assertStringNotContainsString('data-commercial-reports ', $html);
+  }
+
   public function testUserMenuEntriesAndEndpoints(): void
   {
     self::assertSame(['perfil', 'politicas', 'funciones', 'presupuestos'], array_column(CommercialDashboardView::USER_MENU, 0));
@@ -146,6 +257,7 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame(['Mis tareas', 'Mi calendario', 'Mis reportes'], array_column(CommercialDashboardView::userQuickLinks(['mis_tickets', 'calendario', 'reportes_comerciales'], null), 'label'));
     self::assertSame([], CommercialDashboardView::userQuickLinks(['inicio'], null));
     self::assertSame(['profile', 'policies', 'policy', 'policyConfirm', 'functions', 'budget'], array_values(CommercialActionRouter::PROFILE_ACTIONS));
+    self::assertSame('Mis ejecuciones y presupuestos', CommercialDashboardView::USER_MENU[3][2]);
     $view = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
     self::assertStringContainsString('commercial-my-space.js', $view);
     self::assertStringContainsString('id="commercial-user-menu"', $view);

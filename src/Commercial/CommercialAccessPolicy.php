@@ -122,6 +122,12 @@ final class CommercialAccessPolicy
    */
   public const OPT_IN_VIEWS = ['promocion', 'reportes_comerciales'];
 
+  /**
+   * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
+   * resultado muestra metas y ejecución de todos (gerencia); cada persona ve las suyas en Mis ejecuciones y presupuestos.
+   */
+  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado']];
+
   public const SUBVIEWS = [
     'inmuebles' => [
       'publicos' => 'Inmuebles públicos',
@@ -170,6 +176,7 @@ final class CommercialAccessPolicy
       'mis_reportes_avisos' => 'Mis reportes de avisos',
       'reportes_avisos' => 'Reportes de avisos',
       'comisiones_arriendo' => 'Comisiones de arriendo',
+      'presupuesto_resultado' => 'Presupuesto y resultado',
     ],
     // Promoción (traída por fases de dashboard-marketing): cada subpestaña se agrega cuando ya funciona.
     'promocion' => [
@@ -248,6 +255,7 @@ final class CommercialAccessPolicy
     'reportes_comerciales.mis_reportes_avisos' => 'Solo sus reportes de avisos',
     'reportes_comerciales.reportes_avisos' => 'Reportes de avisos de todo el equipo',
     'reportes_comerciales.comisiones_arriendo' => 'Primeros arriendos de todo el equipo',
+    'reportes_comerciales.presupuesto_resultado' => 'Metas y ejecución de toda la empresa y de cada funcionario',
     'anadir_aviso' => 'Formulario de registro',
     'mis_tickets' => 'Siempre sus tareas, también para administradores',
     'todas' => 'Tareas de todo el equipo: solo con todo el equipo en Abiertas, Postergadas y Cerradas',
@@ -444,13 +452,19 @@ final class CommercialAccessPolicy
       return $defaults;
     }
     $permissions = $this->permissions();
-    $allowed = $permissions[Auth::userCargo()]['subviews'][$view] ?? $defaults;
+    $allowed = $permissions[Auth::userCargo()]['subviews'][$view] ?? self::defaultSubviews($view);
     // Todos los inmuebles es todo el inventario: solo para quien ve Inmuebles de todo el equipo.
     // (Se mira el alcance guardado y no canSeeAll, que pasa por canView y volvería aquí.)
     if ($view === 'inmuebles' && !in_array('inmuebles', $permissions[Auth::userCargo()]['scope_all'] ?? [], true)) {
       $allowed = array_values(array_diff($allowed, self::TEAM_SUBVIEWS['inmuebles']));
     }
     return $allowed;
+  }
+
+  /** Subpestañas que recibe un cargo sin configurar: todas menos las que hay que marcar (OPT_IN_SUBVIEWS). @return array<int,string> */
+  public static function defaultSubviews(string $view): array
+  {
+    return array_values(array_diff(array_keys(self::SUBVIEWS[$view] ?? []), self::OPT_IN_SUBVIEWS[$view] ?? []));
   }
 
   public function canSubview(string $view, string $subview): bool
@@ -661,7 +675,7 @@ final class CommercialAccessPolicy
         $configured = is_array($definition['subviews'] ?? null) && array_key_exists($view, $definition['subviews']);
         $out[$cargo]['subviews'][$view] = $configured
           ? array_values(array_intersect(array_keys($subviews), array_map(static fn($key): string => self::LEGACY_TOOLS[(string) $key] ?? (string) $key, (array) $definition['subviews'][$view])))
-          : array_keys($subviews);
+          : self::defaultSubviews($view);
       }
       $subviewsKnown = array_values(array_intersect(array_keys(self::INHERITED_SUBVIEWS), array_map('strval', (array) ($definition['subviews_known'] ?? []))));
       foreach (self::INHERITED_SUBVIEWS as $key => $action) {

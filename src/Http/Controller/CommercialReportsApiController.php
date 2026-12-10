@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Profile\BudgetReportCache;
+use SCM\Commercial\Profile\CommercialBudgetReport;
 use SCM\Commercial\Reports\CommercialBillingDocument;
 use SCM\Commercial\Reports\CommercialManualReport;
 use SCM\Commercial\Reports\CommercialRentCommissionService;
@@ -27,9 +29,18 @@ final class CommercialReportsApiController
   private Settings $settings;
   private Csrf $csrf;
 
-  /** @param array<string,mixed> $config */
-  public function __construct(Database $db, Settings $settings, Csrf $csrf, array $config)
+  /** @var \Closure():CommercialBudgetReport */
+  private \Closure $budgets;
+  private BudgetReportCache $budgetCache;
+
+  /**
+   * @param array<string,mixed> $config
+   * @param (\Closure():CommercialBudgetReport)|null $budgets
+   */
+  public function __construct(Database $db, Settings $settings, Csrf $csrf, array $config, ?\Closure $budgets = null, ?BudgetReportCache $budgetCache = null)
   {
+    $this->budgets = $budgets ?? static fn(): CommercialBudgetReport => CommercialBudgetReport::remote();
+    $this->budgetCache = $budgetCache ?? BudgetReportCache::default();
     $this->db = $db;
     $this->csrf = $csrf;
     $this->settings = $settings;
@@ -65,6 +76,58 @@ final class CommercialReportsApiController
     foreach ($keys as $key) {
       $out[$key] = is_scalar($input[$key] ?? null) ? trim((string) $input[$key]) : '';
     }
+    return $out;
+  }
+
+  /**
+   * Presupuesto y resultado (gerencia): metas y ejecución de toda la empresa (`empleado` vacío) o de un funcionario, con
+   * las cifras de la API de Reportes (CommercialBudgetReport). Cada persona ve las suyas en Mis ejecuciones y
+   * presupuestos; aquí entra solo quien tiene la subpestaña.
+   * @param array<string,mixed> $input
+   */
+  public function budgetResults(array $input): never
+  {
+    $this->require($input, 'presupuesto_resultado');
+    $period = CommercialBudgetReport::period($input);
+    $employee = is_scalar($input['empleado'] ?? null) ? trim((string) $input['empleado']) : '';
+    if ($employee !== '' && !ctype_digit($employee)) {
+      JsonResponse::error('El funcionario no es válido.', 422);
+    }
+    $refresh = (string) ($input['refresh'] ?? '') === '1';
+    $year = $period['year'];
+    $month = $period['month'];
+    try {
+      $report = ($this->budgets)();
+      $ids = (array) ($this->budgetCache->remember('empleados|' . $year, $refresh, static fn(): array => ['ids' => $report->employeeIds($year)])['ids'] ?? []);
+      $key = ($employee === '' ? 'empresa' : 'funcionario|' . $employee) . '|' . $year . '|' . $month;
+      $data = $this->budgetCache->remember($key, $refresh, static fn(): array => $employee === '' ? $report->buildTeam($year, $month) : $report->build($employee, $year, $month));
+    } catch (\RuntimeException $exception) {
+      error_log('[presupuesto-resultado] ' . $exception->getMessage());
+      JsonResponse::error($exception->getMessage(), 502);
+    }
+    JsonResponse::success($data + $period + ['empleado' => $employee, 'me' => $this->me(), 'employees' => $this->employeeNames(array_values(array_map('strval', $ids)))]);
+  }
+
+  /** @param list<string> $ids @return list<array{id:string,nombre:string}> */
+  private function employeeNames(array $ids): array
+  {
+    if ($ids === []) {
+      return [];
+    }
+    $rows = $this->db->getResults(
+      'SELECT `id_empleado`, `nombre` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `id_empleado` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+      $ids
+    );
+    $names = [];
+    foreach ($rows as $row) {
+      $row = (array) $row;
+      $names[trim((string) ($row['id_empleado'] ?? ''))] = trim((string) ($row['nombre'] ?? ''));
+    }
+    $out = [];
+    foreach ($ids as $id) {
+      $out[] = ['id' => $id, 'nombre' => ($names[$id] ?? '') !== '' ? $names[$id] : 'Funcionario ' . $id];
+    }
+    usort($out, static fn(array $a, array $b): int => strcasecmp($a['nombre'], $b['nombre']));
     return $out;
   }
 

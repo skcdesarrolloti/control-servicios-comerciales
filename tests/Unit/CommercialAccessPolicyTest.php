@@ -343,4 +343,26 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertStringContainsString('function setAdminLook(cargoPanel, on)', $script);
     self::assertStringContainsString('data-perm-saved', $script);
   }
+
+  public function testBudgetResultsIsOnlyForManagementOrWhoIsGivenIt(): void
+  {
+    // Con Reportes comerciales pero sin subpestañas guardadas recibe las demás, no Presupuesto y resultado.
+    $reports = $this->policy(['views' => ['reportes_comerciales']]);
+    self::assertTrue($reports->canSubview('reportes_comerciales', 'mis_reportes'));
+    self::assertFalse($reports->canSubview('reportes_comerciales', 'presupuesto_resultado'));
+    // Subpestañas guardadas antes de que existiera: tampoco.
+    $saved = $this->policy(['views' => ['reportes_comerciales'], 'subviews' => ['reportes_comerciales' => ['mis_reportes', 'reportes_consolidado']]]);
+    self::assertFalse($saved->canSubview('reportes_comerciales', 'presupuesto_resultado'));
+    // Marcada en Permisos, sí.
+    $marked = $this->policy(['views' => ['reportes_comerciales'], 'subviews' => ['reportes_comerciales' => ['mis_reportes', 'presupuesto_resultado']]]);
+    self::assertTrue($marked->canSubview('reportes_comerciales', 'presupuesto_resultado'));
+    // Gerencia (cargos con acceso total) siempre.
+    $_SESSION = ['scm_user_cargo' => '13'];
+    self::assertTrue($reports->canSubview('reportes_comerciales', 'presupuesto_resultado'));
+    self::assertArrayHasKey('reportes_comerciales.presupuesto_resultado', CommercialAccessPolicy::SCOPES);
+    // El formulario de Permisos la muestra sin marcar a un cargo sin configurar: guardar no se la da.
+    self::assertNotContains('presupuesto_resultado', CommercialAccessPolicy::defaultSubviews('reportes_comerciales'));
+    $view = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
+    self::assertStringContainsString("?? CommercialAccessPolicy::defaultSubviews(\$viewKey)", $view);
+  }
 }

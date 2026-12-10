@@ -36,6 +36,79 @@ final class CommercialBudgetReport
     return new self(static fn(array $requests): array => self::fetchAll($requests));
   }
 
+  /**
+   * Año y mes de corte pedidos, sin pasar del mes en curso (Bogotá).
+   * @param array<string,mixed> $input
+   * @return array{year:int,month:int,current_year:int,current_month:int}
+   */
+  public static function period(array $input, ?\DateTimeImmutable $now = null): array
+  {
+    $now ??= new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
+    $currentYear = (int) $now->format('Y');
+    $currentMonth = (int) $now->format('n');
+    $year = (int) ($input['year'] ?? 0);
+    $year = $year >= 2020 && $year <= $currentYear ? $year : $currentYear;
+    $maxMonth = $year === $currentYear ? $currentMonth : 12;
+    $month = (int) ($input['month'] ?? 0);
+    $month = $month >= 1 && $month <= $maxMonth ? $month : $maxMonth;
+    return ['year' => $year, 'month' => $month, 'current_year' => $currentYear, 'current_month' => $currentMonth];
+  }
+
+  /** Presupuestos del año (de una persona, o de todos sin id). @return array<int,array<string,mixed>> */
+  private function budgetRows(int $year, string $employeeId = ''): array
+  {
+    $request = ['route' => 'presupuestos/list', 'year' => $year] + ($employeeId !== '' ? ['id_empleado' => $employeeId] : []);
+    $budget = ($this->fetch)([$request])[0] ?? null;
+    if (!is_array($budget) || empty($budget['success'])) {
+      throw new \RuntimeException('Reportes no entregó los presupuestos. Intenta de nuevo en unos minutos.');
+    }
+    return array_values(array_filter((array) ($budget['presupuestos'] ?? []), 'is_array'));
+  }
+
+  /** Funcionarios con alguna meta vigente en el año (filtro de Presupuesto y resultado). @return list<string> */
+  public function employeeIds(int $year): array
+  {
+    $ids = [];
+    foreach ($this->budgetRows($year) as $row) {
+      $id = trim((string) ($row['id_empleado'] ?? ''));
+      $type = self::typeName((string) ($row['tipo_presupuesto'] ?? ''));
+      if ($id !== '' && ctype_digit($id) && $type !== '' && !self::isRetired($type) && (float) ($row['value'] ?? 0) > 0) {
+        $ids[$id] = true;
+      }
+    }
+    $ids = array_map('strval', array_keys($ids));
+    sort($ids, SORT_NATURAL);
+    return $ids;
+  }
+
+  /**
+   * Toda la empresa, como «Toda la empresa» del Dashboard de Reportes: las metas de todos los funcionarios sumadas por
+   * actividad y la ejecución general de cada actividad (ejecucion/mensual sin funcionario).
+   * @return array{year:int,month:int,activities:array<int,array<string,mixed>>}
+   */
+  public function buildTeam(int $year, int $month): array
+  {
+    $groups = self::groupBudget($this->budgetRows($year));
+    $requests = [];
+    $keys = [];
+    foreach ($groups as $key => $group) {
+      $requests[] = ['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']];
+      $keys[] = $key;
+    }
+    $responses = $requests ? ($this->fetch)($requests) : [];
+    $activities = [];
+    foreach ($keys as $index => $key) {
+      $group = $groups[$key];
+      $response = $responses[$index] ?? null;
+      $activity = self::activity($group, [['request' => $requests[$index], 'response' => $response]], $month);
+      if (self::byMedium($group)) {
+        $activity['by_medium'] = self::mediumBreakdown($response, $month);
+      }
+      $activities[] = $activity;
+    }
+    return ['year' => $year, 'month' => $month, 'activities' => $activities];
+  }
+
   /** @return array{year:int,month:int,activities:array<int,array<string,mixed>>} */
   public function build(string $employeeId, int $year, int $month): array
   {
@@ -43,11 +116,7 @@ final class CommercialBudgetReport
     if (trim($employeeId) === '') {
       return ['year' => $year, 'month' => $month, 'activities' => []];
     }
-    $budget = ($this->fetch)([['route' => 'presupuestos/list', 'year' => $year, 'id_empleado' => $employeeId]])[0] ?? null;
-    if (!is_array($budget) || empty($budget['success'])) {
-      throw new \RuntimeException('Reportes no entregó los presupuestos. Intenta de nuevo en unos minutos.');
-    }
-    $groups = self::groupBudget((array) ($budget['presupuestos'] ?? []));
+    $groups = self::groupBudget($this->budgetRows($year, $employeeId));
 
     $requests = [];
     $owners = [];
@@ -129,14 +198,19 @@ final class CommercialBudgetReport
     return self::fold($group['type']) === 'oferta inmobiliaria' && $group['value_type'] !== 'valor';
   }
 
+  /** Tipo con que se consulta la ejecución (Desocupaciones se pide en números o en valores). */
+  private static function executionType(array $group): string
+  {
+    if ($group['type'] === 'Desocupaciones del Mes') {
+      return $group['value_type'] === 'valor' ? 'Desocupaciones del Mes en Valores' : 'Desocupaciones del Mes en Numeros';
+    }
+    return $group['type'];
+  }
+
   /** @return array<int,array<string,scalar>> */
   private static function executionRequests(array $group, string $employeeId, int $year, int $month): array
   {
-    $type = $group['type'];
-    if ($type === 'Desocupaciones del Mes') {
-      $type = $group['value_type'] === 'valor' ? 'Desocupaciones del Mes en Valores' : 'Desocupaciones del Mes en Numeros';
-    }
-    $base = ['year' => $year, 'tipo' => $type, 'tipo_valor' => $group['value_type'], 'id_empleado' => $employeeId];
+    $base = ['year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type'], 'id_empleado' => $employeeId];
     $requests = [];
     if (!self::isStock($group)) {
       $requests[] = $base + ['route' => 'ejecucion/funcionario-mensual'];
@@ -191,14 +265,15 @@ final class CommercialBudgetReport
         $available = false;
         continue;
       }
-      if ($stock) {
+      if ($stock && isset($result['request']['mes'])) {
         $done[(int) $result['request']['mes']] = (float) ($response['ejecutado'] ?? 0);
         continue;
       }
       foreach ((array) ($response['items'] ?? []) as $item) {
-        $itemMonth = (int) ($item['month'] ?? 0);
+        $itemMonth = is_array($item) ? (int) ($item['month'] ?? 0) : 0;
         if ($itemMonth >= 1 && $itemMonth <= 12) {
-          $done[$itemMonth] += (float) ($item['ejecutado'] ?? 0);
+          // La oferta de toda la empresa llega por mes como inventario: se toma, no se suma.
+          $done[$itemMonth] = ($stock ? 0.0 : $done[$itemMonth]) + (float) ($item['ejecutado'] ?? 0);
         }
       }
     }
@@ -212,6 +287,13 @@ final class CommercialBudgetReport
       $months[$m] = self::figures($group['targets'][$m], $done[$m]);
     }
 
+    // Meta del año completo: la suma de los 12 meses; en la oferta, la del último mes con meta (es un inventario).
+    $yearTarget = array_sum($group['targets']);
+    if ($stock) {
+      $withTarget = array_filter($group['targets'], static fn(float $value): bool => $value > 0);
+      $yearTarget = $withTarget !== [] ? (float) end($withTarget) : 0.0;
+    }
+
     return [
       'name' => $group['type'],
       'is_money' => $group['value_type'] === 'valor',
@@ -219,7 +301,9 @@ final class CommercialBudgetReport
       'available' => $available,
       'month' => $months[$month],
       'accumulated' => self::figures($accumulatedTarget, $accumulatedDone),
+      'year' => self::figures((float) $yearTarget, $accumulatedDone),
       'months' => $months,
+      'targets' => $group['targets'],
     ];
   }
 

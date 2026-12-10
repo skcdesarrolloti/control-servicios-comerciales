@@ -12,7 +12,7 @@ use SCM\Core\Database;
 use SCM\Http\Response\JsonResponse;
 
 /**
- * Menú del usuario (clic en el nombre): Mi perfil, Mis políticas, Mis funciones y Mis presupuestos.
+ * Menú del usuario (clic en el nombre): Mi perfil, Mis políticas, Mis funciones y Mis ejecuciones y presupuestos.
  * Son consultas personales que tiene todo funcionario, como «Mi gestión» del panel inmobiliario: no se configuran por
  * cargo y cada endpoint responde solo con lo del `id_empleado` de la sesión (nunca acepta otro id del navegador).
  * Si no se sabe quién es la persona no se muestra nada.
@@ -109,13 +109,8 @@ final class CommercialProfileApiController
   public function budget(array $input): never
   {
     $this->guarded($input, function (string $me) use ($input): array {
-      $now = new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
-      $year = (int) ($input['year'] ?? 0);
-      $year = $year >= 2020 && $year <= (int) $now->format('Y') ? $year : (int) $now->format('Y');
-      $month = (int) ($input['month'] ?? 0);
-      $maxMonth = $year === (int) $now->format('Y') ? (int) $now->format('n') : 12;
-      $month = $month >= 1 && $month <= $maxMonth ? $month : $maxMonth;
-      return ($this->budgets)()->build($me, $year, $month) + ['current_year' => (int) $now->format('Y'), 'current_month' => (int) $now->format('n')];
+      $period = CommercialBudgetReport::period($input);
+      return ($this->budgets)()->build($me, $period['year'], $period['month']) + $period;
     });
   }
 }

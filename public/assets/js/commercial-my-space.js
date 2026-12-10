@@ -1,6 +1,6 @@
 /*
  * Menú del usuario (clic en el nombre, CommercialDashboardView::USER_MENU): Mi perfil, Mis políticas, Mis funciones y
- * Mis presupuestos, en popups propios sobre la vista actual. Misma lógica que el menú del usuario del panel inmobiliario
+ * Mis ejecuciones y presupuestos (commercial-budget-views.js), en popups propios sobre la vista actual. Misma lógica que el menú del usuario del panel inmobiliario
  * (control-servicios-inmobiliarios/public/assets/js/organization-manager.js › openMyPolicies, openMyFunctions y
  * src/Modules/Metrics/EmployeeBudgetView.php), con el diseño del panel comercial (popup de Configuración y vistas de
  * Inmuebles). Endpoints: CommercialProfileApiController (commercial_me_*), que solo responde con lo de la persona.
@@ -21,8 +21,7 @@
   var INPUT = "w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary transition-all";
   var PRIMARY = "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
   var GHOST = "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-outline-variant/30 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
-  var MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-  var TITLES = { perfil: "Mi perfil", politicas: "Mis políticas", funciones: "Mis funciones", presupuestos: "Mis presupuestos" };
+  var TITLES = { perfil: "Mi perfil", politicas: "Mis políticas", funciones: "Mis funciones", presupuestos: "Mis ejecuciones y presupuestos" };
 
   // Clases escritas completas para que Tailwind las incluya al compilar.
   var ICON_SIZES = { 15: "text-[15px]", 16: "text-[16px]", 18: "text-[18px]", 22: "text-[22px]", 32: "text-[32px]" };
@@ -302,101 +301,15 @@
     bindFilters(body);
   }
 
-  // --- Mis presupuestos ----------------------------------------------------------------------------------------
-  function number(value, money) {
-    var text = Math.round(Number(value || 0)).toLocaleString("es-CO");
-    return money ? "$" + text : text;
-  }
-
-  function pctTone(pct) {
-    if (pct === null || pct === undefined) return { bar: "bg-outline-variant", text: "text-secondary" };
-    if (pct >= 100) return { bar: "bg-emerald-600", text: "text-emerald-800" };
-    if (pct >= 80) return { bar: "bg-amber-500", text: "text-amber-800" };
-    return { bar: "bg-error", text: "text-error" };
-  }
-
-  function figureHtml(label, figures, money) {
-    var pct = figures.pct;
-    var tone = pctTone(pct);
-    return '<div class="rounded-xl bg-surface-container-low p-3"><div class="flex items-center justify-between gap-2"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary">' + esc(label) + '</span><strong class="text-sm ' + tone.text + '">' + (pct === null || pct === undefined ? "—" : pct.toLocaleString("es-CO") + " %") + "</strong></div>" +
-      '<div class="h-1.5 rounded-full bg-surface-container mt-2 overflow-hidden"><div class="h-full rounded-full ' + tone.bar + '" style="width:' + Math.min(100, Math.max(0, Number(pct || 0))) + '%"></div></div>' +
-      '<div class="flex justify-between text-[11px] text-secondary mt-1.5"><span>Ejecutado <strong class="text-on-surface">' + number(figures.done, money) + "</strong></span><span>Meta <strong class=\"text-on-surface\">" + number(figures.target, money) + "</strong></span></div></div>";
-  }
-
-  function activityHtml(activity, month) {
-    var money = !!activity.is_money;
-    var months = activity.months || {};
-    var rows = Object.keys(months).map(Number).sort(function (a, b) { return a - b; }).map(function (m) {
-      var f = months[m];
-      return '<tr><td class="py-1.5 px-3">' + MONTHS[m - 1] + '</td><td class="py-1.5 px-3 text-right">' + number(f.target, money) + '</td><td class="py-1.5 px-3 text-right">' + number(f.done, money) + '</td><td class="py-1.5 px-3 text-right ' + pctTone(f.pct).text + '">' + (f.pct === null ? "—" : f.pct.toLocaleString("es-CO") + " %") + "</td></tr>";
-    }).join("");
-    var mediums = activity.by_medium;
-    return '<article class="' + CARD + ' p-5"><div class="flex items-start justify-between gap-3 mb-3"><h4 class="text-sm font-bold text-on-surface">' + esc(activity.name) + "</h4>" + (money ? badge("Valor", "code") : badge("Cantidad", "")) + "</div>" +
-      (activity.available ? "" : '<p class="text-[11px] text-error mb-2">Reportes no entregó toda la ejecución; las cifras pueden estar incompletas.</p>') +
-      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + figureHtml(MONTHS[month - 1], activity.month || {}, money) + figureHtml(activity.stock ? "Al cierre del mes" : "Acumulado del año", activity.accumulated || {}, money) + "</div>" +
-      (mediums && mediums.length ? '<div class="mt-3"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-1.5">Por medio en ' + MONTHS[month - 1].toLowerCase() + '</p><div class="flex flex-wrap gap-1.5">' + mediums.map(function (m) {
-        return '<span class="px-2 py-0.5 rounded-full text-[11px] bg-surface-container text-on-surface">' + esc(m.name) + ' <strong>' + Number(m.total).toLocaleString("es-CO") + "</strong></span>";
-      }).join("") + "</div></div>" : "") +
-      '<details class="mt-3"><summary class="text-[11px] font-semibold text-primary cursor-pointer">Ver mes a mes</summary><div class="overflow-x-auto mt-2"><table class="w-full text-[11px] text-on-surface"><thead class="bg-surface-container-low text-secondary uppercase tracking-wider"><tr><th class="py-1.5 px-3 text-left">Mes</th><th class="py-1.5 px-3 text-right">Meta</th><th class="py-1.5 px-3 text-right">Ejecutado</th><th class="py-1.5 px-3 text-right">Cumplimiento</th></tr></thead><tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div></details></article>";
-  }
-
-  function renderBudget(body) {
-    var now = new Date();
-    var state = { year: now.getFullYear(), month: now.getMonth() + 1, maxYear: now.getFullYear(), maxMonth: now.getMonth() + 1 };
-    body.innerHTML = '<form class="' + CARD + ' p-4 flex flex-wrap items-end gap-3 mb-4" data-me-budget-form><label class="flex flex-col gap-1 text-[11px] font-semibold text-secondary">Año<select class="' + INPUT + ' w-28" name="year"></select></label><label class="flex flex-col gap-1 text-[11px] font-semibold text-secondary">Mes<select class="' + INPUT + ' w-40" name="month"></select></label><button type="submit" class="' + PRIMARY + ' py-2">' + icon("filter_alt", 15) + 'Filtrar</button><p class="text-[11px] text-secondary basis-full">Las mismas cifras del Reporte funcionario de Reportes: tus metas del año y lo que llevas ejecutado.</p></form><div data-me-budget-result></div>';
-    var form = body.querySelector("[data-me-budget-form]");
-    var result = body.querySelector("[data-me-budget-result]");
-
-    function fillSelects() {
-      var years = [];
-      for (var y = state.maxYear; y >= state.maxYear - 3; y--) years.push(y);
-      form.year.innerHTML = years.map(function (y) { return '<option value="' + y + '"' + (y === state.year ? " selected" : "") + ">" + y + "</option>"; }).join("");
-      var last = state.year === state.maxYear ? state.maxMonth : 12;
-      if (state.month > last) state.month = last;
-      form.month.innerHTML = MONTHS.slice(0, last).map(function (name, index) { return '<option value="' + (index + 1) + '"' + (index + 1 === state.month ? " selected" : "") + ">" + name + "</option>"; }).join("");
+  // --- Mis ejecuciones y presupuestos --------------------------------------------------------------------------
+  // Las vistas nativas de commercial-budget-views.js con lo de la persona de la sesión (commercial_me_budget): resumen
+  // del mes, ejecución anual, ejecución mensual y presupuesto, las mismas cifras del Reporte funcionario de Reportes.
+  function renderMine(body) {
+    if (!window.SCMBudgetViews) {
+      body.innerHTML = errorHtml("No se pudo cargar el reporte. Recarga la página.");
+      return Promise.resolve();
     }
-
-    function load() {
-      var loader = window.SCMLoader;
-      result.innerHTML = loadingHtml("Consultando tus presupuestos en Reportes…");
-      if (loader) loader.show({ title: "Consultando tus presupuestos", detail: "Reportes está calculando tus metas y tu ejecución. Puede tardar unos segundos." });
-      post("commercial_me_budget", { year: state.year, month: state.month }).then(function (data) {
-        if (loader) loader.hide();
-        state.maxYear = data.current_year || state.maxYear;
-        state.maxMonth = data.current_month || state.maxMonth;
-        state.year = data.year;
-        state.month = data.month;
-        fillSelects();
-        var activities = data.activities || [];
-        if (!activities.length) {
-          result.innerHTML = emptyHtml("query_stats", "No tienes presupuestos para " + data.year, "Cuando te asignen metas en Reportes aparecerán aquí con su ejecución.");
-          return;
-        }
-        var monthly = activities.filter(function (a) { return a.month && a.month.pct !== null; });
-        var met = monthly.filter(function (a) { return a.month.pct >= 100; }).length;
-        result.innerHTML = '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">' +
-          stat("flag", "Actividades con meta", activities.length) + stat("task_alt", "Cumplidas en " + MONTHS[data.month - 1].toLowerCase(), met + " de " + monthly.length) +
-          stat("trending_up", "Cumplimiento promedio del mes", monthly.length ? (Math.round(monthly.reduce(function (sum, a) { return sum + Math.min(a.month.pct, 200); }, 0) / monthly.length * 10) / 10).toLocaleString("es-CO") + " %" : "—") +
-          '</div><div class="space-y-3">' + activities.map(function (a) { return activityHtml(a, data.month); }).join("") + "</div>";
-      }).catch(function (error) {
-        if (loader) loader.hide();
-        result.innerHTML = errorHtml(error.message);
-      });
-    }
-
-    function stat(iconName, label, value) {
-      return '<div class="' + CARD + ' p-4 flex items-center gap-3"><div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">' + icon(iconName, 22) + '</div><div><span class="block text-[11px] font-medium text-secondary">' + esc(label) + '</span><strong class="block text-base font-bold text-on-surface">' + esc(String(value)) + "</strong></div></div>";
-    }
-
-    form.year.addEventListener("change", function () { state.year = Number(form.year.value); fillSelects(); });
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      state.year = Number(form.year.value);
-      state.month = Number(form.month.value);
-      load();
-    });
-    fillSelects();
-    load();
+    return window.SCMBudgetViews.mount(body, { action: "commercial_me_budget", tab: "resumen", note: "Tus metas y tu ejecución, con las mismas cifras del Reporte funcionario de Reportes." });
   }
 
   // --- Popup ---------------------------------------------------------------------------------------------------
@@ -404,7 +317,7 @@
     perfil: function (body) { return post("commercial_me_profile", {}).then(function (data) { renderProfile(body, data); }); },
     politicas: function (body) { return post("commercial_me_policies", {}).then(function (data) { renderPolicies(body, data); }); },
     funciones: function (body) { return post("commercial_me_functions", {}).then(function (data) { renderFunctions(body, data); }); },
-    presupuestos: function (body) { renderBudget(body); return Promise.resolve(); },
+    presupuestos: function (body) { return renderMine(body); },
   };
 
   function open(key) {
@@ -416,7 +329,7 @@
       closeButtonHtml: '<span class="material-symbols-outlined text-[20px]">close</span>',
       closeButtonAriaLabel: "Cerrar",
       confirmButtonText: "Cerrar",
-      width: key === "presupuestos" ? 980 : 820,
+      width: key === "presupuestos" ? "min(1240px, 96vw)" : 820,
       customClass: { popup: "scm-calendar-swal-popup scm-config-popup" },
       didOpen: function () {
         var body = window.Swal.getPopup().querySelector("[data-me-body]");
