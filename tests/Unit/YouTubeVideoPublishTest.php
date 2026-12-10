@@ -176,6 +176,16 @@ final class YouTubeVideoPublishTest extends TestCase
     self::assertFileDoesNotExist($file);
   }
 
+  public function testAPropertyWithAVideoLinkDoesNotPublishAnother(): void
+  {
+    $controller = $this->file('src/Http/Controller/CommercialApiController.php');
+    self::assertStringContainsString('if ($existing !== \'\') $status = [\'can_upload\' => false, \'message\' => self::YOUTUBE_EXISTING_MESSAGE] + $status;', $controller);
+    self::assertStringContainsString('if (trim((string) ($property[\'video\'] ?? \'\')) !== \'\') throw new \InvalidArgumentException(self::YOUTUBE_EXISTING_MESSAGE);', $controller, 'El servidor no abre la subida aunque el navegador lo intente.');
+    $studio = $this->file('public/assets/js/commercial-property-video.js');
+    self::assertStringContainsString('function youtubeReady() { return !!(info.youtube && info.youtube.ready) && !hasVideo(); }', $studio);
+    self::assertStringContainsString('var taken = !!uploadField.value.trim();', $this->file('public/assets/js/commercial-property-media.js'));
+  }
+
   public function testInvalidRequestsAreRejectedBeforeCallingYouTube(): void
   {
     $api = $this->sender([]);

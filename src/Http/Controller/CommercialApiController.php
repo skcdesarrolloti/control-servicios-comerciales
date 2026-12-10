@@ -1747,6 +1747,9 @@ final class CommercialApiController
    * @param array<string,mixed>|null $property
    * @return array<string,mixed>|null
    */
+  /** Aviso cuando el inmueble ya tiene enlace de video: no se publica otro para no duplicarlo en el canal. */
+  private const YOUTUBE_EXISTING_MESSAGE = 'Este inmueble ya tiene su video en YouTube (enlace en «Video del inmueble»): no se publica otro para no duplicarlo en el canal. Si hay que cambiarlo, quita primero ese enlace, guarda y vuelve a abrir.';
+
   private function propertyVideoYoutubeInfo(?array $property, \SCM\Commercial\CommercialPropertyVideoService $video): ?array
   {
     if (!$this->policy->canAct('videos_publicar_youtube')) return null;
@@ -1755,6 +1758,9 @@ final class CommercialApiController
     if (!$property) return ['ready' => false, 'message' => 'Guarda primero el inmueble para publicar su video en YouTube.', 'channel' => $status['channel']];
     $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
     $phone = $video->contact(\SCM\Core\Auth::employeeId())['phone'];
+    // Con video ya guardado no se publica otro: se duplicaría el del inmueble en el canal.
+    $existing = trim((string) ($property['video'] ?? ''));
+    if ($existing !== '') $status = ['can_upload' => false, 'message' => self::YOUTUBE_EXISTING_MESSAGE] + $status;
     return ['ready' => $status['can_upload'], 'message' => $status['message'], 'channel' => $status['channel'], 'existing' => (string) ($property['video'] ?? ''),
       'title' => \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::title($property),
       'description' => \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::description($property, $url, $phone)];
@@ -1784,6 +1790,7 @@ final class CommercialApiController
         if (!$status['can_upload']) throw new \InvalidArgumentException($status['message']);
         $property = $media->videoProperty($task, $code);
         if (!$property) throw new \InvalidArgumentException('Guarda primero el inmueble para publicar su video en YouTube.');
+        if (trim((string) ($property['video'] ?? '')) !== '') throw new \InvalidArgumentException(self::YOUTUBE_EXISTING_MESSAGE);
         $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
         JsonResponse::success($uploads->start((string) ($input['title'] ?? ''), (string) ($input['description'] ?? ''), (int) ($input['size'] ?? 0), (string) ($input['mime'] ?? ''), $employee, (int) $property['codigo'], $url));
       }

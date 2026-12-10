@@ -520,17 +520,21 @@
 
     // YouTube: el video se manda por partes al panel, que las pasa a una subida reanudable del canal (el archivo no se
     // guarda en el servidor). Al final van la portada como miniatura, las listas y el enlace queda en el inmueble.
-    function youtubeReady() { return !!(info.youtube && info.youtube.ready); }
+    // Si el inmueble ya tiene enlace de video (guardado o escrito en el formulario) no se publica otro: se duplicaría.
+    function videoField() { return root.querySelector('[name="video_del_inmueble"]') || (entry && entry.querySelector('[name="video_del_inmueble"]')); }
+    function hasVideo() { var field = videoField(); return !!((info.youtube && info.youtube.existing) || (field && field.value.trim())); }
+    var EXISTING_NOTE = "Este inmueble ya tiene su video en YouTube (enlace en «Video del inmueble»): no se publica otro para no duplicarlo en el canal. Si hay que cambiarlo, quita primero ese enlace, guarda y vuelve a abrir.";
+    function youtubeReady() { return !!(info.youtube && info.youtube.ready) && !hasVideo(); }
     function youtubeSetup() {
       var yt = info.youtube, saved = (draft.youtube || {});
       q("[data-youtube-step]").hidden = !yt;
       if (!yt) return;
-      var note = yt.ready ? "Sube el video como Short público al canal" + (yt.channel ? " «" + yt.channel + "»" : "") + ", con la portada como miniatura y en sus listas de Venta o Arriendo. El enlace queda guardado en el inmueble." : yt.message;
-      if (yt.ready && yt.existing) note += " Este inmueble ya tiene video en YouTube: si publicas otro, su enlace lo reemplaza.";
+      var ready = youtubeReady();
+      var note = ready ? "Sube el video como Short público al canal" + (yt.channel ? " «" + yt.channel + "»" : "") + ", con la portada como miniatura y en sus listas de Venta o Arriendo. El enlace queda guardado en el inmueble." : yt.ready && hasVideo() ? EXISTING_NOTE : yt.message;
       q("[data-youtube-note]").textContent = note;
       q("[data-youtube-title]").value = saved.title || yt.title || ""; q("[data-youtube-description]").value = saved.description || yt.description || "";
-      q("[data-youtube-auto]").checked = yt.ready && (saved.auto !== undefined ? saved.auto : !yt.existing);
-      ["[data-youtube-auto]", "[data-youtube-title]", "[data-youtube-description]", "[data-youtube-file]"].forEach(function (selector) { q(selector).toggleAttribute("data-locked", !yt.ready); });
+      q("[data-youtube-auto]").checked = ready && (saved.auto !== undefined ? saved.auto : true);
+      ["[data-youtube-auto]", "[data-youtube-title]", "[data-youtube-description]", "[data-youtube-file]"].forEach(function (selector) { q(selector).toggleAttribute("data-locked", !ready); });
       updateControls();
     }
     function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -624,8 +628,9 @@
         box.hidden = false;
         putThumbnail(session.token, thumbLine);
         // El campo «Video del inmueble» del formulario abierto toma el enlace nuevo, para que al guardar no se pierda.
-        var field = root.querySelector('[name="video_del_inmueble"]') || (entry && entry.querySelector('[name="video_del_inmueble"]'));
+        var field = videoField();
         if (field) { field.value = result.url; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); }
+        youtubeSetup();
         status((result.warnings || []).length ? "Publicado en YouTube, con avisos." : "Listo: el video quedó publicado en YouTube.");
       } catch (exception) {
         error(exception.message || "No se pudo publicar en YouTube."); status("No se pudo publicar en YouTube. Puedes intentarlo de nuevo.");

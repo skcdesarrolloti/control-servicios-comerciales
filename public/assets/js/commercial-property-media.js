@@ -115,7 +115,15 @@
     var uploadBox = root.querySelector('[data-property-video-upload-box]');
     if (uploadBox && runtime.youtubePublish) {
       uploadBox.hidden = false;
-      uploadBox.querySelector('[data-property-video-upload]').addEventListener('click', function () { if (!root._busy) window.openCommercialPropertyVideo(root, { upload: true }); });
+      var uploadButton = uploadBox.querySelector('[data-property-video-upload]'), uploadField = root.querySelector('[name="video_del_inmueble"]');
+      // Con enlace en el campo no se sube otro (se duplicaría el video del inmueble en el canal).
+      var syncUpload = function () {
+        var taken = !!uploadField.value.trim();
+        uploadButton.disabled = taken;
+        uploadButton.title = taken ? "Este inmueble ya tiene video en YouTube. Para publicar otro, quita primero el enlace." : "";
+      };
+      uploadField.addEventListener('input', syncUpload); uploadField.addEventListener('change', syncUpload); syncUpload();
+      uploadButton.addEventListener('click', function () { if (!root._busy && !uploadButton.disabled) window.openCommercialPropertyVideo(root, { upload: true }); });
     }
     render(root);
     var cleanup = new MutationObserver(function () {
