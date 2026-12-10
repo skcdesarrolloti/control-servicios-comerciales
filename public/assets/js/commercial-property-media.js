@@ -111,6 +111,12 @@
     }
     root.querySelector('[name="video_del_inmueble"]').value = root._media.video_del_inmueble;
     root.querySelector('[data-property-video-open]').addEventListener('click', function () { if (!root._busy) window.openCommercialPropertyVideo(root); });
+    // Video hecho en otro lado: el estudio abre solo con la portada (miniatura) y el paso de YouTube.
+    var uploadBox = root.querySelector('[data-property-video-upload-box]');
+    if (uploadBox && runtime.youtubePublish) {
+      uploadBox.hidden = false;
+      uploadBox.querySelector('[data-property-video-upload]').addEventListener('click', function () { if (!root._busy) window.openCommercialPropertyVideo(root, { upload: true }); });
+    }
     render(root);
     var cleanup = new MutationObserver(function () {
       if (root.isConnected) return;

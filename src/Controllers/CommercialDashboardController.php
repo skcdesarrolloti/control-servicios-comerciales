@@ -113,6 +113,8 @@ final class CommercialDashboardController
       'nonce' => $this->csrf->token('commercial_nonce'),
       'initialTab' => $panelId,
       'actions' => CommercialCalendarService::runtimeActions(),
+      // Botón «Subir video a YouTube» junto al campo Video del inmueble (el servidor vuelve a validar el permiso).
+      'youtubePublish' => $policy->canAct('videos_publicar_youtube'),
       'calendarCategoryIds' => $calendarService->categoryIds(),
       'config' => array_merge($calendar['config'], [
         'commercial_statuses' => CommercialStatusCatalog::all(),

@@ -175,6 +175,18 @@ final class YouTubeVideoPublishTest extends TestCase
     self::assertStringContainsString('El video se está subiendo a YouTube', $script, 'Cerrar a mitad de la subida pide confirmación.');
   }
 
+  public function testTheVideoFieldOffersUploadingAReadyMadeVideoOnlyWithThePermission(): void
+  {
+    self::assertStringContainsString('data-property-video-upload-box hidden', $this->file('src/Views/CommercialPropertyMediaView.php'));
+    self::assertStringContainsString("'youtubePublish' => \$policy->canAct('videos_publicar_youtube')", $this->file('src/Controllers/CommercialDashboardController.php'));
+    $media = $this->file('public/assets/js/commercial-property-media.js');
+    self::assertStringContainsString('if (uploadBox && runtime.youtubePublish)', $media);
+    self::assertStringContainsString('window.openCommercialPropertyVideo(root, { upload: true })', $media);
+    $studio = $this->file('public/assets/js/commercial-property-video.js');
+    self::assertStringContainsString('var uploadOnly = !!(mode && mode.upload);', $studio);
+    self::assertStringContainsString('q("[data-generate]").hidden = uploadOnly;', $studio);
+  }
+
   public function testAReadyMadeVideoIsPublishedWithTheSameTitleThumbnailAndPlaylists(): void
   {
     $script = $this->file('public/assets/js/commercial-property-video.js');

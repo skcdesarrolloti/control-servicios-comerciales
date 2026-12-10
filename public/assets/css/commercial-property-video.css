@@ -40,3 +40,4 @@
 .cpv-fields label.cpv-check{flex-direction:row;align-items:center;gap:10px;font-weight:600}.cpv-check input{width:18px;height:18px;accent-color:var(--scm-active)}
 .cpv-step h3 .fa-youtube{color:#e62117;margin-right:4px}
 .cpv-output [data-youtube-publish]{display:inline-flex;align-items:center;gap:8px}.cpv-youtube{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--scm-line);border-radius:14px;background:#fff;font-size:13px;color:var(--scm-ink)}.cpv-youtube a{color:var(--scm-active);font-weight:700;word-break:break-all}.cpv-youtube p{margin:0;color:var(--scm-muted)}.cpv-youtube .cpv-youtube-warning{color:#8a5a00}
+.cpm-video-upload{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin-top:14px}.cpm-video-upload .csg-help{flex:1;min-width:220px;margin:0}

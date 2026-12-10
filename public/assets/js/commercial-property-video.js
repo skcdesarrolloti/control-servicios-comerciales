@@ -28,7 +28,7 @@
     return ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(function (type) { return MediaRecorder.isTypeSupported(type); }) || "";
   }
 
-  window.openCommercialPropertyVideo = function (root) {
+  window.openCommercialPropertyVideo = function (root, mode) {
     if (active) { active.focus(); return; }
     var scenes = window.SCMPropertyVideoScenes;
     var opener = document.activeElement, media = root._media, draft = root._videoDraft || {};
@@ -41,13 +41,13 @@
     dialog.setAttribute("aria-labelledby", "cpv-heading");
     dialog.innerHTML = '<header><div class="cpv-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">movie</span></span><div><span class="cpv-eyebrow">SUCASA · VIDEO STUDIO</span><h2 id="cpv-heading">Video del inmueble</h2><p>Portada con los datos del inmueble, tus fotos o el video del recorrido y el cierre de la empresa. Revisa y pulsa <strong>Crear video</strong>.</p></div></div><button type="button" class="csg-secondary" data-close aria-label="Cerrar creador de videos"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
       '<div class="cpv-layout"><section class="cpv-settings" aria-label="Configurar video">' +
-      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p>Se arma sola con la foto de portada y los datos del inmueble, que no se cambian aquí. Solo se escribe lo que le falte al inmueble.</p></div></div>' +
+      '<div class="cpv-step"><span>1</span><div><h3>Portada</h3><p data-cover-note>Se arma sola con la foto de portada y los datos del inmueble, que no se cambian aquí. Solo se escribe lo que le falte al inmueble.</p></div></div>' +
       '<div class="cpv-fields"><label>Tipo de inmueble *<select data-option="type_id" required><option value="">Selecciona el tipo</option></select></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
       '<label>Ciudad *<select data-option="city" required><option value="">Selecciona la ciudad</option></select></label>' +
       '<label>Barrio *<input data-option="barrio" list="cpv-barrios" required autocomplete="off" placeholder="Escribe para buscar"><datalist id="cpv-barrios" data-barrios></datalist></label>' +
       '<label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
-      '<div class="cpv-step"><span>2</span><div><h3>Contenido</h3><p>Lo que va entre la portada y el cierre. Si el inmueble ya tiene un video del recorrido, súbelo aquí.</p></div></div>' +
-      '<div class="cpv-fields"><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
+      '<div class="cpv-step" data-create-only><span>2</span><div><h3>Contenido</h3><p>Lo que va entre la portada y el cierre. Si el inmueble ya tiene un video del recorrido, súbelo aquí.</p></div></div>' +
+      '<div class="cpv-fields" data-create-only><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
       '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM. Después eliges qué parte va (hasta 3 minutos) y si lleva su sonido.</small></label>' +
       '<div class="cpv-wide cpv-trim" data-clip-trim hidden><div class="cpv-trim-head"><strong>Recorte del video</strong><span data-trim-summary></span></div>' +
       '<div class="cpv-wide cpv-trim-view"><video data-trim-video muted playsinline preload="auto" aria-label="Cuadro del recorte"></video><button type="button" class="csg-secondary" data-trim-play><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Ver el tramo</span></button></div>' +
@@ -55,8 +55,8 @@
       '<label>Hasta <b data-trim-to-text>0:00</b><input type="range" data-trim="end" min="0" max="0" step="0.1" value="0" aria-label="Fin del recorte"></label>' +
       '<label class="cpv-wide">Sonido del video<select data-option="clip_sound"><option value="0">Quitar el sonido</option><option value="1">Conservar el sonido (la música baja mientras suena)</option></select></label></div></div>' +
       '<div data-photos-step><div class="cpv-step"><span>3</span><div><h3>Fotos <small data-photo-count></small></h3><p>Van todas las de la galería en su orden. Quita las que no quieras o cámbialas de lugar con las flechas.</p></div></div><div class="cpv-picker" data-picker></div><div class="cpv-add-photos"><label class="csg-secondary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar fotos<input type="file" data-extra-photos accept="image/jpeg,image/png,image/webp" multiple hidden></label><small>Desde tu equipo o pegando con Ctrl + V. Solo van en este video: no se guardan en la galería del inmueble.</small></div></div>' +
-      '<div class="cpv-step"><span data-style-number>4</span><div><h3>Estilo y música</h3><p>Ya viene listo; cámbialo solo si quieres otro ritmo o canción.</p></div></div>' +
-      '<div class="cpv-fields"><label>Transiciones<select data-option="style"><option value="variada">Variadas</option><option value="alegre">Alegres y dinámicas</option><option value="encantadora">Suaves</option><option value="clasica">Clásica (hacia abajo)</option><option value="sorpresa">Sorpresa</option></select></label>' +
+      '<div class="cpv-step" data-create-only><span data-style-number>4</span><div><h3>Estilo y música</h3><p>Ya viene listo; cámbialo solo si quieres otro ritmo o canción.</p></div></div>' +
+      '<div class="cpv-fields" data-create-only><label>Transiciones<select data-option="style"><option value="variada">Variadas</option><option value="alegre">Alegres y dinámicas</option><option value="encantadora">Suaves</option><option value="clasica">Clásica (hacia abajo)</option><option value="sorpresa">Sorpresa</option></select></label>' +
       '<label>Tiempo por foto<select data-option="seconds"><option value="2">2 segundos · ágil</option><option value="3" selected>3 segundos · recomendado</option><option value="4">4 segundos</option><option value="5">5 segundos</option><option value="6">6 segundos · pausado</option></select></label>' +
       '<label>Cierre<select data-option="closing"><option value="image" data-closing-image>Imagen de la empresa</option><option value="card">Tarjeta con el contacto comercial</option></select></label>' +
       '<label class="cpv-wide">Música<select data-option="music"><option value="none">Sin música</option><option value="own">Mi canción (subir archivo)</option></select></label>' +
@@ -64,13 +64,13 @@
       '<div class="cpv-wide cpv-music-preview"><audio controls preload="none" data-music-preview aria-label="Escuchar la canción elegida"></audio><button type="button" class="csg-secondary" data-music-random>Otra al azar del estilo</button></div></div>' +
       // Publicar en el canal de YouTube: solo aparece a quien tiene el permiso (el servidor no manda nada a los demás).
       '<div data-youtube-step hidden><div class="cpv-step"><span data-youtube-number>5</span><div><h3><i class="fa-brands fa-youtube" aria-hidden="true"></i> Publicar en YouTube</h3><p data-youtube-note></p></div></div>' +
-      '<div class="cpv-fields"><label class="cpv-wide cpv-check"><input type="checkbox" data-youtube-auto> Publicarlo en el canal apenas termine de crearse</label>' +
+      '<div class="cpv-fields"><label class="cpv-wide cpv-check" data-create-only><input type="checkbox" data-youtube-auto> Publicarlo en el canal apenas termine de crearse</label>' +
       '<label class="cpv-wide">Título en YouTube<input data-youtube-title maxlength="100" autocomplete="off"></label>' +
       '<label class="cpv-wide">Descripción<textarea data-youtube-description rows="7" maxlength="4800"></textarea></label>' +
       '<label class="cpv-wide">¿El video ya está hecho en otro lado? Súbelo aquí sin crearlo<input type="file" data-youtube-file accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm"><small>Se publica con este título y descripción, la portada como miniatura y sus listas. MP4, MOV o WebM de hasta 1 GB; si no es vertical o dura más de 3 minutos, YouTube lo deja como video normal y no como Short.</small></label></div></div>' +
       '</section><aside class="cpv-preview-panel"><div class="cpv-preview-heading"><strong>Vista previa</strong><span data-duration></span></div>' +
       '<div class="cpv-stage"><canvas width="' + scenes.WIDTH + '" height="' + scenes.HEIGHT + '" data-canvas aria-label="Vista previa del video"></canvas><div class="cpv-stage-wait" data-wait role="status"><div class="scm-loader-ring"><span class="scm-loader-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span></div><strong>Preparando el video</strong><span>Cargando las fotos del inmueble…</span></div></div>' +
-      '<div class="cpv-playbar"><button type="button" class="csg-secondary" data-play disabled><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Reproducir</span></button><input type="range" min="0" max="1000" value="80" step="1" data-seek aria-label="Momento del video"></div>' +
+      '<div class="cpv-playbar" data-create-only><button type="button" class="csg-secondary" data-play disabled><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Reproducir</span></button><input type="range" min="0" max="1000" value="80" step="1" data-seek aria-label="Momento del video"></div>' +
       '<div class="cpv-output" data-output hidden><video controls playsinline preload="metadata" aria-label="Video generado del inmueble"></video><a class="csg-primary" data-download><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar video</a><button type="button" class="csg-secondary" data-youtube-publish hidden><i class="fa-brands fa-youtube" aria-hidden="true"></i> Publicar en YouTube</button><div class="cpv-youtube" data-youtube-result hidden></div><p data-output-note></p></div></aside></div>' +
       '<footer><div><p data-status role="status" aria-live="polite">Preparando el estudio…</p><progress data-progress max="100" value="0" hidden aria-label="Progreso del video"></progress><p class="cpv-error" data-error role="alert" hidden></p></div><button type="button" class="csg-secondary" data-cancel hidden>Detener</button><button type="button" class="csg-primary" data-generate disabled><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Crear video</button></footer>';
     document.body.append(dialog); active = dialog; dialog.showModal();
@@ -88,6 +88,16 @@
     function usesClip() { return option("mode") !== "photos"; }
     function busy() { return !!recording || publishing; }
     var publishing = false, lastBlob = null;
+    // Subir un video ya hecho (botón junto al campo Video del inmueble): solo la portada, que va de miniatura, y YouTube.
+    var uploadOnly = !!(mode && mode.upload);
+    if (uploadOnly) {
+      dialog.querySelectorAll("[data-create-only]").forEach(function (node) { node.hidden = true; });
+      q("#cpv-heading").textContent = "Subir video a YouTube";
+      q("#cpv-heading + p").textContent = "Para un video hecho en otro lado: elige el archivo, revisa el título y la descripción y pulsa Publicar en YouTube.";
+      q("[data-cover-note]").textContent = "Va como miniatura del video en YouTube. Se arma sola con la foto de portada y los datos del inmueble.";
+      var fileLabel = q("[data-youtube-file]").closest("label"); fileLabel.firstChild.textContent = "Video a publicar";
+      fileLabel.parentNode.insertBefore(fileLabel, q("[data-youtube-title]").closest("label"));
+    }
     // Recorte del video del recorrido: dos controles (desde / hasta) entre 1,5 s y 3 minutos.
     function trimNodes() { return [q('[data-trim="start"]'), q('[data-trim="end"]')]; }
     function clipRange() { if (!clip.video) return null; var nodes = trimNodes(); return { start: Number(nodes[0].value), end: Number(nodes[1].value) }; }
@@ -130,13 +140,13 @@
       var count = usesPhotos() ? selected.length : 0, clipSeconds = usesClip() && clip.video ? clipLength() : 0;
       trimText();
       var total = scenes.duration(count, Number(option("seconds")), clipSeconds);
-      q("[data-duration]").textContent = [count ? count + " fotos" : "", clipSeconds ? "video de " + seconds(clipSeconds) : "", seconds(total)].filter(Boolean).join(" · ");
+      q("[data-duration]").textContent = uploadOnly ? "Miniatura" : [count ? count + " fotos" : "", clipSeconds ? "video de " + seconds(clipSeconds) : "", seconds(total)].filter(Boolean).join(" · ");
       q("[data-photo-count]").textContent = "· " + selected.length + " de " + Math.min(candidates.length, MAX_PHOTOS);
-      q("[data-photos-step]").hidden = !usesPhotos(); q("[data-clip-field]").hidden = !usesClip();
+      q("[data-photos-step]").hidden = uploadOnly || !usesPhotos(); q("[data-clip-field]").hidden = !usesClip();
       q("[data-style-number]").textContent = usesPhotos() ? "4" : "3";
-      q("[data-youtube-number]").textContent = usesPhotos() ? "5" : "4";
+      q("[data-youtube-number]").textContent = uploadOnly ? "2" : usesPhotos() ? "5" : "4";
       q("[data-youtube-publish]").hidden = !lastBlob || !youtubeReady() || busy();
-      q("[data-generate]").disabled = busy() || !plan;
+      q("[data-generate]").disabled = busy() || !plan; q("[data-generate]").hidden = uploadOnly;
       q("[data-play]").disabled = busy() || !plan;
       q("[data-cancel]").hidden = !busy();
       dialog.querySelectorAll(".cpv-settings input,.cpv-settings select,.cpv-settings textarea,.cpv-settings button,[data-seek]").forEach(function (node) { node.disabled = busy() || node.hasAttribute("data-locked"); });
@@ -665,7 +675,8 @@
       var hasImage = !!closingUrl(), choice = q("[data-closing-image]");
       choice.disabled = !hasImage; choice.textContent = hasImage ? "Imagen de la empresa" : "Imagen de la empresa (no configurada)";
       if (!hasImage) q('[data-option="closing"]').value = "card";
-      status(recorderType() ? "Revisa la vista previa y pulsa Crear video. Tarda lo mismo que dura el video." : "Este navegador no puede crear videos. Usa Chrome o Edge actualizados.");
+      if (uploadOnly) status(info.youtube && info.youtube.ready ? "Elige el video en el paso 2." : "YouTube no está listo para publicar.");
+      else status(recorderType() ? "Revisa la vista previa y pulsa Crear video. Tarda lo mismo que dura el video." : "Este navegador no puede crear videos. Usa Chrome o Edge actualizados.");
       return rebuild();
     }).catch(function (exception) { error(exception.message); status("No se pudo preparar el estudio."); q("[data-wait]").hidden = true; });
   };

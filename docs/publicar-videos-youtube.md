@@ -29,7 +29,9 @@ El paso trae la casilla **Publicarlo en el canal apenas termine de crearse** mar
 YouTube viene desmarcada, para no repetirlo. Si se desmarca, después de crear el video queda el botón
 **Publicar en YouTube**.
 
-**Video hecho en otro lado:** en el mismo paso, el campo **¿El video ya está hecho en otro lado? Súbelo aquí sin crearlo**
+**Video hecho en otro lado:** junto al campo **Video del inmueble** (Multimedia) está el botón **Subir un video ya hecho a
+YouTube** (solo para quien puede publicar). Abre el estudio con solo la portada, que va de miniatura, y el paso de YouTube.
+También en el estudio normal, el campo **¿El video ya está hecho en otro lado? Súbelo aquí sin crearlo**
 recibe un MP4, MOV o WebM de hasta 1 GB. Se ve en el resultado y con **Publicar en YouTube** sube igual que uno creado en el
 estudio: mismo título y descripción automáticos (editables), la portada del estudio como miniatura, sus listas y el
 enlace guardado en el inmueble. Si no es vertical o dura más de 3 minutos, YouTube lo deja como video normal (no Short).
