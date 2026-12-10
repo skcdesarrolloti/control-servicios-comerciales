@@ -163,6 +163,16 @@ final class Module
       self::commit();
       JsonResponse::success($result + ['message'=>sprintf('Se vincularon %s precaptaciones con su tarea.', number_format($result['linked'], 0, ',', '.'))]);
     }
+    if ($action === 'precaptaciones_redistribuir') {
+      // Las de cualquier responsable (también «Sin responsable», de = ''): a una persona o repartidas por arriendo / venta.
+      if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
+      if (!array_key_exists('de', $input)) throw new \InvalidArgumentException('Elige de quién son las precaptaciones.');
+      self::db()->pdo()->beginTransaction();
+      try { $result = LegacyPanel::reassign(trim((string) $input['de']), (string) ($input['cuales'] ?? 'todas'), trim((string) ($input['para'] ?? '')), 200); }
+      catch (\Throwable $exception) { self::rollback(); throw $exception; }
+      self::commit();
+      JsonResponse::success($result + ['message'=>sprintf('Se redistribuyeron %s precaptaciones.', number_format($result['moved'], 0, ',', '.'))]);
+    }
     if ($action === 'precaptaciones_repartir_retirados') {
       if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
       self::db()->pdo()->beginTransaction();

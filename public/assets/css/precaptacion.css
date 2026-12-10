@@ -279,3 +279,6 @@ section#precap-create.csg{max-width:none;margin:0;padding:0;font-size:14px}
 .precap-pending-dialog footer{margin-top:0}
 .precap-pending-open{display:inline-flex;align-items:center;gap:5px}
 .precap-pending-count{border-radius:999px;padding:1px 7px;font-size:10px;font-weight:600;background:#fff1be;color:#735600}
+/* Enlaces y botones de ícono del resumen: sin el estilo general de botón del módulo. */
+.precap-pending-dialog .precap-plain-link{min-height:0;box-shadow:none;border:0;padding:0}
+.precap-pending-dialog button.precap-plain-link:not([data-precap-reassign-from]){background:transparent}

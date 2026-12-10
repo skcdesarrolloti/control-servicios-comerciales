@@ -421,13 +421,14 @@
     finally { button.disabled = false; }
   });
 
-  // Pendientes por contactar y por determinar: se abre con el botón del encabezado y sola una vez al día.
+  // Pendientes por contactar y por determinar: aquí se abre con el botón del encabezado (al entrar al panel sale en el Inicio).
   var pendingDialog = document.querySelector("[data-precap-pending]");
-  async function pendingPost(action) {
+  async function pendingPost(action, extra) {
     var data = new FormData();
     data.set("action", action);
     data.set("nonce", body.dataset.precapNonce || "");
     data.set("mode", pendingDialog.dataset.precapPendingMode || "mis");
+    Object.keys(extra || {}).forEach(function (key) { data.set(key, extra[key]); });
     var response = await fetch(body.dataset.precapApi, {method:"POST", credentials:"same-origin", body:data});
     var payload = await response.json();
     if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo consultar los pendientes.");
@@ -484,8 +485,8 @@
       left: " no se pudieron repartir porque no hay consultor/a activo de ese negocio; asígnalas una por una."
     }
   };
-  async function runBulk(kind, button) {
-    var spec = BULK[kind];
+  async function runBulk(kind, button, extra) {
+    var spec = typeof kind === "string" ? BULK[kind] : kind;
     var count = Number(button.dataset.count || "0").toLocaleString("es-CO");
     var answer = await window.PrecapUI.fire({icon: "warning", title: spec.title, showCancelButton: true, cancelButtonText: "Cancelar", confirmButtonText: spec.confirm(count), text: spec.ask(count)});
     if (!answer.isConfirmed) return;
@@ -494,7 +495,7 @@
     try {
       do {
         if (window.SCMLoader) window.SCMLoader.show({title: spec.working, detail: done.toLocaleString("es-CO") + " de " + count + " listas. No cierres esta ventana.", icon: "pdf"});
-        result = await pendingPost(spec.action);
+        result = await pendingPost(spec.action, extra);
         done += Number(result[spec.done] || 0);
       } while (Number(result.remaining || 0) > 0 && Number(result[spec.done] || 0) > 0);
       if (window.SCMLoader) window.SCMLoader.hide();
@@ -524,7 +525,35 @@
       var link = event.target.closest("[data-precap-link-tasks]");
       if (link) { runBulk("link", link); return; }
       var reassign = event.target.closest("[data-precap-reassign-retired]");
-      if (reassign) runBulk("reassign", reassign);
+      if (reassign) { runBulk("reassign", reassign); return; }
+      var from = event.target.closest("[data-precap-reassign-from]");
+      if (from) {
+        var form = pendingDialog.querySelector("[data-precap-reassign-form]");
+        if (!form) return;
+        form.elements.de.value = from.dataset.precapReassignFrom;
+        form.scrollIntoView({block: "center", behavior: "smooth"});
+        form.elements.para.focus();
+      }
+    });
+    document.addEventListener("submit", function (event) {
+      var form = event.target.closest("[data-precap-reassign-form]");
+      if (!form) return;
+      event.preventDefault();
+      var option = form.elements.de.selectedOptions[0];
+      if (!option) return;
+      var scope = form.elements.cuales.value;
+      var count = Number(scope === "por_contactar" ? option.dataset.contact : scope === "por_determinar" ? option.dataset.decide : option.dataset.total) || 0;
+      var who = option.textContent.replace(/\s*\([\d.,]+\)\s*$/, "");
+      var target = form.elements.para.value ? form.elements.para.selectedOptions[0].textContent.replace(/^Todas a /, "") : "";
+      var button = form.querySelector('[type="submit"]');
+      button.dataset.count = String(count);
+      runBulk({
+        action: "precaptaciones_redistribuir", done: "moved", title: "Redistribuir pendientes", working: "Redistribuyendo precaptaciones",
+        ask: function (n) { return "Hasta " + n + " precaptaciones de " + who + " (" + form.elements.cuales.selectedOptions[0].textContent.toLowerCase() + ") pasarán " + (target ? "a " + target : "a consultores/as activos: las de arriendo a los de arriendo y las de venta a los de venta, a quien tenga menos pendientes") + ". Cada cambio queda en el historial. ¿Continuar?"; },
+        confirm: function () { return "Sí, redistribuir"; },
+        ok: function (n) { return n + " precaptaciones quedaron con su nuevo responsable."; },
+        left: " no se pudieron pasar (no hay consultor/a activo de ese negocio o ya tienen tarea); asígnalas una por una."
+      }, button, {de: form.elements.de.value, cuales: scope, para: form.elements.para.value});
     });
   }
   // Guía de uso del módulo.

@@ -597,6 +597,26 @@ final class PrecaptacionTest extends TestCase
     self::assertSame(0, LegacyPanel::pending_summary(true)['retired_total']);
   }
 
+  public function testAnyResponsibleCanBeRedistributedAutomaticallyOrToOnePerson(): void
+  {
+    $this->retiredFixture();
+    // Lo de un funcionario activo (202): repartido entre los demás consultores/as, nunca a sí mismo, o todo a una persona.
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>60,'id_empleado'=>'202','contacto'=>'Arriendo de 202','categoria'=>'Arriendo','contactado'=>'No','fecha'=>(string) time()]);
+    $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>61,'id_empleado'=>'202','contacto'=>'Contestó','categoria'=>'Venta','contactado'=>'Si','fecha'=>(string) time()]);
+    self::assertSame(['moved'=>2, 'remaining'=>0, 'skipped'=>0], LegacyPanel::reassign('202', 'por_contactar'), 'Solo las por contactar: la 2 (sin categoría: el cargo de 202 es de arriendo) y la 60.');
+    self::assertSame('101', Module::workflow()->get(2)['responsible_id']);
+    self::assertSame('101', Module::workflow()->get(60)['responsible_id'], 'Arriendo a otro consultor de arriendo, no a 202.');
+    self::assertNull(Module::workflow()->get(61), 'Por determinar no entraba.');
+    self::assertSame(['moved'=>1, 'remaining'=>0, 'skipped'=>0], LegacyPanel::reassign('202', 'por_determinar', '404'));
+    self::assertSame('404', Module::workflow()->get(61)['responsible_id']);
+    self::assertStringContainsString('Segundo consultor a Consultora de venta', Module::history()->latest(61)['result']);
+    try { LegacyPanel::reassign('404', 'todas', '404'); self::fail('Permitió pasarlas a la misma persona.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('otra persona', $exception->getMessage()); }
+    try { LegacyPanel::reassign('404', 'todas', '505'); self::fail('Permitió pasarlas a un inactivo.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('activo', $exception->getMessage()); }
+    self::assertStringContainsString('data-precap-reassign-form', LegacyPanel::render_shortcode(['modo'=>'control']));
+  }
+
   public function testTaskFromPrecaptacionIsAlsoRecordedAsACall(): void
   {
     $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cct_llamadas (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha TEXT, id_empleado TEXT, sucursal TEXT, cliente TEXT, celular TEXT, email TEXT, indicativo TEXT, tipo_inmueble TEXT, destinacion TEXT, medio TEXT, tema_ayuda TEXT, barrio TEXT, descripcion TEXT, observacion TEXT, merece_ticket TEXT, id_ticket TEXT, id_pph TEXT, tarjeta_pph TEXT, nombre_pph TEXT)');

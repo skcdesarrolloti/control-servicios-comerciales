@@ -323,7 +323,7 @@ final class LegacyPanel
         $table = self::table_name('jet_cct_precaptaciones');
         $keys = ['por_llamar', 'no_contesto', 'contactado', 'seguimiento', 'pendiente_tarea'];
         $s = array_fill_keys(array_merge($keys, ['total', 'vencidas', 'sin_agenda', 'antiguas']), 0) + ['people' => [], 'antiguas_estado' => []];
-        $s += ['retired' => [], 'receivers' => ['arriendo' => [], 'venta' => []], 'retired_total' => 0, 'linkable' => 0];
+        $s += ['retired' => [], 'receivers' => ['arriendo' => [], 'venta' => []], 'retired_total' => 0, 'linkable' => 0, 'assignable' => []];
         if (!self::table_exists($table)) return $s;
         $staff = self::staff_directory();
         $names = array_map(static fn(array $person): string => $person['name'], $staff);
@@ -364,6 +364,7 @@ final class LegacyPanel
             }
             $s['retired'] = array_values($s['retired']);
             foreach (self::receivers($staff) as $kind => $people) $s['receivers'][$kind] = array_column($people, 'name');
+            $s['assignable'] = array_map(static fn(array $person): array => ['id'=>$person['id'], 'name'=>$person['name']], self::assignable($staff));
             // Captaciones hechas desde Llamadas con el celular o correo de una precaptación (TaskMatcher).
             $s['linkable'] = count((new TaskMatcher(Module::db()))->matches());
         }
@@ -439,29 +440,86 @@ final class LegacyPanel
      */
     public static function reassign_retired(int $limit = 200): array
     {
+        return self::reassign(null, 'todas', '', $limit);
+    }
+
+    /** Estados que cubre cada opción de «Cuáles» al redistribuir. */
+    public const REASSIGN_SCOPES = [
+        'todas' => ['por_llamar', 'no_contesto', 'contactado', 'seguimiento', 'pendiente_tarea'],
+        'por_contactar' => ['por_llamar', 'no_contesto'],
+        'por_determinar' => ['contactado', 'seguimiento'],
+    ];
+
+    /**
+     * Quién puede recibir precaptaciones a mano: funcionario activo, no retirado, cuyo cargo puede gestionarlas.
+     * @param array<string,array<string,mixed>> $staff
+     * @return list<array<string,mixed>>
+     */
+    private static function assignable(array $staff): array
+    {
+        $permissions = Module::policy()->permissions();
+        $admins = Module::policy()->adminCargoIds();
+        $out = [];
+        foreach ($staff as $person) {
+            if (!$person['active'] || $person['retired']) continue;
+            $cargo = $person['cargo'];
+            if (isset($permissions[$cargo]) && !in_array($cargo, $admins, true)
+                && (!in_array('precaptacion', $permissions[$cargo]['views'] ?? [], true) || !in_array('precaptacion_editar', $permissions[$cargo]['actions'] ?? [], true))) continue;
+            $out[] = $person;
+        }
+        usort($out, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+        return $out;
+    }
+
+    /**
+     * Redistribuye precaptaciones abiertas. $from: id_empleado del responsable actual ('' = sin responsable; null = todos los
+     * retirados). $scope: clave de REASSIGN_SCOPES. $to: id_empleado de quien las recibe todas, o '' para repartirlas entre los
+     * consultores/as de arriendo y de venta (por la categoría; si es «Arriendo o venta», por el negocio de quien las tenía),
+     * siempre a quien menos pendientes tenga y nunca a quien las tenía. Cada cambio queda en el historial.
+     * @return array{moved:int,remaining:int,skipped:int}
+     */
+    public static function reassign(?string $from, string $scope = 'todas', string $to = '', int $limit = 200): array
+    {
+        $states = self::REASSIGN_SCOPES[$scope] ?? null;
+        if ($states === null) throw new \InvalidArgumentException('Elige cuáles precaptaciones vas a redistribuir.');
         $table = self::table_name('jet_cct_precaptaciones');
         $staff = self::staff_directory();
+        $target = null;
+        if ($to !== '') {
+            foreach (self::assignable($staff) as $person) if ($person['id'] === $to) $target = $person;
+            if ($target === null) throw new \InvalidArgumentException('Quien recibe debe ser un funcionario activo con permiso para gestionar precaptaciones.');
+            if ($from !== null && $to === $from) throw new \InvalidArgumentException('Elige a otra persona para recibirlas.');
+        }
         $receivers = self::receivers($staff);
+        if ($from !== null) foreach ($receivers as $kind => $people) $receivers[$kind] = array_values(array_filter($people, static fn(array $person): bool => $person['id'] !== $from));
         $rows = self::open_rows($table, true);
         $load = [];
         foreach ($rows as $row) $load[$row['responsable']] = ($load[$row['responsable']] ?? 0) + 1;
         $moved = 0; $skipped = 0; $pending = 0;
         foreach ($rows as $row) {
-            $from = $staff[$row['responsable']] ?? null;
-            if (!$from || !$from['retired']) continue;
+            $owner = $staff[$row['responsable']] ?? ['id'=>$row['responsable'], 'name'=>$row['responsable'] === '' ? 'Sin responsable' : 'Funcionario ' . $row['responsable'], 'retired'=>false, 'kind'=>''];
+            if ($from === null ? !$owner['retired'] : $row['responsable'] !== $from) continue;
+            if (!in_array($row['estado'], $states, true)) continue;
             $pending++;
             $category = self::normalize_words($row['categoria']);
-            $kind = $category === 'arriendo' ? 'arriendo' : ($category === 'venta' ? 'venta' : $from['kind']);
-            if ($moved >= $limit || !isset($receivers[$kind]) || $receivers[$kind] === []) { $skipped += $moved >= $limit ? 0 : 1; continue; }
-            $candidates = $receivers[$kind];
-            usort($candidates, static fn(array $a, array $b): int => [$load[$a['id']] ?? 0, $a['name']] <=> [$load[$b['id']] ?? 0, $b['name']]);
-            $to = $candidates[0];
+            $kind = $category === 'arriendo' ? 'arriendo' : ($category === 'venta' ? 'venta' : $owner['kind']);
+            if ($moved >= $limit) continue;
+            if ($target !== null) {
+                $receiver = $target;
+            } else {
+                if (!isset($receivers[$kind]) || $receivers[$kind] === []) { $skipped++; continue; }
+                $candidates = $receivers[$kind];
+                usort($candidates, static fn(array $a, array $b): int => [$load[$a['id']] ?? 0, $a['name']] <=> [$load[$b['id']] ?? 0, $b['name']]);
+                $receiver = $candidates[0];
+            }
             $record = Module::db()->getRow('SELECT * FROM `' . $table . '` WHERE _ID = ?', [$row['id']]);
             if (!$record || self::row_has_ticket($table, $record)) { $skipped++; continue; }
+            $reason = 'Redistribución de precaptaciones de ' . $owner['name'] . (!empty($owner['retired']) ? ' (retirado)' : '') . ' a ' . $receiver['name']
+                . ($target === null ? ', consultor/a de ' . $kind : '') . '.';
             try {
-                Module::workflow()->administrative($record, 'asignar', 'Reparto de precaptaciones de ' . $from['name'] . ' (retirado) a ' . $to['name'] . ', consultor/a de ' . $kind . '.', $to['id']);
+                Module::workflow()->administrative($record, 'asignar', $reason, $receiver['id']);
             } catch (\InvalidArgumentException $exception) { $skipped++; continue; }
-            $load[$to['id']] = ($load[$to['id']] ?? 0) + 1;
+            $load[$receiver['id']] = ($load[$receiver['id']] ?? 0) + 1;
             $moved++;
         }
         return ['moved'=>$moved, 'remaining'=>max(0, $pending - $moved - $skipped), 'skipped'=>$skipped];
@@ -506,7 +564,7 @@ final class LegacyPanel
                             <li>Nunca dejes una en «No contestó» o «En seguimiento» sin la fecha de la próxima llamada.</li>
                             <li>Si la oportunidad ya estaba registrada, usa <strong>Duplicada</strong>; si faltan datos para contactarla, <strong>Sin información</strong>.</li>
                             <li>Las que ya tienen tarea no se editan aquí: se gestionan desde la tarea. Si la captación se crea desde <strong>Llamadas</strong> con el mismo celular o correo, la precaptación se vincula sola y cuenta como convertida.</li>
-                            <?php if ($is_control): ?><li>Administración: <strong>Pendientes</strong> muestra la carga por responsable; desde ahí se reparten las de funcionarios retirados y se depura lo de años anteriores. Una cerrada se reabre desde sus detalles con un motivo.</li><?php endif; ?>
+                            <?php if ($is_control): ?><li>Administración: <strong>Pendientes</strong> muestra la carga por responsable; desde ahí se redistribuyen las de cualquier persona (o las de funcionarios retirados de una vez), se vinculan las captaciones hechas desde Llamadas y se depura lo de años anteriores. Una cerrada se reabre desde sus detalles con un motivo.</li><?php endif; ?>
                         </ul>
                     </section>
                 </div>
@@ -624,17 +682,18 @@ final class LegacyPanel
                 <section class="rounded-2xl border border-surface-container overflow-hidden">
                     <h3 class="px-4 py-3 text-sm font-semibold text-on-surface bg-surface-container-low"><?php echo $is_control ? 'Por responsable' : 'Resumen'; ?></h3>
                     <div class="overflow-x-auto"><table class="w-full text-xs">
-                        <thead class="text-secondary"><tr><th class="text-left px-4 py-2 font-semibold">Responsable</th><th class="px-2 py-2 font-semibold">Por contactar</th><th class="px-2 py-2 font-semibold">Por determinar</th><th class="px-2 py-2 font-semibold">Tarea por crear</th><th class="px-2 py-2 font-semibold">Vencidas</th><th class="px-2 py-2 font-semibold">Antes de 2026</th><th class="px-4 py-2 font-semibold">Total</th></tr></thead>
+                        <thead class="text-secondary"><tr><th class="text-left px-4 py-2 font-semibold">Responsable</th><th class="px-2 py-2 font-semibold">Por contactar</th><th class="px-2 py-2 font-semibold">Por determinar</th><th class="px-2 py-2 font-semibold">Tarea por crear</th><th class="px-2 py-2 font-semibold">Vencidas</th><th class="px-2 py-2 font-semibold">Antes de 2026</th><th class="px-4 py-2 font-semibold">Total</th><?php if ($is_control && !$link && self::current_user_can_bulk_update()): ?><th class="px-2 py-2"><span class="sr-only">Redistribuir</span></th><?php endif; ?></tr></thead>
                         <tbody>
                         <?php foreach ($s['people'] as $person): ?>
                             <tr class="border-t border-surface-container">
-                                <td class="px-4 py-2 text-left"><?php echo $is_control && $person['id'] !== '' ? $go('funcionario:' . $person['id'], 'font-semibold text-on-surface hover:underline text-left', esc_html($person['name'])) : '<span class="font-semibold text-on-surface">' . esc_html($person['name']) . '</span>'; ?><?php if (!empty($person['retired'])): ?> <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-error-container text-error">Retirado</span><?php endif; ?></td>
+                                <td class="px-4 py-2 text-left"><?php echo $is_control && $person['id'] !== '' ? $go('funcionario:' . $person['id'], 'precap-plain-link font-semibold text-on-surface hover:underline text-left', esc_html($person['name'])) : '<span class="font-semibold text-on-surface">' . esc_html($person['name']) . '</span>'; ?><?php if (!empty($person['retired'])): ?> <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-error-container text-error">Retirado</span><?php endif; ?></td>
                                 <td class="px-2 py-2 text-center"><?php echo $num($person['por_contactar']); ?></td>
                                 <td class="px-2 py-2 text-center"><?php echo $num($person['por_determinar']); ?></td>
                                 <td class="px-2 py-2 text-center"><?php echo $num($person['pendiente_tarea']); ?></td>
                                 <td class="px-2 py-2 text-center <?php echo $person['vencidas'] ? 'text-error font-semibold' : ''; ?>"><?php echo $num($person['vencidas']); ?></td>
                                 <td class="px-2 py-2 text-center text-secondary"><?php echo $num($person['antiguas']); ?></td>
                                 <td class="px-4 py-2 text-center font-semibold text-on-surface"><?php echo $num($person['total']); ?></td>
+                                <?php if ($is_control && !$link && self::current_user_can_bulk_update()): ?><td class="px-2 py-2 text-center"><button type="button" class="precap-plain-link w-8 h-8 rounded-full bg-surface-container-low hover:bg-surface-container text-primary inline-flex items-center justify-center" data-precap-reassign-from="<?php echo esc_attr($person['id']); ?>" data-scm-tip="Redistribuir" data-scm-tip-detail="Pasar sus pendientes a otras personas."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">swap_horiz</span></button></td><?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
@@ -662,6 +721,31 @@ final class LegacyPanel
                         </p>
                     </div>
                     <?php echo $tool('data-precap-reassign-retired data-count="' . (int) $s['retired_total'] . '"', 'Repartir ' . $num($s['retired_total'])); ?>
+                </section>
+            <?php endif; ?>
+            <?php if ($is_control && !$link && self::current_user_can_bulk_update() && $s['people'] !== []): ?>
+                <section class="rounded-2xl border border-surface-container p-4" data-precap-reassign-section>
+                    <h3 class="text-sm font-semibold text-on-surface flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">swap_horiz</span>Redistribuir pendientes</h3>
+                    <p class="text-xs text-secondary mt-1">Pasa las precaptaciones abiertas de una persona a otras. Con «Repartir entre consultores/as», las de arriendo van a los de arriendo y las de venta a los de venta, siempre a quien tenga menos. Cada cambio queda en el historial.</p>
+                    <form class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3" data-precap-reassign-form>
+                        <label class="text-xs font-semibold text-secondary">De
+                            <select name="de" required class="mt-1 w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2 text-sm text-on-surface">
+                                <?php foreach ($s['people'] as $person): ?><option value="<?php echo esc_attr($person['id']); ?>" data-total="<?php echo (int) $person['total']; ?>" data-contact="<?php echo (int) $person['por_contactar']; ?>" data-decide="<?php echo (int) $person['por_determinar']; ?>"><?php echo esc_html($person['name'] . ' (' . number_format_i18n($person['total']) . ')'); ?></option><?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label class="text-xs font-semibold text-secondary">Cuáles
+                            <select name="cuales" class="mt-1 w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2 text-sm text-on-surface">
+                                <option value="todas">Todas las abiertas</option><option value="por_contactar">Solo por contactar</option><option value="por_determinar">Solo por determinar</option>
+                            </select>
+                        </label>
+                        <label class="text-xs font-semibold text-secondary">Para
+                            <select name="para" class="mt-1 w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2 text-sm text-on-surface">
+                                <option value="">Repartir entre consultores/as (arriendo / venta)</option>
+                                <?php foreach ($s['assignable'] as $person): ?><option value="<?php echo esc_attr($person['id']); ?>"><?php echo esc_html('Todas a ' . $person['name']); ?></option><?php endforeach; ?>
+                            </select>
+                        </label>
+                        <div class="sm:col-span-3 flex justify-end"><button type="submit" class="rounded-xl bg-primary text-white px-4 py-2.5 text-sm font-semibold">Redistribuir</button></div>
+                    </form>
                 </section>
             <?php endif; ?>
             <?php if ($is_control && self::current_user_can_bulk_update()): ?>
