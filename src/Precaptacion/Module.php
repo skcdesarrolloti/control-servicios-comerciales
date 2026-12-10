@@ -42,6 +42,8 @@ final class Module
     self::$workflow = new Workflow($db, self::$history);
   }
 
+  /** Si ya se inició en esta petición (el Inicio del panel lo inicia solo para quien ve Precaptación). */
+  public static function ready(): bool { return isset(self::$database); }
   public static function db(): Database { return self::$database; }
   public static function history(): ManagementHistory { return self::$history; }
   public static function workflow(): Workflow { return self::$workflow; }
@@ -152,6 +154,14 @@ final class Module
       }
       $summary = LegacyPanel::pending_summary($team);
       JsonResponse::success(['total'=>(int) $summary['total'], 'html'=>LegacyPanel::render_pending_body($summary, $team)]);
+    }
+    if ($action === 'precaptaciones_repartir_retirados') {
+      if (!self::policy()->canManage() || !self::policy()->canSubview(PageView::VIEW, 'listado')) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
+      self::db()->pdo()->beginTransaction();
+      try { $result = LegacyPanel::reassign_retired(200); }
+      catch (\Throwable $exception) { self::rollback(); throw $exception; }
+      self::commit();
+      JsonResponse::success($result + ['message'=>sprintf('Se repartieron %s precaptaciones.', number_format($result['moved'], 0, ',', '.'))]);
     }
     if ($action === 'precaptaciones_depurar_antiguas') {
       // Cierra lo abierto de años anteriores como no efectivo, en tandas para no agotar el tiempo de la petición.

@@ -1149,7 +1149,7 @@
       "sla_filter",
       "orden",
       "property_subtab",
-      "precaptaciones_estado_contacto", "precaptaciones_agenda", "precaptaciones_pendientes", "precaptaciones_id", "abrir",
+      "precaptaciones_estado_contacto", "precaptaciones_agenda", "precaptaciones_pendientes", "precaptaciones_funcionario", "precaptaciones_id", "abrir",
       "tipo_inmueble",
       "tipo_negocio",
       "estado_solicitud", "tipo_solicitud",

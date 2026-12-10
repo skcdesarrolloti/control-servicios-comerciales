@@ -558,4 +558,68 @@ final class PrecaptacionTest extends TestCase
     self::assertSame(0, LegacyPanel::pending_summary(true)['antiguas']);
     self::assertSame(['closed'=>0, 'remaining'=>0], LegacyPanel::purge_old(200));
   }
+
+  /** Un retirado de arriendo con una de arriendo, una de venta y una sin definir; consultores 101 y 202 (arriendo) y 404 (venta). */
+  private function retiredFixture(): void
+  {
+    $this->db->insert('wp_jet_cct_cargos', ['_ID'=>10,'nombre_cargo'=>'Consultor de Venta']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['_ID'=>3,'id_empleado'=>'303','nombre'=>'Asesor de arriendo retirado 2','activo'=>'Si','id_cargo'=>'9']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['_ID'=>4,'id_empleado'=>'404','nombre'=>'Consultora de venta','activo'=>'Si','id_cargo'=>'10']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['_ID'=>5,'id_empleado'=>'505','nombre'=>'Venta inactiva','activo'=>'No','id_cargo'=>'10']);
+    foreach ([50=>'Arriendo', 51=>'Venta', 52=>'Arriendo o venta'] as $id => $category) {
+      $this->db->insert('wp_jet_cct_precaptaciones', ['_ID'=>$id,'id_empleado'=>'303','contacto'=>'De retirado ' . $id,'categoria'=>$category,'contactado'=>'No','fecha'=>(string) time()]);
+    }
+    $_SESSION['scm_user_cargo'] = '13';
+  }
+
+  public function testPendingSummaryListsRetiredStaffAndWhoReceivesTheirRecords(): void
+  {
+    $this->retiredFixture();
+    $summary = LegacyPanel::pending_summary(true);
+    self::assertSame(3, $summary['retired_total']);
+    self::assertSame('Asesor de arriendo retirado 2', $summary['retired'][0]['name']);
+    self::assertSame(['Funcionario de prueba', 'Segundo consultor'], $summary['receivers']['arriendo']);
+    self::assertSame(['Consultora de venta'], $summary['receivers']['venta'], 'Los inactivos no reciben.');
+    $html = LegacyPanel::render_shortcode(['modo'=>'control']);
+    self::assertStringContainsString('data-precap-reassign-retired data-count="3"', $html);
+    self::assertStringContainsString('>Retirado</span>', $html);
+  }
+
+  public function testRetiredRecordsGoToRentalOrSalesConsultantsWithTheLightestLoad(): void
+  {
+    $this->retiredFixture();
+    self::assertSame(['moved'=>3, 'remaining'=>0, 'skipped'=>0], LegacyPanel::reassign_retired(200));
+    self::assertSame('101', Module::workflow()->get(50)['responsible_id'], 'Arriendo, empate de carga: por nombre.');
+    self::assertSame('404', Module::workflow()->get(51)['responsible_id'], 'Venta va a venta.');
+    self::assertSame('202', Module::workflow()->get(52)['responsible_id'], 'Sin categoría definida: el negocio del retirado, a quien tenga menos.');
+    self::assertSame('asignar', Module::history()->latest(52)['event_type']);
+    self::assertStringContainsString('retirado', Module::history()->latest(52)['result']);
+    self::assertSame(0, LegacyPanel::pending_summary(true)['retired_total']);
+  }
+
+  public function testTaskFromPrecaptacionIsAlsoRecordedAsACall(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cct_llamadas (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha TEXT, id_empleado TEXT, sucursal TEXT, cliente TEXT, celular TEXT, email TEXT, indicativo TEXT, tipo_inmueble TEXT, destinacion TEXT, medio TEXT, tema_ayuda TEXT, barrio TEXT, descripcion TEXT, observacion TEXT, merece_ticket TEXT, id_ticket TEXT, id_pph TEXT, tarjeta_pph TEXT, nombre_pph TEXT)');
+    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN id_llamada TEXT');
+    $this->db->insert('wp_jet_cct_tickets', ['_ID'=>77,'asunto'=>'Captación']);
+    $ticket = ['fecha'=>'1765400000','id_empleado'=>'202','sucursal'=>'1','solicitante'=>'Contacto de prueba','celular_solicitante'=>'3001234567','correo_solicitante'=>'',
+      'indicativo'=>'57','tipo_inmueble'=>'Casa','destinacion'=>'Arriendo','medio'=>'Por ruta','tema_ayuda'=>'Captacion','descripcion'=>'Ofrece su casa','id_pph'=>0,'tarjeta_pph'=>'','nombre_pph'=>''];
+    $register = new \ReflectionMethod(LegacyPanel::class, 'registrar_llamada_de_tarea');
+    $callId = $register->invoke(null, 'wp_jet_cct_tickets', 77, $ticket, ['barrio'=>'El Poblado'], 1);
+    self::assertGreaterThan(0, $callId);
+    $call = $this->db->getRow('SELECT * FROM wp_jet_cct_cct_llamadas WHERE _ID = ?', [$callId]);
+    self::assertSame(['Si', '77', 'Por ruta', 'Captacion', '202', '101'], [$call['merece_ticket'], $call['id_ticket'], $call['medio'], $call['tema_ayuda'], $call['id_empleado'], $call['cct_author_id']]);
+    self::assertSame((string) $callId, $this->db->getVar('SELECT id_llamada FROM wp_jet_cct_tickets WHERE _ID = 77'));
+  }
+
+  public function testHomePopupShowsThePendingSummaryAndOpensOnEntry(): void
+  {
+    $_SESSION['scm_user_cargo'] = '13';
+    $html = \SCM\Precaptacion\HomeView::render(['available'=>true,'scope'=>'global','pendientes'=>2], 'https://example.test');
+    self::assertStringContainsString('data-auto-open="1"', $html);
+    self::assertStringContainsString('Pendientes de precaptación', $html);
+    self::assertStringContainsString('subtab=listado&amp;precaptaciones_estado_contacto=por_llamar', $html);
+    self::assertStringContainsString('data-commercial-close-advisory', $html);
+    self::assertStringNotContainsString('data-precap-purge-old', $html, 'Desde el Inicio se depura en Precaptaciones.');
+  }
 }

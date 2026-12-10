@@ -460,27 +460,42 @@
     form.elements.precaptaciones_estado_contacto.dispatchEvent(new Event("change", {bubbles:true}));
     panel.scrollIntoView({block:"start", behavior:"smooth"});
   }
-  async function purgeOld(button) {
-    var count = Number(button.dataset.count || "0");
-    var answer = await window.PrecapUI.fire({
-      icon: "warning", title: "Marcar como no efectivas", showCancelButton: true, cancelButtonText: "Cancelar",
-      confirmButtonText: "Sí, marcar " + count.toLocaleString("es-CO"),
-      text: "Se cerrarán " + count.toLocaleString("es-CO") + " precaptaciones abiertas registradas antes del 1 de enero de 2026, con el motivo «No efectiva: registro anterior a 2026». Las que ya tienen tarea no se tocan. Cada una conserva su historial y se puede reabrir después. ¿Continuar?"
-    });
+  // Acciones masivas del resumen (solo administradores): van en tandas hasta terminar, con el loader de la marca.
+  var BULK = {
+    purge: {
+      action: "precaptaciones_depurar_antiguas", done: "closed", title: "Marcar como no efectivas", working: "Depurando precaptaciones antiguas",
+      ask: function (n) { return "Se cerrarán " + n + " precaptaciones abiertas registradas antes del 1 de enero de 2026, con el motivo «No efectiva: registro anterior a 2026». Las que ya tienen tarea no se tocan. Cada una conserva su historial y se puede reabrir después. ¿Continuar?"; },
+      confirm: function (n) { return "Sí, marcar " + n; },
+      ok: function (n) { return n + " precaptaciones quedaron como no efectivas."; },
+      left: " no se pudieron cerrar y deben revisarse una por una."
+    },
+    reassign: {
+      action: "precaptaciones_repartir_retirados", done: "moved", title: "Repartir pendientes de retirados", working: "Repartiendo precaptaciones",
+      ask: function (n) { return "Las " + n + " precaptaciones abiertas de funcionarios retirados pasarán a consultores/as activos: las de arriendo a los de arriendo y las de venta a los de venta, siempre a quien tenga menos pendientes. Cada cambio queda en el historial. ¿Continuar?"; },
+      confirm: function (n) { return "Sí, repartir " + n; },
+      ok: function (n) { return n + " precaptaciones quedaron con su nuevo responsable."; },
+      left: " no se pudieron repartir porque no hay consultor/a activo de ese negocio; asígnalas una por una."
+    }
+  };
+  async function runBulk(kind, button) {
+    var spec = BULK[kind];
+    var count = Number(button.dataset.count || "0").toLocaleString("es-CO");
+    var answer = await window.PrecapUI.fire({icon: "warning", title: spec.title, showCancelButton: true, cancelButtonText: "Cancelar", confirmButtonText: spec.confirm(count), text: spec.ask(count)});
     if (!answer.isConfirmed) return;
-    var closed = 0, result = null;
+    var done = 0, result = null;
     button.disabled = true;
     try {
       do {
-        if (window.SCMLoader) window.SCMLoader.show({title: "Depurando precaptaciones antiguas", detail: closed.toLocaleString("es-CO") + " de " + count.toLocaleString("es-CO") + " marcadas. No cierres esta ventana.", icon: "pdf"});
-        result = await pendingPost("precaptaciones_depurar_antiguas");
-        closed += Number(result.closed || 0);
-      } while (Number(result.remaining || 0) > 0 && Number(result.closed || 0) > 0);
+        if (window.SCMLoader) window.SCMLoader.show({title: spec.working, detail: done.toLocaleString("es-CO") + " de " + count + " listas. No cierres esta ventana.", icon: "pdf"});
+        result = await pendingPost(spec.action);
+        done += Number(result[spec.done] || 0);
+      } while (Number(result.remaining || 0) > 0 && Number(result[spec.done] || 0) > 0);
       if (window.SCMLoader) window.SCMLoader.hide();
-      await window.PrecapUI.fire({icon: "success", title: "Depuración terminada", text: closed.toLocaleString("es-CO") + " precaptaciones quedaron como no efectivas." + (Number(result.remaining || 0) > 0 ? " " + Number(result.remaining).toLocaleString("es-CO") + " no se pudieron cerrar y deben revisarse una por una." : "")});
+      var rest = Number(result.remaining || 0) + Number(result.skipped || 0);
+      await window.PrecapUI.fire({icon: "success", title: "Listo", text: spec.ok(done.toLocaleString("es-CO")) + (rest > 0 ? " " + rest.toLocaleString("es-CO") + spec.left : "")});
     } catch (error) {
       if (window.SCMLoader) window.SCMLoader.hide();
-      await window.PrecapUI.fire({icon: "error", title: "No se completó la depuración", text: (closed ? closed.toLocaleString("es-CO") + " quedaron marcadas. " : "") + error.message});
+      await window.PrecapUI.fire({icon: "error", title: "No se completó", text: (done ? done.toLocaleString("es-CO") + " quedaron listas. " : "") + error.message});
     } finally {
       button.disabled = false;
       if (!pendingDialog.open) pendingDialog.showModal();
@@ -490,6 +505,7 @@
     }
   }
   if (pendingDialog) {
+    // Se abre con el botón Pendientes; solo al entrar al panel se abre por su cuenta (Inicio, HomeView).
     document.addEventListener("click", function (event) {
       if (event.target.closest("[data-precap-pending-open]")) { pendingDialog.showModal(); refreshPending(); return; }
       if (!pendingDialog.contains(event.target)) return;
@@ -497,16 +513,16 @@
       var filter = event.target.closest("[data-precap-pending-filter]");
       if (filter) { applyPendingFilter(filter.dataset.precapPendingFilter); return; }
       var purge = event.target.closest("[data-precap-purge-old]");
-      if (purge) purgeOld(purge);
+      if (purge) { runBulk("purge", purge); return; }
+      var reassign = event.target.closest("[data-precap-reassign-retired]");
+      if (reassign) runBulk("reassign", reassign);
     });
-    var today = new Date().toISOString().slice(0, 10);
-    var seenKey = "precap-pendientes-" + (pendingDialog.dataset.precapPendingMode || "mis");
-    var opening = /[?&](abrir|precaptaciones_id)=/.test(window.location.search);
-    try {
-      if (!opening && Number(pendingDialog.dataset.precapPendingTotal || "0") > 0 && window.localStorage.getItem(seenKey) !== today) {
-        window.localStorage.setItem(seenKey, today);
-        pendingDialog.showModal();
-      }
-    } catch (error) { /* Sin almacenamiento local no se abre solo. */ }
   }
+  // Guía de uso del módulo.
+  document.addEventListener("click", function (event) {
+    var guide = document.querySelector("[data-precap-guide]");
+    if (!guide) return;
+    if (event.target.closest("[data-precap-guide-open]")) { guide.showModal(); return; }
+    if (event.target === guide || event.target.closest("[data-precap-guide-close]")) guide.close();
+  });
 })();

@@ -5935,7 +5935,7 @@ final class CommercialDashboardView
   {
     // Cada subpestaña (Añadir precaptación, Precaptaciones, Mis precaptaciones) es su propia página: ?vista=…
     $vista = (string) ($input['subtab'] ?? '');
-    $query = ['vista' => isset(CommercialAccessPolicy::SUBVIEWS['precaptacion'][$vista]) ? $vista : ''] + array_intersect_key($input, array_flip(['precaptaciones_estado_contacto','precaptaciones_agenda','precaptaciones_pendientes','precaptaciones_id','abrir','portafolio']));
+    $query = ['vista' => isset(CommercialAccessPolicy::SUBVIEWS['precaptacion'][$vista]) ? $vista : ''] + array_intersect_key($input, array_flip(['precaptaciones_estado_contacto','precaptaciones_agenda','precaptaciones_pendientes','precaptaciones_funcionario','precaptaciones_id','abrir','portafolio']));
     $query = array_filter($query, static fn($value): bool => is_scalar($value) && (string) $value !== '');
     $title = CommercialAccessPolicy::SUBVIEWS['precaptacion'][$vista] ?? 'Precaptación';
     return '<section class="w-full" data-commercial-precaptacion="' . esc_attr($vista) . '"><iframe src="' . esc_url(rtrim($baseUrl, '/') . '/precaptaciones.php' . ($query ? '?' . http_build_query($query) : '')) . '" title="' . esc_attr($title) . '" class="w-full border-0" style="height:calc(100vh - 145px);min-height:600px" loading="lazy"></iframe></section>';

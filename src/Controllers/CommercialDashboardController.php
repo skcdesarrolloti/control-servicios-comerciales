@@ -42,6 +42,10 @@ final class CommercialDashboardController
     $defaultCommercialEmployeeCargos = is_array($this->config['commercial_employee_cargos'] ?? null) ? $this->config['commercial_employee_cargos'] : ['1', '6', '9', '10', '11', '12', '13', '14', '17'];
     $commercialEmployeeCargos = $this->configuredCargoIds('commercial_employee_cargos', $defaultCommercialEmployeeCargos);
     $policy = new CommercialAccessPolicy($this->settings, $this->db, $adminCargos);
+    // El Inicio muestra el popup de pendientes de Precaptación, que se arma con el mismo módulo del listado.
+    if ($policy->canView('precaptacion') && !\SCM\Precaptacion\Module::ready()) {
+      \SCM\Precaptacion\Module::init($this->db, $this->settings, $this->csrf, $this->config);
+    }
 
     $visibleViews = array_values(array_filter(array_keys(CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $policy->canView($view)));
     $input = CommercialAccessPolicy::normalizeToolTab($input);
