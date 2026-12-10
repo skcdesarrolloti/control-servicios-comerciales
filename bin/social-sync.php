@@ -43,4 +43,14 @@ foreach ($result['results'] as $network => $item) {
     echo '  aviso: ', $warning, PHP_EOL;
   }
 }
+// Miniaturas de videos publicados desde el estudio que quedaron pendientes (YouTube tardó en procesarlos).
+if (in_array((string) ($options['network'] ?? ''), ['', 'youtube'], true)) {
+  try {
+    \SCM\Commercial\Promotion\Social\Sync\SocialDb::boot(\SCM\Core\App::db(), $scmConfig);
+    $done = (new \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService(new \SCM\Commercial\Promotion\Social\Sync\YouTubeApiService(), SCM_STORAGE_PATH . '/cache/youtube-uploads'))->pendingThumbnails(20);
+    if ($done > 0) echo 'miniaturas  ', $done, ' pendientes resueltas', PHP_EOL;
+  } catch (\Throwable $exception) {
+    fwrite(STDERR, 'miniaturas: ' . $exception->getMessage() . PHP_EOL);
+  }
+}
 exit($result['ok'] ? 0 : 1);

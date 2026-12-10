@@ -110,19 +110,22 @@ final class YouTubeVideoPublishTest extends TestCase
     self::assertSame('https://youtube.com/shorts/abcdefghijk', $service->url($session['token'], '77'), 'El enlace se conoce (y se guarda) apenas termina de subir.');
 
     // finish no espera a YouTube (el proxy corta las peticiones largas): solo listas; repetirlo no las duplica.
-    $result = $service->finish($session['token'], '77', 'venta');
+    $result = $service->finish($session['token'], '77', 'venta', 'jpeg-bytes');
     self::assertSame('https://youtube.com/shorts/abcdefghijk', $result['url']);
+    self::assertFileExists($this->directory . '/' . $session['token'] . '.jpg', 'La portada queda en el servidor para ponerla después.');
     self::assertSame(['Sucasa Inmobiliaria', 'Venta'], $result['playlists']);
     self::assertSame([], $result['warnings']);
     self::assertCount(6, $api->calls);
     self::assertSame(['Sucasa Inmobiliaria', 'Venta'], $service->finish($session['token'], '77', 'venta')['playlists']);
     self::assertCount(6, $api->calls, 'Un reintento de finish no vuelve a llamar a YouTube.');
 
-    // La miniatura se pide aparte, con consultas cortas, hasta que YouTube procese el Short.
-    self::assertSame(['done' => false, 'thumbnail' => false, 'warning' => ''], $service->thumbnail($session['token'], '77', 'jpeg-bytes'));
-    self::assertSame(['done' => true, 'thumbnail' => true, 'warning' => ''], $service->thumbnail($session['token'], '77', 'jpeg-bytes'));
+    // La miniatura se pide aparte, con consultas cortas; si se cerró la página, la termina pendingThumbnails().
+    self::assertSame(['done' => false, 'thumbnail' => false, 'warning' => ''], $service->thumbnail($session['token'], '77'));
+    self::assertSame(1, $service->pendingThumbnails(), 'Al abrir el estudio o en la tarea programada se pone la miniatura pendiente.');
     self::assertStringContainsString('thumbnails/set?videoId=abcdefghijk', $api->calls[8]['url']);
-    self::assertSame([], glob($this->directory . '/*.json') ?: [], 'La sesión se borra al terminar la miniatura.');
+    self::assertSame('jpeg-bytes', $api->calls[8]['body']);
+    self::assertSame([], glob($this->directory . '/*.{json,jpg}', GLOB_BRACE) ?: [], 'La sesión y su portada se borran al terminar la miniatura.');
+    self::assertSame(0, $service->pendingThumbnails());
   }
 
   public function testSessionsBelongToWhoStartedThemAndPrivateVideosWarn(): void
@@ -164,12 +167,12 @@ final class YouTubeVideoPublishTest extends TestCase
     } catch (\InvalidArgumentException $exception) {
       self::assertStringContainsString('publicarse', $exception->getMessage());
     }
-    $service->finish($session['token'], '77', 'venta');
+    $service->finish($session['token'], '77', 'venta', 'jpeg');
     $file = $this->directory . '/' . $session['token'] . '.json';
     $stored = json_decode((string) file_get_contents($file), true);
     $stored['finished'] = time() - YouTubeUploadService::THUMBNAIL_MINUTES * 60 - 5;
     file_put_contents($file, json_encode($stored));
-    $answer = $service->thumbnail($session['token'], '77', 'jpeg');
+    $answer = $service->thumbnail($session['token'], '77');
     self::assertTrue($answer['done']);
     self::assertFalse($answer['thumbnail']);
     self::assertStringContainsString('YouTube Studio', $answer['warning']);

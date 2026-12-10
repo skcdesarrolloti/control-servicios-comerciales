@@ -575,21 +575,23 @@
     }
     // Miniatura: YouTube la acepta cuando termina de procesar el Short (de segundos a minutos). Se pregunta cada 10 s
     // con peticiones cortas; si se cierra la ventana, el video y su enlace ya quedaron y solo falta la miniatura.
-    async function putThumbnail(token, line) {
-      var thumbnail = await coverThumbnail();
+    // La portada ya quedó en el servidor (llegó con finish): sigue preguntando aunque se cierre esta ventana, y si se cierra
+    // la página, el servidor la pone solo al abrir el estudio otra vez o en la tarea programada de redes.
+    async function putThumbnail(token, line, thumbnail) {
       if (!thumbnail) { line.textContent = "YouTube usará un cuadro del video como miniatura."; return; }
-      line.textContent = "Poniendo la portada como miniatura cuando YouTube termine de procesar el video…";
+      line.textContent = "La portada se pondrá como miniatura cuando YouTube termine de procesar el video (puedes cerrar esta ventana).";
       for (var round = 0; round < 90; round++) {
         await wait(round ? 10000 : 4000);
-        if (!dialog.open) return;
         try {
-          var answer = await request("commercial_property_video_youtube_thumbnail", { token: token, thumbnail: thumbnail });
+          var answer = await request("commercial_property_video_youtube_thumbnail", { token: token });
           if (!answer.done) continue;
           line.textContent = answer.thumbnail ? "Con la portada como miniatura." : answer.warning;
           if (!answer.thumbnail) line.className = "cpv-youtube-warning";
           return;
-        } catch (exception) { if (round > 3) { line.textContent = "No se pudo poner la miniatura: " + exception.message; line.className = "cpv-youtube-warning"; return; } }
+        } catch (exception) { if (round > 3) break; }
       }
+      // Sin respuesta final (o la sesión ya la cerró el servidor): el servidor termina la miniatura por su cuenta.
+      line.textContent = "La portada se pondrá como miniatura cuando YouTube termine de procesar el video.";
     }
     async function publish() {
       if (!lastBlob || busy() || !youtubeReady()) return;
@@ -612,9 +614,9 @@
         }
         status("Guardando el enlace y agregando el video a sus listas…");
         // finish es corto y se puede repetir sin duplicar las listas; la miniatura va después, sin bloquear.
-        var result = null;
+        var thumbnail = await coverThumbnail(), result = null;
         for (var tries = 1; !result; tries++) {
-          try { result = await request("commercial_property_video_youtube_finish", { token: session.token }); }
+          try { result = await request("commercial_property_video_youtube_finish", thumbnail ? { token: session.token, thumbnail: thumbnail } : { token: session.token }); }
           catch (exception) { if (tries >= 3) throw exception; await wait(3000 * tries); }
         }
         bar.value = 100; info.youtube.existing = result.url; lastBlob = null; q("[data-youtube-file]").value = "";
@@ -626,7 +628,7 @@
         [details].concat(result.warnings || []).forEach(function (text, index) { var line = document.createElement("p"); line.textContent = text; if (index) line.className = "cpv-youtube-warning"; box.append(line); });
         var thumbLine = document.createElement("p"); box.append(thumbLine);
         box.hidden = false;
-        putThumbnail(session.token, thumbLine);
+        putThumbnail(session.token, thumbLine, thumbnail);
         // El campo «Video del inmueble» del formulario abierto toma el enlace nuevo, para que al guardar no se pierda.
         var field = videoField();
         if (field) { field.value = result.url; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); }

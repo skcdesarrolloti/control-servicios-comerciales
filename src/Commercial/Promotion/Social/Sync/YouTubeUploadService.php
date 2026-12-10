@@ -24,8 +24,12 @@ final class YouTubeUploadService
   private const UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 
   /** Espera para revisar si YouTube terminó de procesar el video (en las pruebas no espera). @var callable(int):void */
-  /** Minutos que se sigue intentando la miniatura después de publicar (YouTube tarda en procesar el Short). */
-  public const THUMBNAIL_MINUTES = 15;
+  /**
+   * Minutos que se sigue intentando la miniatura después de publicar (YouTube tarda en procesar el Short). La intentan
+   * el navegador mientras la página siga abierta y, después, pendingThumbnails() (al abrir el estudio y en la tarea
+   * programada de redes), con la portada que quedó guardada al cerrar la publicación.
+   */
+  public const THUMBNAIL_MINUTES = 1440;
 
   public function __construct(private YouTubeRequestSender $api, private string $directory)
   {
@@ -181,9 +185,10 @@ final class YouTubeUploadService
    * por eso la sesión se conserva.
    * @return array{video_id:string,url:string,privacy:string,playlists:list<string>,warnings:list<string>,deal:string}
    */
-  public function finish(string $token, string $employee, string $deal): array
+  public function finish(string $token, string $employee, string $deal, ?string $jpeg = null): array
   {
     $session = $this->read($token, $employee);
+    if ($jpeg !== null && $jpeg !== '' && !is_file($this->imagePath($token))) @file_put_contents($this->imagePath($token), $jpeg, LOCK_EX);
     if (!is_array($session['video'])) throw new \InvalidArgumentException('El video todavía no termina de subir.');
     $id = (string) $session['video']['id'];
     $warnings = [];
@@ -219,18 +224,48 @@ final class YouTubeUploadService
 
   /**
    * Pone la portada como miniatura si YouTube ya procesó el video; si no, responde done=false y el navegador vuelve a
-   * preguntar en unos segundos (cada consulta es corta). Al terminar, o pasados THUMBNAIL_MINUTES, borra la sesión.
+   * preguntar en unos segundos (cada consulta es corta). La portada es la que llegó con finish (o la que se manda aquí).
    * @return array{done:bool,thumbnail:bool,warning:string}
    */
-  public function thumbnail(string $token, string $employee, string $jpeg): array
+  public function thumbnail(string $token, string $employee, ?string $jpeg = null): array
   {
     $session = $this->read($token, $employee);
     if (!is_array($session['video']) || empty($session['finished'])) throw new \InvalidArgumentException('El video todavía no termina de publicarse.');
+    if ($jpeg !== null && $jpeg !== '' && !is_file($this->imagePath($token))) @file_put_contents($this->imagePath($token), $jpeg, LOCK_EX);
+    return $this->attempt($token, $session);
+  }
+
+  /**
+   * Miniaturas que quedaron pendientes (se cerró la página antes de que YouTube procesara el video): las intenta sin
+   * esperar. Devuelve cuántas terminaron. Una consulta corta por video, hasta $limit.
+   */
+  public function pendingThumbnails(int $limit = 5): int
+  {
+    $done = 0;
+    foreach (glob(rtrim($this->directory, '/\\') . '/*.json') ?: [] as $file) {
+      $token = basename($file, '.json');
+      $session = json_decode((string) @file_get_contents($file), true);
+      if (!is_array($session) || !is_array($session['video'] ?? null) || empty($session['finished']) || !is_file($this->imagePath($token))) continue;
+      if ($limit-- <= 0) break;
+      try {
+        if ($this->attempt($token, $session)['done']) $done++;
+      } catch (RuntimeException | \InvalidArgumentException) {
+      }
+    }
+    return $done;
+  }
+
+  /** @param array<string,mixed> $session @return array{done:bool,thumbnail:bool,warning:string} */
+  private function attempt(string $token, array $session): array
+  {
     $id = (string) $session['video']['id'];
     $end = function (bool $done, string $warning = '') use ($token): array {
       @unlink($this->path($token));
+      @unlink($this->imagePath($token));
       return ['done' => true, 'thumbnail' => $done, 'warning' => $warning];
     };
+    $jpeg = (string) @file_get_contents($this->imagePath($token));
+    if ($jpeg === '') return $end(false, 'No llegó la portada para la miniatura: YouTube usará un cuadro del video.');
     $response = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=' . rawurlencode($id));
     $status = (string) ($response['json']['items'][0]['processingDetails']['processingStatus'] ?? '');
     if ($status === 'failed' || $status === 'terminated') return $end(false, 'YouTube no pudo procesar el video: revísalo en YouTube Studio.');
@@ -240,6 +275,11 @@ final class YouTubeUploadService
     }
     $response = $this->api->send('POST', 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' . rawurlencode($id), $jpeg, ['Content-Type: image/jpeg']);
     return $response['status'] === 200 ? $end(true) : $end(false, 'No se pudo poner la portada como miniatura (' . self::error($response) . '). YouTube usará un cuadro del video.');
+  }
+
+  private function imagePath(string $token): string
+  {
+    return substr($this->path($token), 0, -5) . '.jpg';
   }
 
   /** Enlace del Short apenas termina de subir (antes de las listas y la miniatura). */
@@ -301,11 +341,11 @@ final class YouTubeUploadService
     }
   }
 
-  /** Las sesiones de más de un día se borran (YouTube las vence a la semana). */
+  /** Las sesiones (y su portada) de más de dos días se borran (YouTube las vence a la semana). */
   private function purge(): void
   {
-    foreach (glob(rtrim($this->directory, '/\\') . '/*.json') ?: [] as $file) {
-      if (filemtime($file) < time() - 86400) @unlink($file);
+    foreach (array_merge(glob(rtrim($this->directory, '/\\') . '/*.json') ?: [], glob(rtrim($this->directory, '/\\') . '/*.jpg') ?: []) as $file) {
+      if (filemtime($file) < time() - 2 * 86400) @unlink($file);
     }
   }
 }

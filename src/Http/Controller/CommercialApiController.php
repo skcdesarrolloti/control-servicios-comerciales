@@ -1755,6 +1755,11 @@ final class CommercialApiController
     if (!$this->policy->canAct('videos_publicar_youtube')) return null;
     try { $status = $this->youtubeApi()->uploadStatus(); }
     catch (\Throwable $exception) { $status = ['connected' => false, 'can_upload' => false, 'channel' => '', 'message' => 'No se pudo revisar la conexión con YouTube.']; }
+    // Miniaturas que quedaron pendientes de otras publicaciones (se cerró la página antes de que YouTube terminara).
+    if ($status['can_upload']) {
+      try { (new \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService($this->youtubeApi(), SCM_STORAGE_PATH . '/cache/youtube-uploads'))->pendingThumbnails(3); }
+      catch (\Throwable) {}
+    }
     if (!$property) return ['ready' => false, 'message' => 'Guarda primero el inmueble para publicar su video en YouTube.', 'channel' => $status['channel']];
     $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
     $phone = $video->contact(\SCM\Core\Auth::employeeId())['phone'];
@@ -1801,18 +1806,20 @@ final class CommercialApiController
         $bytes = (string) file_get_contents((string) $file['tmp_name']);
         JsonResponse::success($uploads->chunk($token, $employee, (int) ($input['offset'] ?? -1), $bytes));
       }
-      if ($operation === 'thumbnail') {
-        $image = $_FILES['thumbnail'] ?? null;
-        if (!is_array($image) || (int) ($image['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $image['tmp_name']) || (int) $image['size'] > 2 * 1024 * 1024) throw new \InvalidArgumentException('No llegó la miniatura.');
+      // Portada para la miniatura (JPEG de hasta 2 MB): llega con finish y el servidor la guarda para ponerla cuando
+      // YouTube termine de procesar el video, aunque se cierre la página.
+      $jpeg = null;
+      $image = $_FILES['thumbnail'] ?? null;
+      if (is_array($image) && (int) ($image['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file((string) $image['tmp_name']) && (int) $image['size'] <= 2 * 1024 * 1024) {
         $info = @getimagesize((string) $image['tmp_name']);
-        if (!$info || $info['mime'] !== 'image/jpeg') throw new \InvalidArgumentException('La miniatura debe ser JPEG.');
-        JsonResponse::success($uploads->thumbnail($token, $employee, (string) file_get_contents((string) $image['tmp_name'])));
+        if ($info && $info['mime'] === 'image/jpeg') $jpeg = (string) file_get_contents((string) $image['tmp_name']);
       }
+      if ($operation === 'thumbnail') JsonResponse::success($uploads->thumbnail($token, $employee, $jpeg));
       $property = $media->videoProperty($task, $uploads->code($token, $employee));
       if (!$property) throw new \InvalidArgumentException('No se encontró el inmueble del video.');
       // El enlace se guarda primero: si algo de lo que sigue falla, el inmueble ya lo tiene.
       $media->saveVideoUrl($task, (int) $property['codigo'], $uploads->url($token, $employee));
-      $session = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']));
+      $session = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']), $jpeg);
       JsonResponse::success($session + ['saved' => true]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
