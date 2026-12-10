@@ -85,15 +85,14 @@ final class YouTubeVideoPublishTest extends TestCase
       ['status' => 200, 'headers' => ['location' => 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=ABC']],
       ['status' => 308, 'headers' => ['range' => 'bytes=0-' . ($chunk - 1)]],
       ['status' => 200, 'json' => ['id' => 'abcdefghijk', 'status' => ['privacyStatus' => 'public']]],
-      ['status' => 200, 'json' => ['items' => [['processingDetails' => ['processingStatus' => 'processing']]]]],
-      ['status' => 200, 'json' => ['items' => [['processingDetails' => ['processingStatus' => 'succeeded']]]]],
-      ['status' => 200],
       ['status' => 200, 'json' => ['items' => [['id' => 'P1', 'snippet' => ['title' => 'Sucasa Inmobiliaria']], ['id' => 'P3', 'snippet' => ['title' => 'Venta']]]]],
       ['status' => 200],
       ['status' => 200],
+      ['status' => 200, 'json' => ['items' => [['processingDetails' => ['processingStatus' => 'processing']]]]],
+      ['status' => 200, 'json' => ['items' => [['processingDetails' => ['processingStatus' => 'succeeded']]]]],
+      ['status' => 200],
     ]);
-    $waits = [];
-    $service = new YouTubeUploadService($api, $this->directory, static function (int $seconds) use (&$waits): void { $waits[] = $seconds; });
+    $service = new YouTubeUploadService($api, $this->directory);
     $session = $service->start('CASA EN VENTA', 'Descripción', $size, 'video/mp4', '77', 152945, 'https://x');
     self::assertSame($chunk, $session['chunk']);
     $start = json_decode($api->calls[0]['body'], true);
@@ -108,14 +107,22 @@ final class YouTubeVideoPublishTest extends TestCase
     self::assertSame(['offset' => $size, 'done' => true], $service->chunk($session['token'], '77', $chunk, str_repeat('b', 1000)));
     self::assertSame(152945, $service->code($session['token'], '77'));
 
-    $result = $service->finish($session['token'], '77', 'venta', 'jpeg-bytes');
+    self::assertSame('https://youtube.com/shorts/abcdefghijk', $service->url($session['token'], '77'), 'El enlace se conoce (y se guarda) apenas termina de subir.');
+
+    // finish no espera a YouTube (el proxy corta las peticiones largas): solo listas; repetirlo no las duplica.
+    $result = $service->finish($session['token'], '77', 'venta');
     self::assertSame('https://youtube.com/shorts/abcdefghijk', $result['url']);
-    self::assertTrue($result['thumbnail']);
     self::assertSame(['Sucasa Inmobiliaria', 'Venta'], $result['playlists']);
     self::assertSame([], $result['warnings']);
-    self::assertSame([10], $waits, 'La miniatura espera a que YouTube termine de procesar el Short.');
-    self::assertStringContainsString('thumbnails/set?videoId=abcdefghijk', $api->calls[5]['url']);
-    self::assertSame([], glob($this->directory . '/*.json') ?: [], 'La sesión se borra al terminar.');
+    self::assertCount(6, $api->calls);
+    self::assertSame(['Sucasa Inmobiliaria', 'Venta'], $service->finish($session['token'], '77', 'venta')['playlists']);
+    self::assertCount(6, $api->calls, 'Un reintento de finish no vuelve a llamar a YouTube.');
+
+    // La miniatura se pide aparte, con consultas cortas, hasta que YouTube procese el Short.
+    self::assertSame(['done' => false, 'thumbnail' => false, 'warning' => ''], $service->thumbnail($session['token'], '77', 'jpeg-bytes'));
+    self::assertSame(['done' => true, 'thumbnail' => true, 'warning' => ''], $service->thumbnail($session['token'], '77', 'jpeg-bytes'));
+    self::assertStringContainsString('thumbnails/set?videoId=abcdefghijk', $api->calls[8]['url']);
+    self::assertSame([], glob($this->directory . '/*.json') ?: [], 'La sesión se borra al terminar la miniatura.');
   }
 
   public function testSessionsBelongToWhoStartedThemAndPrivateVideosWarn(): void
@@ -134,10 +141,39 @@ final class YouTubeVideoPublishTest extends TestCase
       self::assertStringContainsString('otra persona', $exception->getMessage());
     }
     $service->chunk($session['token'], '77', 0, str_repeat('a', 5000));
-    $result = $service->finish($session['token'], '77', 'venta', null);
+    $result = $service->finish($session['token'], '77', 'venta');
     self::assertSame('private', $result['privacy']);
     self::assertStringContainsString('auditoría', implode(' ', $result['warnings']));
     self::assertStringContainsString('no tiene listas', implode(' ', $result['warnings']));
+  }
+
+  public function testThumbnailGivesUpAfterTheWaitWithoutBlocking(): void
+  {
+    $api = $this->sender([
+      ['status' => 200, 'headers' => ['location' => 'https://upload.example/session']],
+      ['status' => 201, 'json' => ['id' => 'yyyyyyyyyyy', 'status' => ['privacyStatus' => 'public']]],
+      ['status' => 200, 'json' => ['items' => []]],
+      ['status' => 200, 'json' => ['items' => [['processingDetails' => ['processingStatus' => 'processing']]]]],
+    ]);
+    $service = new YouTubeUploadService($api, $this->directory);
+    $session = $service->start('Título', '', 5000, 'video/mp4', '77', 1, '');
+    $service->chunk($session['token'], '77', 0, str_repeat('a', 5000));
+    try {
+      $service->thumbnail($session['token'], '77', 'jpeg');
+      self::fail('La miniatura va después de cerrar la publicación.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('publicarse', $exception->getMessage());
+    }
+    $service->finish($session['token'], '77', 'venta');
+    $file = $this->directory . '/' . $session['token'] . '.json';
+    $stored = json_decode((string) file_get_contents($file), true);
+    $stored['finished'] = time() - YouTubeUploadService::THUMBNAIL_MINUTES * 60 - 5;
+    file_put_contents($file, json_encode($stored));
+    $answer = $service->thumbnail($session['token'], '77', 'jpeg');
+    self::assertTrue($answer['done']);
+    self::assertFalse($answer['thumbnail']);
+    self::assertStringContainsString('YouTube Studio', $answer['warning']);
+    self::assertFileDoesNotExist($file);
   }
 
   public function testInvalidRequestsAreRejectedBeforeCallingYouTube(): void

@@ -366,6 +366,7 @@ final class CommercialActionRouter
       'commercial_property_video_youtube_start' => 'propertyVideoYoutubeStart',
       'commercial_property_video_youtube_chunk' => 'propertyVideoYoutubeChunk',
       'commercial_property_video_youtube_finish' => 'propertyVideoYoutubeFinish',
+      'commercial_property_video_youtube_thumbnail' => 'propertyVideoYoutubeThumbnail',
       'commercial_property_detail' => 'propertyDetail',
       'commercial_highlight_options' => 'highlightOptions',
       'commercial_highlight_request' => 'requestHighlight',

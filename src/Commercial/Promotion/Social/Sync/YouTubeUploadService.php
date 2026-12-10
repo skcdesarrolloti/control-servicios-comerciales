@@ -24,28 +24,11 @@ final class YouTubeUploadService
   private const UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 
   /** Espera para revisar si YouTube terminó de procesar el video (en las pruebas no espera). @var callable(int):void */
-  private $sleep;
+  /** Minutos que se sigue intentando la miniatura después de publicar (YouTube tarda en procesar el Short). */
+  public const THUMBNAIL_MINUTES = 15;
 
-  /** @param (callable(int):void)|null $sleep */
-  public function __construct(private YouTubeRequestSender $api, private string $directory, ?callable $sleep = null)
+  public function __construct(private YouTubeRequestSender $api, private string $directory)
   {
-    $this->sleep = $sleep ?? static function (int $seconds): void { sleep($seconds); };
-  }
-
-  /**
-   * YouTube solo acepta la miniatura de un Short cuando terminó de procesarlo: se revisa cada 10 s, hasta 90 s.
-   * Devuelve si quedó listo.
-   */
-  private function waitProcessed(string $id): bool
-  {
-    for ($attempt = 0; $attempt < 9; $attempt++) {
-      $response = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=' . rawurlencode($id));
-      $status = (string) ($response['json']['items'][0]['processingDetails']['processingStatus'] ?? '');
-      if ($status === 'succeeded') return true;
-      if ($status === 'failed' || $status === 'terminated') return false;
-      ($this->sleep)(10);
-    }
-    return false;
   }
 
   /**
@@ -193,47 +176,78 @@ final class YouTubeUploadService
   }
 
   /**
-   * Cierra la publicación: miniatura y listas (si fallan, el video ya quedó publicado y se avisa). Borra la sesión.
-   * @return array{video_id:string,url:string,privacy:string,playlists:list<string>,thumbnail:bool,warnings:list<string>,deal:string}
+   * Cierra la publicación sin esperar a YouTube (el proxy del servidor corta las peticiones largas): agrega el video a
+   * sus listas y avisa si quedó privado. La miniatura va aparte con thumbnail(), cuando YouTube termine de procesarlo;
+   * por eso la sesión se conserva.
+   * @return array{video_id:string,url:string,privacy:string,playlists:list<string>,warnings:list<string>,deal:string}
    */
-  public function finish(string $token, string $employee, string $deal, ?string $thumbnail): array
+  public function finish(string $token, string $employee, string $deal): array
   {
     $session = $this->read($token, $employee);
     if (!is_array($session['video'])) throw new \InvalidArgumentException('El video todavía no termina de subir.');
     $id = (string) $session['video']['id'];
     $warnings = [];
-    $thumbnailDone = false;
-    if ($thumbnail !== null && $thumbnail !== '') {
-      try {
-        if (!$this->waitProcessed($id)) throw new RuntimeException('YouTube aún está procesando el video; ponla luego en YouTube Studio');
-        $response = $this->api->send('POST', 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' . rawurlencode($id), $thumbnail, ['Content-Type: image/jpeg']);
-        $thumbnailDone = $response['status'] === 200;
-        if (!$thumbnailDone) $warnings[] = 'No se pudo poner la portada como miniatura (' . self::error($response) . '). YouTube usará un cuadro del video.';
-      } catch (RuntimeException $exception) {
-        $warnings[] = 'No se pudo poner la portada como miniatura: ' . $exception->getMessage();
-      }
-    }
     $added = [];
-    try {
-      $list = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=50');
-      $playlists = array_map(static fn(array $item): array => ['id' => (string) ($item['id'] ?? ''), 'title' => (string) ($item['snippet']['title'] ?? '')], array_values(array_filter((array) ($list['json']['items'] ?? []), 'is_array')));
-      $chosen = self::playlistsFor($deal, $playlists);
-      if ($chosen === []) $warnings[] = 'El canal no tiene listas «Venta», «Arriendo» o «SuCasa»: el video quedó fuera de las listas.';
-      foreach ($chosen as $playlist) {
-        $body = json_encode(['snippet' => ['playlistId' => $playlist['id'], 'resourceId' => ['kind' => 'youtube#video', 'videoId' => $id]]], JSON_THROW_ON_ERROR);
-        $response = $this->api->send('POST', 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', $body, ['Content-Type: application/json']);
-        if ($response['status'] === 200) $added[] = $playlist['title'];
-        else $warnings[] = 'No se pudo agregar a la lista «' . $playlist['title'] . '» (' . self::error($response) . ').';
+    if (empty($session['finished'])) {
+      try {
+        $list = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=50');
+        $playlists = array_map(static fn(array $item): array => ['id' => (string) ($item['id'] ?? ''), 'title' => (string) ($item['snippet']['title'] ?? '')], array_values(array_filter((array) ($list['json']['items'] ?? []), 'is_array')));
+        $chosen = self::playlistsFor($deal, $playlists);
+        if ($chosen === []) $warnings[] = 'El canal no tiene listas «Venta», «Arriendo» o «SuCasa»: el video quedó fuera de las listas.';
+        foreach ($chosen as $playlist) {
+          $body = json_encode(['snippet' => ['playlistId' => $playlist['id'], 'resourceId' => ['kind' => 'youtube#video', 'videoId' => $id]]], JSON_THROW_ON_ERROR);
+          $response = $this->api->send('POST', 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', $body, ['Content-Type: application/json']);
+          if ($response['status'] === 200) $added[] = $playlist['title'];
+          else $warnings[] = 'No se pudo agregar a la lista «' . $playlist['title'] . '» (' . self::error($response) . ').';
+        }
+      } catch (RuntimeException $exception) {
+        $warnings[] = 'No se pudieron revisar las listas del canal: ' . $exception->getMessage();
       }
-    } catch (RuntimeException $exception) {
-      $warnings[] = 'No se pudieron revisar las listas del canal: ' . $exception->getMessage();
+      // Un reintento de finish (si se cortó la respuesta) no repite las listas.
+      $session['finished'] = time();
+      $session['playlists'] = $added;
+      $this->write($token, $session);
+    } else {
+      $added = (array) ($session['playlists'] ?? []);
     }
     $privacy = (string) $session['video']['privacy'];
     if ($privacy !== '' && $privacy !== 'public') {
       $warnings[] = 'YouTube dejó el video como ' . ($privacy === 'private' ? 'privado' : $privacy) . '. Si Google exige la auditoría de la API del proyecto, los videos subidos por la API quedan privados hasta aprobarla: mientras tanto, cámbialo a público en YouTube Studio.';
     }
-    @unlink($this->path($token));
-    return ['video_id' => $id, 'url' => 'https://youtube.com/shorts/' . $id, 'privacy' => $privacy, 'playlists' => $added, 'thumbnail' => $thumbnailDone, 'warnings' => $warnings, 'deal' => $deal];
+    return ['video_id' => $id, 'url' => $this->url($token, $employee), 'privacy' => $privacy, 'playlists' => array_values(array_map('strval', $added)), 'warnings' => $warnings, 'deal' => $deal];
+  }
+
+  /**
+   * Pone la portada como miniatura si YouTube ya procesó el video; si no, responde done=false y el navegador vuelve a
+   * preguntar en unos segundos (cada consulta es corta). Al terminar, o pasados THUMBNAIL_MINUTES, borra la sesión.
+   * @return array{done:bool,thumbnail:bool,warning:string}
+   */
+  public function thumbnail(string $token, string $employee, string $jpeg): array
+  {
+    $session = $this->read($token, $employee);
+    if (!is_array($session['video']) || empty($session['finished'])) throw new \InvalidArgumentException('El video todavía no termina de publicarse.');
+    $id = (string) $session['video']['id'];
+    $end = function (bool $done, string $warning = '') use ($token): array {
+      @unlink($this->path($token));
+      return ['done' => true, 'thumbnail' => $done, 'warning' => $warning];
+    };
+    $response = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=' . rawurlencode($id));
+    $status = (string) ($response['json']['items'][0]['processingDetails']['processingStatus'] ?? '');
+    if ($status === 'failed' || $status === 'terminated') return $end(false, 'YouTube no pudo procesar el video: revísalo en YouTube Studio.');
+    if ($status !== 'succeeded') {
+      if ((int) $session['finished'] < time() - self::THUMBNAIL_MINUTES * 60) return $end(false, 'YouTube aún está procesando el video: pon la miniatura luego en YouTube Studio.');
+      return ['done' => false, 'thumbnail' => false, 'warning' => ''];
+    }
+    $response = $this->api->send('POST', 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' . rawurlencode($id), $jpeg, ['Content-Type: image/jpeg']);
+    return $response['status'] === 200 ? $end(true) : $end(false, 'No se pudo poner la portada como miniatura (' . self::error($response) . '). YouTube usará un cuadro del video.');
+  }
+
+  /** Enlace del Short apenas termina de subir (antes de las listas y la miniatura). */
+  public function url(string $token, string $employee): string
+  {
+    $session = $this->read($token, $employee);
+    if (!is_array($session['video'])) throw new \InvalidArgumentException('El video todavía no termina de subir.');
+    return 'https://youtube.com/shorts/' . (string) $session['video']['id'];
   }
 
   /** Código del inmueble de una sesión (para guardar el enlace en él al terminar). */

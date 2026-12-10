@@ -569,6 +569,24 @@
       q("[data-output]").scrollIntoView({ block: "nearest", behavior: "smooth" });
       updateControls();
     }
+    // Miniatura: YouTube la acepta cuando termina de procesar el Short (de segundos a minutos). Se pregunta cada 10 s
+    // con peticiones cortas; si se cierra la ventana, el video y su enlace ya quedaron y solo falta la miniatura.
+    async function putThumbnail(token, line) {
+      var thumbnail = await coverThumbnail();
+      if (!thumbnail) { line.textContent = "YouTube usará un cuadro del video como miniatura."; return; }
+      line.textContent = "Poniendo la portada como miniatura cuando YouTube termine de procesar el video…";
+      for (var round = 0; round < 90; round++) {
+        await wait(round ? 10000 : 4000);
+        if (!dialog.open) return;
+        try {
+          var answer = await request("commercial_property_video_youtube_thumbnail", { token: token, thumbnail: thumbnail });
+          if (!answer.done) continue;
+          line.textContent = answer.thumbnail ? "Con la portada como miniatura." : answer.warning;
+          if (!answer.thumbnail) line.className = "cpv-youtube-warning";
+          return;
+        } catch (exception) { if (round > 3) { line.textContent = "No se pudo poner la miniatura: " + exception.message; line.className = "cpv-youtube-warning"; return; } }
+      }
+    }
     async function publish() {
       if (!lastBlob || busy() || !youtubeReady()) return;
       var title = q("[data-youtube-title]").value.trim(), description = q("[data-youtube-description]").value.trim();
@@ -588,18 +606,23 @@
           status("Subiendo a YouTube… " + bar.value + " %. Mantén esta ventana abierta.");
           if (answer.done) break;
         }
-        status("Poniendo la miniatura y las listas…");
-        var thumbnail = await coverThumbnail(), fields = { token: session.token };
-        if (thumbnail) fields.thumbnail = thumbnail;
-        var result = await request("commercial_property_video_youtube_finish", fields);
+        status("Guardando el enlace y agregando el video a sus listas…");
+        // finish es corto y se puede repetir sin duplicar las listas; la miniatura va después, sin bloquear.
+        var result = null;
+        for (var tries = 1; !result; tries++) {
+          try { result = await request("commercial_property_video_youtube_finish", { token: session.token }); }
+          catch (exception) { if (tries >= 3) throw exception; await wait(3000 * tries); }
+        }
         bar.value = 100; info.youtube.existing = result.url; lastBlob = null; q("[data-youtube-file]").value = "";
         var box = q("[data-youtube-result]"); box.replaceChildren();
         var heading = document.createElement("strong"); heading.textContent = "Publicado en YouTube";
         var link = document.createElement("a"); link.href = result.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = result.url;
         box.append(heading, link);
-        var details = [result.playlists.length ? "Listas: " + result.playlists.join(", ") + "." : "", result.thumbnail ? "Con la portada como miniatura." : "", "El enlace quedó guardado en el inmueble."].filter(Boolean).join(" ");
+        var details = [result.playlists.length ? "Listas: " + result.playlists.join(", ") + "." : "", "El enlace quedó guardado en el inmueble."].filter(Boolean).join(" ");
         [details].concat(result.warnings || []).forEach(function (text, index) { var line = document.createElement("p"); line.textContent = text; if (index) line.className = "cpv-youtube-warning"; box.append(line); });
+        var thumbLine = document.createElement("p"); box.append(thumbLine);
         box.hidden = false;
+        putThumbnail(session.token, thumbLine);
         // El campo «Video del inmueble» del formulario abierto toma el enlace nuevo, para que al guardar no se pierda.
         var field = root.querySelector('[name="video_del_inmueble"]') || (entry && entry.querySelector('[name="video_del_inmueble"]'));
         if (field) { field.value = result.url; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); }

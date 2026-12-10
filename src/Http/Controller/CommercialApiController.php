@@ -1733,6 +1733,7 @@ final class CommercialApiController
   public function propertyVideoYoutubeStart(array $input): never { $this->propertyVideoYoutubeRequest($input, 'start'); }
   public function propertyVideoYoutubeChunk(array $input): never { $this->propertyVideoYoutubeRequest($input, 'chunk'); }
   public function propertyVideoYoutubeFinish(array $input): never { $this->propertyVideoYoutubeRequest($input, 'finish'); }
+  public function propertyVideoYoutubeThumbnail(array $input): never { $this->propertyVideoYoutubeRequest($input, 'thumbnail'); }
 
   private function youtubeApi(): \SCM\Commercial\Promotion\Social\Sync\YouTubeApiService
   {
@@ -1793,17 +1794,19 @@ final class CommercialApiController
         $bytes = (string) file_get_contents((string) $file['tmp_name']);
         JsonResponse::success($uploads->chunk($token, $employee, (int) ($input['offset'] ?? -1), $bytes));
       }
+      if ($operation === 'thumbnail') {
+        $image = $_FILES['thumbnail'] ?? null;
+        if (!is_array($image) || (int) ($image['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $image['tmp_name']) || (int) $image['size'] > 2 * 1024 * 1024) throw new \InvalidArgumentException('No llegó la miniatura.');
+        $info = @getimagesize((string) $image['tmp_name']);
+        if (!$info || $info['mime'] !== 'image/jpeg') throw new \InvalidArgumentException('La miniatura debe ser JPEG.');
+        JsonResponse::success($uploads->thumbnail($token, $employee, (string) file_get_contents((string) $image['tmp_name'])));
+      }
       $property = $media->videoProperty($task, $uploads->code($token, $employee));
       if (!$property) throw new \InvalidArgumentException('No se encontró el inmueble del video.');
-      $thumbnail = null;
-      $image = $_FILES['thumbnail'] ?? null;
-      if (is_array($image) && (int) ($image['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file((string) $image['tmp_name']) && (int) $image['size'] <= 2 * 1024 * 1024) {
-        $info = @getimagesize((string) $image['tmp_name']);
-        if ($info && $info['mime'] === 'image/jpeg') $thumbnail = (string) file_get_contents((string) $image['tmp_name']);
-      }
-      $result = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']), $thumbnail);
-      $media->saveVideoUrl($task, (int) $property['codigo'], $result['url']);
-      JsonResponse::success($result + ['saved' => true]);
+      // El enlace se guarda primero: si algo de lo que sigue falla, el inmueble ya lo tiene.
+      $media->saveVideoUrl($task, (int) $property['codigo'], $uploads->url($token, $employee));
+      $session = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']));
+      JsonResponse::success($session + ['saved' => true]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }
     catch (\InvalidArgumentException | \RuntimeException | \JsonException $exception) { JsonResponse::error($exception->getMessage(),422); }
