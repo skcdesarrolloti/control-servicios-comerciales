@@ -174,4 +174,17 @@ final class YouTubeVideoPublishTest extends TestCase
     self::assertStringContainsString('[name="video_del_inmueble"]', $script);
     self::assertStringContainsString('El video se está subiendo a YouTube', $script, 'Cerrar a mitad de la subida pide confirmación.');
   }
+
+  public function testAReadyMadeVideoIsPublishedWithTheSameTitleThumbnailAndPlaylists(): void
+  {
+    $script = $this->file('public/assets/js/commercial-property-video.js');
+    self::assertStringContainsString('data-youtube-file', $script);
+    self::assertStringContainsString('q("[data-youtube-file]").addEventListener("change", readyMadeVideo);', $script);
+    self::assertStringContainsString('return "video/quicktime";', $script, 'Un .mov sin tipo en Windows se reconoce por la extensión.');
+    $api = $this->sender([['status' => 200, 'headers' => ['location' => 'https://upload.example/session']]]);
+    $session = (new YouTubeUploadService($api, $this->directory))->start('Título', '', 5000, 'video/quicktime', '77', 1, '');
+    self::assertNotSame('', $session['token'], 'YouTube recibe MOV, como los videos grabados en iPhone.');
+    $this->expectException(\InvalidArgumentException::class);
+    (new YouTubeUploadService($this->sender([]), $this->directory))->start('Título', '', 5000, 'video/avi', '77', 1, '');
+  }
 }

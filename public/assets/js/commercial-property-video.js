@@ -66,7 +66,8 @@
       '<div data-youtube-step hidden><div class="cpv-step"><span data-youtube-number>5</span><div><h3><i class="fa-brands fa-youtube" aria-hidden="true"></i> Publicar en YouTube</h3><p data-youtube-note></p></div></div>' +
       '<div class="cpv-fields"><label class="cpv-wide cpv-check"><input type="checkbox" data-youtube-auto> Publicarlo en el canal apenas termine de crearse</label>' +
       '<label class="cpv-wide">Título en YouTube<input data-youtube-title maxlength="100" autocomplete="off"></label>' +
-      '<label class="cpv-wide">Descripción<textarea data-youtube-description rows="7" maxlength="4800"></textarea></label></div></div>' +
+      '<label class="cpv-wide">Descripción<textarea data-youtube-description rows="7" maxlength="4800"></textarea></label>' +
+      '<label class="cpv-wide">¿El video ya está hecho en otro lado? Súbelo aquí sin crearlo<input type="file" data-youtube-file accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm"><small>Se publica con este título y descripción, la portada como miniatura y sus listas. MP4, MOV o WebM de hasta 1 GB; si no es vertical o dura más de 3 minutos, YouTube lo deja como video normal y no como Short.</small></label></div></div>' +
       '</section><aside class="cpv-preview-panel"><div class="cpv-preview-heading"><strong>Vista previa</strong><span data-duration></span></div>' +
       '<div class="cpv-stage"><canvas width="' + scenes.WIDTH + '" height="' + scenes.HEIGHT + '" data-canvas aria-label="Vista previa del video"></canvas><div class="cpv-stage-wait" data-wait role="status"><div class="scm-loader-ring"><span class="scm-loader-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span></div><strong>Preparando el video</strong><span>Cargando las fotos del inmueble…</span></div></div>' +
       '<div class="cpv-playbar"><button type="button" class="csg-secondary" data-play disabled><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Reproducir</span></button><input type="range" min="0" max="1000" value="80" step="1" data-seek aria-label="Momento del video"></div>' +
@@ -494,7 +495,7 @@
         if (outputUrl) URL.revokeObjectURL(outputUrl);
         outputUrl = URL.createObjectURL(blob);
         var mp4 = blob.type.indexOf("mp4") >= 0, name = "inmueble-" + (option("code") || media.id_inmueble || media.ticket_pk) + (mp4 ? ".mp4" : ".webm");
-        q("[data-output] video").src = outputUrl; q("[data-download]").href = outputUrl; q("[data-download]").download = name;
+        q("[data-output] video").src = outputUrl; q("[data-download]").hidden = false; q("[data-download]").href = outputUrl; q("[data-download]").download = name;
         q("[data-output-note]").textContent = mp4 ? "Descárgalo para publicarlo en WhatsApp, Instagram, TikTok o YouTube." : "Este navegador solo graba WebM. Para un MP4 crea el video en Chrome o Edge actualizados.";
         q("[data-output]").hidden = false; status("Tu video está listo. Revísalo y descárgalo.");
         q("[data-output]").scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -519,7 +520,7 @@
       q("[data-youtube-note]").textContent = note;
       q("[data-youtube-title]").value = saved.title || yt.title || ""; q("[data-youtube-description]").value = saved.description || yt.description || "";
       q("[data-youtube-auto]").checked = yt.ready && (saved.auto !== undefined ? saved.auto : !yt.existing);
-      ["[data-youtube-auto]", "[data-youtube-title]", "[data-youtube-description]"].forEach(function (selector) { q(selector).toggleAttribute("data-locked", !yt.ready); });
+      ["[data-youtube-auto]", "[data-youtube-title]", "[data-youtube-description]", "[data-youtube-file]"].forEach(function (selector) { q(selector).toggleAttribute("data-locked", !yt.ready); });
       updateControls();
     }
     function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -534,6 +535,30 @@
       }
       return null;
     }
+    // Tipo del archivo para YouTube: el del navegador o, si no lo trae (pasa con .mov en Windows), el de la extensión.
+    function videoMime(blob) {
+      var type = (blob.type || "").toLowerCase(), name = (blob.name || "").toLowerCase();
+      if (type.indexOf("quicktime") >= 0 || /\.mov$/.test(name)) return "video/quicktime";
+      if (type.indexOf("webm") >= 0 || /\.webm$/.test(name)) return "video/webm";
+      if (type.indexOf("mp4") >= 0 || type.indexOf("m4v") >= 0 || /\.(mp4|m4v)$/.test(name)) return "video/mp4";
+      return "";
+    }
+    // Video hecho en otro lado: se revisa en la vista del resultado y se publica igual que uno creado aquí.
+    function readyMadeVideo() {
+      var input = q("[data-youtube-file]"), file = input.files && input.files[0];
+      if (!file || busy()) return;
+      error("");
+      if (!videoMime(file)) { input.value = ""; error("Elige un video MP4, MOV o WebM."); return; }
+      if (file.size > 1024 * 1024 * 1024) { input.value = ""; error("El video pesa más de 1 GB: YouTube no lo recibe desde aquí."); return; }
+      if (outputUrl) URL.revokeObjectURL(outputUrl);
+      outputUrl = URL.createObjectURL(file); lastBlob = file;
+      q("[data-output] video").src = outputUrl; q("[data-download]").hidden = true;
+      q("[data-output-note]").textContent = "Video subido: " + file.name + ". Revísalo y pulsa Publicar en YouTube.";
+      q("[data-youtube-result]").hidden = true; q("[data-output]").hidden = false;
+      status(youtubeReady() ? "Video listo para publicar en YouTube." : "YouTube no está listo para publicar.");
+      q("[data-output]").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      updateControls();
+    }
     async function publish() {
       if (!lastBlob || busy() || !youtubeReady()) return;
       var title = q("[data-youtube-title]").value.trim(), description = q("[data-youtube-description]").value.trim();
@@ -541,7 +566,7 @@
       publishing = true; updateControls(); error(""); q("[data-youtube-result]").hidden = true;
       var bar = q("[data-progress]"); bar.hidden = false; bar.value = 0; status("Conectando con YouTube…");
       try {
-        var mime = lastBlob.type.indexOf("mp4") >= 0 ? "video/mp4" : "video/webm";
+        var mime = videoMime(lastBlob);
         var session = await request("commercial_property_video_youtube_start", { title: title, description: description, size: lastBlob.size, mime: mime }), offset = 0;
         while (offset < lastBlob.size) {
           var part = lastBlob.slice(offset, Math.min(lastBlob.size, offset + session.chunk)), answer = null;
@@ -557,7 +582,7 @@
         var thumbnail = await coverThumbnail(), fields = { token: session.token };
         if (thumbnail) fields.thumbnail = thumbnail;
         var result = await request("commercial_property_video_youtube_finish", fields);
-        bar.value = 100; info.youtube.existing = result.url; lastBlob = null;
+        bar.value = 100; info.youtube.existing = result.url; lastBlob = null; q("[data-youtube-file]").value = "";
         var box = q("[data-youtube-result]"); box.replaceChildren();
         var heading = document.createElement("strong"); heading.textContent = "Publicado en YouTube";
         var link = document.createElement("a"); link.href = result.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = result.url;
@@ -574,6 +599,7 @@
       } finally { publishing = false; bar.hidden = true; updateControls(); }
     }
     q("[data-youtube-publish]").addEventListener("click", publish);
+    q("[data-youtube-file]").addEventListener("change", readyMadeVideo);
     q("[data-cancel]").addEventListener("click", function () { if (recording) { recording.cancelled = true; if (recording.recorder.state !== "inactive") recording.recorder.stop(); } });
 
     q('[data-option="music"]').addEventListener("change", musicChanged);

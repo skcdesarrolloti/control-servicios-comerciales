@@ -137,7 +137,7 @@ final class YouTubeUploadService
     if ($title === '' || mb_strlen($title) > 100) throw new \InvalidArgumentException('El título del video debe tener entre 1 y 100 caracteres.');
     if (mb_strlen($description) > 4800) throw new \InvalidArgumentException('La descripción del video es demasiado larga.');
     if ($size < 1024 || $size > self::MAX_BYTES) throw new \InvalidArgumentException('El video no tiene un tamaño válido para YouTube.');
-    if (!in_array($mime, ['video/mp4', 'video/webm'], true)) throw new \InvalidArgumentException('Solo se pueden publicar videos MP4 o WebM.');
+    if (!in_array($mime, ['video/mp4', 'video/webm', 'video/quicktime'], true)) throw new \InvalidArgumentException('Solo se pueden publicar videos MP4, MOV o WebM.');
     $this->purge();
     $body = json_encode([
       'snippet' => ['title' => $title, 'description' => $description, 'defaultLanguage' => 'es', 'defaultAudioLanguage' => 'es',
