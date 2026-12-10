@@ -78,8 +78,8 @@ final class SocialView
   }
 
   /**
-   * La dirección de retorno que el panel manda a Google o TikTok (la de config/app.php: la variable del .env o
-   * APP_URL/social-callback.php), para copiarla tal cual en su consola si dice redirect_uri_mismatch.
+   * La dirección de retorno que el panel manda a Google o TikTok (la misma regla de config/app.php: la variable del .env, salvo la de
+   * dashboard-marketing, o APP_URL/social-callback.php), para copiarla tal cual en su consola si dice redirect_uri_mismatch.
    * @param array<string,mixed> $context
    */
   private static function redirectNote(array $context, string $baseUrl): string
@@ -89,7 +89,10 @@ final class SocialView
       return '';
     }
     $variable = $network === 'youtube' ? 'GOOGLE_YOUTUBE_REDIRECT_URI' : 'TIKTOK_REDIRECT_URI';
-    $redirect = trim((string) (getenv($variable) ?: rtrim($baseUrl, '/') . '/social-callback.php'));
+    $redirect = trim((string) getenv($variable));
+    if ($redirect === '' || str_contains($redirect, '/dashboard-marketing/')) {
+      $redirect = rtrim($baseUrl, '/') . '/social-callback.php';
+    }
     $console = $network === 'youtube' ? 'Google Cloud › Credenciales › cliente OAuth › URI de redireccionamiento autorizados' : 'la consola de desarrolladores de TikTok › Redirect URI';
     return '<p class="cpr-note">Dirección de retorno que el panel envía: <code data-social-redirect>' . PromotionUi::e($redirect) . '</code>. Debe estar idéntica en ' . PromotionUi::e($console) . '.</p>';
   }

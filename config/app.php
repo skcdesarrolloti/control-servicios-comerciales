@@ -15,6 +15,13 @@ $envBool = static function (string $key, bool $default = false) use ($env): bool
   return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default;
 };
 
+// Retorno de Google y TikTok: el del .env, salvo que siga siendo el de dashboard-marketing (copiado de ese panel, que
+// sigue instalado y se queda con la respuesta): entonces, y sin variable, APP_URL/social-callback.php.
+$socialCallback = static function (string $key) use ($env): string {
+  $value = trim((string) $env($key, ''));
+  return $value !== '' && !str_contains($value, '/dashboard-marketing/') ? $value : rtrim((string) $env('APP_URL', ''), '/') . '/social-callback.php';
+};
+
 return [
   'environment' => $env('APP_ENV', 'production'),
   'debug' => $envBool('APP_DEBUG', false),
@@ -80,7 +87,7 @@ return [
   'youtube' => [
     'client_id' => $env('GOOGLE_YOUTUBE_CLIENT_ID', ''),
     'client_secret' => $env('GOOGLE_YOUTUBE_CLIENT_SECRET', ''),
-    'redirect_uri' => $env('GOOGLE_YOUTUBE_REDIRECT_URI', rtrim((string) $env('APP_URL', ''), '/') . '/social-callback.php'),
+    'redirect_uri' => $socialCallback('GOOGLE_YOUTUBE_REDIRECT_URI'),
     'channel_id' => $env('GOOGLE_YOUTUBE_CHANNEL_ID', ''),
     'channel_name' => $env('GOOGLE_YOUTUBE_CHANNEL_NAME', ''),
     'token_key' => $env('GOOGLE_YOUTUBE_TOKEN_KEY', ''),
@@ -88,7 +95,7 @@ return [
   'tiktok' => [
     'client_key' => $env('TIKTOK_CLIENT_KEY', ''),
     'client_secret' => $env('TIKTOK_CLIENT_SECRET', ''),
-    'redirect_uri' => $env('TIKTOK_REDIRECT_URI', rtrim((string) $env('APP_URL', ''), '/') . '/social-callback.php'),
+    'redirect_uri' => $socialCallback('TIKTOK_REDIRECT_URI'),
     'scopes' => $env('TIKTOK_SCOPES', 'user.info.basic,video.list'),
     'token_key' => $env('TIKTOK_TOKEN_KEY', ''),
   ],

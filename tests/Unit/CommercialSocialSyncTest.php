@@ -213,6 +213,10 @@ final class CommercialSocialSyncTest extends TestCase
         self::assertStringNotContainsString('dashboard-marketing', (string) $config[$network]['redirect_uri']);
       }
     }
+    putenv('GOOGLE_YOUTUBE_REDIRECT_URI=https://sucasainmobiliaria.com.co/dashboard-marketing/youtube/callback');
+    $legacy = require dirname(__DIR__, 2) . '/config/app.php';
+    putenv('GOOGLE_YOUTUBE_REDIRECT_URI');
+    self::assertStringEndsWith('/social-callback.php', (string) $legacy['youtube']['redirect_uri']);
     $callback = (string) file_get_contents(dirname(__DIR__, 2) . '/public/social-callback.php');
     self::assertStringContainsString('$_SESSION[$candidate . \'_oauth_state\']', $callback);
   }
