@@ -119,6 +119,10 @@ final class CommercialApiController
     } elseif ($bucket === 'precaptacion') {
       $html = CommercialDashboardView::renderPrecaptacion($this->baseUrl, $input);
     } elseif ($bucket === 'inicio') {
+      // El popup de pendientes de Precaptación se arma con el módulo del listado (igual que CommercialDashboardController).
+      if ($this->policy->canView('precaptacion') && !\SCM\Precaptacion\Module::ready()) {
+        \SCM\Precaptacion\Module::init($this->db, $this->settings, $this->csrf, $this->config);
+      }
       $result = $this->tickets->search('abiertos', $filters);
       $html = CommercialDashboardView::renderHome(
         $this->tickets->homeDashboard($navigation['home'], $this->policy),

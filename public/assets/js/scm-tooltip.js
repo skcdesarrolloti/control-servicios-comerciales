@@ -59,6 +59,8 @@
   /** El texto del tooltip de un elemento, o null si no lleva. */
   function textOf(el) {
     if (el.closest("[data-no-scm-tip]")) return null;
+    // El title de un iframe (Precaptación, Promoción…) es para lectores de pantalla: no es un botón y cubre toda la vista.
+    if (el.matches("iframe, frame, object, embed")) return null;
     var title = el.getAttribute("title");
     if (title && title.trim() !== "") {
       el.setAttribute("data-scm-tip", title.trim());
