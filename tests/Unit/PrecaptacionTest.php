@@ -662,4 +662,34 @@ final class PrecaptacionTest extends TestCase
     self::assertStringContainsString('data-commercial-close-advisory', $html);
     self::assertStringNotContainsString('data-precap-purge-old', $html, 'Desde el Inicio se depura en Precaptaciones.');
   }
+
+  public function testWhoeverSeesTheWholeTeamCanAnswerAnyPrecaptacionAndTheRestOnlyTheirOwn(): void
+  {
+    self::assertTrue(Module::canHandle(['_ID'=>1,'id_empleado'=>'101']));
+    self::assertFalse(Module::canHandle(['_ID'=>2,'id_empleado'=>'202']));
+    self::assertStringNotContainsString('data-precaptaciones-modal-open="precaptaciones-precap-modal-2"', LegacyPanel::render_shortcode(['modo'=>'control']), 'Sin alcance de equipo no ve Editar en lo de otros.');
+    $settings = new Settings($this->db);
+    $permissions = $settings->get('commercial_permissions', []);
+    $permissions['9']['scope_all'] = ['precaptacion'];
+    $settings->set('commercial_permissions', $permissions);
+    Module::init($this->db, new Settings($this->db), new Csrf('fixture-secret'), []);
+    self::assertTrue(Module::canHandle(['_ID'=>2,'id_empleado'=>'202']));
+    Module::authorizeRecord(['_ID'=>2,'id_empleado'=>'202']);
+    self::assertStringContainsString('data-precaptaciones-modal-open="precaptaciones-precap-modal-2"', LegacyPanel::render_shortcode(['modo'=>'control']));
+  }
+
+  public function testTheCallIsRecordedForWhoeverMadeItNotForWhoRegisteredIt(): void
+  {
+    $row = $this->db->getRow('SELECT * FROM wp_jet_cct_precaptaciones WHERE _ID = 2');
+    $_SESSION['scm_employee_id'] = '101';
+    Module::workflow()->apply($row, ['tipo_gestion'=>'llamada','resultado_contacto'=>'contactado','merece_ticket'=>'Seguir llamando','resultado'=>'Contestó la dueña',
+      'proximo_contacto'=>(new \DateTimeImmutable('+1 day'))->format('Y-m-d\TH:i')]);
+    $callers = Module::history()->callers(2);
+    self::assertSame('101', $callers['contact']['employee_id']);
+    self::assertSame('202', $this->db->getVar('SELECT id_empleado FROM wp_jet_cct_precaptaciones WHERE _ID = 2'), 'El captador no cambia.');
+    $_SESSION['scm_user_cargo'] = '13';
+    $html = LegacyPanel::render_shortcode(['modo'=>'control']);
+    self::assertStringContainsString('Contactó: Funcionario de prueba', $html);
+    self::assertMatchesRegularExpression('/Contactado por.*?Funcionario de prueba/s', $html);
+  }
 }

@@ -530,7 +530,7 @@ final class LegacyPanel
     {
         $steps = [
             ['add_location_alt', 'Registra la oportunidad', 'En <strong>Añadir precaptación</strong> anota el inmueble que encontraste en campo: tipo, categoría (arriendo o venta), barrio y dirección, el contacto con su celular y una o dos fotos. Queda a tu cargo y entra como <strong>Por llamar</strong>. Si ya existe otra con el mismo teléfono y dirección, el sistema no la deja duplicar.'],
-            ['call', 'Llama y registra cada llamada', 'Desde el listado, en <strong>Editar</strong>, elige <strong>Llamada realizada</strong> y el resultado real: <strong>Contestó</strong> o <strong>No contestó</strong>, con una nota de lo que pasó. Si solo corriges datos (nombre, celular…), elige <strong>Actualizar datos</strong>: no cuenta como llamada.'],
+            ['call', 'Llama y registra cada llamada', 'Desde el listado, en <strong>Editar</strong>, elige <strong>Llamada realizada</strong> y el resultado real: <strong>Contestó</strong> o <strong>No contestó</strong>, con una nota de lo que pasó. Si solo corriges datos (nombre, celular…), elige <strong>Actualizar datos</strong>: no cuenta como llamada. Cada llamada queda a nombre de <strong>quien la hizo</strong>, que puede ser distinto de quien registró la precaptación: en el listado y en Detalles se ve «Contactó» o «Última llamada». Cada consultor/a responde solo las suyas; quien tiene permiso de ver todo el equipo puede responder cualquiera.'],
             ['phone_missed', 'Si no contesta', 'Programa la fecha y hora de la próxima llamada. Queda en <strong>No contestó</strong> y aparece en la agenda. A la <strong>tercera llamada seguida sin respuesta</strong> se cierra sola («Sin contacto: 3 intentos agotados»).'],
             ['help', 'Si contesta, decide si merece tarea', '<strong>Sí</strong>: pasa a <strong>Pendiente de crear tarea</strong>. <strong>Seguir llamando</strong>: queda <strong>En seguimiento</strong> con la próxima llamada programada. <strong>No</strong>: se cierra con su motivo (no interesado, teléfono inválido, duplicada, sin información u otro).'],
             ['assignment_add', 'Crea la tarea (paso final)', 'Con <strong>Crear tarea</strong> eliges el consultor/a, el asunto y la descripción. La tarea de captación queda en el panel con sus avisos por correo y WhatsApp, y la solicitud queda también como <strong>llamada</strong> en Llamadas (con su medio y la tarea vinculada). La precaptación pasa a <strong>Convertida a tarea</strong> y su seguimiento sigue en la tarea.'],
@@ -965,7 +965,9 @@ final class LegacyPanel
             $employee_id = get_current_user_id();
         }
         $process = Module::workflow()->get((int) $id);
-        $actions_locked = !Module::policy()->canAct('precaptacion_editar') || self::row_actions_locked($table, $row);
+        // Solo responde quien puede (Module::canHandle): todo el equipo con ese alcance, los demás solo lo suyo.
+        $can_handle = Module::canHandle($row);
+        $actions_locked = !$can_handle || !Module::policy()->canAct('precaptacion_editar') || self::row_actions_locked($table, $row);
         $has_ticket = self::row_has_ticket($table, $row);
         $reason_value = self::row_value($table, $row, ['razones', 'razones_precap', 'razon']);
         $merece_ticket_value = self::row_value($table, $row, ['merece_ticket', 'merece_ticket_precat', 'merece_ticket_precap', 'efectivo']);
@@ -975,7 +977,7 @@ final class LegacyPanel
                 <button class="precaptaciones__detalle" type="button" data-precaptaciones-modal-open="precaptaciones-detalle-modal-<?php echo esc_attr((string) $id); ?>" title="Ver detalles de precaptacion" aria-label="Ver detalles de precaptacion">
                     Detalles
                 </button>
-                <?php if (Module::policy()->canAct('precaptacion_ticket') && self::contact_state($table, $row)[0] === 'pendiente_tarea') : ?><button class="precaptaciones__editar" type="button" data-precaptaciones-modal-open="precaptaciones-ticket-modal-<?php echo (int) $id; ?>">Crear tarea</button><?php endif; ?>
+                <?php if ($can_handle && Module::policy()->canAct('precaptacion_ticket') && self::contact_state($table, $row)[0] === 'pendiente_tarea') : ?><button class="precaptaciones__editar" type="button" data-precaptaciones-modal-open="precaptaciones-ticket-modal-<?php echo (int) $id; ?>">Crear tarea</button><?php endif; ?>
                 <?php if (!$actions_locked) : ?>
                     <button class="precaptaciones__editar inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#ffc23d] px-3 py-2 text-sm font-black text-[#061d49] no-underline shadow-sm transition hover:bg-[#ffd36d] focus:outline-none focus:ring-4 focus:ring-[#ffc23d]/40" type="button" data-precaptaciones-modal-open="precaptaciones-precap-modal-<?php echo esc_attr((string) $id); ?>" title="Editar resultado de precaptacion" aria-label="Editar resultado de precaptacion">
                         <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none">
@@ -1019,11 +1021,18 @@ final class LegacyPanel
             <td><?php echo esc_html(self::row_value($table, $row, ['barrio', 'sector'])); ?></td>
             <td><span class="precap-property-badge"><?php echo esc_html(self::row_value($table, $row, ['tipo_inmueble', 'tipo_de_inmueble'])); ?></span></td>
             <td><span class="precap-category-badge"><?php echo esc_html(self::row_value($table, $row, ['categoria', 'categoria_inmueble'])); ?></span></td>
-            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
+            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php $callers = Module::history()->callers((int) $id); if ($callers['contact']): ?><small class="precap-history-note">Contactó: <?php echo esc_html(self::caller_label($callers['contact'])); ?></small><?php elseif ($callers['call']): ?><small class="precap-history-note">Última llamada: <?php echo esc_html(self::caller_label($callers['call'])); ?></small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
             <td><?php echo esc_html(self::display_text($reason_value)); ?></td>
             <td><span class="precap-ticket-badge"><?php echo self::render_ticket($table, $row) ?: 'Sin tarea'; ?></span></td>
         </tr>
         <?php
+    }
+
+    /** «Nombre · fecha» de quien hizo esa llamada (ManagementHistory::callers), o vacío si no hay. */
+    private static function caller_label(?array $entry): string
+    {
+        if (!$entry || trim((string) ($entry['employee_id'] ?? '')) === '') return '';
+        return self::employee_name((string) $entry['employee_id']) . ' · ' . self::format_date((string) $entry['recorded_at']);
     }
 
     private static function format_date(string $raw): string
@@ -1067,6 +1076,8 @@ final class LegacyPanel
             'Última gestión confirmada' => self::format_date((string) (Module::history()->latest((int) $id)['recorded_at'] ?? '')),
             'Captador del registro' => self::employee_name($employee_id),
             'Responsable de llamadas' => self::employee_name(Module::workflow()->responsible($row)),
+            'Contactado por' => self::caller_label(Module::history()->callers((int) $id)['contact']),
+            'Última llamada por' => self::caller_label(Module::history()->callers((int) $id)['call']),
             'Llamadas registradas' => (string) (Module::workflow()->get((int) $id)['attempts'] ?? 0),
             'Intentos sin respuesta' => (string) (Module::workflow()->get((int) $id)['unanswered'] ?? 0) . '/3',
             'Motivo de cierre' => (string) (Module::workflow()->get((int) $id)['closure_reason'] ?? ''),
@@ -1115,7 +1126,7 @@ final class LegacyPanel
                     <?php foreach ([
                         'Inmueble y ubicación'=>['Tipo de inmueble','Categoria','Barrio','Direccion','Referencia','Ruta'],
                         'Información de contacto'=>['Contacto','Celular','Correo','Origen','Promocionado por','Competencia','PPH'],
-                        'Gestión comercial'=>['Fecha de registro','Última respuesta','Última gestión confirmada','Captador del registro','Responsable de llamadas','Llamadas registradas','Intentos sin respuesta','Motivo de cierre','Estado de la tarea','Observaciones','Resultado','Razon','Contactado','Merece tarea','Tiene tarea','Tarea','Seguimiento'],
+                        'Gestión comercial'=>['Fecha de registro','Última respuesta','Última gestión confirmada','Captador del registro','Responsable de llamadas','Contactado por','Última llamada por','Llamadas registradas','Intentos sin respuesta','Motivo de cierre','Estado de la tarea','Observaciones','Resultado','Razon','Contactado','Merece tarea','Tiene tarea','Tarea','Seguimiento'],
                     ] as $group => $labels): ?>
                     <section class="precap-detail-section"><h3><?php echo esc_html($group); ?></h3><dl class="precaptaciones-detalle">
                         <?php foreach ($labels as $label): $value = $fields[$label] ?? ''; if (trim((string) $value) === '') continue; ?>
@@ -2797,11 +2808,12 @@ final class LegacyPanel
         $statement = Module::db()->pdo()->query($values ? $wpdb->prepare($sql, $values) : $sql);
         $stream = fopen('php://temp', 'w+');
         fwrite($stream, "\xEF\xBB\xBF");
-        fputcsv($stream, ['Precaptación', 'Funcionario', 'Barrio', 'Tipo de inmueble', 'Categoría', 'Resultado', 'Razón', 'Tarea'], ';', '"', '');
+        fputcsv($stream, ['Precaptación', 'Funcionario', 'Contactado por', 'Fecha del contacto', 'Barrio', 'Tipo de inmueble', 'Categoría', 'Resultado', 'Razón', 'Tarea'], ';', '"', '');
         while ($row = $statement->fetch(\PDO::FETCH_ASSOC)) {
             $cells = [
                 self::row_value($table, $row, ['_ID', 'id_precaptacion']),
                 self::employee_name(self::row_value($table, $row, ['id_empleado', 'cct_author_id', 'captador_precat'])),
+                ...(static function (?array $contact): array { return $contact ? [self::employee_name((string) $contact['employee_id']), self::format_date((string) $contact['recorded_at'])] : ['', '']; })(Module::history()->callers((int) $row['_ID'])['contact']),
                 self::row_value($table, $row, ['barrio', 'sector']),
                 self::row_value($table, $row, ['tipo_inmueble', 'tipo_de_inmueble']),
                 self::row_value($table, $row, ['categoria', 'categoria_inmueble']),
@@ -3441,7 +3453,7 @@ final class LegacyPanel
 
         $id_precaptacion = absint($request['id_precaptacion'] ?? 0);
         $id_pph = absint($request['id_pph'] ?? 0);
-        $id_empleado = absint($request['id_empleado'] ?? get_current_user_id());
+        $id_empleado = trim(sanitize_text_field($request['id_empleado'] ?? '')) ?: \SCM\Core\Auth::employeeId();
         $fecha = absint($request['fecha'] ?? time());
         $contacto = sanitize_text_field($request['contacto'] ?? '');
         $correo = sanitize_email($request['correo'] ?? '');

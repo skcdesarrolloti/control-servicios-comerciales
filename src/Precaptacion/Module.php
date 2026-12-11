@@ -130,10 +130,21 @@ final class Module
     }
   }
 
+  /**
+   * Quién responde una precaptación (registrar llamadas, crear la tarea): los administradores y los cargos con alcance de
+   * todo el equipo en Precaptación, cualquiera; los demás, solo las que tienen a cargo (por su id_empleado exacto).
+   */
+  public static function canHandle(array $row): bool
+  {
+    if (self::policy()->canManage() || self::policy()->canSeeAll('precaptacion')) return true;
+    $me = Auth::employeeId();
+    return $me !== '' && self::workflow()->responsible($row) === $me;
+  }
+
   public static function authorizeRecord(array $row): void
   {
     if ($row === []) throw new \InvalidArgumentException('Precaptación no encontrada.');
-    if (!self::policy()->canManage() && (Auth::employeeId() === '' || self::workflow()->responsible($row) !== Auth::employeeId())) {
+    if (!self::canHandle($row)) {
       throw new \RuntimeException('No tienes permiso para modificar esta precaptación.');
     }
   }
@@ -284,7 +295,8 @@ final class Module
           $input['merece_ticket'] = $management['merit'];
         }
         foreach (['origen','id_pph','bandera'] as $field) $input[$field] = $row[$field] ?? '';
-        if ($action === 'precaptaciones_actualizar' && !self::policy()->canManage()) $input['id_empleado'] = Auth::employeeId();
+        // Quien hizo la gestión es siempre quien está en sesión (no el captador): así queda en el historial y en los puntos PPH.
+        if ($action === 'precaptaciones_actualizar') $input['id_empleado'] = Auth::employeeId();
         if ($action === 'precaptaciones_crear_ticket') {
           if (($row['merece_ticket'] ?? '') !== 'Si') wp_send_json_error(['message'=>'Guarda primero un resultado que merezca tarea.'], 409);
           $latest = self::history()->latest((int) $row['_ID']);

@@ -44,6 +44,20 @@ final class ManagementHistory
         return $this->latest[$id];
     }
 
+    /**
+     * Quién llamó: la última llamada registrada y la última en que la persona contestó (cada gestión guarda su employee_id,
+     * que puede ser distinto de quien registró la precaptación).
+     * @return array{contact:?array<string,mixed>,call:?array<string,mixed>}
+     */
+    public function callers(int $id): array
+    {
+        $table = '`' . $this->table() . '`';
+        return [
+            'contact' => $this->db->getRow("SELECT employee_id, recorded_at FROM {$table} WHERE precaptacion_id = ? AND event_type = 'llamada' AND outcome = 'contactado' ORDER BY id DESC LIMIT 1", [$id]),
+            'call' => $this->db->getRow("SELECT employee_id, recorded_at, outcome FROM {$table} WHERE precaptacion_id = ? AND event_type = 'llamada' ORDER BY id DESC LIMIT 1", [$id]),
+        ];
+    }
+
     public function entries(int $id): array
     {
         return $this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE precaptacion_id = ? ORDER BY id DESC', [$id]);
