@@ -296,6 +296,16 @@ final class CommercialPropertyOperationTest extends TestCase
     $this->db->update('wp_jet_cct_tickets', ['estado'=>'Cerrado','estado_comercial'=>'Captado'], ['_ID'=>100]);
     $responses = (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_ticket WHERE id_ticket=100');
 
+    // Publicar de nuevo no pregunta el tipo de captación: ya se definió al captarlo (en borrador sí se elige).
+    $entry = $this->entry('publicar');
+    self::assertTrue($entry->entryFixedFor('publicar', $this->code));
+    self::assertTrue($entry->entryFixedFor('actualizar', $this->code));
+    self::assertFalse($entry->entryFixedFor('editar', $this->code));
+    $html = CommercialPropertyEntryView::render($entry, 0, 'publicar', $this->code, $this->operations($entry));
+    self::assertMatchesRegularExpression('#<select id="cpe-tipo_captacion" name="tipo_captacion" data-locked[^>]*><option value="Nueva" selected>Nueva</option></select>#', $html);
+    self::assertStringContainsString('ni al publicarlo de nuevo', $html);
+    self::assertSame('Nueva', $entry->validate(0, $this->input(['tipo_captacion'=>'Recaptacion']), 'publicar', $this->code)['tipo_captacion'], 'Aunque llegue otro tipo, se conserva el de la captación.');
+
     $result = $this->operations($this->entry('publicar'))->publish($this->code);
     self::assertStringContainsString('publicado de nuevo', $result['message']);
     self::assertStringNotContainsString('tarea', $result['message']);

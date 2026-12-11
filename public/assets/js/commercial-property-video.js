@@ -45,7 +45,8 @@
       '<div class="cpv-fields"><label>Tipo de inmueble *<select data-option="type_id" required><option value="">Selecciona el tipo</option></select></label><label>Negocio<select data-option="deal">' + DEALS.map(function (deal) { return "<option>" + deal + "</option>"; }).join("") + '</select></label>' +
       '<label>Ciudad *<select data-option="city" required><option value="">Selecciona la ciudad</option></select></label>' +
       '<label>Barrio *<input data-option="barrio" list="cpv-barrios" required autocomplete="off" placeholder="Escribe para buscar"><datalist id="cpv-barrios" data-barrios></datalist></label>' +
-      '<label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label></div>' +
+      '<label>Código *<input data-option="code" maxlength="12" required inputmode="numeric" placeholder="Ej. 12345"></label>' +
+      '<div class="cpv-reserve" data-reserve-box hidden><p>Este inmueble aún no tiene código: genéralo ahora para ponerlo en la portada. Queda reservado en borrador y vinculado a la tarea, y el formulario guarda la información con ese código.</p><button type="button" class="csg-secondary" data-reserve-code><span class="material-symbols-outlined" aria-hidden="true">pin</span> Generar código del inmueble</button></div></div>' +
       '<div class="cpv-step" data-create-only><span>2</span><div><h3>Contenido</h3><p>Lo que va entre la portada y el cierre. Si el inmueble ya tiene un video del recorrido, súbelo aquí.</p></div></div>' +
       '<div class="cpv-fields" data-create-only><label>Contenido del video<select data-option="mode">' + MODES.map(function (mode) { return '<option value="' + mode[0] + '">' + mode[1] + "</option>"; }).join("") + '</select></label>' +
       '<label data-clip-field hidden>Video del recorrido<input type="file" data-clip accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><small data-clip-note>MP4, MOV o WebM. Después eliges qué parte va (hasta 3 minutos) y si lleva su sonido.</small></label>' +
@@ -205,7 +206,7 @@
         node.toggleAttribute("data-locked", locked); node.disabled = locked;
         if (locked) node.closest("label").title = "Dato del inmueble: se cambia en su ficha.";
       });
-      fillBarrios();
+      fillBarrios(); reserveSetup();
       if (!draft.options) q('[data-option="music"]').value = info.music.length ? (info.music.find(function (item) { return item.default; }) || info.music[0]).url : "none";
       musicChanged();
     }
@@ -231,6 +232,34 @@
       if (url && player.getAttribute("src") !== url) player.src = url;
       if (!url) { player.pause(); player.removeAttribute("src"); }
     }
+    // Ingreso desde cero (Nuevo inmueble · generar código): el código se crea al guardar, pero la portada lo necesita
+    // antes. Se reserva el código adelantado de la tarea (como «Generar código adelantado») y el formulario pasa a
+    // completar ese código, sin perder lo que ya se llenó ni las fotos.
+    function canReserve() {
+      var mode = entry && entry.querySelector('[name="modo_ingreso"]');
+      return !!mode && mode.value === "nuevo" && !root._scope && Number(media.ticket_pk) > 0 && !Number(media.id_inmueble) && !option("code");
+    }
+    function reserveSetup() { q("[data-reserve-box]").hidden = !canReserve(); }
+    q("[data-reserve-code]").addEventListener("click", async function () {
+      var button = this; if (button.disabled || !canReserve()) return;
+      button.disabled = true; error(""); status("Generando el código del inmueble…");
+      try {
+        var result = await request("commercial_property_reserve_code"), code = String(result.id_inmueble || "");
+        if (!Number(code)) throw new Error("No se pudo generar el código del inmueble.");
+        var mode = entry.querySelector('[name="modo_ingreso"]'), reserved = entry.querySelector('[name="codigo_adelantado"]');
+        mode.value = "adelantado"; mode.dispatchEvent(new Event("change", { bubbles: true }));
+        // El código queda fijo: es el de la tarea. Las fotos ya elegidas se conservan y se suben a este código al guardar.
+        reserved.value = code; reserved.readOnly = true; reserved.setAttribute("data-property-linked-code", "");
+        mode.querySelectorAll("option").forEach(function (item) { item.disabled = item.value !== "adelantado"; });
+        root._media.id_inmueble = Number(code); media = root._media;
+        var input = q('[data-option="code"]'); input.value = code; input.disabled = true; input.setAttribute("data-locked", ""); input.closest("label").title = "Código reservado para este inmueble.";
+        q("[data-reserve-box]").hidden = true;
+        status("Código #" + code + " generado y vinculado a la tarea. Ya puedes crear el video.");
+        root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true }));
+        rebuild();
+      } catch (exception) { error(exception.message); status("No se pudo generar el código."); button.disabled = false; }
+    });
+    q('[data-option="code"]').addEventListener("input", reserveSetup);
     function designFrame() { return info.cover && info.cover.marco ? info.cover.marco : ""; }
     function closingUrl() { return info.closing.tipos[typeId()] || info.closing.general || ""; }
 

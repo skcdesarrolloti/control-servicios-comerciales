@@ -236,19 +236,21 @@ final class CommercialMandatesRepository
   }
 
   /**
-   * Inmueble de la tarea para buscar sus mandatos: el de la tarea o, si no tiene, el del estudio aprobado.
+   * Inmueble del negocio de la tarea (para el mandato nuevo y para buscar sus mandatos): el del estudio aprobado y no
+   * desistido, que es el que se va a arrendar; si no hay, el de la tarea. La tarea puede traer otro inmueble (el que el
+   * cliente consultó primero), así que el del estudio manda.
    * @param array<string,mixed> $task
    * @param list<array<string,mixed>> $studies
    */
   public static function taskProperty(array $task, array $studies): string
   {
-    $property = trim((string) ($task['id_inmueble'] ?? ''));
     foreach ($studies as $study) {
-      if ($property === '' && trim((string) ($study['estado'] ?? '')) === 'Aprobado' && trim((string) ($study['id_inmueble'] ?? '')) !== '') {
-        $property = trim((string) $study['id_inmueble']);
+      $code = trim((string) ($study['id_inmueble'] ?? ''));
+      if ($code !== '' && trim((string) ($study['estado'] ?? '')) === 'Aprobado' && mb_strtolower(trim((string) ($study['estado_contrato'] ?? '')), 'UTF-8') !== 'desistido') {
+        return $code;
       }
     }
-    return $property;
+    return trim((string) ($task['id_inmueble'] ?? ''));
   }
 
   /**

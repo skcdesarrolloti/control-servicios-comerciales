@@ -524,8 +524,20 @@ final class CommercialPropertyEntryService
     return mb_substr($medio, 0, 120);
   }
 
-  /** Datos de ingreso que no se cambian al actualizar un inmueble publicado (solo al añadir, editar o publicar). */
+  /** Datos de ingreso que no se cambian al actualizar ni al publicar de nuevo (solo al añadir, editar o publicar la primera vez). */
   public const ENTRY_FIXED_ON_UPDATE = ['tipo_captacion', 'codigo_anterior'];
+
+  /**
+   * ¿Quedan fijos los datos de ingreso? Al actualizar y al publicar de nuevo un inmueble no público (arrendado,
+   * vendido…): su captación ya se definió la primera vez, así que no se vuelve a preguntar el tipo de captación.
+   */
+  public function entryFixedFor(string $operation, int $code): bool
+  {
+    if ($operation === 'actualizar') return true;
+    if ($operation !== 'publicar' || $code <= 0) return false;
+    $state = trim($this->meta($code, 'estado')) ?: trim((string) $this->db->getVar('SELECT estado FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]));
+    return self::isRepublishState($state);
+  }
 
   /**
    * Los datos de ingreso guardados del inmueble que quedan fijos al actualizar. Uno vacío (inmuebles antiguos) no se
@@ -572,7 +584,7 @@ final class CommercialPropertyEntryService
       $savedValues = $this->savedValues($code);
       $saved = trim((string) ($savedValues['procedencia'] ?? ''));
       $origin = $saved !== '' ? $saved : ($taskId > 0 ? $this->taskOrigin($this->task($taskId)) : '');
-      $fixed = ($operation === 'actualizar' ? self::entryFixed($savedValues) : []) + ($saved === 'Club PPH' ? $this->pphFixed($code, $savedValues) : []);
+      $fixed = ($this->entryFixedFor($operation, $code) ? self::entryFixed($savedValues) : []) + ($saved === 'Club PPH' ? $this->pphFixed($code, $savedValues) : []);
     } else {
       $origin = $this->taskOrigin($this->task($taskId));
       $fixed = [];

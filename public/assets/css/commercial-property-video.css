@@ -41,3 +41,5 @@
 .cpv-step h3 .fa-youtube{color:#e62117;margin-right:4px}
 .cpv-output [data-youtube-publish]{display:inline-flex;align-items:center;gap:8px}.cpv-youtube{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--scm-line);border-radius:14px;background:#fff;font-size:13px;color:var(--scm-ink)}.cpv-youtube a{color:var(--scm-active);font-weight:700;word-break:break-all}.cpv-youtube p{margin:0;color:var(--scm-muted)}.cpv-youtube .cpv-youtube-warning{color:#8a5a00}
 .cpm-video-upload{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin-top:14px}.cpm-video-upload .csg-help{flex:1;min-width:220px;margin:0}
+.cpv-reserve{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px dashed var(--scm-line);border-radius:14px;background:#fff}.cpv-reserve p{flex:1 1 260px;margin:0;font-size:12px;line-height:1.5;color:var(--scm-muted)}.cpv-reserve button{display:inline-flex;align-items:center;gap:6px}
+.cpv-reserve[hidden]{display:none}

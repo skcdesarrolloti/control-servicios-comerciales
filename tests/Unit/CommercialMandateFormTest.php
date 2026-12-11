@@ -185,6 +185,16 @@ final class CommercialMandateFormTest extends TestCase
     ];
   }
 
+  public function testTheNewMandateTakesThePropertyOfTheApprovedStudyNotTheTasks(): void
+  {
+    $task = ['id_inmueble' => '111'];
+    $studies = [['estado' => 'Rechazado', 'id_inmueble' => '222'], ['estado' => 'Aprobado', 'id_inmueble' => '333']];
+    self::assertSame('333', CommercialMandatesRepository::taskProperty($task, $studies), 'Se arrienda el inmueble del estudio aprobado, no el que consultó primero la tarea.');
+    self::assertSame('111', CommercialMandatesRepository::taskProperty($task, [['estado' => 'Aprobado', 'id_inmueble' => '333', 'estado_contrato' => 'Desistido']]), 'Un estudio desistido ya no es el negocio.');
+    self::assertSame('111', CommercialMandatesRepository::taskProperty($task, [['estado' => 'Aprobado', 'id_inmueble' => '']]));
+    self::assertSame('333', CommercialMandatesRepository::taskProperty([], $studies));
+  }
+
   public function testFieldsGoAndComeBackFromTheMandateRow(): void
   {
     $row = MandateFields::toRow($this->post());
