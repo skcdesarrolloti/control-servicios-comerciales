@@ -72,22 +72,86 @@
       });
   }
 
-  function download(action, id, fallbackName) {
-    var loader = window.SCMLoader;
-    var pdf = /\.pdf$/.test(fallbackName);
-    if (loader) loader.show({ icon: pdf ? "pdf" : undefined, title: pdf ? "Generando PDF" : "Generando Excel", detail: "Preparando la cuenta de cobro." });
-    fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body(action, { id: id }), credentials: "same-origin" }).then(function (response) {
-      if (!response.ok || /json/.test(response.headers.get("Content-Type") || "")) throw new Error("No se pudo generar el archivo.");
+  // PDF y Excel de una cuenta de cobro: se generan una vez por cuenta y se guardan en memoria, para verlos, descargarlos
+  // o compartirlos sin volver a pedirlos al servidor.
+  var accountFiles = {};
+  function accountFile(action, id, fallbackName) {
+    var key = action + ":" + id;
+    if (accountFiles[key]) return Promise.resolve(accountFiles[key]);
+    return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body(action, { id: id }), credentials: "same-origin" }).then(function (response) {
+      if (/json/.test(response.headers.get("Content-Type") || "")) {
+        return response.json().then(function (json) { throw new Error((json && json.data && json.data.message) || "No se pudo generar el archivo."); });
+      }
+      if (!response.ok) throw new Error("No se pudo generar el archivo.");
       var match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
       return response.blob().then(function (blob) {
-        var link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = match ? match[1] : fallbackName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
+        var pdf = /\.pdf$/i.test(match ? match[1] : fallbackName);
+        accountFiles[key] = { blob: new Blob([blob], { type: pdf ? "application/pdf" : "application/vnd.ms-excel" }), name: match ? match[1] : fallbackName, pdf: pdf };
+        return accountFiles[key];
+      });
+    });
+  }
+
+  function saveFile(file) {
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(file.blob);
+    link.download = file.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
+  }
+
+  // Compartir el archivo (WhatsApp, correo…) con el menú del teléfono o del navegador, si lo permite.
+  function shareable(file) {
+    if (!navigator.share || !navigator.canShare || typeof File !== "function") return null;
+    var shared = new File([file.blob], file.name, { type: file.blob.type });
+    return navigator.canShare({ files: [shared] }) ? shared : null;
+  }
+
+  function shareFile(file) {
+    var shared = shareable(file);
+    if (!shared) { saveFile(file); return; }
+    navigator.share({ files: [shared], title: file.name }).catch(function (error) {
+      if (error && error.name !== "AbortError") notify("error", "No se pudo compartir; se descargará el archivo.");
+      if (error && error.name !== "AbortError") saveFile(file);
+    });
+  }
+
+  function loading(pdf, detail) {
+    var loader = window.SCMLoader;
+    if (loader) loader.show({ icon: pdf ? "pdf" : undefined, title: pdf ? "Generando PDF" : "Generando Excel", detail: detail || "Preparando la cuenta de cobro." });
+    return loader;
+  }
+
+  // Ver el PDF o el Excel dentro del panel antes de decidir si descargarlo o compartirlo.
+  function previewAccountFile(action, id, fallbackName) {
+    var pdf = /\.pdf$/.test(fallbackName);
+    var loader = loading(pdf);
+    accountFile(action, id, fallbackName).then(function (file) {
+      return (file.pdf ? Promise.resolve("") : file.blob.text()).then(function (text) {
         if (loader) loader.hide();
+        var url = file.pdf ? URL.createObjectURL(file.blob) : "";
+        var frame = file.pdf
+          ? '<iframe src="' + url + '#view=FitH" title="' + esc(file.name) + '" class="w-full h-[70vh] rounded-xl border border-surface-container bg-surface-container-low"></iframe>'
+          : '<iframe sandbox="" srcdoc="' + esc(text.replace(/^﻿/, "")) + '" title="' + esc(file.name) + '" class="w-full h-[60vh] rounded-xl border border-surface-container bg-white"></iframe>';
+        var canShare = !!shareable(file);
+        return window.Swal.fire({
+          title: file.name,
+          width: 980,
+          html: '<div class="text-left space-y-2">' + frame + (file.pdf ? '<p class="text-xs text-secondary">Si tu navegador no muestra el PDF aquí, descárgalo para verlo.</p>' : "") + "</div>",
+          showCloseButton: true,
+          showCancelButton: true,
+          showDenyButton: canShare,
+          confirmButtonText: "Descargar",
+          denyButtonText: "Compartir",
+          cancelButtonText: "Cerrar",
+          customClass: { popup: "scm-calendar-swal-popup" },
+          didClose: function () { if (url) URL.revokeObjectURL(url); },
+        }).then(function (result) {
+          if (result.isConfirmed) saveFile(file);
+          else if (result.isDenied) shareFile(file);
+        });
       });
     }).catch(function (error) {
       if (loader) loader.fail(error.message);
@@ -327,6 +391,14 @@
     var state = { mis_reportes: "no_exportados", mis_reportes_avisos: "no_exportados", reportes_avisos: "no_pagados", comisiones_arriendo: "por_cobrar" }[sub] || "sin_exportar";
     var page = 1;
     var filters = {};
+    // El aviso de cuenta de cobro creada (CommercialBillingNotifier, StaffPanelLink) llega con ?tab=…&rc_estado=…&rc_cuenta=ID:
+    // abre ese estado y, al cargar, la cuenta. Solo la primera vez y si la dirección es de esta subpestaña.
+    var openOnLoad = 0;
+    var query = new URLSearchParams(window.location.search);
+    if (query.get("tab") === sub) {
+      if (sub === "reportes_avisos" && query.get("rc_estado") === "cuentas_avisos") state = "cuentas_avisos";
+      openOnLoad = Number(query.get("rc_cuenta")) || 0;
+    }
 
     function checked(selector) {
       return Array.prototype.slice.call(root.querySelectorAll(selector + ":checked"));
@@ -521,6 +593,13 @@
         else if (sub === "reportes_avisos") renderTeamSigns(data);
         else if (sub === "comisiones_arriendo") renderRent(data);
         else renderAccounts(data);
+        if (openOnLoad) {
+          openAccount(openOnLoad);
+          openOnLoad = 0;
+          var url = new URL(window.location.href);
+          url.searchParams.delete("rc_cuenta");
+          window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+        }
       }).catch(function (error) {
         content.innerHTML = '<div class="' + CARD + ' rounded-3xl p-10 text-center space-y-2"><span class="material-symbols-outlined text-[32px] text-error" aria-hidden="true">error</span><p class="text-sm font-semibold text-on-surface">' + esc(error.message) + "</p></div>";
       }).finally(function () { content.removeAttribute("aria-busy"); content.classList.remove("opacity-60"); });
@@ -638,12 +717,58 @@
           showConfirmButton: false,
           showCloseButton: true,
           customClass: { popup: "scm-calendar-swal-popup" },
-          html: '<div class="text-left space-y-3"><p class="text-sm text-secondary">' + esc(account.funcionario) + " · " + esc(account.fecha_inicio) + " a " + esc(account.fecha_fin) + " · <strong>" + money(account.total) + "</strong></p>" +
+          didOpen: function (popup) {
+            popup.addEventListener("click", function (event) {
+              var target = event.target.closest("[data-popup-pdf], [data-popup-excel]");
+              if (!target) return;
+              var pdf = target.hasAttribute("data-popup-pdf");
+              window.Swal.close();
+              previewAccountFile(ACCOUNT_ACTION + (pdf ? "_pdf" : "_excel"), account.id, "cuenta_cobro_" + account.numero + (pdf ? ".pdf" : ".xls"));
+            });
+          },
+          html: '<div class="text-left space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm text-secondary">' + esc(account.funcionario) + " · " + esc(account.fecha_inicio) + " a " + esc(account.fecha_fin) + " · <strong>" + money(account.total) + "</strong> · " + statusBadge(account.pagada) + "</p>" +
+            '<div class="flex items-center gap-1.5"><button type="button" class="' + GHOST + '" data-popup-pdf>' + icon("picture_as_pdf", 15) + 'PDF</button><button type="button" class="' + GHOST + '" data-popup-excel>' + icon("table_view", 15) + "Excel</button></div></div>" +
             (SIGN_SUB
               ? tableHtml(["Consecutivo", "Fecha", "Tarea", "Inmueble", "Valor", "Observación", "Aviso"], account.reportes.map(function (item) { return signRow(item, {}); }), "Sin reportes.")
               : tableHtml(["Consecutivo", "Fecha", "Tipo", "Tarea", "Inmueble", "Valor", "Observación"], account.reportes.map(function (item) { return reportRow(item, {}); }), "Sin reportes.")) + "</div>",
         });
       }).catch(function (error) { notify("error", error.message); });
+    }
+
+    // Al crear la cuenta se descargan solos el PDF y el Excel, para compartirlos de una; el aviso que sigue permite verlos,
+    // volver a descargarlos (si el navegador frenó la descarga) o compartirlos.
+    function accountCreated(data) {
+      var loader = window.SCMLoader;
+      if (loader) loader.show({ icon: "pdf", title: "Generando PDF y Excel", detail: "Preparando los archivos de la cuenta " + data.numero + "." });
+      var failed = [];
+      var get = function (kind, extension, label, delay) {
+        return accountFile(ACCOUNT_ACTION + "_" + kind, data.id, "cuenta_cobro_" + data.numero + extension).then(function (file) {
+          window.setTimeout(function () { saveFile(file); }, delay);
+        }, function () { failed.push(label); });
+      };
+      return Promise.all([get("pdf", ".pdf", "PDF", 0), get("excel", ".xls", "Excel", 700)]).then(function () {
+        if (loader) loader.hide();
+        var done = failed.length === 0 ? "Se descargaron el PDF y el Excel." : failed.length === 1 ? "Se descargó el " + (failed[0] === "PDF" ? "Excel" : "PDF") + "; el " + failed[0] + " no se pudo generar, inténtalo desde Mis cuentas de cobro." : "No se pudieron generar los archivos; descárgalos desde Mis cuentas de cobro.";
+        var button = function (attr, iconName, label) {
+          return '<button type="button" class="' + GHOST + '" ' + attr + '="' + data.id + '">' + icon(iconName, 15) + label + "</button>";
+        };
+        return window.Swal.fire({
+          icon: "success",
+          title: "Cuenta " + data.numero + " creada",
+          html: '<div class="space-y-3"><p class="text-sm text-secondary">' + esc(data.message || "") + " " + esc(done) + '</p><div class="flex flex-wrap justify-center gap-2">' +
+            button("data-created-pdf", "picture_as_pdf", "Ver PDF") + button("data-created-excel", "table_view", "Ver Excel") + "</div></div>",
+          confirmButtonText: "Listo",
+          didOpen: function (popup) {
+            popup.addEventListener("click", function (event) {
+              var target = event.target.closest("[data-created-pdf], [data-created-excel]");
+              if (!target) return;
+              var pdf = target.hasAttribute("data-created-pdf");
+              window.Swal.close();
+              previewAccountFile(ACCOUNT_ACTION + (pdf ? "_pdf" : "_excel"), data.id, "cuenta_cobro_" + data.numero + (pdf ? ".pdf" : ".xls"));
+            });
+          },
+        });
+      });
     }
 
     function runSignAction(type, boxes, total) {
@@ -665,12 +790,12 @@
         return;
       }
       if (type === "sign-account") {
-        confirmAction("Crear cuenta de cobro", "Se incluirán " + summary + ". Después no se podrán cambiar; la descargas en PDF o Excel desde Mis cuentas de cobro.", "Crear cuenta").then(function (ok) {
+        confirmAction("Crear cuenta de cobro", "Se incluirán " + summary + ". Después no se podrán cambiar. Se descargarán el PDF y el Excel para compartirlos.", "Crear cuenta").then(function (ok) {
           if (!ok) return null;
           return post("commercial_sign_reports_account_create", { ids: ids }).then(function (data) {
-            notify("success", data.message);
             state = "cuentas";
-            return load();
+            load();
+            return accountCreated(data);
           });
         }).catch(function (error) { notify("error", error.message); });
         return;
@@ -710,19 +835,21 @@
       var total = boxes.reduce(function (sum, box) { var row = box.closest("[data-report-row]"); return sum + (row ? Number(row.getAttribute("data-valor")) : 0); }, 0);
       var late = boxes.filter(function (box) { var row = box.closest("[data-report-row]"); return row && row.getAttribute("data-late") === "1"; }).length;
       var config = {
-        create: ["Crear cuenta de cobro", "Se incluirán " + boxes.length + " reporte(s) por " + money(total) + ". Después no se podrán cambiar." + (late ? " " + late + " reporte(s) están fuera de plazo y la cuenta quedará marcada." : ""), "Crear cuenta", "commercial_reports_account_create"],
+        create: ["Crear cuenta de cobro", "Se incluirán " + boxes.length + " reporte(s) por " + money(total) + ". Después no se podrán cambiar. Se descargarán el PDF y el Excel para compartirlos." + (late ? " " + late + " reporte(s) están fuera de plazo y la cuenta quedará marcada." : ""), "Crear cuenta", "commercial_reports_account_create"],
         pay: ["Marcar como pagados", "Se marcarán " + boxes.length + " reporte(s) como pagados por " + money(total) + ".", "Marcar pagados", "commercial_reports_pay_reports"],
         "pay-accounts": ["Pagar cuentas de cobro", "Se pagarán " + boxes.length + " cuenta(s) y todos sus reportes.", "Marcar pagadas", "commercial_reports_pay_accounts"],
       }[type];
       confirmAction(config[0], config[1], config[2]).then(function (ok) {
         if (!ok) return null;
         return post(config[3], { ids: ids }).then(function (data) {
-          notify("success", data.message);
-          // Al crear la cuenta de cobro se va a Mis cuentas de cobro, donde se descarga: el consultor/a no se pierde.
+          // Al crear la cuenta de cobro se va a Mis cuentas de cobro y se descargan su PDF y su Excel.
           if (type === "create") {
             state = "cuentas";
             page = 1;
+            load();
+            return accountCreated(data);
           }
+          notify("success", data.message);
           return load();
         });
       }).catch(function (error) { notify("error", error.message); });
@@ -763,9 +890,9 @@
       } else if (target.hasAttribute("data-account-open")) {
         openAccount(target.getAttribute("data-account-open"));
       } else if (target.hasAttribute("data-account-pdf")) {
-        download(ACCOUNT_ACTION + "_pdf", target.getAttribute("data-account-pdf"), "cuenta_cobro.pdf");
+        previewAccountFile(ACCOUNT_ACTION + "_pdf", target.getAttribute("data-account-pdf"), "cuenta_cobro.pdf");
       } else if (target.hasAttribute("data-account-excel")) {
-        download(ACCOUNT_ACTION + "_excel", target.getAttribute("data-account-excel"), "cuenta_cobro.xls");
+        previewAccountFile(ACCOUNT_ACTION + "_excel", target.getAttribute("data-account-excel"), "cuenta_cobro.xls");
       }
     });
     root.addEventListener("change", function (event) {

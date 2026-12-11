@@ -23,14 +23,19 @@ final class StaffPanelLink
     'destacados_historial' => ['tab' => 'destacados_portales', 'dp_tab' => 'historial'],
     'mis_destacados' => ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'],
     self::QUOTES_TO_AUTHORIZE => ['tab' => 'cotizaciones', 'ca_estado' => 'pendiente'],
+    self::BILLING_COMMERCIAL => ['tab' => 'cuentas_cobro'],
+    self::BILLING_SIGNS => ['tab' => 'reportes_avisos', 'rc_estado' => 'cuentas_avisos'],
   ];
   /** Cotizaciones con menos de 3 inmuebles que esperan la autorización de gerencia. */
   public const QUOTES_TO_AUTHORIZE = 'cotizaciones_por_autorizar';
+  /** Cuenta de cobro de reportes comerciales (Reportes › Cuentas de cobro) y de reportes de avisos (Reportes de avisos › Cuentas de cobro). */
+  public const BILLING_COMMERCIAL = 'cuentas_cobro_comerciales';
+  public const BILLING_SIGNS = 'cuentas_cobro_avisos';
   /**
    * Destinos que abren un registro puntual: el número va en el enlace (destino-número, firmado con él) y llega a la vista
    * en este parámetro. Así el aviso de una solicitud abre esa solicitud y no solo la lista.
    */
-  public const RECORD_PARAMS = [self::QUOTES_TO_AUTHORIZE => 'ca_id'];
+  public const RECORD_PARAMS = [self::QUOTES_TO_AUTHORIZE => 'ca_id', self::BILLING_COMMERCIAL => 'rc_cuenta', self::BILLING_SIGNS => 'rc_cuenta'];
   private const EMPLOYEE = '[0-9A-Za-z_-]{1,40}';
 
   /** Lo que va en el {{1}} del botón dinámico (destino[-número].vence.id_empleado.firma). */

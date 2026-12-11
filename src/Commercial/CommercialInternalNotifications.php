@@ -90,6 +90,13 @@ final class CommercialInternalNotifications
         'pph_registrado' => ['label' => 'Aliado registrado en el Club PPH', 'description' => 'Nombre, tarjeta, propiedad horizontal y quién lo registró. El consultor/a del aliado lo recibe siempre que lo registra otra persona.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
       ],
     ],
+    'reportes' => [
+      'label' => 'Reportes y cuentas de cobro',
+      'items' => [
+        'cuenta_cobro_comercial' => ['label' => 'Cuenta de cobro de reportes comerciales', 'description' => 'Un funcionario creó su cuenta de cobro desde Mis reportes: número, total, período y cuántos reportes incluye. El WhatsApp abre esa cuenta en Reportes › Cuentas de cobro. Quien la creó no recibe aviso de lo suyo.', 'channel' => 'Correo y WhatsApp'],
+        'cuenta_cobro_avisos' => ['label' => 'Cuenta de cobro de reportes de avisos', 'description' => 'Un funcionario creó su cuenta de cobro desde Mis reportes de avisos: número, total, período y cuántos reportes incluye. El WhatsApp abre esa cuenta en Reportes de avisos › Cuentas de cobro. Quien la creó no recibe aviso de lo suyo.', 'channel' => 'Correo y WhatsApp'],
+      ],
+    ],
     'promocion' => [
       'label' => 'Promoción',
       'items' => [

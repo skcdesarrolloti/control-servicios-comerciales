@@ -31,8 +31,18 @@ function assert(condition, message) {
   await page.locator('[data-report-action="create"]').click();
   await page.locator('.swal2-popup:has-text("$12.000"):has-text("fuera de plazo")').waitFor();
   const create = saved('commercial_reports_account_create');
+  const fileRequests = [];
+  const onRequest = request => { const body = request.postData() || ''; if (/commercial_reports_account_(pdf|excel)/.test(body)) fileRequests.push(body); };
+  page.on('request', onRequest);
   await page.locator('.swal2-confirm').click();
   const created = await (await create).json();
+  // Al crear la cuenta se piden solos su PDF y su Excel para descargarlos, y sale el aviso con Ver PDF / Ver Excel. (Esta
+  // base se recrea en cada petición: la cuenta nueva ya no existe al pedir los archivos; la descarga se prueba con la 31.)
+  await page.locator('.swal2-popup:has-text("creada") [data-created-excel]').waitFor();
+  page.off('request', onRequest);
+  assert(['pdf', 'excel'].every(kind => fileRequests.some(body => body.includes('commercial_reports_account_' + kind) && body.includes(String(created.data.id)))), 'Al crear la cuenta no se pidieron su PDF y su Excel');
+  await page.locator('.swal2-popup .swal2-confirm').click();
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
   assert(created.success && created.data.numero.startsWith('CCO-'), 'La cuenta no quedó con número comercial: ' + JSON.stringify(created));
   assert(created.data.summary.total === 12000, 'El total no sale de la base');
   assert(created.data.fuera_plazo === true && created.data.message.includes('fuera de plazo'), 'La cuenta atrasada no quedó marcada');
@@ -46,9 +56,13 @@ function assert(condition, message) {
   await page.locator('.swal2-popup [data-report-row="4"]').waitFor();
   await page.locator('.swal2-close').click();
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-  const excel = page.waitForEvent('download');
+  // El Excel se ve en el panel antes de decidir descargarlo.
   await page.locator('[data-account-excel="31"]').click();
-  assert((await excel).suggestedFilename() === 'cuenta_cobro_CCO-000031.xls', 'El Excel no se descarga');
+  await page.locator('.swal2-popup iframe[srcdoc*="CUENTA DE COBRO"]').waitFor();
+  const excel = page.waitForEvent('download');
+  await page.locator('.swal2-popup .swal2-confirm:has-text("Descargar")').click();
+  assert((await excel).suggestedFilename() === 'cuenta_cobro_CCO-000031.xls', 'El Excel no se descarga desde la vista previa');
+  await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 
   // Consolidado: todo el equipo, corregir valor y pagar.
   await page.goto(endpoint + '?sub=reportes_consolidado');

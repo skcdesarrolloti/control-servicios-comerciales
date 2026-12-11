@@ -8,6 +8,7 @@ use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Profile\BudgetReportCache;
 use SCM\Commercial\Profile\CommercialBudgetReport;
 use SCM\Commercial\Reports\CommercialBillingDocument;
+use SCM\Commercial\Reports\CommercialBillingNotifier;
 use SCM\Commercial\Reports\CommercialManualReport;
 use SCM\Commercial\Reports\CommercialRentCommissionService;
 use SCM\Commercial\Reports\CommercialReportsService;
@@ -228,6 +229,7 @@ final class CommercialReportsApiController
     $this->require($input, 'mis_reportes');
     $this->guard(function () use ($input): void {
       $result = $this->service->createAccount($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
+      $this->notifyAccount(CommercialBillingNotifier::EVENT_COMMERCIAL, $this->service->account($result['id']));
       JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada.' . ($result['fuera_plazo'] ? ' Quedó marcada fuera de plazo.' : '')]);
     });
   }
@@ -355,8 +357,10 @@ final class CommercialReportsApiController
   {
     $this->require($input, 'mis_reportes_avisos');
     $this->guard(function () use ($input): void {
-      $result = (new CommercialSignReportsService($this->db))->createAccount($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
-      JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada por $' . number_format($result['summary']['total'], 0, ',', '.') . '. Descárgala en PDF o Excel desde Mis cuentas de cobro.']);
+      $signs = new CommercialSignReportsService($this->db);
+      $result = $signs->createAccount($this->me(), CommercialReportsService::parseIds($input['ids'] ?? ''));
+      $this->notifyAccount(CommercialBillingNotifier::EVENT_SIGNS, $signs->account($result['id']));
+      JsonResponse::success($result + ['message' => 'Cuenta de cobro ' . $result['numero'] . ' creada por $' . number_format($result['summary']['total'], 0, ',', '.') . '.']);
     });
   }
 
@@ -503,6 +507,22 @@ final class CommercialReportsApiController
       JsonResponse::error('No tienes permiso para ver esta cuenta de cobro.', 403);
     }
     return $account;
+  }
+
+  /**
+   * Avisa a los marcados del evento (CommercialBillingNotifier). La cuenta ya quedó creada: si el aviso falla, se registra
+   * y no se reporta como error. @param array<string,mixed>|null $account
+   */
+  private function notifyAccount(string $event, ?array $account): void
+  {
+    if ($account === null) {
+      return;
+    }
+    try {
+      (new CommercialBillingNotifier($this->db, $this->settings))->created($event, $account);
+    } catch (\Throwable $exception) {
+      error_log('[commercial-reports:aviso-cuenta] ' . $exception->getMessage());
+    }
   }
 
   private function download(string $bytes, string $type, string $name): never
