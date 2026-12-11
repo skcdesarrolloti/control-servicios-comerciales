@@ -20,8 +20,10 @@ final class CommercialBudgetReport
 {
   private const API_URL = 'https://sucasainmobiliaria.com.co/reportesgerenciales/index.php';
   private const TIMEOUT_SECONDS = 25;
-  // La API de Reportes atiende mal las ráfagas: su propio frontend limita a dos lecturas.
-  private const CONCURRENCY = 2;
+  // Lecturas simultáneas a la API de Reportes. Su frontend usa dos, pero medido el 2026-12-11 la API responde igual con
+  // seis y ocho a la vez (sin fallas nuevas): con seis, toda la empresa o un funcionario baja de ~6 s a ~2,5 s.
+  // (El panel inmobiliario, EmployeeBudgetReport, sigue con dos.)
+  private const CONCURRENCY = 6;
   private const RETIRED = ['numero de llamadas recibidas en arriendo', 'numero de llamadas recibidas en venta'];
   private const LEGACY_MEMBERS = 'numero de miembros vinculados';
   private const MEMBERS = 'Numero de Miembros Vinculados al Fondo PPH';
