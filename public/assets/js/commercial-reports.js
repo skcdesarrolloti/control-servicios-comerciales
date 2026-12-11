@@ -554,6 +554,37 @@
       restoreFilters();
     }
 
+    // Videos en YouTube: los que el panel publicó en el canal, por día y por funcionario (YouTubePublicationLog).
+    function dayLabel(day) {
+      return new Date(day + "T12:00:00").toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    }
+    function renderYoutube(data) {
+      var chip = function (person) { return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold whitespace-nowrap">' + esc(person.nombre) + ' <span class="text-secondary">· ' + Number(person.total) + "</span></span>"; };
+      var section = function (iconName, title) { return '<h2 class="flex items-center gap-2 text-sm font-bold text-on-surface px-1">' + icon(iconName, 18) + esc(title) + "</h2>"; };
+      var dayRows = data.by_day.map(function (day) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(dayLabel(day.fecha)) + "</span>") + td('<strong class="text-base">' + Number(day.total) + "</strong>") + td('<div class="flex flex-wrap gap-1.5">' + day.por.map(chip).join("") + "</div>", "min-w-[260px]") + "</tr>";
+      });
+      var peopleRows = data.by_employee.map(function (person) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(person.nombre) + "</span>") + td('<strong class="text-base">' + Number(person.total) + "</strong>") + td('<span class="text-secondary">' + (data.total ? Math.round(person.total * 100 / data.total) : 0) + " %</span>") + "</tr>";
+      });
+      var videoRows = data.items.map(function (item) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td(esc(item.fecha.slice(0, 16))) + td('<span class="font-semibold">' + esc(item.codigo) + "</span>") + td(esc(item.titulo), "min-w-[260px]") + td(esc(item.funcionario)) +
+          td('<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold">' + esc(item.origen) + "</span>") +
+          td('<a class="' + LINK + ' inline-flex items-center gap-1" href="' + esc(item.url) + '" target="_blank" rel="noopener">' + icon("open_in_new", 15) + "Ver</a>") + "</tr>";
+      });
+      content.innerHTML = '<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">' + metric("smart_display", "Videos publicados", Number(data.total).toLocaleString("es-CO")) + metric("calendar_month", "Días con videos", Number(data.days).toLocaleString("es-CO")) + metric("group", "Funcionarios que publicaron", Number(data.people).toLocaleString("es-CO")) + "</div>" +
+        filtersHtml([{ name: "desde", label: "Desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" }, { name: "funcionario", label: "Funcionario", options: data.employees }]) +
+        '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface">' + icon("info", 20) + "<p>Del <strong>" + esc(dayLabel(data.from)) + "</strong> al <strong>" + esc(dayLabel(data.to)) + "</strong>. Cuenta los videos que se publicaron desde el panel (estudio de video o video ya hecho) desde que se lleva este registro; los subidos directamente en YouTube Studio no aparecen.</p></div>" +
+        section("calendar_month", "Por día") + tableHtml(["Día", "Videos", "Quién los subió"], dayRows, "No se publicaron videos en estas fechas.", "días") +
+        (peopleRows.length ? section("group", "Por funcionario") + tableHtml(["Funcionario", "Videos", "Del total"], peopleRows, "") : "") +
+        (videoRows.length ? section("smart_display", "Videos") + tableHtml(["Fecha", "Inmueble", "Título", "Funcionario", "Origen", "YouTube"], videoRows, "", "videos") : "");
+      var form = content.querySelector("[data-report-filters]");
+      restoreFilters();
+      form.elements.desde.value = data.from; form.elements.hasta.value = data.to;
+      if (data.funcionario) form.elements.funcionario.value = data.funcionario;
+      setCount(data.total, "videos");
+    }
+
     function chargeRent(button) {
       confirmAction("Cobrar comisión de arriendo", "Se creará un reporte por " + money(button.getAttribute("data-valor")) + " del inmueble " + button.getAttribute("data-inmueble") + ". Quedará en Sin exportar para tu cuenta de cobro.", "Cobrar").then(function (ok) {
         if (!ok) return null;
@@ -584,7 +615,7 @@
     function load() {
       content.setAttribute("aria-busy", "true");
       content.classList.add("opacity-60");
-      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: state === "cuentas_avisos" ? "commercial_sign_reports_accounts" : "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions" }[sub] || "commercial_reports_accounts";
+      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: state === "cuentas_avisos" ? "commercial_sign_reports_accounts" : "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions", videos_youtube: "commercial_youtube_videos_report" }[sub] || "commercial_reports_accounts";
       var fields = Object.assign({}, filters, { state: state === "cuentas" || state === "arriendos" ? "no_exportados" : state, page: page });
       return post(action, fields).then(function (data) {
         if (sub === "mis_reportes") renderOwn(data);
@@ -592,6 +623,7 @@
         else if (sub === "mis_reportes_avisos") renderOwnSigns(data);
         else if (sub === "reportes_avisos") renderTeamSigns(data);
         else if (sub === "comisiones_arriendo") renderRent(data);
+        else if (sub === "videos_youtube") renderYoutube(data);
         else renderAccounts(data);
         if (openOnLoad) {
           openAccount(openOnLoad);

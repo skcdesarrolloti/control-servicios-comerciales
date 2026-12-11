@@ -87,7 +87,7 @@
     function usesPhotos() { return option("mode") !== "video"; }
     function usesClip() { return option("mode") !== "photos"; }
     function busy() { return !!recording || publishing; }
-    var publishing = false, lastBlob = null;
+    var publishing = false, lastBlob = null, readyFile = null;
     // Subir un video ya hecho (botón junto al campo Video del inmueble): solo la portada, que va de miniatura, y YouTube.
     var uploadOnly = !!(mode && mode.upload);
     if (uploadOnly) {
@@ -565,7 +565,7 @@
       if (!videoMime(file)) { input.value = ""; error("Elige un video MP4, MOV o WebM."); return; }
       if (file.size > 1024 * 1024 * 1024) { input.value = ""; error("El video pesa más de 1 GB: YouTube no lo recibe desde aquí."); return; }
       if (outputUrl) URL.revokeObjectURL(outputUrl);
-      outputUrl = URL.createObjectURL(file); lastBlob = file;
+      outputUrl = URL.createObjectURL(file); lastBlob = file; readyFile = file;
       q("[data-output] video").src = outputUrl; q("[data-download]").hidden = true;
       q("[data-output-note]").textContent = "Video subido: " + file.name + ". Revísalo y pulsa Publicar en YouTube.";
       q("[data-youtube-result]").hidden = true; q("[data-output]").hidden = false;
@@ -601,7 +601,7 @@
       var bar = q("[data-progress]"); bar.hidden = false; bar.value = 0; status("Conectando con YouTube…");
       try {
         var mime = videoMime(lastBlob);
-        var session = await request("commercial_property_video_youtube_start", { title: title, description: description, size: lastBlob.size, mime: mime }), offset = 0;
+        var session = await request("commercial_property_video_youtube_start", { title: title, description: description, size: lastBlob.size, mime: mime, origen: lastBlob === readyFile ? "subido" : "estudio" }), offset = 0;
         while (offset < lastBlob.size) {
           var part = lastBlob.slice(offset, Math.min(lastBlob.size, offset + session.chunk)), answer = null;
           for (var attempt = 1; !answer; attempt++) {

@@ -1797,7 +1797,7 @@ final class CommercialApiController
         if (!$property) throw new \InvalidArgumentException('Guarda primero el inmueble para publicar su video en YouTube.');
         if (trim((string) ($property['video'] ?? '')) !== '') throw new \InvalidArgumentException(self::YOUTUBE_EXISTING_MESSAGE);
         $url = \SCM\Commercial\CommercialPropertyOperationService::PROPERTY_URL . (int) $property['codigo'];
-        JsonResponse::success($uploads->start((string) ($input['title'] ?? ''), (string) ($input['description'] ?? ''), (int) ($input['size'] ?? 0), (string) ($input['mime'] ?? ''), $employee, (int) $property['codigo'], $url));
+        JsonResponse::success($uploads->start((string) ($input['title'] ?? ''), (string) ($input['description'] ?? ''), (int) ($input['size'] ?? 0), (string) ($input['mime'] ?? ''), $employee, (int) $property['codigo'], $url, (string) ($input['origen'] ?? '') === 'subido' ? 'subido' : 'estudio'));
       }
       $token = (string) ($input['token'] ?? '');
       if ($operation === 'chunk') {
@@ -1820,6 +1820,13 @@ final class CommercialApiController
       // El enlace se guarda primero: si algo de lo que sigue falla, el inmueble ya lo tiene.
       $media->saveVideoUrl($task, (int) $property['codigo'], $uploads->url($token, $employee));
       $session = $uploads->finish($token, $employee, \SCM\Commercial\Promotion\Social\Sync\YouTubeUploadService::deal((string) $property['negocio']), $jpeg);
+      // Reportes › Videos en YouTube: un registro por video (un reintento de finish no lo repite).
+      try {
+        (new \SCM\Commercial\Promotion\Social\Sync\YouTubePublicationLog($this->db))->record($session['video_id'], $session['url'], (int) $property['codigo'], $session['title'], $employee, $session['origin']);
+      } catch (\Throwable $exception) {
+        // El video y su enlace ya quedaron: si el registro falla, solo falta en el informe.
+        error_log('[youtube-publicaciones] ' . $exception->getMessage());
+      }
       JsonResponse::success($session + ['saved' => true]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(),403); }
     catch (\PDOException $exception) { throw $exception; }

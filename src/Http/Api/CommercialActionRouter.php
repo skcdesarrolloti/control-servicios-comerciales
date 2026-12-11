@@ -70,6 +70,7 @@ final class CommercialActionRouter
     'commercial_rent_commission_mark' => 'rentMark',
     'commercial_rent_commission_unmark' => 'rentUnmark',
     'commercial_budget_results' => 'budgetResults',
+    'commercial_youtube_videos_report' => 'youtubeVideos',
     'commercial_reports_value' => 'value',
     'commercial_reports_manual_options' => 'manualOptions',
     'commercial_reports_manual_create' => 'manualCreate',

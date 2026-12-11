@@ -109,6 +109,29 @@ final class CommercialReportsApiController
     JsonResponse::success($data + $period + ['empleado' => $employee, 'me' => $this->me(), 'employees' => $this->employeeNames(array_values(array_map('strval', $ids)))]);
   }
 
+  /**
+   * Videos en YouTube: los que el panel publicó en el canal entre dos fechas (por defecto, el mes en curso), por día y por
+   * funcionario (YouTubePublicationLog). Solo quien tiene la subpestaña.
+   * @param array<string,mixed> $input
+   */
+  public function youtubeVideos(array $input): never
+  {
+    $this->require($input, 'videos_youtube');
+    $filters = self::filters($input, ['desde', 'hasta', 'funcionario']);
+    $today = (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
+    $valid = static fn(string $date): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1 && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4));
+    $from = $valid($filters['desde']) ? $filters['desde'] : substr($today, 0, 8) . '01';
+    $to = $valid($filters['hasta']) ? $filters['hasta'] : $today;
+    if ($from > $to) [$from, $to] = [$to, $from];
+    $employee = ctype_digit($filters['funcionario']) ? $filters['funcionario'] : '';
+    try {
+      JsonResponse::success((new \SCM\Commercial\Promotion\Social\Sync\YouTubePublicationLog($this->db))->report($from, $to, $employee) + ['funcionario' => $employee]);
+    } catch (\PDOException $exception) {
+      error_log('[youtube-publicaciones] ' . $exception->getMessage());
+      JsonResponse::error('No se pudo leer el registro de videos.', 500);
+    }
+  }
+
   /** @param list<string> $ids @return list<array{id:string,nombre:string}> */
   private function employeeNames(array $ids): array
   {

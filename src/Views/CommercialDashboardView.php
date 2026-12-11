@@ -5706,6 +5706,7 @@ final class CommercialDashboardView
     'mis_reportes_avisos' => ['signpost', 'Tus retoques de aviso por cobrar', 'Tus reportes de retoques de aviso: crea la cuenta de cobro (PDF y Excel) con los que vas a cobrar y sigue los que están en cobro y pagados.'],
     'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo y sus cuentas de cobro: paga las cuentas completas o marca pagados los pendientes con el nombre de quien autoriza.'],
     'comisiones_arriendo' => ['key', 'Comisión por primer arriendo', 'Inmuebles arrendados por primera vez y la comisión de su captador: los que faltan por cobrar, los cobrados y los que ya se pagaron. Marca los ya pagados para que no se cobren dos veces.'],
+    'videos_youtube' => ['smart_display', 'Videos publicados por día y por funcionario', 'Videos de inmuebles que el panel publicó en el canal de YouTube (creados en el estudio o ya hechos): cuántos se suben cada día y quién los sube.'],
     'presupuesto_resultado' => ['monitoring', 'Metas y ejecución de la empresa y por funcionario', 'Metas y ejecución de toda la empresa o de cada funcionario, con las cifras de Reportes: el mes, lo acumulado del año y el año completo, mes a mes y las metas de cada mes.'],
   ];
 

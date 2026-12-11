@@ -117,7 +117,7 @@ final class YouTubeUploadService
    * Abre la subida en YouTube y guarda la sesión. Devuelve el código de la sesión y el tamaño de cada parte.
    * @return array{token:string,chunk:int}
    */
-  public function start(string $title, string $description, int $size, string $mime, string $employee, int $code, string $propertyUrl): array
+  public function start(string $title, string $description, int $size, string $mime, string $employee, int $code, string $propertyUrl, string $origin = 'estudio'): array
   {
     $title = trim(preg_replace('/[<>]/u', '', $title) ?? '');
     $description = trim(str_replace(['<', '>'], '', $description));
@@ -142,7 +142,7 @@ final class YouTubeUploadService
     }
     $token = bin2hex(random_bytes(24));
     $this->write($token, ['location' => $location, 'size' => $size, 'mime' => $mime, 'offset' => 0, 'employee' => $employee,
-      'code' => $code, 'property_url' => $propertyUrl, 'video' => null, 'created' => time()]);
+      'code' => $code, 'property_url' => $propertyUrl, 'video' => null, 'created' => time(), 'title' => $title, 'origin' => $origin === 'subido' ? 'subido' : 'estudio']);
     return ['token' => $token, 'chunk' => self::CHUNK_BYTES];
   }
 
@@ -183,7 +183,7 @@ final class YouTubeUploadService
    * Cierra la publicación sin esperar a YouTube (el proxy del servidor corta las peticiones largas): agrega el video a
    * sus listas y avisa si quedó privado. La miniatura va aparte con thumbnail(), cuando YouTube termine de procesarlo;
    * por eso la sesión se conserva.
-   * @return array{video_id:string,url:string,privacy:string,playlists:list<string>,warnings:list<string>,deal:string}
+   * @return array{video_id:string,url:string,privacy:string,playlists:list<string>,warnings:list<string>,deal:string,title:string,origin:string,first:bool}
    */
   public function finish(string $token, string $employee, string $deal, ?string $jpeg = null): array
   {
@@ -193,7 +193,8 @@ final class YouTubeUploadService
     $id = (string) $session['video']['id'];
     $warnings = [];
     $added = [];
-    if (empty($session['finished'])) {
+    $first = empty($session['finished']);
+    if ($first) {
       try {
         $list = $this->api->send('GET', 'https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=50');
         $playlists = array_map(static fn(array $item): array => ['id' => (string) ($item['id'] ?? ''), 'title' => (string) ($item['snippet']['title'] ?? '')], array_values(array_filter((array) ($list['json']['items'] ?? []), 'is_array')));
@@ -219,7 +220,8 @@ final class YouTubeUploadService
     if ($privacy !== '' && $privacy !== 'public') {
       $warnings[] = 'YouTube dejó el video como ' . ($privacy === 'private' ? 'privado' : $privacy) . '. Si Google exige la auditoría de la API del proyecto, los videos subidos por la API quedan privados hasta aprobarla: mientras tanto, cámbialo a público en YouTube Studio.';
     }
-    return ['video_id' => $id, 'url' => $this->url($token, $employee), 'privacy' => $privacy, 'playlists' => array_values(array_map('strval', $added)), 'warnings' => $warnings, 'deal' => $deal];
+    return ['video_id' => $id, 'url' => $this->url($token, $employee), 'privacy' => $privacy, 'playlists' => array_values(array_map('strval', $added)), 'warnings' => $warnings, 'deal' => $deal,
+      'title' => (string) ($session['title'] ?? ''), 'origin' => (string) ($session['origin'] ?? 'estudio'), 'first' => $first];
   }
 
   /**
