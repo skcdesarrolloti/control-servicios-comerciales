@@ -712,4 +712,22 @@ final class PrecaptacionTest extends TestCase
     $process = $this->db->getRow('SELECT contacted_by, contacted_at FROM ' . Module::workflow()->table() . ' WHERE precaptacion_id = 2');
     self::assertSame(['contacted_by'=>'0303','contacted_at'=>'2026-03-02 09:00:00'], $process, 'El primer contacto del historial, con el id exacto.');
   }
+
+  public function testTheSameDataIsWrittenToTheJetEngineFieldsWhenTheyExist(): void
+  {
+    // Antes de crear los campos: queda solo en el proceso.
+    $row = $this->db->getRow('SELECT * FROM wp_jet_cct_precaptaciones WHERE _ID = 2');
+    Module::workflow()->apply($row, ['tipo_gestion'=>'llamada','resultado_contacto'=>'contactado','merece_ticket'=>'Seguir llamando','resultado'=>'Contestó',
+      'proximo_contacto'=>(new \DateTimeImmutable('+1 day'))->format('Y-m-d\TH:i')]);
+    foreach (Workflow::JET_FIELDS as $column) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_precaptaciones ADD COLUMN ' . $column . ' TEXT');
+    Module::init($this->db, new Settings($this->db), new Csrf('fixture-secret'), []);
+    self::assertSame(1, Module::workflow()->syncJetFields(), 'Lo que ya sabía el proceso se completa en JetEngine.');
+    $jet = $this->db->getRow('SELECT contactado_por, fecha_contactado FROM wp_jet_cct_precaptaciones WHERE _ID = 2');
+    self::assertSame('101', $jet['contactado_por']);
+    self::assertMatchesRegularExpression('/^\d{10}$/', $jet['fecha_contactado'], 'La fecha va como marca de tiempo, igual que fecha.');
+    self::assertSame(0, Module::workflow()->syncJetFields());
+    Module::workflow()->converted($this->db->getRow('SELECT * FROM wp_jet_cct_precaptaciones WHERE _ID = 2'), 99);
+    self::assertSame('101', $this->db->getVar('SELECT tarea_creada_por FROM wp_jet_cct_precaptaciones WHERE _ID = 2'));
+    self::assertSame('202', $this->db->getVar('SELECT id_empleado FROM wp_jet_cct_precaptaciones WHERE _ID = 2'), 'El captador no cambia.');
+  }
 }

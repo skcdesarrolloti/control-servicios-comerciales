@@ -10,6 +10,8 @@ use SCM\Core\Database;
 final class Workflow
 {
     private array $processes = [];
+    /** @var array<string,string>|null */
+    private ?array $jetFields = null;
     public const LABELS = ['por_llamar'=>'Por llamar','no_contesto'=>'No contestó','contactado'=>'Contactado',
         'seguimiento'=>'En seguimiento','pendiente_tarea'=>'Pendiente de crear tarea','cerrada'=>'Cerrada','convertida'=>'Convertida a tarea'];
     public const REASONS = ['Sin contacto: 3 intentos agotados','No interesado','Teléfono inválido','Duplicada','Sin información','Otro'];
@@ -57,6 +59,7 @@ final class Workflow
             }
         }
         if ($added) $this->backfillContacts();
+        $this->syncJetFields();
     }
 
     /** Completa el primer contacto desde el historial (la primera llamada en que la persona contestó). */
@@ -178,6 +181,55 @@ final class Workflow
         $id = $p['precaptacion_id']; unset($p['precaptacion_id']); $p['updated_at'] = date('Y-m-d H:i:s');
         $this->db->update($this->table(), $p, ['precaptacion_id'=>$id]);
         unset($this->processes[$id]);
+        $this->mirror((int) $id, $p);
+    }
+
+    /**
+     * Los mismos datos en la tabla de precaptaciones de JetEngine, para reportes: se escriben solo en los campos que ya
+     * existan allí (se crean en JetEngine › Precaptaciones, no desde el código). Las fechas van como marca de tiempo, igual
+     * que `fecha`.
+     */
+    public const JET_FIELDS = ['contacted_by'=>'contactado_por', 'contacted_at'=>'fecha_contactado', 'converted_by'=>'tarea_creada_por', 'converted_at'=>'fecha_tarea_creada'];
+
+    /** @return array<string,string> Campo del proceso => columna de JetEngine que existe. */
+    private function jetFields(): array
+    {
+        if ($this->jetFields !== null) return $this->jetFields;
+        $columns = (new Repository($this->db))->columns('jet_cct_precaptaciones');
+        return $this->jetFields = array_filter(self::JET_FIELDS, static fn(string $column): bool => in_array($column, $columns, true));
+    }
+
+    private static function jetValue(string $field, string $value): string
+    {
+        if (!str_ends_with($field, '_at') || $value === '') return $value;
+        $time = strtotime($value);
+        return $time === false ? '' : (string) $time;
+    }
+
+    private function mirror(int $id, array $p): void
+    {
+        $data = [];
+        foreach ($this->jetFields() as $field => $column) {
+            $value = trim((string) ($p[$field] ?? ''));
+            if ($value !== '') $data[$column] = self::jetValue($field, $value);
+        }
+        if ($data !== []) $this->db->update($this->db->table('jet_cct_precaptaciones'), $data, ['_ID'=>$id]);
+    }
+
+    /** Completa en JetEngine lo que el proceso ya sabe y allá falta (p. ej. cuando los campos se crean después). */
+    public function syncJetFields(): int
+    {
+        $fields = $this->jetFields();
+        if ($fields === []) return 0;
+        $jet = $this->db->table('jet_cct_precaptaciones');
+        $missing = [];
+        foreach (['contacted_by', 'converted_by'] as $field) {
+            if (isset($fields[$field])) $missing[] = "(p.`{$field}` IS NOT NULL AND p.`{$field}` <> '' AND COALESCE(j.`{$fields[$field]}`, '') = '')";
+        }
+        if ($missing === []) return 0;
+        $rows = $this->db->getResults('SELECT p.* FROM `' . $this->table() . "` p JOIN `{$jet}` j ON j._ID = p.precaptacion_id WHERE " . implode(' OR ', $missing));
+        foreach ($rows as $row) $this->mirror((int) $row['precaptacion_id'], $row);
+        return count($rows);
     }
 
     /** Historical responses classify the inbox but never manufacture attempt counts. */
