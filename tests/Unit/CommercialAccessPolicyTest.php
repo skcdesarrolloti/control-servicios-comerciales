@@ -245,7 +245,7 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertSame(array_keys(CommercialAccessPolicy::ACTIONS), $saved['actions_known']);
   }
 
-  public function testPublishingToYouTubeIsOnlyForAdminsAndManagementForNow(): void
+  public function testPublishingToYouTubeIsForEveryMarkedCargo(): void
   {
     $pdo = new PDO('sqlite::memory:');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (funcion TEXT, valor TEXT)');
@@ -261,10 +261,9 @@ final class CommercialAccessPolicyTest extends TestCase
       $_SESSION = ['scm_user_cargo' => $cargo];
       return (new CommercialAccessPolicy(new Settings($db), $db, ['13']))->canAct($action);
     };
-    self::assertContains('videos_publicar_youtube', CommercialAccessPolicy::MANAGEMENT_ONLY_ACTIONS);
-    self::assertFalse($can('9', 'videos_publicar_youtube'), 'Marcado a un consultor/a, por ahora no publica.');
-    self::assertTrue($can('9', 'videos_editar'), 'Las demás acciones marcadas siguen igual.');
-    self::assertTrue($can('15', 'videos_publicar_youtube'), 'Gerencia publica aunque no esté marcado.');
+    self::assertContains('videos_publicar_youtube', CommercialAccessPolicy::OPT_IN_ACTIONS);
+    self::assertTrue($can('9', 'videos_publicar_youtube'), 'Lo usa quien lo tiene marcado.');
+    self::assertFalse($can('15', 'videos_publicar_youtube'), 'Sin marcarlo no publica, aunque sea gerencia.');
     self::assertTrue($can('13', 'videos_publicar_youtube'), 'Acceso total publica.');
   }
 

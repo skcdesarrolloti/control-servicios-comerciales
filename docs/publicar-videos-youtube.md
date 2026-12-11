@@ -21,10 +21,6 @@ Solo los cargos con el permiso **Videos de inmuebles: publicar en el canal de Yo
 estudio** (Permisos › Promoción). Se marca a mano: ningún cargo lo recibe por defecto. Sin el permiso, el paso
 «Publicar en YouTube» no aparece y el servidor rechaza la subida.
 
-**Por ahora (mientras se prueba con el canal real) solo publican los cargos con acceso total y los de gerencia** (cargo
-con «gerente» o «gerencia» en el nombre), aunque el permiso se marque a otro cargo
-(`CommercialAccessPolicy::MANAGEMENT_ONLY_ACTIONS`). Para abrirlo a los cargos marcados, se quita de esa lista.
-
 El paso trae la casilla **Publicarlo en el canal apenas termine de crearse** marcada. Si el inmueble ya tenía video en
 YouTube viene desmarcada, para no repetirlo. Si se desmarca, después de crear el video queda el botón
 **Publicar en YouTube**.
@@ -55,7 +51,7 @@ para subir videos:
 2. **En el panel:** Promoción › Redes sociales › YouTube › **Desconectar** y **Conectar** de nuevo con la cuenta dueña
    del canal «Sucasa Inmobiliaria Cartagena Colombia». Acepta **todos** los permisos, incluido «Administrar tus videos de
    YouTube».
-3. **Permisos:** por ahora no hace falta: solo publican acceso total y gerencia (ver «Quién lo ve»).
+3. **Permisos:** marca el permiso a los cargos que van a publicar (los de acceso total lo tienen siempre).
 4. **Listas del canal:** deben existir listas cuyo nombre contenga «SuCasa», «Venta» y «Arriendo». Ya existen
    (Sucasa Inmobiliaria, Arriendo, Venta).
 

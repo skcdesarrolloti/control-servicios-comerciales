@@ -100,7 +100,7 @@ final class CommercialAccessPolicy
     'piezas_archivar' => 'Banco de piezas: archivar y restaurar piezas',
     'fichas_gestionar' => 'Fichas de funcionarios: subir, reemplazar y quitar la imagen que llega a los clientes',
     'videos_editar' => 'Videos de inmuebles: cambiar el diseño de la portada y las imágenes de cierre',
-    'videos_publicar_youtube' => 'Videos de inmuebles: publicar en el canal de YouTube de la empresa el video creado en el estudio (por ahora solo administradores y gerencia)',
+    'videos_publicar_youtube' => 'Videos de inmuebles: publicar en el canal de YouTube de la empresa el video creado en el estudio o uno ya hecho',
     'banner_editar' => 'Banner y revista: cambiar el banner de los correos y el link de la revista',
     'campanas_enviar' => 'Envíos masivos: crear, enviar, pausar, reanudar, reintentar y cancelar',
     'campanas_eliminar' => 'Envíos masivos: eliminar envíos terminados o cancelados con su historial (además de enviar)',
@@ -112,13 +112,6 @@ final class CommercialAccessPolicy
     'avisos_pagar' => 'Reportes de avisos: marcar como pagados los reportes exportados',
     'avisos_eliminar' => 'Reportes de avisos: eliminar reportes no pagados (con motivo)',
   ];
-
-  /**
-   * Acciones que por ahora solo tienen los cargos con acceso total y los de gerencia (nombre del cargo con «gerente» o
-   * «gerencia»), aunque se marquen a otro cargo en Permisos. Publicar en YouTube queda así mientras se prueba con el
-   * canal real; para abrirla a los cargos marcados, quitarla de aquí.
-   */
-  public const MANAGEMENT_ONLY_ACTIONS = ['videos_publicar_youtube'];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
   public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar'];
@@ -514,12 +507,6 @@ final class CommercialAccessPolicy
     return $input;
   }
 
-  /** Cargo de gerencia: su nombre dice gerente o gerencia. */
-  private function isManagement(): bool
-  {
-    return Auth::userCargo() !== '' && preg_match('/gerent|gerenc/iu', $this->userCargoName()) === 1;
-  }
-
   public function userCargoName(): string
   {
     $table = $this->db->table('jet_cct_cargos');
@@ -539,9 +526,6 @@ final class CommercialAccessPolicy
     }
     if ($this->canManage()) {
       return true;
-    }
-    if (in_array($action, self::MANAGEMENT_ONLY_ACTIONS, true)) {
-      return $this->isManagement();
     }
     return in_array($action, $this->allowed('actions', array_values(array_diff(array_keys(self::ACTIONS), self::OPT_IN_ACTIONS))), true);
   }
