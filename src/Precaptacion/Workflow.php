@@ -27,6 +27,45 @@ final class Workflow
             attempts INTEGER NOT NULL DEFAULT 0, unanswered INTEGER NOT NULL DEFAULT 0,
             closure_reason TEXT NULL, task_id BIGINT NULL, updated_at VARCHAR(19) NOT NULL
         )" . ($mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : ''));
+        $this->migrateReportColumns();
+    }
+
+    /** @var \WeakMap<\PDO,array<string,bool>>|null Bases ya revisadas en esta petición (por conexión y tabla). */
+    private static ?\WeakMap $migrated = null;
+
+    /**
+     * Para informes: quién logró el primer contacto y cuándo (contacted_by/contacted_at), y quién creó la tarea y cuándo
+     * (converted_by/converted_at). Quien contacta puede ser otra persona distinta de quien registró la precaptación.
+     * Al agregar las columnas, el primer contacto de lo que ya existía se completa desde el historial de llamadas.
+     */
+    private function migrateReportColumns(): void
+    {
+        $table = $this->table();
+        self::$migrated ??= new \WeakMap();
+        $pdo = $this->db->pdo();
+        $seen = self::$migrated[$pdo] ?? [];
+        if (isset($seen[$table])) return;
+        self::$migrated[$pdo] = $seen + [$table => true];
+        $columns = (new DatabaseAdapter($this->db))->get_col('DESCRIBE ' . $table);
+        $added = false;
+        foreach (['contacted_by' => 'VARCHAR(80) NULL', 'contacted_at' => 'VARCHAR(19) NULL', 'converted_by' => 'VARCHAR(80) NULL', 'converted_at' => 'VARCHAR(19) NULL'] as $column => $type) {
+            if (in_array($column, $columns, true)) continue;
+            try { $this->db->pdo()->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$type}"); $added = true; }
+            catch (\PDOException $exception) {
+                // Otra petición pudo agregarla al mismo tiempo.
+                if (!in_array($column, (new DatabaseAdapter($this->db))->get_col('DESCRIBE ' . $table), true)) throw $exception;
+            }
+        }
+        if ($added) $this->backfillContacts();
+    }
+
+    /** Completa el primer contacto desde el historial (la primera llamada en que la persona contestó). */
+    public function backfillContacts(): void
+    {
+        $table = $this->table();
+        $first = static fn(string $field, string $history): string => "(SELECT g.`{$field}` FROM `{$history}` g WHERE g.precaptacion_id = `{$table}`.precaptacion_id AND g.event_type = 'llamada' AND g.outcome = 'contactado' ORDER BY g.id ASC LIMIT 1)";
+        $history = $this->history->table();
+        $this->db->pdo()->exec("UPDATE `{$table}` SET contacted_by = " . $first('employee_id', $history) . ', contacted_at = ' . $first('recorded_at', $history) . ' WHERE contacted_by IS NULL');
     }
 
     public function table(): string { return $this->db->table('scm_precaptacion_proceso'); }
@@ -96,6 +135,10 @@ final class Workflow
             $p['closure_reason'] = $reason; $data['state'] = 'cerrada';
         }
         $p['status'] = $data['state'];
+        // Primer contacto logrado: queda a nombre de quien hizo esa llamada (para informes), aunque no sea quien la registró.
+        if ($event === 'llamada' && $outcome === 'contactado' && trim((string) ($p['contacted_by'] ?? '')) === '') {
+            $p['contacted_by'] = Auth::employeeId(); $p['contacted_at'] = date('Y-m-d H:i:s');
+        }
         $this->save($p);
         $this->history->record((int) $row['_ID'], $data + ['event_type'=>$event,'cycle'=>(int) $p['cycle'],'attempt_number'=>(int) $p['unanswered']], $input);
         return $data;
@@ -126,6 +169,7 @@ final class Workflow
     public function converted(array $row, int $taskId): void
     {
         $p = $this->ensure($row); $p['status'] = 'convertida'; $p['task_id'] = $taskId;
+        $p['converted_by'] = Auth::employeeId(); $p['converted_at'] = date('Y-m-d H:i:s');
         $this->save($p);
     }
 

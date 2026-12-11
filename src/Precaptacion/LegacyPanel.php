@@ -1021,11 +1021,22 @@ final class LegacyPanel
             <td><?php echo esc_html(self::row_value($table, $row, ['barrio', 'sector'])); ?></td>
             <td><span class="precap-property-badge"><?php echo esc_html(self::row_value($table, $row, ['tipo_inmueble', 'tipo_de_inmueble'])); ?></span></td>
             <td><span class="precap-category-badge"><?php echo esc_html(self::row_value($table, $row, ['categoria', 'categoria_inmueble'])); ?></span></td>
-            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php $callers = Module::history()->callers((int) $id); if ($callers['contact']): ?><small class="precap-history-note">Contactó: <?php echo esc_html(self::caller_label($callers['contact'])); ?></small><?php elseif ($callers['call']): ?><small class="precap-history-note">Última llamada: <?php echo esc_html(self::caller_label($callers['call'])); ?></small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
+            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php $callers = Module::history()->callers((int) $id); $first_contact = self::first_contact((int) $id); if ($first_contact): ?><small class="precap-history-note">Contactó: <?php echo esc_html(self::caller_label($first_contact)); ?></small><?php elseif ($callers['call']): ?><small class="precap-history-note">Última llamada: <?php echo esc_html(self::caller_label($callers['call'])); ?></small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
             <td><?php echo esc_html(self::display_text($reason_value)); ?></td>
             <td><span class="precap-ticket-badge"><?php echo self::render_ticket($table, $row) ?: 'Sin tarea'; ?></span></td>
         </tr>
         <?php
+    }
+
+    /**
+     * Quién logró el contacto: el primero guardado en el proceso (Workflow::apply, contacted_by); si la precaptación es de
+     * antes y no lo tiene, el último contacto del historial.
+     */
+    private static function first_contact(int $id): ?array
+    {
+        $process = Module::workflow()->get($id) ?? [];
+        if (trim((string) ($process['contacted_by'] ?? '')) !== '') return ['employee_id'=>(string) $process['contacted_by'], 'recorded_at'=>(string) ($process['contacted_at'] ?? '')];
+        return Module::history()->callers($id)['contact'];
     }
 
     /** «Nombre · fecha» de quien hizo esa llamada (ManagementHistory::callers), o vacío si no hay. */
@@ -1076,7 +1087,9 @@ final class LegacyPanel
             'Última gestión confirmada' => self::format_date((string) (Module::history()->latest((int) $id)['recorded_at'] ?? '')),
             'Captador del registro' => self::employee_name($employee_id),
             'Responsable de llamadas' => self::employee_name(Module::workflow()->responsible($row)),
-            'Contactado por' => self::caller_label(Module::history()->callers((int) $id)['contact']),
+            // Primer contacto guardado en el proceso (Workflow::apply); si es de antes, el último del historial.
+            'Contactado por' => self::caller_label(self::first_contact((int) $id)),
+            'Tarea creada por' => self::caller_label(!empty(Module::workflow()->get((int) $id)['converted_by']) ? ['employee_id'=>Module::workflow()->get((int) $id)['converted_by'], 'recorded_at'=>(string) Module::workflow()->get((int) $id)['converted_at']] : null),
             'Última llamada por' => self::caller_label(Module::history()->callers((int) $id)['call']),
             'Llamadas registradas' => (string) (Module::workflow()->get((int) $id)['attempts'] ?? 0),
             'Intentos sin respuesta' => (string) (Module::workflow()->get((int) $id)['unanswered'] ?? 0) . '/3',
@@ -1126,7 +1139,7 @@ final class LegacyPanel
                     <?php foreach ([
                         'Inmueble y ubicación'=>['Tipo de inmueble','Categoria','Barrio','Direccion','Referencia','Ruta'],
                         'Información de contacto'=>['Contacto','Celular','Correo','Origen','Promocionado por','Competencia','PPH'],
-                        'Gestión comercial'=>['Fecha de registro','Última respuesta','Última gestión confirmada','Captador del registro','Responsable de llamadas','Contactado por','Última llamada por','Llamadas registradas','Intentos sin respuesta','Motivo de cierre','Estado de la tarea','Observaciones','Resultado','Razon','Contactado','Merece tarea','Tiene tarea','Tarea','Seguimiento'],
+                        'Gestión comercial'=>['Fecha de registro','Última respuesta','Última gestión confirmada','Captador del registro','Responsable de llamadas','Contactado por','Última llamada por','Tarea creada por','Llamadas registradas','Intentos sin respuesta','Motivo de cierre','Estado de la tarea','Observaciones','Resultado','Razon','Contactado','Merece tarea','Tiene tarea','Tarea','Seguimiento'],
                     ] as $group => $labels): ?>
                     <section class="precap-detail-section"><h3><?php echo esc_html($group); ?></h3><dl class="precaptaciones-detalle">
                         <?php foreach ($labels as $label): $value = $fields[$label] ?? ''; if (trim((string) $value) === '') continue; ?>
@@ -2808,12 +2821,12 @@ final class LegacyPanel
         $statement = Module::db()->pdo()->query($values ? $wpdb->prepare($sql, $values) : $sql);
         $stream = fopen('php://temp', 'w+');
         fwrite($stream, "\xEF\xBB\xBF");
-        fputcsv($stream, ['Precaptación', 'Funcionario', 'Contactado por', 'Fecha del contacto', 'Barrio', 'Tipo de inmueble', 'Categoría', 'Resultado', 'Razón', 'Tarea'], ';', '"', '');
+        fputcsv($stream, ['Precaptación', 'Funcionario', 'Contactado por', 'Fecha del contacto', 'Tarea creada por', 'Barrio', 'Tipo de inmueble', 'Categoría', 'Resultado', 'Razón', 'Tarea'], ';', '"', '');
         while ($row = $statement->fetch(\PDO::FETCH_ASSOC)) {
             $cells = [
                 self::row_value($table, $row, ['_ID', 'id_precaptacion']),
                 self::employee_name(self::row_value($table, $row, ['id_empleado', 'cct_author_id', 'captador_precat'])),
-                ...(static function (?array $contact): array { return $contact ? [self::employee_name((string) $contact['employee_id']), self::format_date((string) $contact['recorded_at'])] : ['', '']; })(Module::history()->callers((int) $row['_ID'])['contact']),
+                ...(static function (array $process): array { return [self::employee_name((string) ($process['contacted_by'] ?? '')), self::format_date((string) ($process['contacted_at'] ?? '')), self::employee_name((string) ($process['converted_by'] ?? ''))]; })(Module::workflow()->get((int) $row['_ID']) ?? []),
                 self::row_value($table, $row, ['barrio', 'sector']),
                 self::row_value($table, $row, ['tipo_inmueble', 'tipo_de_inmueble']),
                 self::row_value($table, $row, ['categoria', 'categoria_inmueble']),

@@ -687,9 +687,29 @@ final class PrecaptacionTest extends TestCase
     $callers = Module::history()->callers(2);
     self::assertSame('101', $callers['contact']['employee_id']);
     self::assertSame('202', $this->db->getVar('SELECT id_empleado FROM wp_jet_cct_precaptaciones WHERE _ID = 2'), 'El captador no cambia.');
+    self::assertSame('101', Module::workflow()->get(2)['contacted_by'], 'Se guarda quién logró el contacto.');
+    self::assertNotEmpty(Module::workflow()->get(2)['contacted_at']);
+    $_SESSION['scm_employee_id'] = '202';
+    Module::workflow()->apply($row, ['tipo_gestion'=>'llamada','resultado_contacto'=>'contactado','merece_ticket'=>'Seguir llamando','resultado'=>'Segunda llamada',
+      'proximo_contacto'=>(new \DateTimeImmutable('+2 day'))->format('Y-m-d\TH:i')]);
+    self::assertSame('101', Module::workflow()->get(2)['contacted_by'], 'El primer contacto no se reemplaza.');
+    Module::workflow()->converted($row, 99);
+    self::assertSame('202', Module::workflow()->get(2)['converted_by']);
+    $_SESSION['scm_employee_id'] = '101';
     $_SESSION['scm_user_cargo'] = '13';
     $html = LegacyPanel::render_shortcode(['modo'=>'control']);
     self::assertStringContainsString('Contactó: Funcionario de prueba', $html);
     self::assertMatchesRegularExpression('/Contactado por.*?Funcionario de prueba/s', $html);
+  }
+
+  public function testExistingContactsAreFilledFromTheCallHistory(): void
+  {
+    $this->db->insert(Module::workflow()->table(), ['precaptacion_id'=>2,'responsible_id'=>'202','status'=>'seguimiento','cycle'=>1,'attempts'=>2,'unanswered'=>0,'updated_at'=>'2026-03-01 10:00:00']);
+    foreach ([['101','no_contesto','2026-03-01 09:00:00'],['0303','contactado','2026-03-02 09:00:00'],['202','contactado','2026-03-03 09:00:00']] as [$who, $outcome, $at]) {
+      $this->db->insert(Module::history()->table(), ['precaptacion_id'=>2,'employee_id'=>$who,'outcome'=>$outcome,'state'=>$outcome,'merit'=>'','reason'=>'','result'=>'','recorded_at'=>$at,'event_type'=>'llamada']);
+    }
+    Module::workflow()->backfillContacts();
+    $process = $this->db->getRow('SELECT contacted_by, contacted_at FROM ' . Module::workflow()->table() . ' WHERE precaptacion_id = 2');
+    self::assertSame(['contacted_by'=>'0303','contacted_at'=>'2026-03-02 09:00:00'], $process, 'El primer contacto del historial, con el id exacto.');
   }
 }
