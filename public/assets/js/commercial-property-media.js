@@ -171,6 +171,8 @@
   };
   window.commercialPropertyMedia = {
     showImage: showImage,
+    // Aviso del estudio de video al cerrarse (p. ej. publicado en YouTube), en la línea de estado de las fotos.
+    notice: function (root, text) { if (root && root.querySelector("[data-media-status]")) message(root, text, false); },
     // Mínimo de fotos según el tipo de inmueble (lo elige el formulario de Ingresar inmueble).
     setMinimum: function (root, minimum) { root._media.min_gallery = minimum; render(root); },
     loadDraft: async function (root, code) {

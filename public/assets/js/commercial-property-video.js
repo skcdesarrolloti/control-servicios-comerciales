@@ -663,9 +663,26 @@
         if (field) { field.value = result.url; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); }
         youtubeSetup();
         status((result.warnings || []).length ? "Publicado en YouTube, con avisos." : "Listo: el video quedó publicado en YouTube.");
+        var done = "Video publicado en YouTube: el enlace quedó en «Video del inmueble». " + (result.warnings || []).join(" ");
       } catch (exception) {
         error(exception.message || "No se pudo publicar en YouTube."); status("No se pudo publicar en YouTube. Puedes intentarlo de nuevo.");
       } finally { publishing = false; bar.hidden = true; updateControls(); }
+      if (done) handOff(done.trim());
+    }
+    // Publicado el video, el estudio se cierra solo y lleva al último paso del ingreso (Fotos y video), con el enlace
+    // ya puesto y el botón para guardar o publicar el inmueble a la vista. La miniatura sigue en segundo plano.
+    var handedOff = false;
+    function handOff(text) {
+      handedOff = true;
+      if (dialog.open) dialog.close();
+      if (window.commercialPropertyMedia && window.commercialPropertyMedia.notice) window.commercialPropertyMedia.notice(root, text);
+      var field = videoField(), submit = entry && entry.querySelector("[data-property-submit]");
+      if (entry) {
+        var tabs = entry.querySelectorAll("[data-entry-tab]"), last = tabs[tabs.length - 1];
+        if (last && last.getAttribute("aria-current") !== "step") last.click();
+      }
+      (field || root).scrollIntoView({ block: "center", behavior: "smooth" });
+      if (submit && !submit.hidden) submit.focus({ preventScroll: true });
     }
     q("[data-youtube-publish]").addEventListener("click", publish);
     q("[data-youtube-file]").addEventListener("change", readyMadeVideo);
@@ -719,7 +736,7 @@
       urls.forEach(function (url) { URL.revokeObjectURL(url); }); if (outputUrl) URL.revokeObjectURL(outputUrl);
       if (plan) plan.stop(); if (clip.url) URL.revokeObjectURL(clip.url); if (ownSong) URL.revokeObjectURL(ownSong); q("[data-music-preview]").pause();
       if (audio) audio.close().catch(function () {});
-      dialog.remove(); active = null; if (opener && opener.isConnected) opener.focus();
+      dialog.remove(); active = null; if (opener && opener.isConnected && !handedOff) opener.focus();
     });
     var observer = new MutationObserver(function () { if (!root.isConnected && dialog.open) dialog.close(); }); observer.observe(document.body, { childList: true, subtree: true });
 
