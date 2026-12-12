@@ -29,7 +29,7 @@ final class CommercialAccessPolicy
     'todas' => 'Todas las tareas',
     'actualizaciones' => 'Actualizaciones de inmuebles',
     'avisos' => 'Avisos en fachada',
-    'reportes_comerciales' => 'Reportes comerciales',
+    'reportes_comerciales' => 'Reportes e informes',
     'promocion' => 'Promoción',
     'notificaciones' => 'Notificaciones comerciales',
     'herramientas' => 'Herramientas',

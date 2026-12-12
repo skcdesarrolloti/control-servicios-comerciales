@@ -131,4 +131,24 @@ final class CommercialManualReportTest extends TestCase
     self::assertFalse($without->canAct('reportes_crear_manual'), 'Es opcional: no llega sin marcarlo.');
     self::assertStringNotContainsString('data-report-manual', CommercialDashboardView::renderReportsPage('reportes_consolidado', $without));
   }
+
+  public function testReportsMenuGroupsEverySubviewAndShowsOnlyAllowedGroups(): void
+  {
+    $grouped = array_merge(...array_map(static fn(array $group): array => $group[3], array_values(CommercialDashboardView::REPORT_GROUPS)));
+    self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']), $grouped, 'Cada subpestaña está en un solo grupo.');
+    self::assertSame('Reportes e informes', CommercialAccessPolicy::VIEWS['reportes_comerciales']);
+    self::assertSame('avisos', CommercialDashboardView::reportGroupOf('reportes_avisos'));
+    // Solo Mis reportes y Consolidado: solo el grupo Reportes comerciales, con esas dos en orden.
+    self::assertSame(['comerciales' => ['mis_reportes', 'reportes_consolidado']], CommercialDashboardView::allowedReportGroups($this->policy([])));
+  }
+
+  public function testReportPageShowsTheGroupSiblingsAsTabs(): void
+  {
+    $html = CommercialDashboardView::renderReportsPage('mis_reportes', $this->policy([]), '/panel/');
+    self::assertStringContainsString('data-report-group-tabs', $html);
+    self::assertStringContainsString('Reportes comerciales', $html);
+    self::assertStringContainsString('tab=reportes_consolidado', $html);
+    self::assertStringContainsString('aria-current="page"', $html);
+    self::assertStringNotContainsString('tab=cuentas_cobro', $html, 'Sin permiso, la pestaña no sale.');
+  }
 }
