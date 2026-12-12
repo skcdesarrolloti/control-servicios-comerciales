@@ -3829,7 +3829,7 @@ final class CommercialDashboardView
     return '<section class="w-full px-margin py-6 space-y-6" ' . $hook . ' data-sub="' . esc_attr($sub) . '">'
       . '<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs">'
       . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">' . esc_html($icon) . '</span></div>'
-      . '<div>' . ($group !== '' ? '<span class="block text-[11px] font-bold uppercase tracking-wide text-secondary">' . esc_html(self::REPORT_GROUPS[$group][0]) . '</span>' : '')
+      . '<div>' . ($group !== '' && count(self::REPORT_GROUPS[$group][3]) > 1 ? '<span class="block text-[11px] font-bold uppercase tracking-wide text-secondary">' . esc_html(self::REPORT_GROUPS[$group][0]) . '</span>' : '')
       . '<div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl sm:text-2xl font-bold text-on-surface">' . esc_html($labels[$sub]) . '</h1>'
       . '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-report-count hidden></span></div>'
       . '<p class="text-sm text-secondary mt-1 max-w-3xl">' . esc_html($description) . '</p></div></div>'
@@ -5882,7 +5882,9 @@ final class CommercialDashboardView
   public const REPORT_GROUPS = [
     'comerciales' => ['Reportes comerciales', 'receipt_long', 'Reportes del equipo y sus cuentas de cobro', ['reportes_consolidado', 'cuentas_cobro']],
     'avisos' => ['Reportes de avisos', 'signpost', 'Retoques de aviso del equipo y sus cuentas de cobro', ['reportes_avisos']],
-    'informes' => ['Informes', 'insights', 'Comisiones, metas y videos publicados', ['comisiones_arriendo', 'presupuesto_resultado', 'videos_youtube']],
+    // Comisiones de arriendo va sola (una entrada directa), no dentro de Informes.
+    'comisiones' => ['Comisiones de arriendo', 'key', 'Comisión por primer arriendo', ['comisiones_arriendo']],
+    'informes' => ['Informes', 'insights', 'Metas y videos publicados', ['presupuesto_resultado', 'videos_youtube']],
   ];
 
   /** Subpestañas de reportes que van sueltas, de primeras en el menú y sin grupo (sin pestañas en su página). */

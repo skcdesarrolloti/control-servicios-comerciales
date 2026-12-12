@@ -143,7 +143,9 @@ final class CommercialManualReportTest extends TestCase
     // Reportes comerciales y Reportes de avisos son una sola entrada: Cuentas de cobro es pestaña de la página.
     self::assertTrue(CommercialDashboardView::reportGroupIsDirect('comerciales', ['reportes_consolidado', 'cuentas_cobro']));
     self::assertTrue(CommercialDashboardView::reportGroupIsDirect('avisos', ['reportes_avisos']));
-    self::assertFalse(CommercialDashboardView::reportGroupIsDirect('informes', ['comisiones_arriendo', 'videos_youtube']));
+    self::assertFalse(CommercialDashboardView::reportGroupIsDirect('informes', ['presupuesto_resultado', 'videos_youtube']));
+    self::assertSame('comisiones', CommercialDashboardView::reportGroupOf('comisiones_arriendo'), 'Comisiones de arriendo va sola, no en Informes.');
+    self::assertTrue(CommercialDashboardView::reportGroupIsDirect('comisiones', ['comisiones_arriendo']));
     $policy = $this->policy([]);
     self::assertSame(['mis_reportes'], CommercialDashboardView::allowedStandaloneReports($policy));
     self::assertSame(['comerciales' => ['reportes_consolidado']], CommercialDashboardView::allowedReportGroups($policy), 'Solo los grupos con algo permitido.');
