@@ -161,14 +161,15 @@ final class CommercialPromotionTest extends TestCase
     self::assertStringContainsString('href="/public/index.php?tab=actividad_portales"', $html);
     self::assertStringNotContainsString('tab=analitica_web', $html);
     self::assertStringContainsString('Ingresos y menús de los portales de clientes', $html);
-    self::assertStringContainsString('Promoción · Actividad de portales', $html);
+    self::assertStringContainsString('data-mobile-nav-section="promocion"', $html, 'El móvil lleva la sección Promoción.');
+    self::assertStringContainsString('>Actividad de portales</span>', substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"')));
 
     CommercialPromotionDatabase::login('7', '303');
     $policy = $this->policy();
     $views = array_values(array_filter(array_keys(CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $policy->canView($view)));
     $html = CommercialDashboardView::renderTabs($views, 'promocion', [], [], '/public', [], $policy);
     self::assertStringContainsString('href="/public/index.php?tab=analitica_web"', $html);
-    self::assertStringContainsString('Promoción · Analítica web', $html);
+    self::assertStringContainsString('>Analítica web</span>', substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"')));
 
     CommercialPromotionDatabase::login('10', '909');
     $policy = $this->policy();
@@ -179,7 +180,7 @@ final class CommercialPromotionTest extends TestCase
     self::assertStringNotContainsString('tab=analitica_web', $html);
     // Herramientas sigue con su menú (incluido el generador UTM).
     self::assertStringContainsString('tab=generador_utm', $html);
-    self::assertStringContainsString('Herramientas · Generador UTM', $html);
+    self::assertStringContainsString('>Generador UTM</span>', substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"')));
   }
 
   public function testAccessSettingsLeavePromotionAndIpUncheckedForUnconfiguredCargos(): void

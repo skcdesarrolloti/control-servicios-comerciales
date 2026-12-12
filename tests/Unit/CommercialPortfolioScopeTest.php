@@ -308,8 +308,8 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertStringContainsString('<span>Actualizaciones del equipo</span></div>', $menu);
     self::assertStringContainsString('<span>Avisos en fachada del equipo</span></div>', $menu);
     $mobile = substr($menu, (int) strpos($menu, 'data-commercial-dropdown-menu="mobile"'));
-    self::assertStringContainsString('>Actualizaciones del equipo</a>', $mobile);
-    self::assertStringContainsString('>Avisos en fachada del equipo</a>', $mobile);
+    self::assertStringContainsString('>Actualizaciones del equipo</span>', $mobile);
+    self::assertStringContainsString('>Avisos en fachada del equipo</span>', $mobile);
 
     $h1 = static fn(string $html): string => preg_match('#<h1[^>]*>([^<]+)#u', $html, $match) ? $match[1] : '';
     self::assertSame('Actualizaciones del equipo', $h1(CommercialDashboardView::renderPropertyUpdatesPage([], [], [], $policy)));

@@ -19,9 +19,10 @@ function assert(condition, message) {
   // Mis reportes: solo los propios, y crear la cuenta con confirmación.
   await page.goto(endpoint + '?sub=mis_reportes');
   await page.locator('[data-report-row="1"]').waitFor();
-  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 8, 'El menú Reportes e informes no tiene sus ocho entradas');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 7, 'El menú Reportes e informes no tiene sus siete entradas');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-direct]').count() === 2, 'Reportes comerciales y Reportes de avisos no son una sola entrada');
   assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-group]').count() === 3, 'El menú no agrupa en Reportes comerciales, Reportes de avisos e Informes');
-  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-standalone="mis_reportes"]').count() === 1, 'Mis reportes no va suelto en el menú');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-standalone]').count() === 2, 'Mis reportes y Mis reportes de avisos no van sueltos');
   assert(!(await page.locator('[data-report-group-tabs]').count()), 'Mis reportes no lleva pestañas de grupo');
   assert(!(await page.locator('[data-report-row="3"]').count()), 'Mis reportes muestra reportes de otro funcionario');
   assert(!(await page.locator('[data-report-row="1"]').innerHTML()).includes('<b>'), 'La observación no se escapa');

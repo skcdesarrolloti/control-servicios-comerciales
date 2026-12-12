@@ -1364,7 +1364,7 @@ final class CommercialDashboardView
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
           </button>
           <div class="absolute right-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl p-1.5 min-w-[340px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="reportes_comerciales">
-            <?php // Mis reportes va suelto, de primero (REPORT_STANDALONE); luego los grupos. ?>
+            <?php // Mis reportes y Mis reportes de avisos van sueltos, de primeros (REPORT_STANDALONE); luego los grupos. ?>
             <?php foreach (self::allowedStandaloneReports($policy) as $reportKey): ?>
               <?php [$reportIcon, $reportHint] = self::REPORT_MENU[$reportKey]; ?>
               <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="reportes_comerciales" data-report-standalone="<?php echo esc_attr($reportKey); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportKey])); ?>">
@@ -1378,6 +1378,17 @@ final class CommercialDashboardView
             <?php if (self::allowedStandaloneReports($policy) !== [] && self::allowedReportGroups($policy) !== []): ?><div class="my-1 border-t border-surface-container"></div><?php endif; ?>
             <?php foreach (self::allowedReportGroups($policy) as $reportGroup => $reportSubs): ?>
               <?php [$groupTitle, $groupIcon, $groupHint] = self::REPORT_GROUPS[$reportGroup]; ?>
+              <?php if (self::reportGroupIsDirect($reportGroup, $reportSubs)): ?>
+                <?php // Una sola entrada: abre la primera subpestaña; Cuentas de cobro es pestaña dentro de la página. ?>
+                <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="reportes_comerciales" data-report-group="<?php echo esc_attr($reportGroup); ?>" data-report-direct href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportSubs[0]])); ?>">
+                  <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]" aria-hidden="true"><?php echo esc_html($groupIcon); ?></span></span>
+                  <div>
+                    <span class="block font-semibold text-on-surface"><?php echo esc_html($groupTitle); ?></span>
+                    <span class="block text-[11px] text-secondary"><?php echo esc_html($groupHint); ?></span>
+                  </div>
+                </a>
+                <?php continue; ?>
+              <?php endif; ?>
               <div class="relative group/sub" data-commercial-subgroup data-report-group="<?php echo esc_attr($reportGroup); ?>">
                 <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors cursor-pointer select-none">
                   <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]" aria-hidden="true"><?php echo esc_html($groupIcon); ?></span></span>
@@ -1510,77 +1521,166 @@ final class CommercialDashboardView
         <span><?php echo esc_html(in_array($bucket, ['actualizaciones', 'avisos'], true) ? self::controlTitle($bucket, $policy, $filters) : (CommercialAccessPolicy::VIEWS[$bucket] ?? 'Navegación')); ?></span>
         <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_more</span>
       </button>
-      <nav class="absolute left-0 top-full hidden bg-white border border-surface-container rounded-2xl shadow-modal p-2 w-72 max-w-[85vw] max-h-[75vh] overflow-y-auto z-50" data-commercial-dropdown-menu="mobile" aria-label="Navegación móvil">
-        <?php if ($portfolioLinks !== []): ?>
-          <div class="px-3 pt-2 pb-1 text-[11px] uppercase font-semibold text-secondary">Mi portafolio</div>
-          <?php foreach ($portfolioLinks as $portfolioLink): ?>
-            <?php if (!empty($portfolioLink['heading'])): ?>
-              <div class="px-3 pt-2 pb-0.5 text-[11px] font-semibold text-secondary"><?php echo esc_html($portfolioLink['heading']); ?></div>
-            <?php endif; ?>
-            <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low <?php echo $portfolioLink['tab'] === 'mis_tickets' && $bucket === 'mis_tickets' ? 'bg-primary-container font-semibold' : ''; ?>" data-commercial-tab="<?php echo esc_attr($portfolioLink['tab']); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $portfolioLink['tab']] + $portfolioLink['params'])); ?>"><?php echo esc_html($portfolioLink['label']); ?></a>
-          <?php endforeach; ?>
-          <div class="my-1 border-t border-surface-container"></div>
-        <?php endif; ?>
-        <?php foreach ($views as $mobileView): ?>
-          <?php if ($mobileView === 'mis_tickets') continue; ?>
-          <?php $mobileTeamRecord = !self::duplicatesPortfolio($mobileView, $policy); ?>
-          <?php if ($mobileView === 'club_pph'): ?>
-            <?php // Como en escritorio: Registrar aliado (su propia página) y Club PPH (aliados y demás secciones). ?>
-            <?php if (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('club_pph', 'registrar') && $policy->canAct('pph_registrar'))): ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => 'registrar'])); ?>"><?php echo esc_html(CommercialAccessPolicy::SUBVIEWS['club_pph']['registrar']); ?></a>
-            <?php endif; ?>
-            <?php foreach (array_keys(\SCM\Views\CommercialClubPphView::SECTIONS) as $pphMobileKey): ?>
-              <?php if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('club_pph', $pphMobileKey)) continue; ?>
-              <?php if (!$mobileTeamRecord) break; ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="club_pph" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'club_pph', 'subtab' => $pphMobileKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::VIEWS['club_pph']); ?></a>
-              <?php break; ?>
-            <?php endforeach; ?>
-            <?php continue; ?>
-          <?php endif; ?>
-          <?php if ($mobileView === 'precaptacion'): ?>
-            <?php // Las mismas páginas del menú de escritorio (SUBVIEWS['precaptacion']); Mis precaptaciones va en Mi portafolio. ?>
-            <?php foreach (CommercialAccessPolicy::SUBVIEWS['precaptacion'] as $precapKey => $precapLabel): ?>
-              <?php if ($precapKey === 'mias' || ($policy instanceof CommercialAccessPolicy && (!$policy->canSubview('precaptacion', $precapKey) || ($precapKey === 'registrar' && !$policy->canAct('precaptacion_crear')) || ($precapKey === 'listado' && !$policy->canSeeAll('precaptacion'))))) continue; ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="precaptacion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'precaptacion', 'subtab' => $precapKey])); ?>"><?php echo esc_html($precapLabel); ?></a>
-            <?php endforeach; ?>
-            <?php continue; ?>
-          <?php endif; ?>
-          <?php if ($mobileView === 'inmuebles'): ?>
-            <?php foreach (self::propertyViews($policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles')) as $propertyKey => $propertyView): ?>
-              <?php if ($propertyKey === 'mis_inmuebles' || ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('inmuebles', $propertyKey))) continue; ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => $propertyKey])); ?>"><?php echo esc_html($propertyView['label']); ?></a>
-            <?php endforeach; ?>
-            <?php continue; ?>
-          <?php endif; ?>
-          <?php if ($mobileView === 'reportes_comerciales'): ?>
-            <?php // Lo mismo del menú de escritorio: Mis reportes suelto y los grupos (REPORT_GROUPS), con su subtítulo. ?>
-            <?php foreach (self::allowedStandaloneReports($policy) as $reportKey): ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="reportes_comerciales" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales'][$reportKey]); ?></a>
-            <?php endforeach; ?>
-            <?php foreach (self::allowedReportGroups($policy) as $reportGroup => $reportSubs): ?>
-              <div class="px-3 pt-3 pb-1 text-[11px] font-bold uppercase text-secondary"><?php echo esc_html(self::REPORT_GROUPS[$reportGroup][0]); ?></div>
-              <?php foreach ($reportSubs as $reportKey): ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="reportes_comerciales" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales'][$reportKey]); ?></a>
+      <?php
+        // Menú móvil: las mismas secciones del encabezado de escritorio, en acordeón (una abierta a la vez) y con íconos.
+        $mobileSections = self::mobileNavSections($views, $baseUrl, $policy, $portfolioLinks);
+        $mobileOpen = self::mobileSectionOf($bucket);
+        if (!isset($mobileSections[$mobileOpen]) || $mobileOpen === 'top') {
+          $mobileOpen = 'portafolio';
+        }
+      ?>
+      <nav class="absolute left-0 top-full hidden bg-surface-container-lowest border border-surface-container rounded-3xl shadow-modal p-2 w-[min(22rem,calc(100vw-1.5rem))] max-h-[78vh] overflow-y-auto overscroll-contain z-50 space-y-1" data-commercial-dropdown-menu="mobile" aria-label="Navegación móvil">
+        <?php foreach ($mobileSections as $sectionKey => [$sectionTitle, $sectionIcon, $sectionItems]): ?>
+          <?php if ($sectionKey === 'top'): ?>
+            <div class="grid grid-cols-2 gap-1.5 py-1" data-mobile-nav-section="top">
+              <?php foreach ($sectionItems as $item): ?>
+                <a class="flex items-center gap-2 px-3 py-2.5 rounded-2xl text-sm font-semibold <?php echo $item['tab'] === $bucket ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container-low text-on-surface hover:bg-surface-container'; ?>" data-commercial-tab="<?php echo esc_attr($item['tab']); ?>" href="<?php echo esc_url($item['href']); ?>">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true"><?php echo esc_html($item['icon']); ?></span>
+                  <span class="truncate"><?php echo esc_html($item['label']); ?></span>
+                </a>
               <?php endforeach; ?>
-            <?php endforeach; ?>
+            </div>
             <?php continue; ?>
           <?php endif; ?>
-          <?php if (isset(CommercialAccessPolicy::TAB_GROUPS[$mobileView])): ?>
-            <?php foreach (CommercialAccessPolicy::SUBVIEWS[$mobileView] as $toolKey => $toolLabel): ?>
-              <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview($mobileView, $toolKey)): ?>
-              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="<?php echo esc_attr($mobileView); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $toolKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::VIEWS[$mobileView]); ?> · <?php echo esc_html($toolLabel); ?></a>
-              <?php endif; ?>
-            <?php endforeach; ?>
-            <?php continue; ?>
-          <?php endif; ?>
-          <?php if (!$mobileTeamRecord) continue; ?>
-          <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low <?php echo $mobileView === $bucket ? 'bg-primary-container font-semibold' : ''; ?>" data-commercial-tab="<?php echo esc_attr($mobileView); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $mobileView])); ?>"><?php echo esc_html(in_array($mobileView, ['actualizaciones', 'avisos'], true) ? self::controlTitle($mobileView, $policy) : CommercialAccessPolicy::VIEWS[$mobileView]); ?></a>
+          <details class="group rounded-2xl open:bg-surface-container-low/60" name="scm-mobile-nav" data-mobile-nav-section="<?php echo esc_attr($sectionKey); ?>"<?php echo $sectionKey === $mobileOpen ? ' open' : ''; ?>>
+            <summary class="flex items-center gap-3 px-2.5 py-2.5 rounded-2xl cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-surface-container-low">
+              <span class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]" aria-hidden="true"><?php echo esc_html($sectionIcon); ?></span></span>
+              <span class="flex-1 text-sm font-bold text-on-surface"><?php echo esc_html($sectionTitle); ?></span>
+              <span class="text-[11px] font-semibold bg-surface-container text-on-surface px-2 py-0.5 rounded-full"><?php echo esc_html((string) count(array_filter($sectionItems, static fn(array $i): bool => $i['href'] !== ''))); ?></span>
+              <span class="material-symbols-outlined text-[20px] text-secondary transition-transform group-open:rotate-180" aria-hidden="true">expand_more</span>
+            </summary>
+            <div class="pb-2 px-1.5 space-y-0.5">
+              <?php foreach ($sectionItems as $item): ?>
+                <?php if ($item['href'] === ''): ?>
+                  <div class="px-3 pt-2.5 pb-1 text-[11px] font-bold uppercase tracking-wide text-secondary"><?php echo esc_html($item['label']); ?></div>
+                  <?php continue; ?>
+                <?php endif; ?>
+                <a class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-on-surface hover:bg-surface-container-lowest" data-commercial-tab="<?php echo esc_attr($item['tab']); ?>" href="<?php echo esc_url($item['href']); ?>">
+                  <span class="material-symbols-outlined text-[19px] text-secondary" aria-hidden="true"><?php echo esc_html($item['icon']); ?></span>
+                  <span class="flex-1 min-w-0"><?php echo esc_html($item['label']); ?></span>
+                </a>
+              <?php endforeach; ?>
+            </div>
+          </details>
         <?php endforeach; ?>
       </nav>
     </div>
     </div>
 <?php
     return (string) ob_get_clean();
+  }
+
+  /** Sección del menú móvil de cada vista: las mismas del encabezado de escritorio. */
+  public static function mobileSectionOf(string $view): string
+  {
+    if (in_array($view, ['inicio', 'calendario'], true)) {
+      return 'top';
+    }
+    if ($view === 'mis_tickets') {
+      return 'portafolio';
+    }
+    return in_array($view, ['inmuebles', 'promocion', 'reportes_comerciales', 'notificaciones', 'herramientas'], true) ? $view : 'actividades';
+  }
+
+  /**
+   * Secciones del menú móvil con lo que el cargo puede abrir: clave => [título, ícono, entradas]. Cada entrada es
+   * ['label','tab','href','icon']; con href vacío es un subtítulo. Solo quedan las secciones con alguna entrada.
+   * @param array<int,string> $views
+   * @param CommercialAccessPolicy|null $policy
+   * @param array<int,array<string,mixed>> $portfolioLinks
+   * @return array<string,array{0:string,1:string,2:array<int,array{label:string,tab:string,href:string,icon:string}>}>
+   */
+  public static function mobileNavSections(array $views, string $baseUrl, $policy, array $portfolioLinks): array
+  {
+    $sections = [
+      'portafolio' => ['Mi portafolio', 'folder_shared', []],
+      'top' => ['', '', []],
+      'actividades' => ['Actividades comerciales', 'business_center', []],
+      'inmuebles' => ['Inmuebles', 'apartment', []],
+      'promocion' => ['Promoción', 'campaign', []],
+      'reportes_comerciales' => ['Reportes e informes', 'receipt_long', []],
+      'notificaciones' => ['Notificaciones', 'forward_to_inbox', []],
+      'herramientas' => ['Herramientas', 'handyman', []],
+    ];
+    $icons = [
+      'inicio' => 'home', 'calendario' => 'calendar_month', 'llamadas' => 'call', 'cotizaciones' => 'request_quote', 'estudios' => 'verified_user',
+      'mandatos' => 'contract_edit', 'cierres' => 'handshake', 'club_pph' => 'diversity_3', 'anadir_aviso' => 'add_photo_alternate',
+      'actualizaciones' => 'published_with_changes', 'avisos' => 'signpost', 'abiertos' => 'inbox', 'postergados' => 'hourglass_empty',
+      'cerrados' => 'task_alt', 'todas' => 'select_all',
+    ];
+    $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
+    $item = static fn(string $label, string $tab, array $params, string $icon): array => ['label' => $label, 'tab' => $tab, 'href' => $params === [] ? '' : self::url($baseUrl, $params), 'icon' => $icon];
+    $heading = static fn(string $label): array => ['label' => $label, 'tab' => '', 'href' => '', 'icon' => ''];
+    $can = static fn(string $view, string $sub): bool => !$policy instanceof CommercialAccessPolicy || $policy->canSubview($view, $sub);
+
+    foreach ($portfolioLinks as $link) {
+      if (!empty($link['heading'])) {
+        $sections['portafolio'][2][] = $heading((string) $link['heading']);
+      }
+      $sections['portafolio'][2][] = $item((string) $link['label'], (string) $link['tab'], ['tab' => (string) $link['tab']] + (array) $link['params'], (string) ($link['icon'] ?? 'chevron_right'));
+    }
+    foreach ($views as $view) {
+      if ($view === 'mis_tickets' || !isset(CommercialAccessPolicy::VIEWS[$view])) {
+        continue;
+      }
+      $section = self::mobileSectionOf($view);
+      $teamRecord = !self::duplicatesPortfolio($view, $policy);
+      $list = &$sections[$section][2];
+      if ($view === 'club_pph') {
+        if (!$policy instanceof CommercialAccessPolicy || ($policy->canSubview('club_pph', 'registrar') && $policy->canAct('pph_registrar'))) {
+          $list[] = $item(CommercialAccessPolicy::SUBVIEWS['club_pph']['registrar'], 'club_pph', ['tab' => 'club_pph', 'subtab' => 'registrar'], 'person_add');
+        }
+        foreach (array_keys(\SCM\Views\CommercialClubPphView::SECTIONS) as $pphKey) {
+          if ($teamRecord && $can('club_pph', $pphKey)) {
+            $list[] = $item(CommercialAccessPolicy::VIEWS['club_pph'], 'club_pph', ['tab' => 'club_pph', 'subtab' => $pphKey], 'diversity_3');
+            break;
+          }
+        }
+      } elseif ($view === 'precaptacion') {
+        foreach (CommercialAccessPolicy::SUBVIEWS['precaptacion'] as $key => $label) {
+          if ($key === 'mias' || ($policy instanceof CommercialAccessPolicy && (!$policy->canSubview('precaptacion', $key) || ($key === 'registrar' && !$policy->canAct('precaptacion_crear')) || ($key === 'listado' && !$policy->canSeeAll('precaptacion'))))) {
+            continue;
+          }
+          $list[] = $item($label, 'precaptacion', ['tab' => 'precaptacion', 'subtab' => $key], $key === 'registrar' ? 'add_location_alt' : 'list_alt');
+        }
+      } elseif ($view === 'inmuebles') {
+        foreach (self::propertyViews($policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles')) as $key => $property) {
+          if ($key !== 'mis_inmuebles' && $can('inmuebles', $key)) {
+            $list[] = $item((string) $property['label'], 'inmuebles', ['tab' => 'inmuebles', 'property_subtab' => $key], (string) $property['icon']);
+          }
+        }
+      } elseif ($view === 'reportes_comerciales') {
+        // Igual que en escritorio: los sueltos, cada grupo directo como una sola entrada y los demás con su subtítulo.
+        $labels = CommercialAccessPolicy::SUBVIEWS['reportes_comerciales'];
+        foreach (self::allowedStandaloneReports($policy) as $key) {
+          $list[] = $item($labels[$key], $view, ['tab' => $key], self::REPORT_MENU[$key][0]);
+        }
+        foreach (self::allowedReportGroups($policy) as $group => $subs) {
+          [$title, $icon] = self::REPORT_GROUPS[$group];
+          if (self::reportGroupIsDirect($group, $subs)) {
+            $list[] = $item($title, $view, ['tab' => $subs[0]], $icon);
+            continue;
+          }
+          $list[] = $heading($title);
+          foreach ($subs as $key) {
+            $list[] = $item($labels[$key], $view, ['tab' => $key], self::REPORT_MENU[$key][0]);
+          }
+        }
+      } elseif (isset(CommercialAccessPolicy::TAB_GROUPS[$view])) {
+        foreach (CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
+          if (!$can($view, $key)) {
+            continue;
+          }
+          $icon = $view === 'promocion' ? self::promotionMenu($key)[0] : ($view === 'notificaciones' ? (self::NOTIFICATION_MENU[$key][0] ?? 'send') : ($toolIcons[$key] ?? 'handyman'));
+          $list[] = $item($label, $view, ['tab' => $key], $icon);
+        }
+      } elseif ($teamRecord) {
+        $label = in_array($view, ['actualizaciones', 'avisos'], true) ? self::controlTitle($view, $policy) : ($view === 'calendario' ? 'Calendario' : CommercialAccessPolicy::VIEWS[$view]);
+        $list[] = $item($label, $view, ['tab' => $view], $icons[$view] ?? 'chevron_right');
+      }
+      unset($list);
+    }
+    return array_filter($sections, static fn(array $section): bool => $section[2] !== []);
   }
 
   /**
@@ -5781,12 +5881,24 @@ final class CommercialDashboardView
    */
   public const REPORT_GROUPS = [
     'comerciales' => ['Reportes comerciales', 'receipt_long', 'Reportes del equipo y sus cuentas de cobro', ['reportes_consolidado', 'cuentas_cobro']],
-    'avisos' => ['Reportes de avisos', 'signpost', 'Retoques de aviso y sus cuentas de cobro', ['mis_reportes_avisos', 'reportes_avisos']],
+    'avisos' => ['Reportes de avisos', 'signpost', 'Retoques de aviso del equipo y sus cuentas de cobro', ['reportes_avisos']],
     'informes' => ['Informes', 'insights', 'Comisiones, metas y videos publicados', ['comisiones_arriendo', 'presupuesto_resultado', 'videos_youtube']],
   ];
 
   /** Subpestañas de reportes que van sueltas, de primeras en el menú y sin grupo (sin pestañas en su página). */
-  public const REPORT_STANDALONE = ['mis_reportes'];
+  public const REPORT_STANDALONE = ['mis_reportes', 'mis_reportes_avisos'];
+
+  /**
+   * Grupos que en el menú son una sola entrada (sin desplegar): abren su primera subpestaña y las demás (Cuentas de
+   * cobro) quedan como pestañas de la página. Los avisos ya traen sus cuentas de cobro dentro de Reportes de avisos.
+   */
+  public const REPORT_DIRECT_GROUPS = ['comerciales', 'avisos'];
+
+  /** @param array<int,string> $subs */
+  public static function reportGroupIsDirect(string $group, array $subs): bool
+  {
+    return in_array($group, self::REPORT_DIRECT_GROUPS, true) || count($subs) === 1;
+  }
 
   /** Grupo de REPORT_GROUPS de una subpestaña de reportes: '' si va suelta; las que no tengan grupo van en Informes. */
   public static function reportGroupOf(string $sub): string
@@ -5819,10 +5931,9 @@ final class CommercialDashboardView
     $ordered = [];
     foreach (array_keys(self::REPORT_GROUPS) as $group) {
       if (!empty($groups[$group])) {
-        $subs = $groups[$group];
-        $order = array_flip(self::REPORT_GROUPS[$group][3]);
-        usort($subs, static fn(string $a, string $b): int => ($order[$a] ?? 99) <=> ($order[$b] ?? 99));
-        $ordered[$group] = $subs;
+        // En el orden del grupo y luego las que no tengan grupo propio (caen en Informes).
+        $listed = array_values(array_intersect(self::REPORT_GROUPS[$group][3], $groups[$group]));
+        $ordered[$group] = array_merge($listed, array_values(array_diff($groups[$group], $listed)));
       }
     }
     return $ordered;

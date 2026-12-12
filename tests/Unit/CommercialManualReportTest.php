@@ -137,8 +137,13 @@ final class CommercialManualReportTest extends TestCase
     $grouped = array_merge(CommercialDashboardView::REPORT_STANDALONE, ...array_map(static fn(array $group): array => $group[3], array_values(CommercialDashboardView::REPORT_GROUPS)));
     self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']), $grouped, 'Cada subpestaña va suelta o en un solo grupo.');
     self::assertSame('Reportes e informes', CommercialAccessPolicy::VIEWS['reportes_comerciales']);
+    self::assertSame(['mis_reportes', 'mis_reportes_avisos'], CommercialDashboardView::REPORT_STANDALONE, 'Los dos «Mis» van sueltos.');
+    self::assertSame('', CommercialDashboardView::reportGroupOf('mis_reportes_avisos'));
     self::assertSame('avisos', CommercialDashboardView::reportGroupOf('reportes_avisos'));
-    self::assertSame('', CommercialDashboardView::reportGroupOf('mis_reportes'), 'Mis reportes no va en ningún grupo.');
+    // Reportes comerciales y Reportes de avisos son una sola entrada: Cuentas de cobro es pestaña de la página.
+    self::assertTrue(CommercialDashboardView::reportGroupIsDirect('comerciales', ['reportes_consolidado', 'cuentas_cobro']));
+    self::assertTrue(CommercialDashboardView::reportGroupIsDirect('avisos', ['reportes_avisos']));
+    self::assertFalse(CommercialDashboardView::reportGroupIsDirect('informes', ['comisiones_arriendo', 'videos_youtube']));
     $policy = $this->policy([]);
     self::assertSame(['mis_reportes'], CommercialDashboardView::allowedStandaloneReports($policy));
     self::assertSame(['comerciales' => ['reportes_consolidado']], CommercialDashboardView::allowedReportGroups($policy), 'Solo los grupos con algo permitido.');
@@ -154,5 +159,17 @@ final class CommercialManualReportTest extends TestCase
     self::assertStringContainsString('aria-current="page"', $html);
     self::assertStringNotContainsString('tab=mis_reportes', $html, 'Mis reportes no es pestaña del grupo.');
     self::assertStringNotContainsString('data-report-group-tabs', CommercialDashboardView::renderReportsPage('mis_reportes', $policy, '/panel/'), 'Mis reportes va sin pestañas.');
+  }
+
+  public function testMobileMenuUsesTheDesktopSections(): void
+  {
+    $policy = $this->policy([], ['mis_reportes', 'reportes_consolidado', 'cuentas_cobro']);
+    $sections = CommercialDashboardView::mobileNavSections(['inicio', 'reportes_comerciales'], '/panel/', $policy, []);
+    self::assertSame(['top', 'reportes_comerciales'], array_keys($sections), 'Solo las secciones con algo que abrir.');
+    $labels = array_column($sections['reportes_comerciales'][2], 'label');
+    self::assertSame(['Mis reportes', 'Reportes comerciales'], $labels, 'Mis reportes suelto y Reportes comerciales como una sola entrada.');
+    self::assertStringContainsString('tab=reportes_consolidado', $sections['reportes_comerciales'][2][1]['href']);
+    self::assertSame('reportes_comerciales', CommercialDashboardView::mobileSectionOf('reportes_comerciales'));
+    self::assertSame('actividades', CommercialDashboardView::mobileSectionOf('cotizaciones'));
   }
 }

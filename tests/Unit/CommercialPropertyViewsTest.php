@@ -212,15 +212,15 @@ final class CommercialPropertyViewsTest extends TestCase
     $html = CommercialDashboardView::renderTabs(['inicio', 'inmuebles'], 'inicio', [], [], 'http://x', [], $policy);
     $mobile = substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"'));
     foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true]) as $title) {
-      self::assertStringContainsString('>' . $title . '</a>', $mobile);
+      self::assertStringContainsString('>' . $title . '</span>', $mobile);
     }
     self::assertSame(1, substr_count($mobile, 'property_subtab=mis_inmuebles"'), 'Mis inmuebles sale una vez, en Mi portafolio.');
-    self::assertStringContainsString('property_subtab=mis_inmuebles&amp;destacado=destacados">Mis destacados</a>', $mobile, 'Mi portafolio lleva a Mis inmuebles con el filtro de destacados.');
+    self::assertMatchesRegularExpression('#property_subtab=mis_inmuebles&amp;destacado=destacados">\s*<span[^>]*>star</span>\s*<span[^>]*>Mis destacados</span>#', $mobile, 'Mi portafolio lleva a Mis inmuebles con el filtro de destacados.');
 
     $_SESSION['scm_user_cargo'] = '9';
     $_SESSION['scm_employee_id'] = '900';
     $own = CommercialDashboardView::renderTabs(['inicio', 'inmuebles'], 'inicio', [], [], 'http://x', [], $policy);
-    self::assertStringContainsString('>Mis inmuebles destacados</a>', substr($own, (int) strpos($own, 'data-commercial-dropdown-menu="mobile"')));
+    self::assertStringContainsString('>Mis inmuebles destacados</span>', substr($own, (int) strpos($own, 'data-commercial-dropdown-menu="mobile"')));
     self::assertSame(1, substr_count(substr($own, 0, (int) strpos($own, 'data-commercial-dropdown-menu="mobile"')), 'Mis inmuebles destacados</span>'), 'Sin todo el equipo no se repite: la vista Destacados ya es la personal.');
   }
 
