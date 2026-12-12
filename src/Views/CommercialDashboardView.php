@@ -1364,6 +1364,18 @@ final class CommercialDashboardView
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
           </button>
           <div class="absolute right-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl p-1.5 min-w-[340px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="reportes_comerciales">
+            <?php // Mis reportes va suelto, de primero (REPORT_STANDALONE); luego los grupos. ?>
+            <?php foreach (self::allowedStandaloneReports($policy) as $reportKey): ?>
+              <?php [$reportIcon, $reportHint] = self::REPORT_MENU[$reportKey]; ?>
+              <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="reportes_comerciales" data-report-standalone="<?php echo esc_attr($reportKey); ?>" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportKey])); ?>">
+                <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]" aria-hidden="true"><?php echo esc_html($reportIcon); ?></span></span>
+                <div>
+                  <span class="block font-semibold text-on-surface"><?php echo esc_html($reportLabels[$reportKey]); ?></span>
+                  <span class="block text-[11px] text-secondary"><?php echo esc_html($reportHint); ?></span>
+                </div>
+              </a>
+            <?php endforeach; ?>
+            <?php if (self::allowedStandaloneReports($policy) !== [] && self::allowedReportGroups($policy) !== []): ?><div class="my-1 border-t border-surface-container"></div><?php endif; ?>
             <?php foreach (self::allowedReportGroups($policy) as $reportGroup => $reportSubs): ?>
               <?php [$groupTitle, $groupIcon, $groupHint] = self::REPORT_GROUPS[$reportGroup]; ?>
               <div class="relative group/sub" data-commercial-subgroup data-report-group="<?php echo esc_attr($reportGroup); ?>">
@@ -1375,11 +1387,11 @@ final class CommercialDashboardView
                   </div>
                   <span class="font-label-sm text-[11px] bg-surface-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html((string) count($reportSubs)); ?></span>
                   <button type="button" class="p-1 -mr-1 text-secondary hover:text-primary rounded-lg transition-colors cursor-pointer flex items-center justify-center" data-commercial-subflyout-trigger aria-label="Ver las opciones de <?php echo esc_attr($groupTitle); ?>">
-                    <span class="material-symbols-outlined text-[16px] transition-transform" aria-hidden="true">chevron_left</span>
+                    <span class="material-symbols-outlined text-[16px] transition-transform" aria-hidden="true">chevron_right</span>
                   </button>
                 </div>
-                <?php // El menú está pegado al borde derecho: las opciones abren hacia la izquierda. ?>
-                <div class="absolute right-full top-0 pr-1.5 hidden group-hover/sub:block z-50 pointer-events-auto" data-commercial-subflyout>
+                <?php // Las opciones del grupo abren hacia la derecha. ?>
+                <div class="absolute left-full top-0 pl-1.5 hidden group-hover/sub:block z-50 pointer-events-auto" data-commercial-subflyout>
                   <div class="bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.18)] rounded-2xl p-1.5 min-w-[290px] border border-outline-variant/30">
                     <div class="px-3 py-1.5 mb-1 font-label-sm uppercase text-[11px] font-bold text-secondary"><?php echo esc_html($groupTitle); ?></div>
                     <?php foreach ($reportSubs as $reportKey): ?>
@@ -1541,7 +1553,10 @@ final class CommercialDashboardView
             <?php continue; ?>
           <?php endif; ?>
           <?php if ($mobileView === 'reportes_comerciales'): ?>
-            <?php // Los mismos grupos del menú de escritorio (REPORT_GROUPS), con su subtítulo. ?>
+            <?php // Lo mismo del menú de escritorio: Mis reportes suelto y los grupos (REPORT_GROUPS), con su subtítulo. ?>
+            <?php foreach (self::allowedStandaloneReports($policy) as $reportKey): ?>
+              <a class="block px-3 py-3 text-sm rounded-xl hover:bg-surface-container-low" data-commercial-tab="reportes_comerciales" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $reportKey])); ?>"><?php echo esc_html(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales'][$reportKey]); ?></a>
+            <?php endforeach; ?>
             <?php foreach (self::allowedReportGroups($policy) as $reportGroup => $reportSubs): ?>
               <div class="px-3 pt-3 pb-1 text-[11px] font-bold uppercase text-secondary"><?php echo esc_html(self::REPORT_GROUPS[$reportGroup][0]); ?></div>
               <?php foreach ($reportSubs as $reportKey): ?>
@@ -3714,7 +3729,7 @@ final class CommercialDashboardView
     return '<section class="w-full px-margin py-6 space-y-6" ' . $hook . ' data-sub="' . esc_attr($sub) . '">'
       . '<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs">'
       . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">' . esc_html($icon) . '</span></div>'
-      . '<div><span class="block text-[11px] font-bold uppercase tracking-wide text-secondary">' . esc_html(self::REPORT_GROUPS[$group][0]) . '</span>'
+      . '<div>' . ($group !== '' ? '<span class="block text-[11px] font-bold uppercase tracking-wide text-secondary">' . esc_html(self::REPORT_GROUPS[$group][0]) . '</span>' : '')
       . '<div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl sm:text-2xl font-bold text-on-surface">' . esc_html($labels[$sub]) . '</h1>'
       . '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-report-count hidden></span></div>'
       . '<p class="text-sm text-secondary mt-1 max-w-3xl">' . esc_html($description) . '</p></div></div>'
@@ -5765,14 +5780,20 @@ final class CommercialDashboardView
    * muestra las de su grupo como pestañas. Clave => [título, ícono, descripción, subpestañas].
    */
   public const REPORT_GROUPS = [
-    'comerciales' => ['Reportes comerciales', 'receipt_long', 'Reportes del equipo y sus cuentas de cobro', ['mis_reportes', 'reportes_consolidado', 'cuentas_cobro']],
+    'comerciales' => ['Reportes comerciales', 'receipt_long', 'Reportes del equipo y sus cuentas de cobro', ['reportes_consolidado', 'cuentas_cobro']],
     'avisos' => ['Reportes de avisos', 'signpost', 'Retoques de aviso y sus cuentas de cobro', ['mis_reportes_avisos', 'reportes_avisos']],
     'informes' => ['Informes', 'insights', 'Comisiones, metas y videos publicados', ['comisiones_arriendo', 'presupuesto_resultado', 'videos_youtube']],
   ];
 
-  /** Grupo de REPORT_GROUPS de una subpestaña de reportes (las que no tengan grupo van en Informes). */
+  /** Subpestañas de reportes que van sueltas, de primeras en el menú y sin grupo (sin pestañas en su página). */
+  public const REPORT_STANDALONE = ['mis_reportes'];
+
+  /** Grupo de REPORT_GROUPS de una subpestaña de reportes: '' si va suelta; las que no tengan grupo van en Informes. */
   public static function reportGroupOf(string $sub): string
   {
+    if (in_array($sub, self::REPORT_STANDALONE, true)) {
+      return '';
+    }
     foreach (self::REPORT_GROUPS as $group => $definition) {
       if (in_array($sub, $definition[3], true)) {
         return $group;
@@ -5790,7 +5811,7 @@ final class CommercialDashboardView
   {
     $groups = [];
     foreach (array_keys(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']) as $sub) {
-      if ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('reportes_comerciales', $sub)) {
+      if (in_array($sub, self::REPORT_STANDALONE, true) || ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('reportes_comerciales', $sub))) {
         continue;
       }
       $groups[self::reportGroupOf($sub)][] = $sub;
@@ -5805,6 +5826,22 @@ final class CommercialDashboardView
       }
     }
     return $ordered;
+  }
+
+  /**
+   * Subpestañas sueltas (REPORT_STANDALONE) que el cargo puede abrir.
+   * @param CommercialAccessPolicy|null $policy
+   * @return array<int,string>
+   */
+  public static function allowedStandaloneReports($policy): array
+  {
+    $allowed = [];
+    foreach (self::REPORT_STANDALONE as $sub) {
+      if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('reportes_comerciales', $sub)) {
+        $allowed[] = $sub;
+      }
+    }
+    return $allowed;
   }
 
   private const NOTIFICATION_MENU = [

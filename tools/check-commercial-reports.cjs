@@ -21,7 +21,8 @@ function assert(condition, message) {
   await page.locator('[data-report-row="1"]').waitFor();
   assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] a').count() === 8, 'El menú Reportes e informes no tiene sus ocho entradas');
   assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-group]').count() === 3, 'El menú no agrupa en Reportes comerciales, Reportes de avisos e Informes');
-  assert(await page.locator('[data-report-group-tabs] a').count() === 3, 'Mis reportes no muestra las pestañas de su grupo');
+  assert(await page.locator('[data-commercial-dropdown-menu="reportes_comerciales"] [data-report-standalone="mis_reportes"]').count() === 1, 'Mis reportes no va suelto en el menú');
+  assert(!(await page.locator('[data-report-group-tabs]').count()), 'Mis reportes no lleva pestañas de grupo');
   assert(!(await page.locator('[data-report-row="3"]').count()), 'Mis reportes muestra reportes de otro funcionario');
   assert(!(await page.locator('[data-report-row="1"]').innerHTML()).includes('<b>'), 'La observación no se escapa');
   assert(await page.locator('[data-report-action="create"]').isDisabled(), 'Se puede crear una cuenta sin seleccionar reportes');

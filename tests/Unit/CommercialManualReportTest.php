@@ -43,7 +43,7 @@ final class CommercialManualReportTest extends TestCase
   }
 
   /** Cargo 9 con Consolidado y Mis reportes; las acciones dadas. @param list<string> $actions */
-  private function policy(array $actions): CommercialAccessPolicy
+  private function policy(array $actions, array $subviews = ['mis_reportes', 'reportes_consolidado']): CommercialAccessPolicy
   {
     $_SESSION = ['scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
@@ -51,7 +51,7 @@ final class CommercialManualReportTest extends TestCase
     $pdo->exec('CREATE TABLE wp_jet_cct_cargos (_ID INTEGER, nombre_cargo TEXT)');
     $statement = $pdo->prepare('INSERT INTO wp_jet_cct_confi_sistema VALUES (?, ?)');
     $statement->execute([Settings::FUNCTION_KEY, json_encode([
-      'commercial_permissions' => ['9' => ['views' => ['reportes_comerciales'], 'subviews' => ['reportes_comerciales' => ['mis_reportes', 'reportes_consolidado']], 'actions' => $actions]],
+      'commercial_permissions' => ['9' => ['views' => ['reportes_comerciales'], 'subviews' => ['reportes_comerciales' => $subviews], 'actions' => $actions]],
       'commercial_admin_cargos' => ['13'],
     ], JSON_THROW_ON_ERROR)]);
     $db = new Database($pdo);
@@ -132,23 +132,27 @@ final class CommercialManualReportTest extends TestCase
     self::assertStringNotContainsString('data-report-manual', CommercialDashboardView::renderReportsPage('reportes_consolidado', $without));
   }
 
-  public function testReportsMenuGroupsEverySubviewAndShowsOnlyAllowedGroups(): void
+  public function testReportsMenuGroupsEverySubviewAndKeepsMyReportsApart(): void
   {
-    $grouped = array_merge(...array_map(static fn(array $group): array => $group[3], array_values(CommercialDashboardView::REPORT_GROUPS)));
-    self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']), $grouped, 'Cada subpestaña está en un solo grupo.');
+    $grouped = array_merge(CommercialDashboardView::REPORT_STANDALONE, ...array_map(static fn(array $group): array => $group[3], array_values(CommercialDashboardView::REPORT_GROUPS)));
+    self::assertEqualsCanonicalizing(array_keys(CommercialAccessPolicy::SUBVIEWS['reportes_comerciales']), $grouped, 'Cada subpestaña va suelta o en un solo grupo.');
     self::assertSame('Reportes e informes', CommercialAccessPolicy::VIEWS['reportes_comerciales']);
     self::assertSame('avisos', CommercialDashboardView::reportGroupOf('reportes_avisos'));
-    // Solo Mis reportes y Consolidado: solo el grupo Reportes comerciales, con esas dos en orden.
-    self::assertSame(['comerciales' => ['mis_reportes', 'reportes_consolidado']], CommercialDashboardView::allowedReportGroups($this->policy([])));
+    self::assertSame('', CommercialDashboardView::reportGroupOf('mis_reportes'), 'Mis reportes no va en ningún grupo.');
+    $policy = $this->policy([]);
+    self::assertSame(['mis_reportes'], CommercialDashboardView::allowedStandaloneReports($policy));
+    self::assertSame(['comerciales' => ['reportes_consolidado']], CommercialDashboardView::allowedReportGroups($policy), 'Solo los grupos con algo permitido.');
   }
 
   public function testReportPageShowsTheGroupSiblingsAsTabs(): void
   {
-    $html = CommercialDashboardView::renderReportsPage('mis_reportes', $this->policy([]), '/panel/');
+    $policy = $this->policy([], ['mis_reportes', 'reportes_consolidado', 'cuentas_cobro']);
+    $html = CommercialDashboardView::renderReportsPage('reportes_consolidado', $policy, '/panel/');
     self::assertStringContainsString('data-report-group-tabs', $html);
     self::assertStringContainsString('Reportes comerciales', $html);
-    self::assertStringContainsString('tab=reportes_consolidado', $html);
+    self::assertStringContainsString('tab=cuentas_cobro', $html);
     self::assertStringContainsString('aria-current="page"', $html);
-    self::assertStringNotContainsString('tab=cuentas_cobro', $html, 'Sin permiso, la pestaña no sale.');
+    self::assertStringNotContainsString('tab=mis_reportes', $html, 'Mis reportes no es pestaña del grupo.');
+    self::assertStringNotContainsString('data-report-group-tabs', CommercialDashboardView::renderReportsPage('mis_reportes', $policy, '/panel/'), 'Mis reportes va sin pestañas.');
   }
 }
