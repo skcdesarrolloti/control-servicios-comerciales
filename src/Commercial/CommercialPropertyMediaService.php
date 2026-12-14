@@ -135,6 +135,9 @@ final class CommercialPropertyMediaService
    * autorización que su multimedia. Sin inmueble todavía (ingreso nuevo) devuelve null: el navegador usa el formulario.
    * @return array{codigo:int,tipo_id:string,tipo:string,negocio:string,barrio:string,ciudad:string,descripcion:string,video:string}|null
    */
+  /** Estados en que el inmueble vinculado a la tarea aún se está ingresando. */
+  private const DRAFT_STATES = ['', 'En borrador', 'Codigo adelantado', 'Código adelantado'];
+
   public function videoProperty(int $taskId, int $code): ?array
   {
     try { $state = $this->context($taskId, $code); }
@@ -142,8 +145,13 @@ final class CommercialPropertyMediaService
       if ($code <= 0) return null;
       $state = $this->draftContext($taskId, $code);
     }
+    $linked = $code <= 0;
     $code = (int) $state['id_inmueble'];
     $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=?', [$code]) ?? [];
+    // Sin código (formulario «Ingresar inmueble»), el inmueble vinculado a la tarea solo es el que se ingresa si sigue en
+    // borrador o código adelantado. Si ya está gestionado (publicado, arrendado…), lo que se ingresa es otro inmueble:
+    // no se toman su código, su descripción ni su video (diría que ya tiene video en YouTube sin tenerlo).
+    if ($linked && !in_array($this->meta($code, 'estado') ?: (string) ($property['estado'] ?? ''), self::DRAFT_STATES, true)) return null;
     $term = fn(string $taxonomy): array => $this->db->getRow('SELECT CAST(t.term_id AS CHAR) AS id, t.name FROM `' . $this->db->table('terms') . '` t JOIN `' . $this->db->table('term_taxonomy') . '` tt ON t.term_id=tt.term_id JOIN `' . $this->db->table('term_relationships') . '` tr ON tr.term_taxonomy_id=tt.term_taxonomy_id WHERE tr.object_id=? AND tt.taxonomy=? ORDER BY t.term_id LIMIT 1', [$code, $taxonomy]) ?? ['id' => '', 'name' => ''];
     $type = $term(CommercialPropertyVideoService::TYPE_TAXONOMY);
     return ['codigo' => $code, 'tipo_id' => (string) $type['id'], 'tipo' => (string) $type['name'], 'negocio' => (string) $term('gestion')['name'],

@@ -81,6 +81,20 @@ final class CommercialPropertyVideoTest extends TestCase
     self::assertSame(['codigo'=>500,'tipo_id'=>'106','tipo'=>'Casa','negocio'=>'Venta','barrio'=>'Manga','ciudad'=>'Cartagena','descripcion'=>'','video'=>''], $property);
   }
 
+  public function testEntryFormIgnoresTheTaskPropertyOnceItIsManaged(): void
+  {
+    // El formulario «Ingresar inmueble» abre el estudio sin código: el inmueble de la tarea vale si aún se ingresa.
+    $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>'500'], ['_ID'=>100]);
+    $this->db->update('wp_jet_cct_inmuebles', ['video'=>'https://youtube.com/shorts/abc'], ['codigo'=>'500']);
+    $this->db->insert('wp_postmeta', ['post_id'=>500,'meta_key'=>'estado','meta_value'=>'En borrador']);
+    self::assertSame(500, $this->media->videoProperty(100, 0)['codigo'] ?? null);
+    // Ya publicado, lo que se ingresa es otro inmueble: ni su código ni su video («ya tiene video en YouTube»).
+    $this->db->update('wp_postmeta', ['meta_value'=>'Publico'], ['post_id'=>500,'meta_key'=>'estado']);
+    self::assertNull($this->media->videoProperty(100, 0));
+    // Con su código (multimedia del inmueble) sigue siendo ese inmueble, con su video.
+    self::assertSame('https://youtube.com/shorts/abc', $this->media->videoProperty(100, 500)['video'] ?? null);
+  }
+
   public function testContactUsesTheCommercialCargoPhone(): void
   {
     $columns = array_column($this->db->getResults('PRAGMA table_info(`wp_jet_cct_funcionarios`)'), 'name');
