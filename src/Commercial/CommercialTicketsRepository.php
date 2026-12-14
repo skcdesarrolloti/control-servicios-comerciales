@@ -929,7 +929,7 @@ final class CommercialTicketsRepository
   }
 
   /**
-   * Inmuebles públicos sin avalúo catastral para el popup del Inicio (Calculadora de rentabilidad): los de la persona o,
+   * Inmuebles públicos sin avalúo catastral para el popup del Inicio (Inteligencia inmobiliaria): los de la persona o,
    * con «rentabilidad_equipo», los de todo el equipo. Solo con la herramienta; si falla la consulta, no hay popup.
    * @return array<string,mixed>
    */

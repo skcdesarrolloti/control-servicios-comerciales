@@ -29,7 +29,7 @@ if ($settings->get(SCM\Commercial\Tools\UtmCatalog::SETTING, null) === null) {
   SCM\Commercial\Tools\UtmCatalog::save($settings, ['campanas'=>[['label'=>'Revista Esencia junio','value'=>'esencia-inmobiliaria-edicion-junio-2026']]] + SCM\Commercial\Tools\UtmCatalog::defaults(), 1);
   $settings->set('commercial_permissions', ['8'=>['views'=>['herramientas'],'subviews'=>['herramientas'=>['simulador_ingreso_neto','ganancia_ocasional','calculadora_mercado','calculadora_aseo']],'actions'=>[]]]);
 }
-// Calculadora de rentabilidad: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
+// Inteligencia inmobiliaria: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
 $inmuebleColumns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
 foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified'] as $column) {
   if (!in_array($column, $inmuebleColumns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');

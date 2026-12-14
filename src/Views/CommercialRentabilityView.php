@@ -10,7 +10,7 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 
 /**
- * Herramientas › Calculadora de rentabilidad (?tab=calculadora_rentabilidad): rango de rentabilidad (desde, hasta) y
+ * Herramientas › Inteligencia inmobiliaria (?tab=calculadora_rentabilidad): rango de rentabilidad (desde, hasta) y
  * gestión; lista los inmuebles públicos que lo cumplen y, aparte, los que no tienen avalúo catastral. El popup del Inicio
  * (`popup`) muestra los sin avalúo de la persona o, con «rentabilidad_equipo», de todo el equipo por consultor/a.
  * Cálculo en RentabilityCalculator; estilo de Inmuebles (CommercialDashboardView::renderPropertiesPage).
@@ -105,7 +105,7 @@ final class CommercialRentabilityView
         <div class="flex items-start gap-4">
           <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">percent</span></div>
           <div class="min-w-0">
-            <div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl font-bold text-on-surface">Calculadora de rentabilidad</h1><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-rentability-total><?php echo $e(number_format((int) $listing['total'], 0, ',', '.') . ((int) $listing['total'] === 1 ? ' inmueble' : ' inmuebles')); ?></span></div>
+            <div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface" data-rentability-total><?php echo $e(number_format((int) $listing['total'], 0, ',', '.') . ((int) $listing['total'] === 1 ? ' inmueble' : ' inmuebles')); ?></span></div>
             <p class="text-sm text-secondary mt-1">Rentabilidad de los inmuebles públicos frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.</p>
           </div>
         </div>
@@ -300,7 +300,7 @@ final class CommercialRentabilityView
         <div class="p-6 space-y-4 overflow-y-auto min-h-0"><?php echo self::missingBody($missing, $baseUrl, $subtab); ?></div>
         <div class="p-4 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-3">
           <button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer" data-commercial-close-advisory>Más tarde</button>
-          <a href="<?php echo $e($tool); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"><span>Abrir la calculadora de rentabilidad</span><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span></a>
+          <a href="<?php echo $e($tool); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"><span>Abrir Inteligencia inmobiliaria</span><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span></a>
         </div>
       </div>
     </div>

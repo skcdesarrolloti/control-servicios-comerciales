@@ -13,7 +13,7 @@ use SCM\Core\Settings;
 use SCM\Views\CommercialRentabilityView;
 use SCM\Views\CommercialToolsView;
 
-/** Herramientas › Calculadora de rentabilidad y popup de inmuebles sin avalúo catastral. */
+/** Herramientas › Inteligencia inmobiliaria y popup de inmuebles sin avalúo catastral. */
 final class CommercialRentabilityTest extends TestCase
 {
   private Database $db;
@@ -200,7 +200,7 @@ final class CommercialRentabilityTest extends TestCase
   public function testSettingsAreValidated(): void
   {
     self::assertSame(RentabilityCalculator::DEFAULTS, RentabilityCalculator::settingsFrom($this->settings));
-    self::assertSame('Calculadora de rentabilidad guardada.', RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '75,5', 'descuento' => '12'], 1));
+    self::assertSame('Inteligencia inmobiliaria guardada.', RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '75,5', 'descuento' => '12'], 1));
     self::assertSame(['inferencia' => 75.5, 'descuento' => 12.0], RentabilityCalculator::settingsFrom($this->settings));
     $this->expectException(\InvalidArgumentException::class);
     RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '0', 'descuento' => '10'], 1);

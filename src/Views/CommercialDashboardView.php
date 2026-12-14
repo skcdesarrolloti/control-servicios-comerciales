@@ -1507,7 +1507,7 @@ final class CommercialDashboardView
             <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'calculadora_rentabilidad'])); ?>">
               <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">percent</span>
               <div>
-                <span class="block font-semibold text-on-surface">Calculadora de rentabilidad</span>
+                <span class="block font-semibold text-on-surface">Inteligencia inmobiliaria</span>
                 <span class="block text-[11px] text-secondary">Renta frente al avalúo catastral</span>
               </div>
             </a>
@@ -1906,7 +1906,7 @@ final class CommercialDashboardView
       <!-- Recordatorio de cupos de destacados sin asignar: sale cada vez que se entra a Inicio mientras queden cupos -->
       <?php echo self::renderHighlightQuotaReminder(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [], $baseUrl, $policy); ?>
 
-      <!-- Inmuebles sin avalúo catastral (Calculadora de rentabilidad): se abre solo al entrar mientras haya alguno -->
+      <!-- Inmuebles sin avalúo catastral (Inteligencia inmobiliaria): se abre solo al entrar mientras haya alguno -->
       <?php $homeMissingAppraisal = is_array($dashboard['missing_appraisal'] ?? null) ? $dashboard['missing_appraisal'] : []; if ($homeMissingAppraisal !== []) echo CommercialRentabilityView::popup($homeMissingAppraisal, $baseUrl, CommercialRentabilityView::propertySubtab($policy instanceof CommercialAccessPolicy ? $policy : null, !empty($homeMissingAppraisal['team']))); ?>
     </div>
 <?php

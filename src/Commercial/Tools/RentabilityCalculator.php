@@ -13,7 +13,7 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 
 /**
- * Herramientas › Calculadora de rentabilidad: rentabilidad de los inmuebles públicos frente a su avalúo catastral, con
+ * Herramientas › Inteligencia inmobiliaria: rentabilidad de los inmuebles públicos frente a su avalúo catastral, con
  * las fórmulas del libro «Presupuesto promoción 2027» (hoja Presupuesto COP, L16:M33):
  *
  *  - Arriendo: valor comercial inferido = avalúo catastral / 80 %; renta bruta = canon × 12 / valor comercial;
@@ -66,7 +66,7 @@ final class RentabilityCalculator
     if (!is_numeric($discount) || (float) $discount < 0 || (float) $discount > 99) throw new \InvalidArgumentException('El factor de ajuste va de 0 % a 99 %.');
     $settings->set(self::SETTING, ['inferencia' => round((float) $inference, 2), 'descuento' => round((float) $discount, 2)], $userId);
     $settings->refresh();
-    return 'Calculadora de rentabilidad guardada.';
+    return 'Inteligencia inmobiliaria guardada.';
   }
 
   /** Quién ve los inmuebles sin avalúo de todo el equipo: null = todos; si no, el id_empleado de la persona. */

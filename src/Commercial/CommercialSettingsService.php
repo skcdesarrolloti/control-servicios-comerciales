@@ -153,7 +153,7 @@ final class CommercialSettingsService
       // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
       'video' => $section === 'video' ? $this->promotionSection('video') : [],
       'aseo' => $this->cleaningSettings(),
-      // Calculadora de rentabilidad: avalúo catastral frente al valor comercial y factor de ajuste del canon.
+      // Inteligencia inmobiliaria: avalúo catastral frente al valor comercial y factor de ajuste del canon.
       'rentabilidad' => \SCM\Commercial\Tools\RentabilityCalculator::settingsFrom($this->settings),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),

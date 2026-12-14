@@ -1,4 +1,4 @@
-/* Herramientas › Calculadora de rentabilidad. Contra el fixture local: php -S 127.0.0.1:8771 -t . */
+/* Herramientas › Inteligencia inmobiliaria. Contra el fixture local: php -S 127.0.0.1:8771 -t . */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
@@ -13,7 +13,7 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad');
     const tool = page.locator('[data-commercial-tool="calculadora_rentabilidad"]');
     await tool.waitFor();
-    assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"] a[href$="tab=calculadora_rentabilidad"]').innerText(), /Calculadora de rentabilidad/);
+    assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"] a[href$="tab=calculadora_rentabilidad"]').innerText(), /Inteligencia inmobiliaria/);
     // Sin filtros: los públicos con datos (el ejemplo del libro en arriendo y en venta).
     assert.equal(await tool.locator('[data-rentability-row]').count(), 2);
     const rent = tool.locator('[data-rentability-row="960"]');
@@ -47,7 +47,7 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('[data-rentability-missing-row]').count(), 2);
     assert.match(await page.locator('[data-rentability-people]').innerText(), /Otra Consultora/);
     assert.deepEqual(errors, []);
-    console.log('Calculadora de rentabilidad: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
+    console.log('Inteligencia inmobiliaria: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
   } finally {
     await browser.close();
   }

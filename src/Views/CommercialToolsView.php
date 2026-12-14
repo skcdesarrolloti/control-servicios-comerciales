@@ -47,7 +47,7 @@ final class CommercialToolsView
    * del catálogo y los medios activos de la lista única (nombre y slug); el Plan estratégico, sus opciones e indicadores.
    * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>}
    */
-  /** @param array<string,mixed> $input Filtros de la petición (Calculadora de rentabilidad). */
+  /** @param array<string,mixed> $input Filtros de la petición (Inteligencia inmobiliaria). */
   public static function context(string $tool, CommercialAccessPolicy $policy, Database $db, ?Settings $settings = null, array $input = []): array
   {
     return [
