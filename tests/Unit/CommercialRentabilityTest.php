@@ -52,6 +52,8 @@ final class CommercialRentabilityTest extends TestCase
     $this->db->update('wp_jet_cct_inmuebles', ['fecha_actualizacion' => (string) mktime(10, 0, 0, 11, 20, 2026), 'fecha_publicacion' => (string) mktime(10, 0, 0, 1, 5, 2026), 'cct_modified' => '2026-12-01 10:00:00'], ['codigo' => '101']);
     $this->db->update('wp_jet_cct_inmuebles', ['fecha_publicacion' => '', 'cct_modified' => '2026-10-03 09:00:00'], ['codigo' => '104']);
     $this->db->insert('wp_postmeta', ['post_id' => 101, 'meta_key' => RentabilityCalculator::APPRAISAL_DATE_META, 'meta_value' => '2026-02-15']);
+    $this->db->insert('wp_postmeta', ['post_id' => 101, 'meta_key' => \SCM\Commercial\CommercialPropertyEntryService::PRICE_CHANGED_META, 'meta_value' => (string) mktime(9, 0, 0, 12, 2, 2026)]);
+    $this->db->insert('wp_postmeta', ['post_id' => 101, 'meta_key' => \SCM\Commercial\CommercialPropertyEntryService::APPRAISAL_CHANGED_META, 'meta_value' => (string) mktime(9, 0, 0, 3, 1, 2026)]);
   }
 
   protected function tearDown(): void
@@ -109,7 +111,7 @@ final class CommercialRentabilityTest extends TestCase
     self::assertSame([], $service->listing(['desde' => '50'])['rows']);
     // Fecha de actualización (la de «Actualizar inmueble» antes que la edición) y fecha del avalúo.
     $first = $service->listing(['gestion' => 'arriendo'])['rows'][0];
-    self::assertSame(['101', '20/11/2026', '15/02/2026'], [$first['codigo'], date('d/m/Y', $first['actualizado']), date('d/m/Y', $first['fecha_avaluo'])]);
+    self::assertSame(['101', '20/11/2026', '15/02/2026', '02/12/2026', '01/03/2026'], [$first['codigo'], date('d/m/Y', $first['actualizado']), date('d/m/Y', $first['fecha_avaluo']), date('d/m/Y', $first['cambio_precio']), date('d/m/Y', $first['cambio_avaluo'])]);
   }
 
   public function testMissingAppraisalIsPersonalOrTeam(): void
@@ -162,7 +164,10 @@ final class CommercialRentabilityTest extends TestCase
     self::assertStringContainsString('data-commercial-property-detail="101"', $html);
     self::assertStringContainsString('data-commercial-property-detail="104"', $html);
     self::assertStringContainsString('20/11/2026', $html);
-    self::assertStringContainsString('Avalúo: 15/02/2026', $html);
+    self::assertStringContainsString('Fecha del avalúo: 15/02/2026', $html);
+    self::assertStringContainsString('Cambio de precio: <span class="text-on-surface">02/12/2026</span>', $html);
+    self::assertStringContainsString('Cambio de avalúo: <span class="text-on-surface">01/03/2026</span>', $html);
+    self::assertStringContainsString('sin registro', $html, 'Sin cambio registrado (antes de que el panel lo guardara).');
     self::assertStringContainsString('03/10/2026', $html, 'Sin actualización ni publicación, la última edición.');
     // Sin avalúo: solo los suyos y sin columna de consultor/a.
     self::assertStringContainsString('data-rentability-missing-row="104"', $html);

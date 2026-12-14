@@ -6,6 +6,7 @@ namespace SCM\Commercial\Tools;
 
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialPropertiesRepository;
+use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\PropertyUpdateState;
 use SCM\Core\Auth;
 use SCM\Core\Database;
@@ -197,7 +198,7 @@ final class RentabilityCalculator
 
   /**
    * @param array<string,mixed> $row
-   * @return array{codigo:string,tipo:string,barrio:string,direccion:string,estado:string,id_funcionario:string,funcionario:string,actualizado:int,fecha_avaluo:int}
+   * @return array{codigo:string,tipo:string,barrio:string,direccion:string,estado:string,id_funcionario:string,funcionario:string,actualizado:int,fecha_avaluo:int,cambio_precio:int,cambio_avaluo:int}
    */
   private static function item(array $row): array
   {
@@ -211,6 +212,9 @@ final class RentabilityCalculator
     return [
       'actualizado' => $updated,
       'fecha_avaluo' => PropertyUpdateState::timestamp($row['fecha_avaluo'] ?? null),
+      // Cuándo cambió el precio (arriendo o venta) y el avalúo catastral al guardar el inmueble en el panel.
+      'cambio_precio' => PropertyUpdateState::timestamp($row['cambio_precio'] ?? null),
+      'cambio_avaluo' => PropertyUpdateState::timestamp($row['cambio_avaluo'] ?? null),
       'codigo' => trim((string) ($row['codigo'] ?? '')),
       'tipo' => trim((string) ($row['tipo_inmueble'] ?? '')),
       'barrio' => trim((string) ($row['barrio'] ?? '')),
@@ -235,13 +239,16 @@ final class RentabilityCalculator
       $code = (int) trim((string) ($row['codigo'] ?? ''));
       $row['avaluo_catastral'] = $appraisals[$code][self::APPRAISAL_META] ?? '';
       $row['fecha_avaluo'] = $appraisals[$code][self::APPRAISAL_DATE_META] ?? '';
+      $row['cambio_precio'] = $appraisals[$code][CommercialPropertyEntryService::PRICE_CHANGED_META] ?? '';
+      $row['cambio_avaluo'] = $appraisals[$code][CommercialPropertyEntryService::APPRAISAL_CHANGED_META] ?? '';
     }
     unset($row);
     return $rows;
   }
 
   /**
-   * Avalúo y fecha del avalúo de cada código: la meta no vacía más reciente de cada una.
+   * Avalúo, fecha del avalúo y fechas de cambio del precio y del avalúo de cada código: la meta no vacía más reciente
+   * de cada una.
    * @param list<int> $codes
    * @return array<int,array<string,string>>
    */
@@ -250,8 +257,8 @@ final class RentabilityCalculator
     $codes = array_values(array_unique(array_filter($codes, static fn(int $code): bool => $code > 0)));
     $out = [];
     foreach (array_chunk($codes, 500) as $chunk) {
-      $sql = 'SELECT `post_id`, `meta_key`, `meta_value` FROM `' . $this->db->table('postmeta') . '` WHERE `meta_key` IN (?, ?) AND `post_id` IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') ORDER BY `meta_id`';
-      foreach ($this->db->getResults($sql, array_merge([self::APPRAISAL_META, self::APPRAISAL_DATE_META], $chunk)) as $meta) {
+      $sql = 'SELECT `post_id`, `meta_key`, `meta_value` FROM `' . $this->db->table('postmeta') . '` WHERE `meta_key` IN (?, ?, ?, ?) AND `post_id` IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') ORDER BY `meta_id`';
+      foreach ($this->db->getResults($sql, array_merge([self::APPRAISAL_META, self::APPRAISAL_DATE_META, CommercialPropertyEntryService::PRICE_CHANGED_META, CommercialPropertyEntryService::APPRAISAL_CHANGED_META], $chunk)) as $meta) {
         if (trim((string) $meta['meta_value']) !== '') $out[(int) $meta['post_id']][(string) $meta['meta_key']] = (string) $meta['meta_value'];
       }
     }

@@ -116,7 +116,15 @@ final class CommercialPropertyOperationTest extends TestCase
 
     $mails = (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue');
     $captured = $this->meta('fecha-captado');
-    $result = $this->operations($entry)->save(100, 'editar', $this->code, $this->input(['request_id'=>str_repeat('c',32),'titulo'=>'Casa editada','precio_arriendo'=>'1.800.000']));
+    // El ingreso registró cuándo se pusieron el precio y el avalúo; se llevan al pasado para ver qué cambia al editar.
+    self::assertGreaterThan(0, (int) $this->meta(CommercialPropertyEntryService::PRICE_CHANGED_META));
+    self::assertGreaterThan(0, (int) $this->meta(CommercialPropertyEntryService::APPRAISAL_CHANGED_META));
+    $this->db->update('wp_postmeta', ['meta_value'=>'1000'], ['post_id'=>$this->code, 'meta_key'=>CommercialPropertyEntryService::PRICE_CHANGED_META]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'1000'], ['post_id'=>$this->code, 'meta_key'=>CommercialPropertyEntryService::APPRAISAL_CHANGED_META]);
+    // El avalúo con otro formato (puntos) es el mismo valor: no cuenta como cambio.
+    $result = $this->operations($entry)->save(100, 'editar', $this->code, $this->input(['request_id'=>str_repeat('c',32),'titulo'=>'Casa editada','precio_arriendo'=>'1.800.000','avaluo_catastral'=>'100.000.000']));
+    self::assertGreaterThan(1000, (int) $this->meta(CommercialPropertyEntryService::PRICE_CHANGED_META), 'Cambió el canon: se marca la fecha.');
+    self::assertSame('1000', $this->meta(CommercialPropertyEntryService::APPRAISAL_CHANGED_META), 'El avalúo no cambió.');
     self::assertSame($this->code, $result['id_inmueble']);
     self::assertSame('Casa editada', $this->db->getVar('SELECT post_title FROM wp_posts WHERE ID=?', [$this->code]));
     self::assertSame(['En borrador','En borrador','1800000',$captured], [$this->meta('estado'), $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [$this->code]), $this->meta('valor-arriendo'), $this->meta('fecha-captado')]);

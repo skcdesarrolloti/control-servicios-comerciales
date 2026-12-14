@@ -74,6 +74,9 @@ final class CommercialPropertyEntryService
 
   /** Precios y avalúo: se escriben con separador de miles y se guardan solo con dígitos. */
   public const MONEY = ['precio_arriendo', 'precio_venta', 'precio_administracion', 'avaluo_catastral'];
+  /** Metas del post con la fecha (timestamp) del último cambio del precio (arriendo o venta) y del avalúo catastral. */
+  public const PRICE_CHANGED_META = 'fecha-cambio-precio';
+  public const APPRAISAL_CHANGED_META = 'fecha-cambio-avaluo';
 
   /** Campos de la copropiedad que se repiten en todos sus inmuebles: zonas sociales y horarios. */
   public const BUILDING_FIELDS = ['zonas_sociales', 'horario-mudanza-inicio-1', 'horario-mudanza-final-1', 'horario-mudanza-inicio-2_copy', 'horario-mudanza-final-2',
@@ -785,6 +788,7 @@ final class CommercialPropertyEntryService
     $definition = self::definition();
     $checkboxFields = [];
     foreach ($definition['fields'] as $field) if ($field['type'] === 'checkbox') $checkboxFields[] = $field['name'];
+    $changed = $this->trackedChanges($code, $data, $definition['post_map']);
     foreach ($definition['post_map'] as $field => $key) {
       if (in_array($key, ['post_title','ID'], true) || $key === '' || str_starts_with($key, 'jet_tax__') || in_array($field, $keep, true)) continue;
       if ($field === 'uso-suelo' && !$document) continue;
@@ -793,6 +797,7 @@ final class CommercialPropertyEntryService
       $this->setMeta($code, $key, $value);
     }
     if ($entry) foreach ($definition['post_defaults'] as $default) $this->setMeta($code, $default['key'], $default['value']);
+    foreach ($changed as $meta) $this->setMeta($code, $meta, (string) time());
     $this->setMeta($code, 'presenta-aviso', $data['presenta-aviso']);
     $this->setMeta($code, 'id_copropiedad', $data['id_copropiedad']);
     $this->saveBuildingSchedules($data, $date);
@@ -820,6 +825,29 @@ final class CommercialPropertyEntryService
       if (!$this->db->getVar('SELECT _ID FROM `' . $table . '` WHERE parent_object_id=? AND child_object_id=?', [$parent,$code])) $this->insert('jet_rel_' . $relation, ['created'=>$date,'rel_id'=>$relation,'parent_rel'=>0,'parent_object_id'=>$parent,'child_object_id'=>$code]);
     }
     return $propertyId;
+  }
+
+  /**
+   * Fechas de cambio que hay que marcar: el valor nuevo (en pesos) es distinto del guardado en la meta del post. Un
+   * inmueble nuevo con precio o avalúo también las marca (es cuando se registraron). Vacío → vacío no cuenta.
+   * @param array<string,mixed> $data @param array<string,string> $postMap
+   * @return list<string> Metas de fecha (PRICE_CHANGED_META, APPRAISAL_CHANGED_META).
+   */
+  private function trackedChanges(int $code, array $data, array $postMap): array
+  {
+    $number = static fn(mixed $value): float => round(\SCM\Commercial\Tools\MarketStatsService::number(is_scalar($value) ? $value : ''), 2);
+    $out = [];
+    foreach ([self::PRICE_CHANGED_META => ['precio_arriendo', 'precio_venta'], self::APPRAISAL_CHANGED_META => ['avaluo_catastral']] as $meta => $fields) {
+      foreach ($fields as $field) {
+        $key = $postMap[$field] ?? '';
+        if ($key === '' || !array_key_exists($field, $data)) continue;
+        if ($number($this->meta($code, $key)) !== $number($data[$field])) {
+          $out[] = $meta;
+          break;
+        }
+      }
+    }
+    return $out;
   }
 
   private function taxonomies(int $code, array $data): void

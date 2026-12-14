@@ -69,16 +69,21 @@ final class CommercialRentabilityView
   }
 
   /**
-   * Última actualización del inmueble (precio y datos) y fecha del avalúo catastral.
+   * Última actualización del inmueble, cuándo cambió el precio y el avalúo catastral (desde que el panel lo registra) y
+   * la fecha del avalúo que escribió el consultor/a.
    * @param array<string,mixed> $row
    */
   private static function updatedCell(array $row, bool $appraisal = true): string
   {
-    $updated = (int) ($row['actualizado'] ?? 0);
-    $html = '<span class="block font-semibold text-on-surface whitespace-nowrap">' . ($updated > 0 ? self::e(date('d/m/Y', $updated)) : '—') . '</span>';
+    $day = static fn(mixed $time): string => (int) $time > 0 ? date('d/m/Y', (int) $time) : '';
+    $line = static fn(string $label, string $date, string $attr): string => '<span class="block text-[11px] text-secondary whitespace-nowrap" ' . $attr . '>' . self::e($label) . ': <span class="text-on-surface">' . self::e($date !== '' ? $date : 'sin registro') . '</span></span>';
+    $updated = $day($row['actualizado'] ?? 0);
+    $html = '<span class="block font-semibold text-on-surface whitespace-nowrap">' . ($updated !== '' ? self::e($updated) : '—') . '</span>';
+    $html .= $line('Cambio de precio', $day($row['cambio_precio'] ?? 0), 'data-rentability-price-changed');
     if ($appraisal) {
-      $date = (int) ($row['fecha_avaluo'] ?? 0);
-      $html .= '<span class="block text-[11px] text-secondary whitespace-nowrap">Avalúo: ' . ($date > 0 ? self::e(date('d/m/Y', $date)) : 'sin fecha') . '</span>';
+      $html .= $line('Cambio de avalúo', $day($row['cambio_avaluo'] ?? 0), 'data-rentability-appraisal-changed');
+      $document = $day($row['fecha_avaluo'] ?? 0);
+      if ($document !== '') $html .= '<span class="block text-[11px] text-secondary whitespace-nowrap">Fecha del avalúo: ' . self::e($document) . '</span>';
     }
     return $html;
   }
@@ -157,7 +162,7 @@ final class CommercialRentabilityView
                 <tr>
                   <th class="text-left px-4 py-3 font-semibold">Inmueble</th>
                   <th class="text-left px-3 py-3 font-semibold">Gestión</th>
-                  <th class="text-left px-3 py-3 font-semibold" data-scm-tip="Actualización" data-scm-tip-detail="Última vez que se actualizó el inmueble (precio y datos) y fecha del avalúo catastral.">Actualización</th>
+                  <th class="text-left px-3 py-3 font-semibold" data-scm-tip="Actualización" data-scm-tip-detail="Última actualización del inmueble, cuándo cambió su precio y su avalúo catastral, y la fecha del avalúo.">Actualización</th>
                   <th class="text-right px-3 py-3 font-semibold">Avalúo catastral</th>
                   <th class="text-right px-3 py-3 font-semibold" data-scm-tip="Valor comercial" data-scm-tip-detail="Avalúo ÷ porcentaje de inferencia; en arriendo o venta, el precio ofertado.">Valor comercial</th>
                   <th class="text-right px-3 py-3 font-semibold">Canon mes</th>
