@@ -226,6 +226,10 @@ final class CommercialMandatesView
       $closingOk ? 'Aprobada.' : ($closingState === '' ? 'Créala con los datos del negocio. Tiene que quedar aprobada para poder enviar el mandato a firma.' : 'Ya está creada: falta que la aprueben para poder enviar a firma.'),
       ($data['can_closing'] ?? false) ? self::closingButton($id, $closing, $pk) : '',
     ];
+    if ((int) ($closing['arriendo'] ?? 0) > 0) {
+      // Mandato de un inmueble ya arrendado (desde su tarjeta): no lleva hoja de cierre.
+      $steps[count($steps) - 1] = ['done', 'handshake', 'Hoja de cierre', 'No aplica', 'Inmueble ya arrendado (contrato de arrendamiento #' . (int) $closing['arriendo'] . '): este mandato no lleva hoja de cierre.', ''];
+    }
 
     // 4. Firma digital
     $blockers = $signed ? [] : (array) ($row['bloqueos'] ?? []);
@@ -291,6 +295,9 @@ final class CommercialMandatesView
   /** Estado de la hoja de cierre (debe estar aprobada para enviar a firma). @param array{id:int,estado:string} $closing */
   private static function closingBadge(array $closing): string
   {
+    if ((int) ($closing['arriendo'] ?? 0) > 0) {
+      return '<span class="cst-state cst-state--ok">' . self::e('Inmueble ya arrendado · contrato #' . (int) $closing['arriendo'] . ' (sin hoja de cierre)') . '</span>';
+    }
     $state = $closing['estado'];
     $tone = in_array($state, CommercialMandatesService::CLOSING_APPROVED, true) ? 'ok' : ($state === '' ? 'off' : 'warn');
     $label = $state === '' ? 'Sin hoja de cierre' : 'Hoja de cierre' . ($closing['id'] > 0 ? ' #' . $closing['id'] : '') . ': ' . ($state === 'Realizada' ? 'Aprobada' : $state);
@@ -310,7 +317,7 @@ final class CommercialMandatesView
       // Enviar a firma si no se ha enviado; Reenviar solo si hay cambios que no llegaron a eSignatures (al editar uno ya
       // enviado, el contrato se actualiza solo).
       . ($canSign && $open && ($row['estado'] !== 'Enviado' || !empty($row['firma_pendiente'])) ? '<button type="button" class="cqt-secondary cqt-small' . (($row['bloqueos'] ?? []) !== [] ? ' cma-blocked" aria-disabled="true" title="Falta lo que se indica para enviar a firma' : '') . '" data-review-notice="' . self::e((string) ($row['aviso_revision'] ?? '')) . '" data-cma-sign="' . $id . '" data-blockers="' . self::e((string) json_encode($row['bloqueos'] ?? [], JSON_UNESCAPED_UNICODE)) . '" data-resend="' . ($row['estado'] === 'Enviado' ? '1' : '0') . '"' . $ticketAttr . '>' . self::icon('draw') . ($row['estado'] === 'Enviado' ? 'Reenviar a firma' : 'Enviar a firma') . '</button>' : '')
-      . ($canClosing ? self::closingButton($id, $row['hoja'] ?? ['id' => 0, 'estado' => ''], $ticket) : '')
+      . ($canClosing && (int) ($row['hoja']['arriendo'] ?? 0) === 0 ? self::closingButton($id, $row['hoja'] ?? ['id' => 0, 'estado' => ''], $ticket) : '')
       . ($row['pdf'] !== '' ? '<button type="button" class="cqt-secondary cqt-small" data-cma-pdf="' . self::e($row['pdf']) . '" data-cma-pdf-title="Mandato #' . $id . ' firmado">' . self::icon('picture_as_pdf') . 'PDF firmado</button>' : '');
   }
 

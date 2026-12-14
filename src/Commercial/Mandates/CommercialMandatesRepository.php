@@ -15,6 +15,8 @@ use SCM\Core\Database;
 final class CommercialMandatesRepository
 {
   public const STATES = ['No enviado', 'Enviado', 'Firmado'];
+  /** Estados del contrato de arrendamiento que está o estuvo activo (para el mandato de inmueble ya arrendado). */
+  public const LEASE_STATES = ['Entregado', 'Vigente', 'Por recibir', 'Recibido', 'Finalizado'];
 
   private Database $db;
   private bool $mysql;
@@ -40,6 +42,39 @@ final class CommercialMandatesRepository
     } catch (\PDOException $error) {
       $this->db->pdo()->exec('ALTER TABLE `' . $this->reviewTable() . '` ADD COLUMN firma_pendiente TINYINT NOT NULL DEFAULT 0');
     }
+    // contrato_arriendo: el mandato se hizo desde la tarjeta del inmueble ya arrendado (Mandato de inmueble arrendado),
+    // con ese contrato de arrendamiento; no lleva hoja de cierre para enviarlo a firma.
+    try {
+      $this->db->pdo()->query('SELECT contrato_arriendo FROM `' . $this->reviewTable() . '` LIMIT 1');
+    } catch (\PDOException $error) {
+      $this->db->pdo()->exec('ALTER TABLE `' . $this->reviewTable() . "` ADD COLUMN contrato_arriendo VARCHAR(40) NOT NULL DEFAULT ''");
+    }
+  }
+
+  /**
+   * Último contrato de arrendamiento del inmueble que está o estuvo activo (wp_jet_cct_contratos_arrendamiento,
+   * LEASE_STATES), o null. "Por entregar" no cuenta: ese negocio sigue en curso y va con su hoja de cierre.
+   * @return array<string,mixed>|null
+   */
+  public function leaseContract(string $code): ?array
+  {
+    $code = trim($code);
+    if ($code === '') {
+      return null;
+    }
+    try {
+      $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_contratos_arrendamiento') . '` WHERE TRIM(CAST(id_inmueble AS CHAR)) = ? AND TRIM(estado) IN ('
+        . implode(',', array_fill(0, count(self::LEASE_STATES), '?')) . ') ORDER BY `_ID` DESC LIMIT 1', array_merge([$code], self::LEASE_STATES));
+    } catch (\Throwable $error) {
+      return null;
+    }
+    return is_array($row) ? $row : null;
+  }
+
+  /** El mandato es de un inmueble ya arrendado, con ese contrato de arrendamiento: no lleva hoja de cierre. */
+  public function markLease(int $id, int $contract): void
+  {
+    $this->saveReview($id, ['contrato_arriendo' => (string) $contract]);
   }
 
   /** Marca o quita "hay cambios que no llegaron a eSignatures". */
@@ -75,21 +110,26 @@ final class CommercialMandatesRepository
    * Hoja de cierre del mandato: el estado que el panel inmobiliario refleja en el mandato (estado_hoja_cierre e
    * id_hoja_cierre, ClosingSheetWorkflow) o, si no lo tiene, la última hoja de wp_jet_cct_cierres con id_contrato = mandato.
    * @param array<string,mixed> $mandate
-   * @return array{id:int,estado:string}
+   * Con `arriendo` > 0 el mandato es de un inmueble ya arrendado (con ese contrato de arrendamiento) y no lleva hoja.
+   * @return array{id:int,estado:string,arriendo:int}
    */
   public function closing(array $mandate): array
   {
+    $lease = (int) (array_key_exists('rev_contrato_arriendo', $mandate) ? $mandate['rev_contrato_arriendo'] : ($this->review((int) ($mandate['_ID'] ?? 0))['contrato_arriendo'] ?? 0));
+    if ($lease > 0) {
+      return ['id' => 0, 'estado' => '', 'arriendo' => $lease];
+    }
     $state = trim((string) ($mandate['estado_hoja_cierre'] ?? ''));
     $id = (int) preg_replace('/\D/', '', (string) ($mandate['id_hoja_cierre'] ?? ''));
     if ($state !== '') {
-      return ['id' => $id, 'estado' => $state];
+      return ['id' => $id, 'estado' => $state, 'arriendo' => 0];
     }
     try {
       $row = $this->db->getRow('SELECT `_ID`, estado FROM `' . $this->db->table('jet_cct_cierres') . "` WHERE id_contrato = ? AND estado <> 'Desistida' ORDER BY `_ID` DESC LIMIT 1", [(string) ($mandate['_ID'] ?? '')]);
     } catch (\Throwable $error) {
       $row = null;
     }
-    return is_array($row) ? ['id' => (int) $row['_ID'], 'estado' => trim((string) ($row['estado'] ?? ''))] : ['id' => $id, 'estado' => ''];
+    return is_array($row) ? ['id' => (int) $row['_ID'], 'estado' => trim((string) ($row['estado'] ?? '')), 'arriendo' => 0] : ['id' => $id, 'estado' => '', 'arriendo' => 0];
   }
 
   /** @return array<string,mixed> */
@@ -170,7 +210,7 @@ final class CommercialMandatesRepository
     $sql = ' FROM `' . $this->mandates() . '` m LEFT JOIN `' . $this->reviewTable() . '` r ON r.mandato_id = m.`_ID` WHERE ' . implode(' AND ', $where);
     $total = (int) $this->db->getVar('SELECT COUNT(*)' . $sql, $args);
     $offset = max(0, ($page - 1) * $perPage);
-    $rows = $this->db->getResults('SELECT m.*, r.envios AS rev_envios, r.firma_pendiente AS rev_firma_pendiente, r.enviado_at AS rev_enviado_at, r.visto_at AS rev_visto_at, r.aprobado_at AS rev_aprobado_at, r.aprobado_por AS rev_aprobado_por, r.huella_aprobado AS rev_huella_aprobado,'
+    $rows = $this->db->getResults('SELECT m.*, r.envios AS rev_envios, r.firma_pendiente AS rev_firma_pendiente, r.contrato_arriendo AS rev_contrato_arriendo, r.enviado_at AS rev_enviado_at, r.visto_at AS rev_visto_at, r.aprobado_at AS rev_aprobado_at, r.aprobado_por AS rev_aprobado_por, r.huella_aprobado AS rev_huella_aprobado,'
       . ' (SELECT COUNT(*) FROM `' . $this->notesTable() . "` o WHERE o.mandato_id = m.`_ID` AND o.estado = 'pendiente') AS rev_pendientes"
       . $sql . ' ORDER BY m.`_ID` DESC LIMIT ' . (int) $perPage . ' OFFSET ' . (int) $offset, $args);
     return ['rows' => $rows, 'total' => $total];
@@ -294,7 +334,7 @@ final class CommercialMandatesRepository
     if ($where === []) {
       return [];
     }
-    return $this->db->getResults('SELECT m.*, r.envios AS rev_envios, r.firma_pendiente AS rev_firma_pendiente, r.visto_at AS rev_visto_at, r.aprobado_at AS rev_aprobado_at, r.huella_aprobado AS rev_huella_aprobado,'
+    return $this->db->getResults('SELECT m.*, r.envios AS rev_envios, r.firma_pendiente AS rev_firma_pendiente, r.contrato_arriendo AS rev_contrato_arriendo, r.visto_at AS rev_visto_at, r.aprobado_at AS rev_aprobado_at, r.huella_aprobado AS rev_huella_aprobado,'
       . ' (SELECT COUNT(*) FROM `' . $this->notesTable() . "` o WHERE o.mandato_id = m.`_ID` AND o.estado = 'pendiente') AS rev_pendientes"
       . ' FROM `' . $this->mandates() . '` m LEFT JOIN `' . $this->reviewTable() . '` r ON r.mandato_id = m.`_ID` WHERE ' . implode(' OR ', $where) . ' ORDER BY m.`_ID` DESC LIMIT 20', $args);
   }

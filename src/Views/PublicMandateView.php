@@ -338,7 +338,7 @@ final class PublicMandateView
       . '<div><dt>Estado del mandato</dt><dd>' . self::e($data['estado']) . '</dd></div>'
       . '<div><dt>Envíos al propietario</dt><dd>' . (int) $internal['envios'] . ($internal['enviado_por'] !== '' ? ' · último por ' . self::e($internal['enviado_por']) : '') . '</dd></div>'
       . ($internal['visto_at'] !== '' ? '<div><dt>Lo abrió por primera vez</dt><dd>' . self::e($internal['visto_at']) . '</dd></div>' : '')
-      . '<div><dt>Hoja de cierre</dt><dd>' . ($closingState === '' ? 'Sin hoja de cierre' : self::e(((int) ($closing['id'] ?? 0) > 0 ? '#' . (int) $closing['id'] . ' · ' : '') . ($closingState === 'Realizada' ? 'Aprobada' : $closingState))) . '</dd></div>'
+      . '<div><dt>Hoja de cierre</dt><dd>' . ((int) ($closing['arriendo'] ?? 0) > 0 ? 'No aplica: inmueble ya arrendado (contrato de arrendamiento #' . (int) $closing['arriendo'] . ')' : '') . ((int) ($closing['arriendo'] ?? 0) > 0 ? '' : ($closingState === '' ? 'Sin hoja de cierre' : self::e(((int) ($closing['id'] ?? 0) > 0 ? '#' . (int) $closing['id'] . ' · ' : '') . ($closingState === 'Realizada' ? 'Aprobada' : $closingState)))) . '</dd></div>'
       . '</dl>'
       . '<label class="pm-field"><span>Enlace para el propietario</span><span class="pm-link"><input type="text" readonly value="' . self::e($internal['enlace']) . '" data-pm-link><button type="button" class="ps-button ps-button--light" data-pm-copy>Copiar</button></span></label>'
       . '<div class="pm-actions">';

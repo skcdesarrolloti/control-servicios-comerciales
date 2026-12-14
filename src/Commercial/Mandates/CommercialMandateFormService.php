@@ -25,6 +25,8 @@ final class CommercialMandateFormService
 {
   public const ACTION_CREATE = 'mandato_crear';
   public const ACTION_SIGN = 'mandato_enviar_firma';
+  /** Mandato de un inmueble ya arrendado, desde su tarjeta: sin tarea ni hoja de cierre. */
+  public const ACTION_LEASED = 'mandato_inmueble_arrendado';
 
   private Database $db;
   private CommercialAccessPolicy $policy;
@@ -46,6 +48,47 @@ final class CommercialMandateFormService
   public function canEdit(): bool
   {
     return $this->policy->canAct(self::ACTION_CREATE);
+  }
+
+  /** Hacer el mandato de un inmueble ya arrendado desde su tarjeta (también necesita crear mandatos y la vista Mandatos). */
+  public function canLeased(): bool
+  {
+    return $this->canEdit() && $this->policy->canView(CommercialMandatesService::VIEW) && $this->policy->canAct(self::ACTION_LEASED);
+  }
+
+  /**
+   * Contrato de arrendamiento con el que se hace el mandato de un inmueble ya arrendado: valida el permiso y que el
+   * inmueble tenga uno activo o que lo fue (Entregado, Por recibir, Recibido, Finalizado…).
+   * @return array<string,mixed>
+   */
+  public function leaseFor(string $code): array
+  {
+    if (!$this->canLeased()) {
+      throw new \RuntimeException('No tienes permiso para hacer el mandato de un inmueble ya arrendado.');
+    }
+    $code = trim($code);
+    $lease = $this->repository->leaseContract($code);
+    if ($lease === null) {
+      throw new \InvalidArgumentException('El inmueble #' . $code . ' no tiene contrato de arrendamiento activo ni terminado: su mandato se hace desde la tarea, con la hoja de cierre.');
+    }
+    return $lease;
+  }
+
+  /**
+   * Valores iniciales del mandato de un inmueble ya arrendado: los del inmueble y su propietario actual, con el canon y
+   * la administración de su contrato de arrendamiento.
+   * @param array<string,mixed> $lease
+   * @return array<string,mixed>
+   */
+  public function leaseValues(string $code, array $lease): array
+  {
+    $values = $this->initialValues(null, $code);
+    foreach (['precio_canon' => 'valor_canon', 'precio_administracion' => 'valor_administracion'] as $field => $column) {
+      if (MandateCalculator::money($lease[$column] ?? '') > 0) {
+        $values[$field] = trim((string) $lease[$column]);
+      }
+    }
+    return $values;
   }
 
   public function calculator(): MandateCalculator
@@ -209,7 +252,8 @@ final class CommercialMandateFormService
   /**
    * Crea (sin $id) o edita el mandato con lo enviado en el formulario.
    * @param array<string,mixed> $post
-   * @param array{ticket?:int,estudio?:int} $context Tarea y estudio de donde se crea.
+   * @param array{ticket?:int,estudio?:int,arriendo?:int} $context Tarea y estudio de donde se crea; `arriendo`: el contrato
+   *   de arrendamiento del inmueble ya arrendado (leaseFor), que deja el mandato sin hoja de cierre.
    * @return array{id:int,firma:bool,reenviar:bool,sin_contrato:bool}
    */
   public function save(array $post, ?int $id = null, array $context = []): array
@@ -271,8 +315,13 @@ final class CommercialMandateFormService
         $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), MandateFields::existing($this->db, $this->db->table('jet_cct_historial_del_inmueble'), [
           'cct_status' => 'publish', 'cct_author_id' => $employee, 'cct_created' => $now, 'cct_modified' => $now,
           'id_inmueble' => $property, 'id_empleado' => $employee, 'funcionario' => $columns['creador'], 'fecha' => (string) time(),
-          'tipo_reporte' => 'Contractual', 'observacion' => 'Se ha realizado contrato para administración de su inmueble.', 'id_ticket' => (string) ($context['ticket'] ?? ''),
+          'tipo_reporte' => 'Contractual', 'observacion' => 'Se ha realizado contrato para administración de su inmueble.'
+            . ((int) ($context['arriendo'] ?? 0) > 0 ? ' Inmueble ya arrendado (contrato de arrendamiento #' . (int) $context['arriendo'] . ').' : ''),
+          'id_ticket' => (string) ($context['ticket'] ?? ''),
         ]));
+        if ((int) ($context['arriendo'] ?? 0) > 0) {
+          $this->repository->markLease($id, (int) $context['arriendo']);
+        }
         if ($study > 0) {
           $this->db->update($this->db->table('jet_cct_estudios_aseguradoras'), ['id_contrato_mandato' => (string) $id], ['_ID' => $study]);
         }

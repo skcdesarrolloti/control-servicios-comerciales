@@ -4840,6 +4840,8 @@ final class CommercialDashboardView
     $canSeeHistory = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_ver_historial');
     $canTransfer = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_transferir');
     $canUnpublish = !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_despublicar');
+    // Mandato de un inmueble ya arrendado (contrato_arriendo): sin tarea ni hoja de cierre (CommercialMandateFormService::canLeased).
+    $canLeasedMandate = !$policy instanceof CommercialAccessPolicy || ($policy->canView('mandatos') && $policy->canAct('mandato_crear') && $policy->canAct('mandato_inmueble_arrendado'));
     // Editar y publicar (en borrador) y actualizar (públicos) abren el formulario de ingreso con todo lo guardado.
     $operationButtons = [
       'editar' => [!$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_editar'), true, 'edit', 'Editar inmueble', 'Corregir los datos del inmueble antes de publicarlo.'],
@@ -5114,6 +5116,11 @@ final class CommercialDashboardView
             <?php if ($canTransfer): ?>
               <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-transfer="<?php echo esc_attr($codigo); ?>" data-current-name="<?php echo esc_attr($funcionarioNombre); ?>" data-current-id="<?php echo esc_attr(trim((string) ($row['id_funcionario'] ?? ''))); ?>" data-scm-tip="Transferir" data-scm-tip-detail="Pasar este inmueble a otro funcionario." aria-label="Transferir el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">person_add</span>
+              </button>
+            <?php endif; ?>
+            <?php if ($canLeasedMandate && (int) ($row['contrato_arriendo'] ?? 0) > 0): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-cma-form data-arriendo-inmueble="<?php echo esc_attr($codigo); ?>" data-scm-tip="Mandato de inmueble arrendado" data-scm-tip-detail="Hacer el contrato de mandato de este inmueble, que ya tiene contrato de arrendamiento (por ejemplo, si cambió el propietario), sin cotización, estudio ni hoja de cierre." aria-label="Mandato del inmueble arrendado #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px]">contract_edit</span>
               </button>
             <?php endif; ?>
             <?php if ($isAdvance && $advanceTask > 0 && $canEnterProperty): ?>
@@ -5991,7 +5998,7 @@ final class CommercialDashboardView
     'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar'],
     'Cotizaciones' => ['cotizacion_crear', 'cotizacion_autorizar'],
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],
-    'Contratos de mandato' => ['mandato_crear', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
+    'Contratos de mandato' => ['mandato_crear', 'mandato_inmueble_arrendado', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],

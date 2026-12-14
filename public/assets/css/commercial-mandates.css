@@ -78,6 +78,8 @@
 .cma-blocked { opacity:.6; }
 .cma-note { margin:4px 0 0; color:#5b6680; font-size:12px; }
 .cqt-table .cma-note { max-width:340px; }
+/* Mandato de inmueble ya arrendado (tarjeta del inmueble): no lleva hoja de cierre */
+.cmf-leased { grid-column:1 / -1; margin:0; padding:10px 12px; border-radius:12px; background:#e8eefb; color:#1e3c76; font-size:13px; }
 /* Visor: revisión, contrato completo y vista del propietario */
 .cma-viewer-tabs { margin:0; flex:1 1 auto; justify-content:center; }
 .cma-viewer-tabs .cst-pill { display:inline-flex; align-items:center; gap:6px; text-decoration:none; }

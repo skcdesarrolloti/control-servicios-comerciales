@@ -491,6 +491,60 @@ final class CommercialMandateFormTest extends TestCase
     self::assertSame([], CommercialMandatesService::signBlockers('firmado', ['id' => 0, 'estado' => '']), 'Firmado: no hay nada que pedir.');
   }
 
+  public function testALeasedPropertyGetsItsMandateWithoutTaskNorClosingSheet(): void
+  {
+    $this->table('wp_jet_cct_contratos_arrendamiento', ['id_inmueble', 'estado', 'valor_canon', 'valor_administracion']);
+    $service = $this->service();
+    self::assertTrue($service->canLeased(), 'Quien crea mandatos también puede hacer el de un inmueble arrendado.');
+    try {
+      $service->leaseFor('28355');
+      self::fail('Sin contrato de arrendamiento no se ofrece.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('no tiene contrato de arrendamiento', $error->getMessage());
+    }
+    $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 54, 'id_inmueble' => '28355', 'estado' => 'Por entregar']);
+    self::assertNull((new CommercialMandatesRepository($this->db))->leaseContract('28355'), 'Por entregar es el negocio en curso: va con su hoja de cierre.');
+    $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 55, 'id_inmueble' => '28355', 'estado' => 'Finalizado', 'valor_canon' => '1.800.000', 'valor_administracion' => '']);
+    $lease = $service->leaseFor('28355');
+    self::assertSame(55, (int) $lease['_ID'], 'Un contrato que ya terminó también cuenta.');
+    $values = $service->leaseValues('28355', $lease);
+    self::assertSame(['28355', 'Propietario 10', '1.800.000'], [$values['id_inmueble'], $values['nombre_1'], $values['precio_canon']], 'El inmueble, su propietario actual y el canon del contrato.');
+
+    $html = CommercialMandateFormView::render($values, ['paises' => [], 'bancos' => [], 'barrios' => []], $service->calculator()->parameters(), ['id' => 0, 'ticket' => 0, 'estudio' => 0, 'estudios' => [], 'estado' => '', 'volver' => '', 'arriendo' => '28355', 'contrato_arriendo' => 55]);
+    self::assertStringContainsString('name="arriendo_inmueble" value="28355"', $html);
+    self::assertStringContainsString('<input type="hidden" name="id_inmueble" value="28355">', $html, 'El inmueble queda fijo.');
+    self::assertStringContainsString('no necesita cotización, estudio ni hoja de cierre', $html);
+
+    $id = $service->save($this->post(), null, ['arriendo' => 55])['id'];
+    self::assertSame([], $service->signBlockers($id), 'Sin hoja de cierre se puede enviar a firma.');
+    self::assertStringContainsString('Inmueble ya arrendado (contrato de arrendamiento #55)', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
+    $mandates = new CommercialMandatesService($this->db, $this->policy);
+    $rows = $mandates->repository()->search(['q' => (string) $id, 'estado' => '', 'empleado' => ''], null, 1, 10)['rows'];
+    $summary = $mandates->summary($rows[0]);
+    self::assertSame(55, $summary['hoja']['arriendo']);
+    self::assertSame([], $summary['bloqueos']);
+    $panel = CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => [$summary], 'can_create' => true, 'can_sign' => true, 'can_closing' => true, 'flash' => '']);
+    self::assertStringContainsString('No aplica', $panel);
+    self::assertStringNotContainsString('data-cma-closing=', $panel, 'No ofrece crear la hoja de cierre.');
+    self::assertStringContainsString('Inmueble ya arrendado · contrato #55', CommercialMandatesView::results(['rows' => [$summary], 'total' => 1, 'page' => 1, 'per_page' => 25, 'filters' => ['q' => '', 'estado' => '', 'empleado' => ''], 'estados' => [], 'mine' => true, 'team' => false, 'can_create' => true, 'can_sign' => true, 'can_closing' => true]));
+    self::assertSame('c1', $service->sendToSign($id)['contrato']);
+
+    // Un mandato normal sigue pidiendo la hoja.
+    $other = $service->save($this->post())['id'];
+    self::assertNotSame([], $service->signBlockers($other));
+  }
+
+  public function testTheLeasedMandateButtonOnlyShowsOnPropertiesWithALease(): void
+  {
+    self::assertArrayHasKey(CommercialMandateFormService::ACTION_LEASED, CommercialAccessPolicy::ACTIONS);
+    self::assertNotContains(CommercialMandateFormService::ACTION_LEASED, CommercialAccessPolicy::OPT_IN_ACTIONS, 'Lo tiene quien crea mandatos.');
+    $groups = (new \ReflectionClassConstant(\SCM\Views\CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
+    self::assertContains(CommercialMandateFormService::ACTION_LEASED, $groups['Contratos de mandato']);
+    $row = ['_ID' => 1, 'codigo' => '28355', 'estado' => 'Publico', 'tipo_inmueble' => 'Local', 'id_funcionario' => '999'];
+    self::assertStringContainsString('data-cma-form data-arriendo-inmueble="28355"', \SCM\Views\CommercialDashboardView::renderPropertyCards([$row + ['contrato_arriendo' => 55]], $this->policy));
+    self::assertStringNotContainsString('data-arriendo-inmueble', \SCM\Views\CommercialDashboardView::renderPropertyCards([$row + ['contrato_arriendo' => 0]], $this->policy));
+  }
+
   public function testEditingASentMandateUpdatesESignaturesOnlyWithAnApprovedClosingSheet(): void
   {
     $service = $this->service();

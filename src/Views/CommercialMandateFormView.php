@@ -73,7 +73,7 @@ final class CommercialMandateFormView
    * @param array<string,mixed> $values MandateFields::toForm() o los iniciales.
    * @param array{paises:list<array{pais:string,codigo:string}>,bancos:list<string>,barrios:list<string>} $options
    * @param array<string,mixed> $params MandateCalculator::parameters()
-   * @param array{id:int,ticket:int,estudio:int,estudios:list<array{id:int,label:string}>,estado:string,volver:string} $context
+   * @param array{id:int,ticket:int,estudio:int,estudios:list<array{id:int,label:string}>,estado:string,volver:string,arriendo?:string,contrato_arriendo?:int} $context
    */
   public static function render(array $values, array $options, array $params, array $context): string
   {
@@ -89,7 +89,13 @@ final class CommercialMandateFormView
       . self::select($values, 'tipo_contrato', 'Tipo de contrato', self::pairs(MandateFields::CONTRACT_TYPES))
       . self::select($values, 'clasificacion', 'Clasificación del inmueble', MandateFields::CLASSIFICATIONS)
       . self::select($values, 'cantidad_propietarios', 'Cantidad de propietarios', array_combine(range(1, 6), array_map('strval', range(1, 6))), true, ' data-cmf-owner-count');
-    if ($id <= 0) {
+    $leased = trim((string) ($context['arriendo'] ?? ''));
+    if ($id <= 0 && $leased !== '') {
+      // Inmueble ya arrendado (desde su tarjeta): el inmueble queda fijo y el mandato no lleva hoja de cierre.
+      $html .= '<input type="hidden" name="id_inmueble" value="' . self::e($leased) . '"><input type="hidden" name="arriendo_inmueble" value="' . self::e($leased) . '">'
+        . '<p class="cmf-leased">Inmueble #' . self::e($leased) . ', ya arrendado (contrato de arrendamiento #' . (int) ($context['contrato_arriendo'] ?? 0) . '). '
+        . 'Se cargan sus datos, su propietario actual y el canon del contrato. Este mandato no necesita cotización, estudio ni hoja de cierre: al guardarlo, se puede enviar a firma.</p>';
+    } elseif ($id <= 0) {
       $html .= self::input($values, 'id_inmueble', 'Código del inmueble', ['required' => true, 'attrs' => ' data-cmf-property-code', 'hint' => 'Al escribirlo se cargan los datos del inmueble y su propietario.']);
       if ($context['estudios'] !== []) {
         $studies = [];

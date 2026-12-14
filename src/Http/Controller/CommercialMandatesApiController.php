@@ -208,6 +208,13 @@ final class CommercialMandatesApiController
     return 0;
   }
 
+  /** Código del inmueble ya arrendado del formulario (arriendo_inmueble), o vacío. @param array<string,mixed> $input */
+  private static function leasedCode(array $input): string
+  {
+    $code = trim((string) ($input['arriendo_inmueble'] ?? ''));
+    return preg_match('/^[0-9A-Za-z-]{1,40}$/', $code) === 1 ? $code : '';
+  }
+
   private function assertNoTaskMandate(int $pk): void
   {
     $existing = $pk > 0 ? $this->taskMandate($pk) : 0;
@@ -238,6 +245,15 @@ final class CommercialMandatesApiController
       $study = 0;
       $property = '';
       $subtitle = 'Contratos de mandato';
+      // Mandato de un inmueble ya arrendado (tarjeta del inmueble): sin tarea ni hoja de cierre.
+      $leased = $id <= 0 && $pk <= 0 ? self::leasedCode($input) : '';
+      if ($leased !== '') {
+        $lease = $this->form->leaseFor($leased);
+        $html = CommercialMandateFormView::render($this->form->leaseValues($leased, $lease), $this->form->options(), $this->form->calculator()->parameters(), [
+          'id' => 0, 'ticket' => 0, 'estudio' => 0, 'estudios' => [], 'estado' => '', 'volver' => '', 'arriendo' => $leased, 'contrato_arriendo' => (int) $lease['_ID'],
+        ]);
+        return ['html' => CommercialMandatesView::formPanel($html, 0, 0, 'Inmueble #' . $leased . ' · ya arrendado (contrato de arrendamiento #' . (int) $lease['_ID'] . ')')];
+      }
       if ($pk > 0) {
         $context = $this->taskContext($pk);
         $property = $context['property'];
@@ -265,6 +281,18 @@ final class CommercialMandatesApiController
       $id = (int) ($input['id'] ?? 0);
       if ($id <= 0) {
         $this->assertNoTaskMandate($pk);
+      }
+      // Inmueble ya arrendado: se vuelve a validar el permiso y el contrato, y el mandato queda de ese inmueble.
+      $leased = $id <= 0 && $pk <= 0 ? self::leasedCode($input) : '';
+      if ($leased !== '') {
+        $lease = $this->form->leaseFor($leased);
+        $input['id_inmueble'] = $leased;
+        $result = $this->form->save($input, null, ['arriendo' => (int) $lease['_ID']]);
+        return [
+          'message' => 'Se creó el mandato #' . $result['id'] . ' del inmueble #' . $leased . '. Como ya está arrendado, no necesita hoja de cierre: envíaselo al propietario para que lo revise (opcional) y envíalo a firma desde Mis mandatos.',
+          'id' => $result['id'],
+          'abrir' => 'index.php?tab=mandatos&portafolio=1&ma_q=' . $result['id'],
+        ];
       }
       $result = $this->form->save($input, $id > 0 ? $id : null, ['ticket' => $pk, 'estudio' => (int) ($input['id_estudio'] ?? 0)]);
       $message = $id > 0

@@ -201,6 +201,7 @@ final class CommercialPropertiesRepository
     $rows = $this->attachPhotoUrls($rows);
     $rows = $this->attachRentData($rows);
     $rows = $this->attachAdvanceInfo($rows);
+    $rows = $this->attachLeaseContracts($rows);
 
     $from = $offset + 1;
     $to = min($total, $offset + count($rows));
@@ -618,6 +619,36 @@ final class CommercialPropertiesRepository
   public static function isAdvanceRow(array $row): bool
   {
     return CommercialPropertyEntryService::isDraftState((string) ($row['estado'] ?? '')) && trim((string) ($row['tipo_inmueble'] ?? '')) === '';
+  }
+
+  /**
+   * Último contrato de arrendamiento activo o que lo fue de cada inmueble (`contrato_arriendo`, su _ID; 0 si no tiene):
+   * con él, la tarjeta ofrece Mandato de inmueble arrendado (sin tarea ni hoja de cierre). Si no se puede leer, no lo ofrece.
+   * @param array<int,array<string,mixed>> $rows
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachLeaseContracts(array $rows): array
+  {
+    $codes = array_values(array_unique(array_filter(array_map(static fn(array $row): string => trim((string) ($row['codigo'] ?? '')), $rows))));
+    if ($codes === []) {
+      return $rows;
+    }
+    $leases = [];
+    try {
+      $states = \SCM\Commercial\Mandates\CommercialMandatesRepository::LEASE_STATES;
+      $sql = 'SELECT TRIM(CAST(`id_inmueble` AS CHAR)) AS codigo, MAX(`_ID`) AS id FROM `' . $this->db->table('jet_cct_contratos_arrendamiento') . '` WHERE TRIM(CAST(`id_inmueble` AS CHAR)) IN ('
+        . implode(',', array_fill(0, count($codes), '?')) . ') AND TRIM(`estado`) IN (' . implode(',', array_fill(0, count($states), '?')) . ') GROUP BY TRIM(CAST(`id_inmueble` AS CHAR))';
+      foreach ($this->db->getResults($sql, array_merge($codes, $states)) as $lease) {
+        $leases[(string) $lease['codigo']] = (int) $lease['id'];
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudieron leer los contratos de arrendamiento: ' . $error->getMessage());
+    }
+    foreach ($rows as &$row) {
+      $row['contrato_arriendo'] = $leases[trim((string) ($row['codigo'] ?? ''))] ?? 0;
+    }
+    unset($row);
+    return $rows;
   }
 
   /**

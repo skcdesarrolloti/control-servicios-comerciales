@@ -236,7 +236,8 @@
     var ticket = button.getAttribute("data-ticket-pk") || "";
     returnFocus = button;
     button.disabled = true;
-    request("commercial_mandate_form", { id: button.getAttribute("data-id") || "", ticket_pk: ticket }).then(function (result) {
+    // data-arriendo-inmueble (tarjeta del inmueble): mandato de un inmueble ya arrendado, sin tarea ni hoja de cierre.
+    request("commercial_mandate_form", { id: button.getAttribute("data-id") || "", ticket_pk: ticket, arriendo_inmueble: button.getAttribute("data-arriendo-inmueble") || "" }).then(function (result) {
       if (ticket) showInCase(result.html); else showInDialog(result.html);
     }).catch(function (error) { notify("error", error.message); }).finally(function () { button.disabled = false; });
   }
@@ -269,6 +270,8 @@
       if (window.SCMDrafts && form._draftKey) window.SCMDrafts.remove("mandato", form._draftKey);
       notify("success", result.message || "Mandato guardado.");
       if (ticket && result.html) { showInCase(result.html); return; }
+      // Inmueble ya arrendado (desde Inmuebles): sigue en Mis mandatos, con ese mandato, para enviarlo a firma.
+      if (result.abrir) { window.location.href = result.abrir; return; }
       var dialog = document.getElementById("cma-viewer");
       if (dialog) dialog.remove();
       if (document.querySelector("[data-cma-list]")) refreshList(listPage);

@@ -48,6 +48,25 @@ los de su inmueble) con su revisión y sus acciones:
 
 Lo mismo se hace desde **Registros › Mandatos** (y Nuevo mandato sin tarea, escribiendo el código del inmueble).
 
+## Mandato de un inmueble ya arrendado (sin todo el proceso)
+
+Cuando el inmueble ya tiene contrato de arrendamiento y hay que hacerle el mandato (por ejemplo, **cambió el
+propietario**), no se pasa por tarea, cotización, estudio ni hoja de cierre:
+
+- La tarjeta del inmueble (Inmuebles) muestra el botón **Mandato de inmueble arrendado** si el inmueble tiene un contrato
+  en `wp_jet_cct_contratos_arrendamiento` que está o estuvo activo: `Entregado`, `Vigente`, `Por recibir`, `Recibido` o
+  `Finalizado` (`CommercialMandatesRepository::LEASE_STATES`). `Por entregar` no cuenta: ese negocio sigue en curso y va
+  con su hoja de cierre.
+- Abre el mismo formulario con el inmueble fijo, sus datos, su **propietario actual** (por eso primero se hace el cambio
+  de propietario) y el canon y la administración del contrato.
+- Al guardar, el mandato queda marcado con ese contrato (`contrato_arriendo` en `scm_mandato_revision`, columna que se
+  crea sola) y el panel lleva a **Mis mandatos** con ese mandato. Ahí se puede enviar al propietario (opcional) y
+  **enviar a firma sin hoja de cierre** (`signBlockers`); los listados dicen "Inmueble ya arrendado · contrato #N" y no
+  ofrecen crear hoja de cierre. El historial del inmueble lo anota.
+- Permiso: **Mandatos: hacer el mandato de un inmueble ya arrendado** (`mandato_inmueble_arrendado`), que tienen por
+  defecto los cargos con *crear y editar el contrato de mandato*; se puede quitar en Permisos. El servidor revisa el
+  permiso y el contrato de arrendamiento al abrir el formulario y al guardar.
+
 El formulario es copia de `formularios/crear-mandato` (mismos campos y cálculos: comisión, garantía inmobiliaria,
 garantía de servicios con préstamo en más de 4 cuotas, cláusula penal, Berkley y Seguros mundial). El servidor recalcula
 el crédito de la garantía (`MandateCalculator`) y lo guarda en `wp_jet_cct_creditos`, como el formulario de WordPress.

@@ -65,6 +65,7 @@ final class CommercialAccessPolicy
     'estudio_responder' => 'Estudios de aseguradora: registrar la respuesta (aprobar crea el caso de entrega y el contrato por entregar)',
     'estudio_desistir' => 'Estudios de aseguradora: desistir el negocio de un estudio aprobado',
     'mandato_crear' => 'Mandatos: crear y editar el contrato de mandato (desde la tarea o la pestaña Mandatos)',
+    'mandato_inmueble_arrendado' => 'Mandatos: hacer el mandato de un inmueble ya arrendado desde su tarjeta, sin tarea ni hoja de cierre (por ejemplo, cuando cambió el propietario)',
     'mandato_enviar_firma' => 'Mandatos: enviar el contrato a firma digital (eSignatures)',
     'mandato_enviar_revision' => 'Mandatos: enviar el contrato al propietario para que lo revise antes de la firma',
     'mandato_responder_observaciones' => 'Mandatos: responder y marcar resueltas las observaciones del propietario',
@@ -298,6 +299,7 @@ final class CommercialAccessPolicy
     'inmueble_editar' => ['ingresar_inmueble'],
     'inmueble_eliminar_adelantado' => ['ingresar_inmueble'],
     'destacados_gestionar' => ['view:inmuebles'],
+    'mandato_inmueble_arrendado' => ['mandato_crear'],
   ];
 
   /**

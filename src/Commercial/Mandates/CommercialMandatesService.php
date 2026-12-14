@@ -118,13 +118,14 @@ final class CommercialMandatesService
 
   /**
    * Por qué todavía no se puede enviar a firma (vacío = se puede): la hoja de cierre del negocio debe estar aprobada.
-   * La revisión del propietario es opcional (reviewNotice solo lo advierte).
-   * @param array{id:int,estado:string} $closing CommercialMandatesRepository::closing()
+   * La revisión del propietario es opcional (reviewNotice solo lo advierte). El mandato de un inmueble ya arrendado
+   * (`arriendo`, creado desde la tarjeta del inmueble) no lleva hoja de cierre: ese negocio ya se cerró.
+   * @param array{id:int,estado:string,arriendo?:int} $closing CommercialMandatesRepository::closing()
    * @return list<string>
    */
   public static function signBlockers(string $review, array $closing): array
   {
-    if ($review === 'firmado' || in_array($closing['estado'], self::CLOSING_APPROVED, true)) {
+    if ($review === 'firmado' || (int) ($closing['arriendo'] ?? 0) > 0 || in_array($closing['estado'], self::CLOSING_APPROVED, true)) {
       return [];
     }
     return [$closing['estado'] === ''

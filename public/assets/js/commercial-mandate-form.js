@@ -507,7 +507,7 @@
     // ── Borrador en el panel (scm-form-drafts.js): por mandato o por tarea, se recupera en cualquier equipo ──
     function drafts() {
       if (!window.SCMDrafts) return;
-      var key = value("id") ? "m" + value("id") : (value("ticket_pk") ? "t" + value("ticket_pk") : "nuevo");
+      var key = value("id") ? "m" + value("id") : (value("ticket_pk") ? "t" + value("ticket_pk") : (value("arriendo_inmueble") ? "a" + value("arriendo_inmueble") : "nuevo"));
       form._draftKey = key;
       var status = document.createElement("small");
       status.className = "cmf-autosave"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
