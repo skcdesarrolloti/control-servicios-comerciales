@@ -46,7 +46,9 @@
 
   function formValues(form) {
     var code = form.querySelector('[name="codigo_operacion"]');
-    var values = { action: "commercial_property_price_check", operacion: "publicar", codigo_operacion: code ? code.value : "", ticket_pk: "0" };
+    var operation = form.querySelector("[data-property-operation]"), task = form.querySelector('[name="ticket_pk"]');
+    var editing = operation && operation.value === "editar";
+    var values = { action: "commercial_property_price_check", operacion: editing ? "editar" : "publicar", codigo_operacion: code ? code.value : "", ticket_pk: editing && task ? task.value : "0" };
     FIELDS.concat(EXTRA).forEach(function (name) {
       var field = form.querySelector('[name="' + name + '"]');
       if (field && field.tagName === "SELECT" && field.selectedIndex > 0) values[name] = field.options[field.selectedIndex].text.trim();

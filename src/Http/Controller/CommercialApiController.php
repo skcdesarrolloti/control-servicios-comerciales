@@ -2425,10 +2425,11 @@ final class CommercialApiController
   public function propertyPriceCheck(array $input): never
   {
     $this->verify($input);
-    if (!$this->policy->canAct('inmueble_publicar')) JsonResponse::error('No tienes permiso para publicar inmuebles.', 403);
+    // Publicar o editar (borrador, desde el listado o la tarea): operationProperty valida el permiso de la operación.
+    $operation = ($input['operacion'] ?? '') === 'editar' ? 'editar' : 'publicar';
     try {
       $code = (int) ($input['codigo_operacion'] ?? 0);
-      (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar'])))->operationProperty('publicar', $code);
+      (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig(['operacion'=>$operation] + $input)))->operationProperty($operation, $code, $operation === 'editar' ? (int) ($input['ticket_pk'] ?? 0) : 0);
       JsonResponse::success((new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->evaluateForm($code, $input));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }

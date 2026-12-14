@@ -397,7 +397,8 @@ final class CommercialPropertyOperationTest extends TestCase
     // La revisión del valor por m² es el último paso del formulario de publicar, después de Fotos y video.
     self::assertMatchesRegularExpression('#data-entry-panel="6"[^>]*>.*?data-price-check#s', $html);
     self::assertStringContainsString('Revisión de precio', $html);
-    self::assertStringNotContainsString('data-price-check', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)), 'Solo al publicar.');
+    self::assertStringNotContainsString('data-price-check', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)), 'Al publicar y al editar, no al actualizar.');
+    self::assertMatchesRegularExpression('#data-entry-panel="6"[^>]*>.*?data-price-check#s', CommercialPropertyEntryView::render($entry, 0, 'editar', $this->code, $this->operations($entry)), 'Al editar también se ve, como información.');
     self::assertSame('Nueva', $entry->validate(0, $this->input(['tipo_captacion'=>'Recaptacion']), 'publicar', $this->code)['tipo_captacion'], 'Aunque llegue otro tipo, se conserva el de la captación.');
 
     $result = $this->operations($this->entry('publicar'))->publish($this->code);

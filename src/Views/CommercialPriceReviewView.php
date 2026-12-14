@@ -114,7 +114,7 @@ final class CommercialPriceReviewView
     $published = trim((string) ($row['publicado'] ?? '')) !== '';
     $label = 'Inmueble #' . $code . ' · ' . trim((string) $row['tipo']) . (trim((string) $row['barrio']) !== '' ? ' en ' . trim((string) $row['barrio']) : '');
     $stateTone = [PriceReviewRepository::PENDING => 'bg-error-container text-on-error-container', PriceReviewRepository::RETURNED => 'bg-secondary-container text-on-surface', PriceReviewRepository::APPROVED => 'bg-primary/10 text-primary', PriceReviewRepository::FIXED => 'bg-surface-container text-on-surface'][$state] ?? 'bg-surface-container text-on-surface';
-    $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? 'Autorizado y publicado' : 'Autorizado, sin publicar', PriceReviewRepository::FIXED => 'Corregido y publicado'][$state] ?? $state;
+    $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? 'Autorizado y publicado' : 'Autorizado, sin publicar', PriceReviewRepository::FIXED => $published ? 'Corregido y publicado' : 'Dentro del rango, por publicar'][$state] ?? $state;
     $info = static fn(string $title, string $value, string $note = ''): string => '<div class="bg-surface-container-low rounded-xl px-3 py-2"><span class="block text-[11px] text-secondary">' . $e($title) . '</span><strong class="block text-sm text-on-surface">' . $e($value) . '</strong>' . ($note !== '' ? '<span class="block text-[11px] text-secondary">' . $e($note) . '</span>' : '') . '</div>';
     ob_start(); ?>
     <article class="bg-surface-container-lowest p-5 rounded-2xl border <?php echo $open ? 'border-primary shadow-md' : 'border-surface-container shadow-xs'; ?> space-y-4" data-price-review="<?php echo $e($id); ?>"<?php echo $open ? ' data-price-review-selected' : ''; ?> id="precio-atipico-<?php echo $e($id); ?>">
@@ -226,8 +226,8 @@ final class CommercialPriceReviewView
         <?php if (in_array($state, [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED], true) && !$published && $can('inmueble_editar')): ?>
           <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="editar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Editar inmueble" data-scm-tip-detail="Corrige el precio, el área u otros datos. Luego vuelve a publicarlo: si queda dentro del rango, se publica."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>Editar inmueble</button>
         <?php endif; ?>
-        <?php if ($state === PriceReviewRepository::APPROVED && !$published && $can('inmueble_publicar')): ?>
-          <button type="button" class="<?php echo self::PRIMARY; ?>" data-commercial-property-operation="publicar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Publicar inmueble" data-scm-tip-detail="Ya está autorizado con este precio y esta área: revísalo y publícalo."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>Publicar</button>
+        <?php if (in_array($state, [PriceReviewRepository::APPROVED, PriceReviewRepository::FIXED], true) && !$published && $can('inmueble_publicar')): ?>
+          <button type="button" class="<?php echo self::PRIMARY; ?>" data-commercial-property-operation="publicar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Publicar inmueble" data-scm-tip-detail="<?php echo $state === PriceReviewRepository::FIXED ? 'Ya está dentro del rango: revísalo y publícalo.' : 'Ya está autorizado con este precio y esta área: revísalo y publícalo.'; ?>"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>Publicar</button>
         <?php endif; ?>
       </footer>
     </article>

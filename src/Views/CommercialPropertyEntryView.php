@@ -35,8 +35,10 @@ final class CommercialPropertyEntryView
     unset($field);
     $json = json_encode($definition, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
     $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Dónde queda el inmueble'],['Características','checklist','Lo que hace especial al inmueble'],['Título y descripción','edit_note','Cómo se presentará el inmueble'],['Fotos y video','photo_camera','Las mejores fotos cuentan su historia']];
-    // Publicar: la revisión del valor por m² va en su propio paso, al final (después de las fotos y el video).
-    if ($operation === 'publicar') $steps[] = ['Revisión de precio','price_check','Revisa el valor por m² antes de publicar'];
+    // Publicar y editar (borrador): la revisión del valor por m² va en su propio paso, al final (después de las fotos y el
+    // video). Al editar solo informa: lo que bloquea es publicar.
+    $priceStep = $isOperation && in_array($operation, ['publicar', 'editar'], true);
+    if ($priceStep) $steps[] = ['Revisión de precio','price_check',$operation === 'publicar' ? 'Revisa el valor por m² antes de publicar' : 'Así quedará el valor por m² al publicarlo'];
     // El título y la descripción van al final (antes de las fotos): así la IA los escribe con todo lo demás ya lleno.
     $panels = array_fill(0, count($steps), []);
     foreach ($definition['fields'] as $field) {
@@ -116,7 +118,7 @@ final class CommercialPropertyEntryView
                 <?php else: $type = in_array($field['type'], ['number','calculated'], true) ? 'number' : (in_array($field['type'], ['date','time'], true) ? $field['type'] : 'text'); ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="<?php echo $e($type); ?>" value="<?php echo $e($default); ?>"<?php echo $type === 'number' ? ' min="0" step="any"' : ''; ?><?php echo in_array($name, ['id_ticket','ruta','edad_inmueble'], true) ? ' readonly' : ''; ?>><?php endif; ?>
               </div><?php if ($name === 'pertenece_regimen') echo self::buildingPicker($service, $taskId, $service->draftBuilding($draft), $e); ?><?php if ($name === 'referencia_catastral'): ?><div class="csg-full cpe-cadastral" data-cadastral-warning hidden role="status"></div><?php endif; ?><?php endforeach; ?></div></details>
             <?php endforeach; ?>
-            <?php if ($index === 6 && $operation === 'publicar') echo self::priceCheck($e); ?>
+            <?php if ($index === 6 && $priceStep) echo self::priceCheck($e); ?>
             <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId, $isOperation && $taskId === 0 ? ['operacion'=>$operation,'codigo_operacion'=>$code] : []); ?>
           </section>
         <?php endforeach; ?>
