@@ -80,6 +80,12 @@ final class CommercialMandatesService
     return $this->policy->canView(self::VIEW) && $this->policy->canAct(MandateClosingSheet::ACTION);
   }
 
+  /** Marcar un mandato como de inmueble ya arrendado (sin hoja de cierre), como CommercialMandateFormService::canLeased. */
+  public function canLeased(): bool
+  {
+    return $this->policy->canView(self::VIEW) && $this->policy->canAct(CommercialMandateFormService::ACTION_CREATE) && $this->policy->canAct(CommercialMandateFormService::ACTION_LEASED);
+  }
+
   public function canSend(): bool
   {
     return $this->policy->canAct(self::ACTION_SEND);
@@ -148,7 +154,7 @@ final class CommercialMandatesService
   /**
    * Pestaña Mandatos (todo el equipo si el cargo lo ve) o Mis mandatos (?portafolio=1, siempre los de la persona).
    * @param array<string,mixed> $input
-   * @return array{rows:list<array<string,mixed>>,total:int,page:int,per_page:int,filters:array{q:string,estado:string,empleado:string},estados:array<string,int>,mine:bool,team:bool,can_create:bool,can_sign:bool,can_closing:bool}
+   * @return array{rows:list<array<string,mixed>>,total:int,page:int,per_page:int,filters:array{q:string,estado:string,empleado:string},estados:array<string,int>,mine:bool,team:bool,can_create:bool,can_sign:bool,can_closing:bool,can_leased:bool}
    */
   public function listing(array $input): array
   {
@@ -168,6 +174,7 @@ final class CommercialMandatesService
       'estados' => $this->repository->stateCounts($filters, $employee), 'mine' => $mine, 'team' => $team,
       'can_create' => $this->policy->canAct(CommercialMandateFormService::ACTION_CREATE), 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN),
       'can_closing' => $this->canClosing(),
+      'can_leased' => $this->canLeased(),
     ];
   }
 
@@ -195,6 +202,7 @@ final class CommercialMandatesService
       'revision' => $state,
       'hoja' => $closing,
       'bloqueos' => self::signBlockers($state, $closing),
+      'arrendado' => $this->leaseAvailable($row, $state, $closing),
       'aviso_revision' => self::reviewNotice($state),
       'pendientes' => (int) ($row['rev_pendientes'] ?? 0),
       'envios' => (int) ($row['rev_envios'] ?? 0),
@@ -202,6 +210,21 @@ final class CommercialMandatesService
       'pdf' => trim((string) ($row['pdf_firmado'] ?? '')),
       'enlace' => PublicMandateAccess::url($id),
     ];
+  }
+
+  /**
+   * Contrato de arrendamiento con el que un mandato hecho con Nuevo mandato puede enviarse a firma sin hoja de cierre
+   * (inmueble ya arrendado, CommercialMandateFormService::markLeased), o 0: solo sin firmar, sin hoja de cierre empezada y
+   * sin marcar todavía.
+   * @param array<string,mixed> $mandate
+   * @param array{id:int,estado:string,arriendo?:int} $closing
+   */
+  private function leaseAvailable(array $mandate, string $review, array $closing): int
+  {
+    if ($review === 'firmado' || (int) ($closing['arriendo'] ?? 0) > 0 || $closing['estado'] !== '' || $closing['id'] > 0) {
+      return 0;
+    }
+    return (int) ($this->repository->leaseContract(trim((string) ($mandate['id_inmueble'] ?? '')))['_ID'] ?? 0);
   }
 
   /** @return array<string,string> */
@@ -236,6 +259,7 @@ final class CommercialMandatesService
       'revision' => $revision,
       'hoja' => $closing,
       'bloqueos' => self::signBlockers($revision, $closing),
+      'arrendado' => $this->leaseAvailable($mandate, $revision, $closing),
       'aviso_revision' => self::reviewNotice($revision),
       'aprobado_por' => trim((string) ($review['aprobado_por'] ?? '')),
       'aprobado_at' => self::when((string) ($review['aprobado_at'] ?? '')),

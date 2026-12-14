@@ -82,7 +82,7 @@ final class CommercialMandatesView
         . ($row['revision'] !== 'firmado' ? self::closingBadge($row['hoja'] ?? ['id' => 0, 'estado' => '']) : '') . self::missing($row) . '</td>'
         . '<td data-label="Consultor/a">' . self::e($row['consultor'] ?: 'Sin consultor/a') . '</td>'
         . '<td data-label="Acciones"><div class="cqt-row-actions cst-row-actions">'
-        . self::actions($row, $listing['can_create'] ?? false, $listing['can_sign'] ?? false, 0, $listing['can_closing'] ?? false)
+        . self::actions($row, $listing['can_create'] ?? false, $listing['can_sign'] ?? false, 0, $listing['can_closing'] ?? false, $listing['can_leased'] ?? false)
         . '</div></td></tr>';
     }
     $html .= '</tbody></table></div>';
@@ -97,7 +97,7 @@ final class CommercialMandatesView
   /**
    * Ventana del popup de la tarea (Gestión operativa › Contrato de mandato): los mandatos de la tarea con su revisión y
    * sus acciones, y "Nuevo mandato".
-   * @param array{ticket:int,asunto:string,rows:list<array<string,mixed>>,can_create:bool,can_sign:bool,can_closing?:bool,desistir?:int,flash:string} $data
+   * @param array{ticket:int,asunto:string,rows:list<array<string,mixed>>,can_create:bool,can_sign:bool,can_closing?:bool,can_leased?:bool,desistir?:int,flash:string} $data
    */
   public static function taskPanel(array $data): string
   {
@@ -224,7 +224,8 @@ final class CommercialMandatesView
     $steps[] = [
       $closingOk ? 'done' : 'todo', 'handshake', 'Hoja de cierre', $closingState === '' ? 'Sin hoja de cierre' : ($closingState === 'Realizada' ? 'Aprobada' : $closingState),
       $closingOk ? 'Aprobada.' : ($closingState === '' ? 'Créala con los datos del negocio. Tiene que quedar aprobada para poder enviar el mandato a firma.' : 'Ya está creada: falta que la aprueben para poder enviar a firma.'),
-      ($data['can_closing'] ?? false) ? self::closingButton($id, $closing, $pk) : '',
+      (($data['can_closing'] ?? false) ? self::closingButton($id, $closing, $pk) : '')
+        . (($data['can_leased'] ?? false) && $open ? self::leasedButton($row, $pk) : ''),
     ];
     if ((int) ($closing['arriendo'] ?? 0) > 0) {
       // Mandato de un inmueble ya arrendado (desde su tarjeta): no lleva hoja de cierre.
@@ -289,7 +290,9 @@ final class CommercialMandatesView
         . ($notice !== '' ? '<p class="cma-note">' . self::e($notice) . '</p>' : '');
     }
     return '<div class="cma-missing"><strong>' . self::icon('info') . 'Para enviar a firma falta:</strong><ul>'
-      . implode('', array_map(static fn($reason): string => '<li>' . self::e($reason) . '</li>', $blockers)) . '</ul></div>';
+      . implode('', array_map(static fn($reason): string => '<li>' . self::e($reason) . '</li>', $blockers)) . '</ul>'
+      . ((int) ($row['arrendado'] ?? 0) > 0 ? '<p>El inmueble ya está arrendado (contrato de arrendamiento #' . (int) $row['arrendado'] . '): si este mandato no lleva hoja de cierre, usa «Ya arrendado: sin hoja de cierre».</p>' : '')
+      . '</div>';
   }
 
   /** Estado de la hoja de cierre (debe estar aprobada para enviar a firma). @param array{id:int,estado:string} $closing */
@@ -305,7 +308,7 @@ final class CommercialMandatesView
   }
 
   /** Acciones de un mandato (tarea y pestaña). @param array<string,mixed> $row */
-  private static function actions(array $row, bool $canEdit, bool $canSign, int $ticket = 0, bool $canClosing = false): string
+  private static function actions(array $row, bool $canEdit, bool $canSign, int $ticket = 0, bool $canClosing = false, bool $canLeased = false): string
   {
     $id = (int) $row['id'];
     $open = $row['estado'] !== 'Firmado';
@@ -318,7 +321,24 @@ final class CommercialMandatesView
       // enviado, el contrato se actualiza solo).
       . ($canSign && $open && ($row['estado'] !== 'Enviado' || !empty($row['firma_pendiente'])) ? '<button type="button" class="cqt-secondary cqt-small' . (($row['bloqueos'] ?? []) !== [] ? ' cma-blocked" aria-disabled="true" title="Falta lo que se indica para enviar a firma' : '') . '" data-review-notice="' . self::e((string) ($row['aviso_revision'] ?? '')) . '" data-cma-sign="' . $id . '" data-blockers="' . self::e((string) json_encode($row['bloqueos'] ?? [], JSON_UNESCAPED_UNICODE)) . '" data-resend="' . ($row['estado'] === 'Enviado' ? '1' : '0') . '"' . $ticketAttr . '>' . self::icon('draw') . ($row['estado'] === 'Enviado' ? 'Reenviar a firma' : 'Enviar a firma') . '</button>' : '')
       . ($canClosing && (int) ($row['hoja']['arriendo'] ?? 0) === 0 ? self::closingButton($id, $row['hoja'] ?? ['id' => 0, 'estado' => ''], $ticket) : '')
+      . ($canLeased && $open ? self::leasedButton($row, $ticket) : '')
       . ($row['pdf'] !== '' ? '<button type="button" class="cqt-secondary cqt-small" data-cma-pdf="' . self::e($row['pdf']) . '" data-cma-pdf-title="Mandato #' . $id . ' firmado">' . self::icon('picture_as_pdf') . 'PDF firmado</button>' : '');
+  }
+
+  /**
+   * Mandato hecho con Nuevo mandato de un inmueble ya arrendado (sin hoja de cierre empezada): lo marca con su contrato
+   * de arrendamiento para enviarlo a firma sin hoja de cierre. Solo si el inmueble tiene uno (`arrendado`).
+   * @param array<string,mixed> $row
+   */
+  private static function leasedButton(array $row, int $ticket = 0): string
+  {
+    $contract = (int) ($row['arrendado'] ?? 0);
+    if ($contract <= 0) {
+      return '';
+    }
+    return '<button type="button" class="cqt-secondary cqt-small" data-cma-mark-leased="' . (int) $row['id'] . '" data-contract="' . $contract . '"' . ($ticket > 0 ? ' data-ticket-pk="' . $ticket . '"' : '')
+      . ' data-scm-tip="Inmueble ya arrendado" data-scm-tip-detail="El inmueble tiene el contrato de arrendamiento #' . $contract . ': el mandato se envía a firma sin hoja de cierre.">'
+      . self::icon('key') . 'Ya arrendado: sin hoja de cierre</button>';
   }
 
   /**

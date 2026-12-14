@@ -534,6 +534,47 @@ final class CommercialMandateFormTest extends TestCase
     self::assertNotSame([], $service->signBlockers($other));
   }
 
+  public function testAMandateMadeWithNewMandateCanBeMarkedAsLeasedToSkipTheClosingSheet(): void
+  {
+    $this->table('wp_jet_cct_contratos_arrendamiento', ['id_inmueble', 'estado', 'valor_canon', 'valor_administracion']);
+    $service = $this->service();
+    $mandates = new CommercialMandatesService($this->db, $this->policy);
+    $id = $service->save($this->post())['id'];
+    $summary = fn(): array => $mandates->summary($mandates->repository()->search(['q' => (string) $id, 'estado' => '', 'empleado' => ''], null, 1, 10)['rows'][0]);
+    self::assertSame(0, $summary()['arrendado'], 'Sin contrato de arrendamiento no se ofrece.');
+    try {
+      $service->markLeased($id);
+      self::fail('Sin contrato de arrendamiento no se marca.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('no tiene contrato de arrendamiento', $error->getMessage());
+    }
+
+    $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 60, 'id_inmueble' => '28355', 'estado' => 'Vigente']);
+    $row = $summary();
+    self::assertSame(60, $row['arrendado']);
+    self::assertNotSame([], $row['bloqueos'], 'Hasta marcarlo sigue pidiendo la hoja.');
+    $listing = ['rows' => [$row], 'total' => 1, 'page' => 1, 'per_page' => 25, 'filters' => ['q' => '', 'estado' => '', 'empleado' => ''], 'estados' => [], 'mine' => true, 'team' => false, 'can_create' => true, 'can_sign' => true, 'can_closing' => true];
+    self::assertStringContainsString('data-cma-mark-leased="' . $id . '" data-contract="60"', CommercialMandatesView::results($listing + ['can_leased' => true]));
+    self::assertStringNotContainsString('data-cma-mark-leased', CommercialMandatesView::results($listing + ['can_leased' => false]), 'Solo con el permiso.');
+    self::assertStringContainsString('data-cma-mark-leased', CommercialMandatesView::taskPanel(['ticket' => 700, 'asunto' => '', 'rows' => [$row], 'can_create' => true, 'can_sign' => true, 'can_closing' => true, 'can_leased' => true, 'flash' => '']));
+
+    self::assertSame(60, $service->markLeased($id)['contrato']);
+    self::assertSame([], $service->signBlockers($id), 'Ya se puede enviar a firma sin hoja de cierre.');
+    $row = $summary();
+    self::assertSame([60, 0], [$row['hoja']['arriendo'], $row['arrendado']], 'Marcado: ya no ofrece el botón.');
+    self::assertStringContainsString('Mandato #' . $id . ': inmueble ya arrendado (contrato de arrendamiento #60)', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble ORDER BY _ID DESC LIMIT 1'));
+
+    // Con la hoja de cierre empezada se sigue con ella.
+    $other = $service->save($this->post())['id'];
+    $this->db->update('wp_jet_cct_contrato_mandato', ['estado_hoja_cierre' => 'Pendiente'], ['_ID' => $other]);
+    try {
+      $service->markLeased($other);
+      self::fail('Con hoja de cierre no se marca.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('ya tiene hoja de cierre', $error->getMessage());
+    }
+  }
+
   public function testTheLeasedMandateButtonOnlyShowsOnPropertiesWithALease(): void
   {
     self::assertArrayHasKey(CommercialMandateFormService::ACTION_LEASED, CommercialAccessPolicy::ACTIONS);

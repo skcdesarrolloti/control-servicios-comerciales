@@ -345,6 +345,26 @@
       go();
     }
   }
+  // Mandato hecho con Nuevo mandato de un inmueble ya arrendado: se marca para enviarlo a firma sin hoja de cierre.
+  function markLeased(button) {
+    var id = button.getAttribute("data-cma-mark-leased");
+    var ticket = button.getAttribute("data-ticket-pk") || "";
+    var text = "El inmueble del mandato #" + id + " ya está arrendado (contrato de arrendamiento #" + (button.getAttribute("data-contract") || "") + "). El mandato quedará sin hoja de cierre y se podrá enviar a firma de una vez. Úsalo solo si este mandato no viene de un negocio nuevo.";
+    function go() {
+      button.disabled = true;
+      request("commercial_mandate_mark_leased", { id: id, ticket_pk: ticket }).then(function (result) {
+        notify("success", result.message || "Listo.");
+        if (ticket && result.html) showInCase(result.html);
+        else if (document.querySelector("[data-cma-list]")) refreshList(listPage);
+      }).catch(function (error) { notify("error", error.message); }).finally(function () { button.disabled = false; });
+    }
+    if (window.Swal) {
+      window.Swal.fire({ title: "¿Mandato sin hoja de cierre?", text: text, icon: "question", showCancelButton: true, confirmButtonText: "Sí, sin hoja de cierre", cancelButtonText: "Cancelar" })
+        .then(function (answer) { if (answer.isConfirmed) go(); });
+    } else if (window.confirm(text)) {
+      go();
+    }
+  }
   // PDF firmado en una ventana del panel (no en otra pestaña).
   function openPdf(button) {
     returnFocus = button;
@@ -392,6 +412,8 @@
     if (taskButton) { event.preventDefault(); openTask(taskButton.getAttribute("data-ticket-pk")); return; }
     var ownerButton = target.closest("[data-cma-send-owner]");
     if (ownerButton) { event.preventDefault(); sendOwner(ownerButton); return; }
+    var leasedButton = target.closest("[data-cma-mark-leased]");
+    if (leasedButton) { event.preventDefault(); markLeased(leasedButton); return; }
     var copyButton = target.closest("[data-cma-copy]");
     if (copyButton) { event.preventDefault(); copyLink(copyButton); return; }
     var pdfButton = target.closest("[data-cma-pdf]");

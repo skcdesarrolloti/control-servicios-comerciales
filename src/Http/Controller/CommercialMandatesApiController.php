@@ -168,7 +168,7 @@ final class CommercialMandatesApiController
       'estudio' => $approved, 'desistir' => $desist,
       'ticket' => $pk, 'asunto' => trim((string) ($context['task']['asunto'] ?? '')),
       'rows' => array_map(fn(array $row): array => $this->service->summary($row), $rows),
-      'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'can_send' => $this->service->canSend(), 'flash' => $flash,
+      'can_create' => $this->form->canEdit(), 'can_new' => $this->form->canEdit() && $this->taskMandate($pk, $context, $rows) === 0, 'can_sign' => $this->policy->canAct(CommercialMandateFormService::ACTION_SIGN), 'can_closing' => $this->service->canClosing(), 'can_leased' => $this->form->canLeased(), 'can_send' => $this->service->canSend(), 'flash' => $flash,
     ])];
   }
 
@@ -327,6 +327,18 @@ final class CommercialMandatesApiController
       // sendToSign exige que la hoja de cierre esté aprobada (la revisión del propietario es opcional).
       $result = $this->form->sendToSign($id);
       $message = 'El mandato #' . $id . ' se envió a firma digital' . (trim((string) ($mandate['id_esignatures'] ?? '')) !== '' && $result['contrato'] === trim((string) $mandate['id_esignatures']) ? ' (se actualizó el mismo contrato).' : '.');
+      return ['message' => $message] + ($pk > 0 ? $this->taskPanel($pk, $message) : []);
+    });
+  }
+
+  /** Mandato hecho con Nuevo mandato de un inmueble ya arrendado: se envía a firma sin hoja de cierre. @param array<string,mixed> $input */
+  public function markLeased(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $pk = $this->taskPk($input);
+      $id = $this->openable((int) ($input['id'] ?? 0));
+      $result = $this->form->markLeased($id);
+      $message = 'Listo: el mandato #' . $id . ' es de un inmueble ya arrendado (contrato de arrendamiento #' . $result['contrato'] . ') y ya se puede enviar a firma sin hoja de cierre.';
       return ['message' => $message] + ($pk > 0 ? $this->taskPanel($pk, $message) : []);
     });
   }

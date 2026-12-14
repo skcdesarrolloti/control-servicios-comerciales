@@ -393,6 +393,46 @@ final class CommercialMandateFormService
     return ['id' => $id, 'contrato' => $contract];
   }
 
+  /**
+   * Un mandato ya creado (con Nuevo mandato) de un inmueble que ya está o estuvo arrendado: se marca con su contrato de
+   * arrendamiento para enviarlo a firma sin hoja de cierre, como si se hubiera hecho desde la tarjeta del inmueble. Solo
+   * si no está firmado y no tiene hoja de cierre empezada (si la tiene, se sigue con ella). Deja nota en el historial.
+   * @return array{id:int,contrato:int}
+   */
+  public function markLeased(int $id): array
+  {
+    if (!$this->canLeased()) {
+      throw new \RuntimeException('No tienes permiso para hacer el mandato de un inmueble ya arrendado.');
+    }
+    $mandate = $this->repository->find($id);
+    if ($mandate === null || !(new CommercialMandatesService($this->db, $this->policy))->canOpen($mandate)) {
+      throw new \RuntimeException('No tienes permiso para este mandato.');
+    }
+    if (trim((string) ($mandate['estado'] ?? '')) === 'Firmado') {
+      throw new \InvalidArgumentException('Este mandato ya está firmado.');
+    }
+    $closing = $this->repository->closing($mandate);
+    if ($closing['arriendo'] > 0) {
+      return ['id' => $id, 'contrato' => $closing['arriendo']];
+    }
+    if ($closing['estado'] !== '' || $closing['id'] > 0) {
+      throw new \InvalidArgumentException('Este mandato ya tiene hoja de cierre: se sigue con ella.');
+    }
+    $code = trim((string) ($mandate['id_inmueble'] ?? ''));
+    $lease = $this->leaseFor($code);
+    $contract = (int) $lease['_ID'];
+    $employee = trim(Auth::employeeId());
+    $now = date('Y-m-d H:i:s');
+    $this->repository->markLease($id, $contract);
+    $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), MandateFields::existing($this->db, $this->db->table('jet_cct_historial_del_inmueble'), [
+      'cct_status' => 'publish', 'cct_author_id' => $employee, 'cct_created' => $now, 'cct_modified' => $now,
+      'id_inmueble' => $code, 'id_empleado' => $employee, 'funcionario' => $this->repository->creator(['id_empleado' => $employee])['nombre'] ?: trim(Auth::user()), 'fecha' => (string) time(),
+      'tipo_reporte' => 'Contractual', 'observacion' => 'Mandato #' . $id . ': inmueble ya arrendado (contrato de arrendamiento #' . $contract . '), se envía a firma sin hoja de cierre.',
+      'id_ticket' => trim((string) ($mandate['id_ticket'] ?? '')),
+    ]));
+    return ['id' => $id, 'contrato' => $contract];
+  }
+
   /** Lo que falta para enviar a firma (CommercialMandatesService::signBlockers). @return list<string> */
   public function signBlockers(int $id): array
   {

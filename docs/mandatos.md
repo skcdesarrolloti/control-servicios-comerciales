@@ -66,6 +66,11 @@ propietario**), no se pasa por tarea, cotización, estudio ni hoja de cierre:
 - Permiso: **Mandatos: hacer el mandato de un inmueble ya arrendado** (`mandato_inmueble_arrendado`), que tienen por
   defecto los cargos con *crear y editar el contrato de mandato*; se puede quitar en Permisos. El servidor revisa el
   permiso y el contrato de arrendamiento al abrir el formulario y al guardar.
+- Si el mandato ya se hizo con **Nuevo mandato** (sin el botón de la tarjeta), el listado y la tarea muestran
+  **Ya arrendado: sin hoja de cierre** cuando el inmueble tiene uno de esos contratos, el mandato no está firmado y no
+  tiene hoja de cierre empezada (`commercial_mandate_mark_leased`, `CommercialMandateFormService::markLeased`). Pide
+  confirmación, lo marca con el contrato, anota el historial del inmueble y deja enviarlo a firma. Con la hoja de cierre
+  ya empezada se sigue con ella.
 
 El formulario es copia de `formularios/crear-mandato` (mismos campos y cálculos: comisión, garantía inmobiliaria,
 garantía de servicios con préstamo en más de 4 cuotas, cláusula penal, Berkley y Seguros mundial). El servidor recalcula
