@@ -310,6 +310,6 @@ Ejemplos:
 
 - `{{1}}` Laura
 - `{{2}}` 84016
-- `{{3}}` Enviado a actualizar: corrija el precio o el área antes de publicarlo (también: «Autorizada la publicación con el precio actual; ya se puede publicar» o «Reunión el 16/12/2026 a las 10:00 a. m. para revisar el precio; el inmueble sigue sin publicar»)
+- `{{3}}` Enviado a actualizar: corrija el precio o el área antes de publicarlo (también: «Autorizada y publicada en la página web y los portales con el precio actual», «Autorizada con el precio actual, pero no se pudo publicar (Agregue el enlace del video de YouTube del inmueble antes de publicarlo); complete lo que falta y publíquelo desde Inmuebles» o «Reunión el 16/12/2026 a las 10:00 a. m. para revisar el precio; el inmueble sigue sin publicar»)
 - `{{4}}` El área privada parece mal escrita; confirma con el certificado de tradición.
 - `{{5}}` Gina Torres · Correo: gina@ejemplo.com · Celular: 3001112233

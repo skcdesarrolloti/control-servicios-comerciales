@@ -181,18 +181,20 @@ final class CommercialPropertyOperationService
    * Publicar (después de guardar los datos y las fotos): exige la portada, publica el inmueble y cierra la tarea.
    * @return array{id_inmueble:int,message:string}
    */
-  public function publish(int $code): array
+  public function publish(int $code, bool $authorized = false): array
   {
     $pdo = $this->db->pdo();
     $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = '';
     // Revisión del valor por m² (fuera de la transacción: la revisión y sus avisos quedan aunque no se publique). Si se sale
     // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
-    $this->entry->operationProperty('publicar', $code);
+    // $authorized: lo publica gerencia al autorizar el precio (CommercialPriceReview::resolve); solo vale con esa autorización.
+    $this->entry->operationProperty('publicar', $code, 0, $authorized);
     $priceReview = $this->priceReview();
-    $priceReview->guardPublish($code, $this->actor());
+    $check = $priceReview->guardPublish($code, $this->actor());
+    if ($authorized && empty($check['atypical'])) throw new \InvalidArgumentException('El precio del inmueble #' . $code . ' ya está dentro del rango: publícalo desde Inmuebles.');
     $pdo->beginTransaction();
     try {
-      $context = $this->entry->operationProperty('publicar', $code);
+      $context = $this->entry->operationProperty('publicar', $code, 0, $authorized);
       $cover = (int) ($this->meta($code, '_thumbnail_id') ?: ($context['cct']['foto_portada'] ?? 0));
       if ($cover <= 0) throw new \InvalidArgumentException('Sube la foto de portada del inmueble antes de publicarlo.');
       if (trim((string) ($context['cct']['tipo_inmueble'] ?? '')) === '') throw new \InvalidArgumentException('Completa la información del inmueble antes de publicarlo.');
@@ -216,7 +218,7 @@ final class CommercialPropertyOperationService
       $result = str_starts_with($captation, 'recapt') ? 'Recaptado' : ($captation === 'nueva' ? 'Captado' : '');
       if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result] + TaskTouch::stamp($now), ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_ticket'=>$task ? $taskId : '', 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
-        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>$republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.']);
+        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>($republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.') . ($authorized ? ' Lo publicó gerencia al autorizar su precio por m².' : '')]);
       $owner = $this->owner($code, $context['cct']);
       // Hook crear-reporte-publicacion: la respuesta de la tarea que ve el cliente.
       if ($task) $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now, 'id_ticket'=>$taskId, 'id_empleado'=>$actorId, 'nombre'=>$actorName, 'correo'=>(string) ($actor['correo'] ?? ''),

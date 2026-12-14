@@ -297,14 +297,54 @@ final class CommercialPropertyOperationTest extends TestCase
       function (string $phone, string $template, array $components): void { $this->whatsapps[] = compact('phone', 'template', 'components'); });
     $this->db->update('wp_jet_cct_funcionarios', ['celular'=>'3000000101'], ['_ID'=>1]);
     $manager = $this->db->getRow('SELECT * FROM wp_jet_cct_funcionarios WHERE id_empleado=?', ['303']);
-    $review->resolve($id, 'autorizar', 'Tiene piscina privada y el propietario no negocia.', '', $manager);
-    $answer = $this->whatsapp('+573000000101');
-    self::assertSame(CommercialPriceReview::TEMPLATE_ANSWER, $answer['template']);
-    self::assertStringContainsString('Autorizada la publicación', $answer['components'][0]['parameters'][2]['text']);
-
-    $result = $operations->publish($this->code);
-    self::assertStringContainsString('publicado', $result['message']);
+    // Al autorizar se publica enseguida, con los avisos de publicación, y la decisión dice que quedó publicado.
+    $before = count($this->mails);
+    $answer = $review->resolve($id, 'autorizar', 'Tiene piscina privada y el propietario no negocia.', '', $manager, fn(int $code): array => $operations->publish($code, true));
+    self::assertTrue($answer['publicado']);
+    self::assertStringContainsString('autorizado y publicado', $answer['message']);
+    self::assertSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]));
+    self::assertContains('Inmueble #' . $this->code . ' publicado', array_column(array_slice($this->mails, $before), 'subject'), 'Salen los avisos de publicación.');
+    $whatsapp = $this->whatsapp('+573000000101');
+    self::assertSame(CommercialPriceReview::TEMPLATE_ANSWER, $whatsapp['template']);
+    self::assertStringContainsString('Autorizada y publicada', $whatsapp['components'][0]['parameters'][2]['text']);
     self::assertNotSame('', (string) $this->db->getVar('SELECT publicado FROM wp_scm_property_price_reviews WHERE id=?', [$id]), 'La autorización queda usada.');
+    self::assertStringContainsString('Lo publicó gerencia', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Publicado' ORDER BY _ID DESC LIMIT 1"));
+  }
+
+  public function testAuthorizingWithoutWhatIsMissingToPublishKeepsTheAuthorizationAndSaysWhy(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    // Sin video: la revisión del precio va primero, así que queda en revisión aunque falte el video.
+    $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'_thumbnail_id','meta_value'=>'55']);
+    foreach ([1000000, 1050000, 950000] as $index => $price) {
+      $this->db->insert('wp_jet_cct_inmuebles', ['cct_status'=>'publish','codigo'=>(string) (9000 + $index),'barrio'=>'El Poblado','tipo_inmueble'=>'Casa','tipo_negocio'=>'Arriendo','estado'=>'Publico','precio_arriendo'=>(string) $price,'area_construida'=>'100']);
+    }
+    $operations = $this->operations($this->entry('publicar'));
+    try { $operations->publish($this->code); self::fail('Se publicó fuera del rango.'); }
+    catch (PriceReviewRequired $exception) {
+      $id = $exception->reviewId;
+      $details = $exception->details;
+      self::assertSame([$id, 'pendiente', '±15 %'], [$details['id'], $details['estado'], $details['limite']], 'El formulario arma su tarjeta con estos datos.');
+      self::assertSame(['modo'=>'Arriendo', 'precio'=>'$ 1.500.000', 'm2'=>'$ 15.000', 'sector'=>'$ 10.000', 'scope'=>'El Poblado', 'variacion'=>'+50 %', 'atipico'=>true], $details['modos'][0]);
+      self::assertStringContainsString('pa_id=' . $id, $details['url']);
+      self::assertArrayNotHasKey('items', $details['modos'][0], 'Sin muestras para quien publica.');
+    }
+    $review = new CommercialPriceReview($this->db, $settings,
+      function ($to, string $subject, string $html, array $options = []): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); },
+      function (string $phone, string $template, array $components): void { $this->whatsapps[] = compact('phone', 'template', 'components'); });
+    $this->db->update('wp_jet_cct_funcionarios', ['celular'=>'3000000101'], ['_ID'=>1]);
+    $manager = $this->db->getRow('SELECT * FROM wp_jet_cct_funcionarios WHERE id_empleado=?', ['303']);
+    $answer = $review->resolve($id, 'autorizar', 'El precio está justificado.', '', $manager, fn(int $code): array => $operations->publish($code, true));
+    self::assertFalse($answer['publicado']);
+    self::assertStringContainsString('no se pudo publicar', $answer['message']);
+    self::assertStringContainsString('video', $answer['message']);
+    self::assertNotSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]));
+    self::assertSame('autorizada', $this->db->getVar('SELECT estado FROM wp_scm_property_price_reviews WHERE id=?', [$id]), 'La autorización queda para publicarlo después.');
+    self::assertStringContainsString('no se pudo publicar', $this->whatsapp('+573000000101')['components'][0]['parameters'][2]['text']);
+    // Con el video, el consultor/a lo publica y pasa con esa autorización.
+    $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'video_del_inmueble','meta_value'=>'https://youtu.be/abcdefghijk']);
+    self::assertStringContainsString('publicado', $operations->publish($this->code)['message']);
   }
   public function testEachListingOperationNeedsItsPermissionOnAnyPropertyAndKeepsItsConsultant(): void
   {

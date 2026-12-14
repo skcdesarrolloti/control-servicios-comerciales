@@ -252,14 +252,18 @@ final class CommercialPropertyEntryService
   /**
    * El inmueble sobre el que se edita, actualiza o publica, con los permisos validados: desde una tarea (solo editar),
    * el de la tarea; desde el listado, el permiso de la operación y, sin alcance de todo el equipo, solo los propios.
+   * $authorized: publicar al autorizar gerencia un precio por m² atípico: basta inmueble_precio_atipico, aunque no tenga
+   * inmueble_publicar (publish() exige igual la autorización de esa revisión para ese mismo precio y área).
    * @return array{post:array<string,mixed>,cct:array<string,mixed>,state:string,assigned:string,task:?array<string,mixed>,task_id:int}
    */
-  public function operationProperty(string $operation, int $code, int $taskId = 0): array
+  public function operationProperty(string $operation, int $code, int $taskId = 0, bool $authorized = false): array
   {
     $config = self::OPERATIONS[$operation] ?? null;
     if ($config === null) throw new \InvalidArgumentException('Operación del inmueble inválida.');
     $task = null;
-    if ($taskId > 0) {
+    if ($authorized && $operation === 'publicar' && $taskId === 0) {
+      if (!$this->policy->canView('inmuebles') || !$this->policy->canAct('inmueble_precio_atipico')) throw new CommercialSignAccessDenied('No tienes permiso para autorizar precios atípicos.');
+    } elseif ($taskId > 0) {
       if ($operation !== 'editar') throw new CommercialSignAccessDenied('Desde la tarea solo se edita el inmueble.');
       $task = $this->task($taskId);
       if ($this->linkedCode($task) !== $code) throw new CommercialSignAccessDenied('El inmueble no pertenece a esta tarea.');

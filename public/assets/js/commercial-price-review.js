@@ -132,7 +132,7 @@
   // ---- Precios atípicos: decisión -------------------------------------------------------------------------------------
 
   var TEXTS = {
-    autorizar: { title: "Autorizar la publicación", icon: "verified", comment: "¿Por qué se autoriza este precio? *", placeholder: "Por ejemplo: tiene vista al mar y remodelación completa; el propietario no baja el precio.", help: "El inmueble se podrá publicar con este precio y esta área. Si los cambian, se revisa de nuevo.", submit: "Autorizar" },
+    autorizar: { title: "Autorizar la publicación", icon: "verified", comment: "¿Por qué se autoriza este precio? *", placeholder: "Por ejemplo: tiene vista al mar y remodelación completa; el propietario no baja el precio.", help: "El inmueble se publica enseguida con este precio y esta área, y salen los avisos de publicación (propietario, consultor/a y Notificaciones internas). Si le falta algo para publicarse, queda autorizado y le avisamos al consultor/a.", submit: "Autorizar y publicar" },
     actualizar: { title: "Enviar a actualizar", icon: "edit_note", comment: "¿Qué debe actualizar el consultor/a? *", placeholder: "Por ejemplo: el área privada parece mal escrita; confirma con el certificado de tradición. O ajusta el canon con el propietario.", help: "El inmueble sigue sin publicar hasta que corrijan el precio o el área y vuelva a quedar dentro del rango.", submit: "Enviar a actualizar" },
     reunion: { title: "Citar al consultor/a", icon: "groups", comment: "¿Qué se va a revisar en la reunión? *", placeholder: "Por ejemplo: revisar con el avalúo y las muestras del barrio antes de hablar con el propietario.", help: "La revisión sigue pendiente: después de la reunión, autoriza o envía a actualizar.", submit: "Citar" },
   };

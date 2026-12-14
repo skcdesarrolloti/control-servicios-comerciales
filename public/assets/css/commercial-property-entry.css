@@ -825,3 +825,30 @@
 .cpe-price-check-features strong { display:block; color:var(--scm-ink); font-size:13px; }
 .cpe-price-check-mode small { color:var(--scm-muted); }
 .cpe-price-check { margin-top:0; }
+
+/* No se publicó por el valor por m² (commercial-property-entry.js, priceBlocked): tarjeta en vez del mensaje de error. */
+.cpe-price-blocked { text-align:left; border:1px solid color-mix(in srgb, var(--scm-warning, #d97706) 45%, #fff); border-radius:16px; padding:18px 20px; background:color-mix(in srgb, var(--scm-warning, #d97706) 6%, #fff); color:var(--scm-ink); }
+.cpe-price-blocked.is-returned { border-color:color-mix(in srgb, var(--scm-danger, #e63946) 45%, #fff); background:color-mix(in srgb, var(--scm-danger, #e63946) 5%, #fff); }
+.cpe-price-blocked-head { display:flex; gap:12px; align-items:flex-start; }
+.cpe-price-blocked-head > div { flex:1; min-width:0; }
+.cpe-price-blocked-head h3 { margin:0; font-size:15px; font-weight:800; }
+.cpe-price-blocked-head p { margin:4px 0 0; font-size:13px; line-height:1.5; color:var(--scm-muted); }
+.cpe-price-blocked-icon { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:12px; background:color-mix(in srgb, var(--scm-warning, #d97706) 14%, #fff); color:var(--scm-warning, #d97706); font-size:22px; flex:none; }
+.cpe-price-blocked.is-returned .cpe-price-blocked-icon { background:color-mix(in srgb, var(--scm-danger, #e63946) 12%, #fff); color:var(--scm-danger, #e63946); }
+.cpe-price-blocked-pill { flex:none; padding:4px 10px; border-radius:999px; background:var(--scm-soft); border:1px solid var(--scm-line); font-size:11px; font-weight:700; white-space:nowrap; }
+.cpe-price-blocked-note { margin:12px 0 0; padding:10px 12px; border-radius:12px; background:#fff; border:1px solid var(--scm-line); font-size:13px; line-height:1.5; }
+.cpe-price-blocked-mode { margin-top:14px; }
+.cpe-price-blocked-mode-title { margin:0 0 8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:var(--scm-muted); }
+.cpe-price-blocked-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.cpe-price-blocked-tile { display:flex; flex-direction:column; gap:2px; padding:10px 12px; border-radius:12px; background:#fff; border:1px solid var(--scm-line); min-width:0; }
+.cpe-price-blocked-tile span { font-size:11px; color:var(--scm-muted); }
+.cpe-price-blocked-tile strong { font-size:16px; font-weight:800; }
+.cpe-price-blocked-tile small { font-size:11px; color:var(--scm-muted); overflow-wrap:anywhere; }
+.cpe-price-blocked-tile.is-out { border-color:var(--scm-danger, #e63946); }
+.cpe-price-blocked-tile.is-out strong, .cpe-price-blocked-tile.is-out small { color:var(--scm-danger, #e63946); }
+.cpe-price-blocked-area { margin:12px 0 0; font-size:12px; color:var(--scm-muted); }
+.cpe-price-blocked-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:16px; }
+.cpe-price-blocked-actions a { text-decoration:none; display:inline-flex; align-items:center; }
+@media (max-width:640px) { .cpe-price-blocked-grid { grid-template-columns:1fr; } .cpe-price-blocked-head { flex-wrap:wrap; } }
+.cpe .csg-result:has(.cpe-price-blocked) { padding:0; border:0; background:transparent; color:var(--scm-ink); }
+.cpe-price-blocked-actions button { margin-top:0; }

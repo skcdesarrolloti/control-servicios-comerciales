@@ -23,8 +23,8 @@ use SCM\Support\StaffPanelLink;
  * promedio de la Calculadora de mercado para el mismo tipo de inmueble en su barrio (con pocas muestras, en su ruta), sin
  * el inmueble mismo y sin los atípicos del mercado. Si la variación pasa del máximo (Configuración › Inmuebles › Revisión
  * de precio m², 15 % de entrada) el inmueble no se publica: queda una revisión en Inmuebles › Precios atípicos, que llega a
- * los marcados en Notificaciones internas (gerencia). Ellos ven el inmueble con sus muestras y deciden: autorizar la
- * publicación con ese precio, enviarlo a actualizar o citar al consultor/a a una reunión. El consultor/a y quien intentó
+ * los marcados en Notificaciones internas (gerencia). Ellos ven el inmueble con sus muestras y deciden: autorizar (y con
+ * eso se publica enseguida, con sus avisos de publicación), enviarlo a actualizar o citar al consultor/a a una reunión. El consultor/a y quien intentó
  * publicarlo reciben siempre la decisión por correo y WhatsApp. La autorización vale mientras no cambien el precio ni el
  * área (huella); si después se publica dentro del rango, la revisión queda Corregida.
  */
@@ -226,7 +226,8 @@ final class CommercialPriceReview
     if ($latest !== null && (string) $latest['huella'] === $fingerprint) {
       if ($latest['estado'] === PriceReviewRepository::APPROVED) return $check;
       if ($latest['estado'] === PriceReviewRepository::RETURNED) {
-        throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: ' . trim((string) $latest['nombre_revisor']) . ' lo envió a actualizar por su valor por m² («' . trim((string) $latest['respuesta']) . '»). Corrige el precio o el área y vuelve a publicarlo.', (int) $latest['id']);
+        throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: ' . trim((string) $latest['nombre_revisor']) . ' lo envió a actualizar por su valor por m² («' . trim((string) $latest['respuesta']) . '»). Corrige el precio o el área y vuelve a publicarlo.', (int) $latest['id'],
+          self::blockDetails((int) $latest['id'], PriceReviewRepository::RETURNED, $check, trim((string) $latest['nombre_revisor']), trim((string) $latest['respuesta'])));
       }
     }
 
@@ -251,7 +252,24 @@ final class CommercialPriceReview
     }
     if ($changed) $this->notifyRequest($id, $code, $check, $consultant, $actor);
     throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: su valor por m² se sale del rango permitido (' . $summary . '; máximo ±' . self::percent($check['limit']) . '). Quedó en revisión #' . $id
-      . ' (Inmuebles › Precios atípicos) y avisamos a gerencia para que la autorice, la mande a actualizar o cite al consultor/a. También puedes corregir el precio o el área y volver a publicar.', $id);
+      . ' (Inmuebles › Precios atípicos) y avisamos a gerencia para que la autorice, la mande a actualizar o cite al consultor/a. También puedes corregir el precio o el área y volver a publicar.', $id,
+      self::blockDetails($id, PriceReviewRepository::PENDING, $check));
+  }
+
+  /**
+   * Para la tarjeta del formulario cuando no deja publicar: el estado de la revisión y, de cada precio, su valor por m², el
+   * del sector y la variación (sin muestras). @param array<string,mixed> $check @return array<string,mixed>
+   */
+  private static function blockDetails(int $id, string $state, array $check, string $reviewer = '', string $answer = ''): array
+  {
+    $modes = [];
+    foreach ($check['modes'] as $mode) {
+      if (empty($mode['enough'])) continue;
+      $modes[] = ['modo' => (string) $mode['modo'], 'precio' => self::money((float) $mode['precio']), 'm2' => self::money((float) $mode['m2']), 'sector' => self::money((float) $mode['stats']['mean']),
+        'scope' => (string) $mode['scope'], 'variacion' => self::signed((float) $mode['variation']), 'atipico' => (bool) $mode['atypical']];
+    }
+    return ['id' => $id, 'estado' => $state, 'limite' => '±' . self::percent((float) $check['limit']), 'area' => $check['area_label'] . ': ' . number_format((float) $check['area'], 2, ',', '.') . ' m²' . ($check['rph'] ? ' (propiedad horizontal)' : ''),
+      'modos' => $modes, 'revisor' => $reviewer, 'respuesta' => $answer, 'url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id)];
   }
 
   /** Después de publicar: la autorización usada queda con su fecha y lo pendiente o devuelto, como Corregido. */
@@ -302,10 +320,13 @@ final class CommercialPriceReview
 
   /**
    * Decisión de quien revisa: autorizar, enviar a actualizar o citar al consultor/a (la reunión la deja pendiente).
+   * Al autorizar, $publish publica el inmueble enseguida (CommercialPropertyOperationService::publish con $authorized), con
+   * sus avisos de publicación; si no se puede (falta la portada, el video…), la autorización queda y el aviso lo dice.
    * @param array<string,mixed> $reviewer Fila de funcionarios.
-   * @return array{message:string,estado:string}
+   * @param (callable(int):array{message:string})|null $publish
+   * @return array{message:string,estado:string,publicado?:bool}
    */
-  public function resolve(int $id, string $decision, string $comment, string $meeting, array $reviewer): array
+  public function resolve(int $id, string $decision, string $comment, string $meeting, array $reviewer, ?callable $publish = null): array
   {
     if (!isset(self::DECISIONS[$decision])) throw new \InvalidArgumentException('Elige qué hacer con el inmueble.');
     $comment = mb_substr(trim(strip_tags($comment)), 0, 2000);
@@ -336,11 +357,27 @@ final class CommercialPriceReview
       'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $reviewerName, 'accion' => $action, 'detalle' => $comment])])) {
       throw new \InvalidArgumentException('La revisión #' . $id . ' ya fue resuelta por otra persona.');
     }
-    $text = $decision === 'autorizar' ? 'Autorizada la publicación con el precio actual; ya se puede publicar' : 'Enviado a actualizar: corrija el precio o el área antes de publicarlo';
+    if ($decision !== 'autorizar') {
+      $this->notifyAnswer($review, 'Enviado a actualizar: corrija el precio o el área antes de publicarlo', $comment, $reviewer);
+      return ['message' => 'Inmueble #' . $code . ' enviado a actualizar. Le avisamos al consultor/a y a quien intentó publicarlo.', 'estado' => $state];
+    }
+    $published = false; $failure = '';
+    if ($publish !== null) {
+      try { $publish((int) $code); $published = true; }
+      catch (\Throwable $exception) {
+        $failure = $exception instanceof \InvalidArgumentException || $exception instanceof \SCM\Commercial\CommercialSignAccessDenied ? $exception->getMessage() : 'No se pudo publicar en este momento.';
+        if (!($exception instanceof \InvalidArgumentException)) error_log('[precio-m2] Publicar al autorizar #' . $code . ': ' . $exception->getMessage());
+        $fresh = $this->reviews->find($id);
+        $this->reviews->update($id, ['historial' => self::appendHistory((string) ($fresh['historial'] ?? '[]'), ['fecha' => date('Y-m-d H:i:s'), 'quien' => $reviewerName, 'accion' => 'No se pudo publicar al autorizar', 'detalle' => $failure])]);
+      }
+    }
+    $text = $published ? 'Autorizada y publicada en la página web y los portales con el precio actual'
+      : ($failure !== '' ? 'Autorizada con el precio actual, pero no se pudo publicar (' . rtrim($failure, '.') . '); complete lo que falta y publíquelo desde Inmuebles' : 'Autorizada la publicación con el precio actual; ya se puede publicar');
     $this->notifyAnswer($review, $text, $comment, $reviewer);
-    return ['message' => $decision === 'autorizar'
-      ? 'Publicación del inmueble #' . $code . ' autorizada. Le avisamos al consultor/a y a quien intentó publicarlo: ya puede publicarse con este precio.'
-      : 'Inmueble #' . $code . ' enviado a actualizar. Le avisamos al consultor/a y a quien intentó publicarlo.', 'estado' => $state];
+    return ['message' => $published
+      ? 'Inmueble #' . $code . ' autorizado y publicado. Se enviaron los avisos de publicación y le avisamos al consultor/a y a quien intentó publicarlo.'
+      : ($failure !== '' ? 'Precio del inmueble #' . $code . ' autorizado, pero no se pudo publicar: ' . $failure . ' Le avisamos al consultor/a para que complete lo que falta y lo publique.'
+        : 'Publicación del inmueble #' . $code . ' autorizada. Le avisamos al consultor/a y a quien intentó publicarlo: ya puede publicarse con este precio.'), 'estado' => $state, 'publicado' => $published];
   }
 
   /** "Venta: $ 6.500.000/m² frente a $ 5.000.000/m² (+30 %, 8 muestras en Barrio Manga)" de cada modo revisado. @param array<string,mixed> $check */

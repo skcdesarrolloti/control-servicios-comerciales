@@ -1506,7 +1506,8 @@ final class CommercialApiController
     try {
       $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar']));
       JsonResponse::success($this->propertyOperations($service)->publish((int) ($input['codigo_operacion'] ?? 0)));
-    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    } catch (\SCM\Commercial\PriceReview\PriceReviewRequired $exception) { JsonResponse::error($exception->getMessage(), 422, ['price_review'=>$exception->details]); }
+    catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[inmueble:publicar] ' . $exception->getMessage()); JsonResponse::error('No se pudo publicar el inmueble. Intenta de nuevo.', 500); }
   }
@@ -2441,7 +2442,12 @@ final class CommercialApiController
     if (!$this->policy->canSubview('inmuebles', 'precios_atipicos') || !$this->policy->canAct('inmueble_precio_atipico')) JsonResponse::error('No tienes permiso para revisar los precios atípicos.', 403);
     try {
       $service = new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings);
-      JsonResponse::success($service->resolve((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), (string) ($input['comentario'] ?? ''), (string) ($input['reunion'] ?? ''), $service->currentEmployee()));
+      // Al autorizar se publica enseguida, con los avisos de publicación (propietario, consultor/a, Notificaciones internas).
+      $publish = function (int $code) use ($input): array {
+        $entry = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig(['operacion'=>'publicar', 'codigo_operacion'=>(string) $code] + $input));
+        return $this->propertyOperations($entry)->publish($code, true);
+      };
+      JsonResponse::success($service->resolve((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), (string) ($input['comentario'] ?? ''), (string) ($input['reunion'] ?? ''), $service->currentEmployee(), $publish));
     } catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la decisión. Intenta de nuevo.', 500); }
   }

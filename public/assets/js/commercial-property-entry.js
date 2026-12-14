@@ -797,10 +797,49 @@
     data.set("action", action); data.set("nonce", runtime.nonce || ""); withScope(data);
     return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" }).then(function (response) {
       return response.json().then(function (payload) {
-        if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo completar la acción.");
+        if (!response.ok || !payload.success) { var failure = new Error(payload.data && payload.data.message || "No se pudo completar la acción."); failure.data = payload.data || {}; throw failure; }
         return payload.data;
       });
     });
+  }
+  // No se publicó por el valor por m²: tarjeta con el estado de la revisión y, de cada precio, el m² del inmueble, el del
+  // sector y la variación (sin muestras), en vez del mensaje de error largo.
+  function priceBlocked(root, form, review) {
+    var el = function (tag, className, text) { var node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+    var returned = review.estado === "devuelta";
+    var card = el("section", "cpe-price-blocked" + (returned ? " is-returned" : ""));
+    card.setAttribute("role", "alert");
+    var head = el("div", "cpe-price-blocked-head");
+    var icon = el("span", "material-symbols-outlined cpe-price-blocked-icon", returned ? "edit_note" : "hourglass_top"); icon.setAttribute("aria-hidden", "true");
+    var titles = el("div");
+    titles.append(el("h3", "", returned ? "Gerencia lo envió a actualizar" : "El inmueble quedó en revisión de gerencia"),
+      el("p", "", returned ? "No se publicó: corrige el precio o el área con Editar inmueble y vuelve a publicarlo." : "No se publicó porque su valor por m² se sale del rango permitido (" + review.limite + "). Ya avisamos a gerencia: si lo autoriza, se publica sola y te llega el aviso."));
+    head.append(icon, titles, el("span", "cpe-price-blocked-pill", "Revisión #" + review.id));
+    card.append(head);
+    if (returned && review.respuesta) {
+      var note = el("p", "cpe-price-blocked-note"); note.append(el("b", "", (review.revisor || "Gerencia") + ": "), document.createTextNode("«" + review.respuesta + "»")); card.append(note);
+    }
+    (review.modos || []).forEach(function (mode) {
+      var row = el("div", "cpe-price-blocked-mode");
+      row.append(el("p", "cpe-price-blocked-mode-title", mode.modo + " · " + mode.precio));
+      var grid = el("div", "cpe-price-blocked-grid");
+      [["Valor m² del inmueble", mode.m2, ""], ["Valor m² del sector", mode.sector, mode.scope], ["Variación", mode.variacion, mode.atipico ? "Fuera del rango" : "Dentro del rango"]].forEach(function (tile, index) {
+        var box = el("div", "cpe-price-blocked-tile" + (index === 2 && mode.atipico ? " is-out" : ""));
+        box.append(el("span", "", tile[0]), el("strong", "", tile[1])); if (tile[2]) box.append(el("small", "", tile[2]));
+        grid.append(box);
+      });
+      row.append(grid); card.append(row);
+    });
+    card.append(el("p", "cpe-price-blocked-area", review.area + ". Los datos y las fotos ya quedaron guardados."));
+    var actions = el("div", "cpe-price-blocked-actions");
+    if (review.url) { var link = el("a", "csg-secondary", "Ver la revisión"); link.href = review.url; actions.append(link); }
+    var pk = control(form, "ticket_pk").value, back = el("button", "csg-primary"); back.type = "button";
+    if (Number(pk) > 0) { back.textContent = "Volver a la tarea"; back.setAttribute("data-commercial-return-case", pk); }
+    else { back.textContent = "Cerrar"; back.setAttribute("data-commercial-close-property-form", ""); }
+    actions.append(back); card.append(actions);
+    form.hidden = true;
+    var result = root.querySelector("[data-property-result]"); result.replaceChildren(card); result.hidden = false;
+    result.scrollIntoView({ block: "nearest" }); root._dirty = false;
   }
   function ownerView(picker, mode) {
     picker.querySelector("[data-owner-selected]").hidden = mode !== "selected";
@@ -984,6 +1023,11 @@
       root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
     } catch (exception) {
       if (form._propertySaved) root._operationSaved = true;
+      if (exception.data && exception.data.price_review && exception.data.price_review.id) {
+        error(root, ""); priceBlocked(root, form, exception.data.price_review);
+        root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
+        return;
+      }
       var failure = (form._propertySaved ? "El inmueble #" + form._propertySaved.id_inmueble + " ya tiene sus datos guardados. " + (form._mediaSaved ? "Revisa lo que falta y vuelve a intentar." : "Reintenta la multimedia sin crear otro registro.") + " " : "") + (exception.message || "No se pudo guardar el inmueble.");
       error(root, failure);
       // Que quede claro que no terminó (ni se publicó): el loader pasa a error con el mismo mensaje.
