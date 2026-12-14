@@ -26,7 +26,9 @@ final class CommercialRentabilityTest extends TestCase
     $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, direccion TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, avaluo_catastral TEXT, precio_arriendo TEXT, precio_venta TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, direccion TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT)');
+    // Como en producción: el avalúo no está en el CCT sino en la meta avaluo-catastral del post (post_id = código).
+    $pdo->exec('CREATE TABLE wp_postmeta(meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
     $this->db = new Database($pdo);
     $this->settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
@@ -43,7 +45,8 @@ final class CommercialRentabilityTest extends TestCase
       ['106', 'Casa', 'Arriendo', 'Manga', 'Arrendado', '5', 'Laura Consultora', '', '2000000', ''],
       ['107', 'Casa', 'Arriendo', 'Manga', 'En borrador', '8', 'Pedro Consultor', '', '2000000', ''],
     ] as [$code, $type, $business, $barrio, $state, $employee, $name, $cadastral, $rent, $sale]) {
-      $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => $type, 'tipo_negocio' => $business, 'barrio' => $barrio, 'direccion' => 'Calle ' . $code, 'estado' => $state, 'id_funcionario' => $employee, 'funcionario' => $name, 'avaluo_catastral' => $cadastral, 'precio_arriendo' => $rent, 'precio_venta' => $sale]);
+      $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => $type, 'tipo_negocio' => $business, 'barrio' => $barrio, 'direccion' => 'Calle ' . $code, 'estado' => $state, 'id_funcionario' => $employee, 'funcionario' => $name, 'precio_arriendo' => $rent, 'precio_venta' => $sale]);
+      if ($cadastral !== '') $this->db->insert('wp_postmeta', ['post_id' => (int) $code, 'meta_key' => RentabilityCalculator::APPRAISAL_META, 'meta_value' => $cadastral]);
     }
   }
 
@@ -88,6 +91,8 @@ final class CommercialRentabilityTest extends TestCase
 
   public function testListingFiltersByRangeAndBusiness(): void
   {
+    $this->db->insert('wp_postmeta', ['post_id' => 101, 'meta_key' => RentabilityCalculator::APPRAISAL_META, 'meta_value' => '']);
+    $this->db->insert('wp_postmeta', ['post_id' => 104, 'meta_key' => 'cedula-catastral', 'meta_value' => '999']);
     $service = new RentabilityCalculator($this->db, $this->settings);
     self::assertSame(['102', '101', '103'], array_column($service->listing([])['rows'], 'codigo'), 'Públicos con datos, de mayor a menor.');
     self::assertSame(['101', '103'], array_column($service->listing(['desde' => '5', 'hasta' => '8'])['rows'], 'codigo'));
@@ -162,6 +167,16 @@ final class CommercialRentabilityTest extends TestCase
     self::assertSame('', CommercialRentabilityView::popup(['rows' => [], 'total' => 0, 'people' => [], 'team' => false], 'https://panel.test', 'publicos'), 'Sin pendientes no hay popup.');
     // Sin la pestaña Inmuebles no hay enlace al inmueble.
     self::assertStringNotContainsString('property_subtab=', CommercialRentabilityView::popup($team, 'https://panel.test', ''));
+  }
+
+  public function testAFailedQueryIsShownAsAnError(): void
+  {
+    $this->db->pdo()->exec('DROP TABLE wp_postmeta');
+    $policy = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    $html = CommercialRentabilityView::render(CommercialRentabilityView::context($policy, $this->db, $this->settings, []), 'https://panel.test');
+    self::assertStringContainsString('data-rentability-error', $html);
+    self::assertStringNotContainsString('Todos los inmuebles públicos tienen su avalúo catastral', $html);
+    self::assertStringNotContainsString('data-rentability-missing', $html);
   }
 
   public function testSettingsAreValidated(): void

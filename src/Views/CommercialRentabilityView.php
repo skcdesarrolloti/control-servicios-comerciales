@@ -32,15 +32,18 @@ final class CommercialRentabilityView
       'gestion' => is_scalar($input['gestion'] ?? null) ? trim((string) $input['gestion']) : '',
     ];
     $service = new RentabilityCalculator($db, $settings);
+    $failed = false;
     try {
       $listing = $service->listing($filters);
       $missing = $service->missingAppraisal(RentabilityCalculator::scopeFor($policy));
     } catch (\Throwable $error) {
+      // Sin datos por un error no es lo mismo que "no hay": la vista lo dice en vez de mostrar listas vacías.
       error_log('[commercial-rentabilidad] ' . $error->getMessage());
+      $failed = true;
       $listing = ['rows' => [], 'total' => 0, 'limited' => false, 'sin_calculo' => 0, 'config' => RentabilityCalculator::settingsFrom($settings)];
       $missing = ['rows' => [], 'total' => 0, 'people' => [], 'team' => false];
     }
-    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'subtab' => self::propertySubtab($policy, $missing['team'])];
+    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'subtab' => self::propertySubtab($policy, $missing['team'])];
   }
 
   /** Subpestaña de Inmuebles donde se abre un inmueble sin avalúo ('' si el cargo no ve ninguna). */
@@ -113,7 +116,13 @@ final class CommercialRentabilityView
         </div>
       </form>
 
-      <?php if ($listing['rows'] === []): ?>
+      <?php if (!empty($context['error'])): ?>
+        <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-rentability-error role="alert">
+          <span class="material-symbols-outlined text-[40px] text-error" aria-hidden="true">error</span>
+          <p class="text-sm font-semibold text-on-surface">No se pudieron calcular los inmuebles.</p>
+          <p class="text-xs text-secondary">Vuelve a intentarlo en un momento; si sigue, avisa a soporte (el detalle quedó en el registro del servidor).</p>
+        </div>
+      <?php elseif ($listing['rows'] === []): ?>
         <div class="bg-surface-container-lowest p-10 rounded-2xl border border-surface-container shadow-xs text-center space-y-2" data-rentability-empty>
           <span class="material-symbols-outlined text-[40px] text-secondary" aria-hidden="true">percent</span>
           <p class="text-sm font-semibold text-on-surface"><?php echo $filtered ? 'Ningún inmueble público cumple ese rango.' : 'No hay inmuebles públicos con datos para calcular.'; ?></p>
@@ -168,7 +177,7 @@ final class CommercialRentabilityView
         </div>
       <?php endif; ?>
 
-      <?php echo self::missingSection($missing, $baseUrl, (string) ($context['subtab'] ?? '')); ?>
+      <?php if (empty($context['error'])) echo self::missingSection($missing, $baseUrl, (string) ($context['subtab'] ?? '')); ?>
     </section>
     <?php return (string) ob_get_clean();
   }

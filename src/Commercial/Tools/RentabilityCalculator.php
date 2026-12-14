@@ -34,6 +34,8 @@ final class RentabilityCalculator
   /** Ver los inmuebles sin avalúo de todo el equipo y el resumen por consultor/a. */
   public const TEAM_ACTION = 'rentabilidad_equipo';
   private const LIMIT = 500;
+  /** Meta del post del inmueble donde el formulario de ingreso guarda el avalúo catastral. */
+  public const APPRAISAL_META = 'avaluo-catastral';
 
   public function __construct(private Database $db, private ?Settings $settings = null) {}
 
@@ -207,11 +209,46 @@ final class RentabilityCalculator
     ];
   }
 
-  /** @return list<array<string,mixed>> Inmuebles públicos (de una persona, exacto por id_funcionario, o de todos). */
+  /**
+   * Inmuebles públicos (de una persona, exacto por id_funcionario, o de todos) con su avalúo catastral. El avalúo no
+   * está en jet_cct_inmuebles: el formulario de ingreso lo guarda en la meta «avaluo-catastral» del post del inmueble
+   * (post_id = código; post_map de resources/forms/property-entry.json), como la cédula catastral.
+   * @return list<array<string,mixed>>
+   */
   private function publicProperties(?string $employeeId = null): array
   {
+    $rows = $this->publicRows($employeeId);
+    $appraisals = $this->appraisals(array_map(static fn(array $row): int => (int) trim((string) ($row['codigo'] ?? '')), $rows));
+    foreach ($rows as &$row) {
+      $row['avaluo_catastral'] = $appraisals[(int) trim((string) ($row['codigo'] ?? ''))] ?? '';
+    }
+    unset($row);
+    return $rows;
+  }
+
+  /**
+   * Avalúo de cada código: la meta no vacía más reciente.
+   * @param list<int> $codes
+   * @return array<int,string>
+   */
+  private function appraisals(array $codes): array
+  {
+    $codes = array_values(array_unique(array_filter($codes, static fn(int $code): bool => $code > 0)));
+    $out = [];
+    foreach (array_chunk($codes, 500) as $chunk) {
+      $sql = 'SELECT `post_id`, `meta_value` FROM `' . $this->db->table('postmeta') . '` WHERE `meta_key` = ? AND `post_id` IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') ORDER BY `meta_id`';
+      foreach ($this->db->getResults($sql, array_merge([self::APPRAISAL_META], $chunk)) as $meta) {
+        if (trim((string) $meta['meta_value']) !== '') $out[(int) $meta['post_id']] = (string) $meta['meta_value'];
+      }
+    }
+    return $out;
+  }
+
+  /** @return list<array<string,mixed>> */
+  private function publicRows(?string $employeeId): array
+  {
     $table = $this->db->table('jet_cct_inmuebles');
-    $columns = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'direccion', 'estado', 'id_funcionario', 'funcionario', 'avaluo_catastral', 'precio_arriendo', 'precio_venta'];
+    $columns = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'direccion', 'estado', 'id_funcionario', 'funcionario', 'precio_arriendo', 'precio_venta'];
     $states = CommercialPropertiesRepository::STATUSES_PUBLIC;
     $where = 'TRIM(COALESCE(`estado`, \'\')) IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
     $args = $states;

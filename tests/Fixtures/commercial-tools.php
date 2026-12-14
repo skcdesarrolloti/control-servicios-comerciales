@@ -31,12 +31,15 @@ if ($settings->get(SCM\Commercial\Tools\UtmCatalog::SETTING, null) === null) {
 }
 // Calculadora de rentabilidad: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
 $inmuebleColumns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
-foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'avaluo_catastral', 'precio_venta'] as $column) {
+foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta'] as $column) {
   if (!in_array($column, $inmuebleColumns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');
 }
+// El avalúo va en la meta avaluo-catastral del post del inmueble, como en producción.
+$db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_postmeta (meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
 if (!$db->getVar("SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo = '960'")) {
   foreach ([['960', 'Arriendo', '129200000', '1100000', '', '101'], ['961', 'Venta', '129200000', '', '180000000', '102'], ['962', 'Arriendo', '', '2000000', '', '101'], ['963', 'Venta', '', '', '250000000', '102']] as [$code, $business, $cadastral, $rent, $sale, $employee]) {
-    $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'direccion' => 'Calle ' . $code, 'estado' => 'Publico', 'tipo_negocio' => $business, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga', 'avaluo_catastral' => $cadastral, 'precio_arriendo' => $rent, 'precio_venta' => $sale, 'id_funcionario' => $employee, 'funcionario' => $employee === '101' ? 'Funcionario de prueba' : 'Otra Consultora']);
+    $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'direccion' => 'Calle ' . $code, 'estado' => 'Publico', 'tipo_negocio' => $business, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga', 'precio_arriendo' => $rent, 'precio_venta' => $sale, 'id_funcionario' => $employee, 'funcionario' => $employee === '101' ? 'Funcionario de prueba' : 'Otra Consultora']);
+    if ($cadastral !== '') $db->insert('wp_postmeta', ['post_id' => (int) $code, 'meta_key' => SCM\Commercial\Tools\RentabilityCalculator::APPRAISAL_META, 'meta_value' => $cadastral]);
   }
 }
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
