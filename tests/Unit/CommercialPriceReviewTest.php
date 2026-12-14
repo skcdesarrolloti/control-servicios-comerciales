@@ -51,7 +51,11 @@ final class CommercialPriceReviewTest extends TestCase
       $this->property($code, ['barrio' => 'Manga', 'precio_venta' => (string) $price, 'area_privada' => (string) $area, 'area_construida' => (string) ($area + 20), 'estado' => 'Publico']);
     }
     // Casas en arriendo: una sola en Manga; en su ruta (8), dos más en Crespo.
-    $this->property('C1', ['barrio' => 'Manga', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '2000000', 'area_construida' => '100', 'estado' => 'Arrendado']);
+    $this->property('C1', ['barrio' => 'Manga', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '2000000', 'area_construida' => '100', 'estado' => 'En cierre']);
+    // Fuera del mercado: no son muestras (solo públicos o en cierre).
+    foreach (['Arrendado', 'Vendido', 'Ocupado', 'En borrador', 'Retirado'] as $index => $state) {
+      $this->property('X' . $index, ['barrio' => 'Manga', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '2000000', 'area_construida' => '100', 'estado' => $state]);
+    }
     $this->property('C2', ['barrio' => 'Crespo', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '2100000', 'area_construida' => '100', 'estado' => 'Publico']);
     $this->property('C3', ['barrio' => 'Crespo', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '1900000', 'area_construida' => '100', 'estado' => 'Publico']);
     (new CommercialInternalNotifications($this->db, $this->settings))->save([CommercialPriceReview::EVENT => ['9']]);
@@ -114,6 +118,7 @@ final class CommercialPriceReviewTest extends TestCase
     $check = $this->service()->evaluate(['tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'barrio' => 'Manga', 'precio_arriendo' => '3000000', 'area_construida' => '100'], '901');
     self::assertSame('la ruta 8 (pocas en Manga)', $check['modes'][0]['scope']);
     self::assertSame(3, $check['modes'][0]['stats']['n']);
+    self::assertSame(['C1', 'C2', 'C3'], (function (array $codes): array { sort($codes); return $codes; })(array_map('strval', array_column($check['modes'][0]['items'], 'codigo'))), 'Solo públicos o en cierre: arrendados, vendidos, ocupados y borradores no cuentan.');
     self::assertTrue($check['atypical']);
 
     $none = $this->service()->evaluate(['tipo_inmueble' => 'Bodega', 'tipo_negocio' => 'Venta', 'barrio' => 'Bocagrande', 'precio_venta' => '900000000', 'area_construida' => '500'], '902');

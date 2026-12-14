@@ -39,6 +39,11 @@ final class CommercialPriceReview
   /** Al consultor/a y a quien intentó publicarlo: la decisión, firmada por quien la tomó. */
   public const TEMPLATE_ANSWER = 'scm_inmueble_precio_atipico_respuesta_v1';
   public const DECISIONS = ['autorizar' => 'Autorizar la publicación', 'actualizar' => 'Enviar a actualizar', 'reunion' => 'Citar al consultor/a'];
+  /**
+   * Muestras: solo inmuebles que están en el mercado (públicos o en cierre), nunca arrendados, vendidos, ocupados, en
+   * borrador ni retirados (pedido de gerencia, 2026-12-14).
+   */
+  public const SAMPLE_STATES = ['Publico', 'En cierre', 'En proceso de cierre'];
   /** Tope de muestras guardadas por modo en la revisión. */
   private const MAX_ITEMS = 80;
 
@@ -454,7 +459,7 @@ final class CommercialPriceReview
     $market = new MarketStatsService($this->db);
     $own = static fn(array $result): array => array_values(array_filter($result['items'], static fn(array $item): bool => $code === '' || (string) $item['codigo'] !== $code));
     try {
-      $items = $own($market->analyze(['tipo_inmueble' => $type, 'barrio' => $barrio, 'categoria' => $mode]));
+      $items = $own($market->analyze(['tipo_inmueble' => $type, 'barrio' => $barrio, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES]));
     } catch (\PDOException $error) {
       // Sin la tabla o sus columnas no hay con qué comparar: se publica sin revisión, pero queda en el registro.
       error_log('[precio-m2] No se pudo consultar el mercado: ' . $error->getMessage());
@@ -464,7 +469,7 @@ final class CommercialPriceReview
     if ($barrio !== '' && count($items) < $minimum) {
       $route = $this->route($barrio);
       if ($route !== '') {
-        $wider = $own($market->analyze(['tipo_inmueble' => $type, 'ruta' => $route, 'categoria' => $mode]));
+        $wider = $own($market->analyze(['tipo_inmueble' => $type, 'ruta' => $route, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES]));
         if (count($wider) > count($items)) {
           $items = $wider;
           $scope = 'la ruta ' . $route . ' (pocas en ' . $barrio . ')';
