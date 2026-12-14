@@ -19,6 +19,8 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const rent = tool.locator('[data-rentability-row="960"]');
     assert.match(await rent.innerText(), /\$ 161\.500\.000/);
     assert.match(await rent.innerText(), /8,17 %/);
+    assert.match(await rent.innerText(), /20\/11\/2026/);
+    assert.equal(await rent.locator('[data-commercial-property-detail="960"]').count(), 1);
     assert.match(await rent.innerText(), /7,36 %/);
     assert.match(await tool.locator('[data-rentability-row="961"]').innerText(), /39,32 %/);
     // Sin avalúo: solo los de la persona (el cargo sin «rentabilidad_equipo»).

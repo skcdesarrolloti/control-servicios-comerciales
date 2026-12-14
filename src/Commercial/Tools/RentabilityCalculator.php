@@ -6,6 +6,7 @@ namespace SCM\Commercial\Tools;
 
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialPropertiesRepository;
+use SCM\Commercial\PropertyUpdateState;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -36,6 +37,8 @@ final class RentabilityCalculator
   private const LIMIT = 500;
   /** Meta del post del inmueble donde el formulario de ingreso guarda el avalúo catastral. */
   public const APPRAISAL_META = 'avaluo-catastral';
+  /** Meta con la fecha del avalúo (campo «Fecha de avalúo» del mismo formulario). */
+  public const APPRAISAL_DATE_META = 'fecha-avaluo';
 
   public function __construct(private Database $db, private ?Settings $settings = null) {}
 
@@ -194,11 +197,20 @@ final class RentabilityCalculator
 
   /**
    * @param array<string,mixed> $row
-   * @return array{codigo:string,tipo:string,barrio:string,direccion:string,estado:string,id_funcionario:string,funcionario:string}
+   * @return array{codigo:string,tipo:string,barrio:string,direccion:string,estado:string,id_funcionario:string,funcionario:string,actualizado:int,fecha_avaluo:int}
    */
   private static function item(array $row): array
   {
+    // Última actualización del inmueble (precio y demás datos, con «Actualizar inmueble»); si nunca se actualizó, la
+    // publicación o la última edición, como PropertyUpdateState.
+    $updated = 0;
+    foreach (['fecha_actualizacion', 'fecha_publicacion', 'cct_modified'] as $column) {
+      $updated = PropertyUpdateState::timestamp($row[$column] ?? null);
+      if ($updated > 0) break;
+    }
     return [
+      'actualizado' => $updated,
+      'fecha_avaluo' => PropertyUpdateState::timestamp($row['fecha_avaluo'] ?? null),
       'codigo' => trim((string) ($row['codigo'] ?? '')),
       'tipo' => trim((string) ($row['tipo_inmueble'] ?? '')),
       'barrio' => trim((string) ($row['barrio'] ?? '')),
@@ -220,25 +232,27 @@ final class RentabilityCalculator
     $rows = $this->publicRows($employeeId);
     $appraisals = $this->appraisals(array_map(static fn(array $row): int => (int) trim((string) ($row['codigo'] ?? '')), $rows));
     foreach ($rows as &$row) {
-      $row['avaluo_catastral'] = $appraisals[(int) trim((string) ($row['codigo'] ?? ''))] ?? '';
+      $code = (int) trim((string) ($row['codigo'] ?? ''));
+      $row['avaluo_catastral'] = $appraisals[$code][self::APPRAISAL_META] ?? '';
+      $row['fecha_avaluo'] = $appraisals[$code][self::APPRAISAL_DATE_META] ?? '';
     }
     unset($row);
     return $rows;
   }
 
   /**
-   * Avalúo de cada código: la meta no vacía más reciente.
+   * Avalúo y fecha del avalúo de cada código: la meta no vacía más reciente de cada una.
    * @param list<int> $codes
-   * @return array<int,string>
+   * @return array<int,array<string,string>>
    */
   private function appraisals(array $codes): array
   {
     $codes = array_values(array_unique(array_filter($codes, static fn(int $code): bool => $code > 0)));
     $out = [];
     foreach (array_chunk($codes, 500) as $chunk) {
-      $sql = 'SELECT `post_id`, `meta_value` FROM `' . $this->db->table('postmeta') . '` WHERE `meta_key` = ? AND `post_id` IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') ORDER BY `meta_id`';
-      foreach ($this->db->getResults($sql, array_merge([self::APPRAISAL_META], $chunk)) as $meta) {
-        if (trim((string) $meta['meta_value']) !== '') $out[(int) $meta['post_id']] = (string) $meta['meta_value'];
+      $sql = 'SELECT `post_id`, `meta_key`, `meta_value` FROM `' . $this->db->table('postmeta') . '` WHERE `meta_key` IN (?, ?) AND `post_id` IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') ORDER BY `meta_id`';
+      foreach ($this->db->getResults($sql, array_merge([self::APPRAISAL_META, self::APPRAISAL_DATE_META], $chunk)) as $meta) {
+        if (trim((string) $meta['meta_value']) !== '') $out[(int) $meta['post_id']][(string) $meta['meta_key']] = (string) $meta['meta_value'];
       }
     }
     return $out;
@@ -248,7 +262,7 @@ final class RentabilityCalculator
   private function publicRows(?string $employeeId): array
   {
     $table = $this->db->table('jet_cct_inmuebles');
-    $columns = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'direccion', 'estado', 'id_funcionario', 'funcionario', 'precio_arriendo', 'precio_venta'];
+    $columns = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'direccion', 'estado', 'id_funcionario', 'funcionario', 'precio_arriendo', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified'];
     $states = CommercialPropertiesRepository::STATUSES_PUBLIC;
     $where = 'TRIM(COALESCE(`estado`, \'\')) IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
     $args = $states;

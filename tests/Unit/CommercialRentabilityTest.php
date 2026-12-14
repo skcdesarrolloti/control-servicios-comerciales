@@ -26,7 +26,7 @@ final class CommercialRentabilityTest extends TestCase
     $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, direccion TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, direccion TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, fecha_actualizacion TEXT, fecha_publicacion TEXT, cct_modified TEXT)');
     // Como en producción: el avalúo no está en el CCT sino en la meta avaluo-catastral del post (post_id = código).
     $pdo->exec('CREATE TABLE wp_postmeta(meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
@@ -48,6 +48,10 @@ final class CommercialRentabilityTest extends TestCase
       $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => $type, 'tipo_negocio' => $business, 'barrio' => $barrio, 'direccion' => 'Calle ' . $code, 'estado' => $state, 'id_funcionario' => $employee, 'funcionario' => $name, 'precio_arriendo' => $rent, 'precio_venta' => $sale]);
       if ($cadastral !== '') $this->db->insert('wp_postmeta', ['post_id' => (int) $code, 'meta_key' => RentabilityCalculator::APPRAISAL_META, 'meta_value' => $cadastral]);
     }
+    // Fechas: 101 actualizado con «Actualizar inmueble» y con fecha de avalúo; 104 solo publicado.
+    $this->db->update('wp_jet_cct_inmuebles', ['fecha_actualizacion' => (string) mktime(10, 0, 0, 11, 20, 2026), 'fecha_publicacion' => (string) mktime(10, 0, 0, 1, 5, 2026), 'cct_modified' => '2026-12-01 10:00:00'], ['codigo' => '101']);
+    $this->db->update('wp_jet_cct_inmuebles', ['fecha_publicacion' => '', 'cct_modified' => '2026-10-03 09:00:00'], ['codigo' => '104']);
+    $this->db->insert('wp_postmeta', ['post_id' => 101, 'meta_key' => RentabilityCalculator::APPRAISAL_DATE_META, 'meta_value' => '2026-02-15']);
   }
 
   protected function tearDown(): void
@@ -103,6 +107,9 @@ final class CommercialRentabilityTest extends TestCase
     $sales = $service->listing(['gestion' => 'venta']);
     self::assertSame(1, $sales['sin_calculo'], 'La venta sin avalúo no se puede calcular.');
     self::assertSame([], $service->listing(['desde' => '50'])['rows']);
+    // Fecha de actualización (la de «Actualizar inmueble» antes que la edición) y fecha del avalúo.
+    $first = $service->listing(['gestion' => 'arriendo'])['rows'][0];
+    self::assertSame(['101', '20/11/2026', '15/02/2026'], [$first['codigo'], date('d/m/Y', $first['actualizado']), date('d/m/Y', $first['fecha_avaluo'])]);
   }
 
   public function testMissingAppraisalIsPersonalOrTeam(): void
@@ -151,6 +158,12 @@ final class CommercialRentabilityTest extends TestCase
     self::assertStringContainsString('<option value="arriendo" selected>', $html);
     self::assertStringContainsString('7,36 %', $html);
     self::assertStringContainsString('$ 161.500.000', $html);
+    // El código abre la ficha del inmueble y se ve cuándo se actualizó y la fecha del avalúo.
+    self::assertStringContainsString('data-commercial-property-detail="101"', $html);
+    self::assertStringContainsString('data-commercial-property-detail="104"', $html);
+    self::assertStringContainsString('20/11/2026', $html);
+    self::assertStringContainsString('Avalúo: 15/02/2026', $html);
+    self::assertStringContainsString('03/10/2026', $html, 'Sin actualización ni publicación, la última edición.');
     // Sin avalúo: solo los suyos y sin columna de consultor/a.
     self::assertStringContainsString('data-rentability-missing-row="104"', $html);
     self::assertStringNotContainsString('data-rentability-missing-row="105"', $html);

@@ -62,6 +62,27 @@ final class CommercialRentabilityView
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
   }
 
+  /** Código del inmueble que abre su ficha en el panel (el mismo popup de Inmuebles). */
+  private static function propertyButton(string $code): string
+  {
+    return '<button type="button" class="font-bold text-primary hover:underline cursor-pointer" data-commercial-property-detail="' . self::e($code) . '" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">#' . self::e($code) . '</button>';
+  }
+
+  /**
+   * Última actualización del inmueble (precio y datos) y fecha del avalúo catastral.
+   * @param array<string,mixed> $row
+   */
+  private static function updatedCell(array $row, bool $appraisal = true): string
+  {
+    $updated = (int) ($row['actualizado'] ?? 0);
+    $html = '<span class="block font-semibold text-on-surface whitespace-nowrap">' . ($updated > 0 ? self::e(date('d/m/Y', $updated)) : '—') . '</span>';
+    if ($appraisal) {
+      $date = (int) ($row['fecha_avaluo'] ?? 0);
+      $html .= '<span class="block text-[11px] text-secondary whitespace-nowrap">Avalúo: ' . ($date > 0 ? self::e(date('d/m/Y', $date)) : 'sin fecha') . '</span>';
+    }
+    return $html;
+  }
+
   /** @param array<string,mixed> $context */
   public static function render(array $context, string $baseUrl): string
   {
@@ -136,6 +157,7 @@ final class CommercialRentabilityView
                 <tr>
                   <th class="text-left px-4 py-3 font-semibold">Inmueble</th>
                   <th class="text-left px-3 py-3 font-semibold">Gestión</th>
+                  <th class="text-left px-3 py-3 font-semibold" data-scm-tip="Actualización" data-scm-tip-detail="Última vez que se actualizó el inmueble (precio y datos) y fecha del avalúo catastral.">Actualización</th>
                   <th class="text-right px-3 py-3 font-semibold">Avalúo catastral</th>
                   <th class="text-right px-3 py-3 font-semibold" data-scm-tip="Valor comercial" data-scm-tip-detail="Avalúo ÷ porcentaje de inferencia; en arriendo o venta, el precio ofertado.">Valor comercial</th>
                   <th class="text-right px-3 py-3 font-semibold">Canon mes</th>
@@ -150,11 +172,12 @@ final class CommercialRentabilityView
                 <?php foreach ($listing['rows'] as $row): $business = (string) $row['gestion']; ?>
                   <tr class="border-t border-surface-container" data-rentability-row="<?php echo $e($row['codigo']); ?>">
                     <td class="px-4 py-3">
-                      <span class="block font-bold text-on-surface">#<?php echo $e($row['codigo']); ?></span>
+                      <span class="block"><?php echo self::propertyButton((string) $row['codigo']); ?></span>
                       <span class="block text-secondary"><?php echo $e(trim($row['tipo'] . ($row['barrio'] !== '' ? ' · ' . $row['barrio'] : ''), ' ·')); ?></span>
                       <?php if ($row['funcionario'] !== ''): ?><span class="block text-[11px] text-secondary">Consultor/a: <?php echo $e($row['funcionario']); ?></span><?php endif; ?>
                     </td>
                     <td class="px-3 py-3"><span class="px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap <?php echo $e(self::GESTION_TONE[$business] ?? 'bg-surface-container text-on-surface'); ?>"><?php echo $e(RentabilityCalculator::GESTIONES[$business] ?? $business); ?></span></td>
+                    <td class="px-3 py-3" data-rentability-updated><?php echo self::updatedCell($row); ?></td>
                     <td class="px-3 py-3 text-right whitespace-nowrap"><?php echo $e($row['avaluo'] > 0 ? RentabilityCalculator::money((float) $row['avaluo']) : '—'); ?></td>
                     <td class="px-3 py-3 text-right whitespace-nowrap"><?php echo $e($business !== 'venta' && $row['valor_comercial'] > 0 ? RentabilityCalculator::money((float) $row['valor_comercial']) : '—'); ?></td>
                     <td class="px-3 py-3 text-right whitespace-nowrap"><?php echo $e($business !== 'venta' && $row['canon'] > 0 ? RentabilityCalculator::money((float) $row['canon']) : '—'); ?></td>
@@ -228,12 +251,13 @@ final class CommercialRentabilityView
     <div class="rounded-2xl border border-surface-container overflow-hidden">
       <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
         <table class="w-full text-xs">
-          <thead class="bg-surface-container-low text-secondary sticky top-0"><tr><th class="text-left px-4 py-2.5 font-semibold">Inmueble</th><th class="text-left px-3 py-2.5 font-semibold">Gestión</th><?php if ($missing['team']): ?><th class="text-left px-3 py-2.5 font-semibold">Consultor/a</th><?php endif; ?><th class="px-4 py-2.5"><span class="sr-only">Abrir</span></th></tr></thead>
+          <thead class="bg-surface-container-low text-secondary sticky top-0"><tr><th class="text-left px-4 py-2.5 font-semibold">Inmueble</th><th class="text-left px-3 py-2.5 font-semibold">Gestión</th><th class="text-left px-3 py-2.5 font-semibold">Actualización</th><?php if ($missing['team']): ?><th class="text-left px-3 py-2.5 font-semibold">Consultor/a</th><?php endif; ?><th class="px-4 py-2.5"><span class="sr-only">Abrir</span></th></tr></thead>
           <tbody>
             <?php foreach ($missing['rows'] as $row): ?>
               <tr class="border-t border-surface-container" data-rentability-missing-row="<?php echo $e($row['codigo']); ?>">
-                <td class="px-4 py-2.5"><span class="font-bold text-on-surface">#<?php echo $e($row['codigo']); ?></span> <span class="text-secondary"><?php echo $e(trim($row['tipo'] . ($row['barrio'] !== '' ? ' · ' . $row['barrio'] : ''), ' ·')); ?></span><?php if ($row['direccion'] !== ''): ?><span class="block text-[11px] text-secondary"><?php echo $e($row['direccion']); ?></span><?php endif; ?></td>
+                <td class="px-4 py-2.5"><?php echo self::propertyButton((string) $row['codigo']); ?> <span class="text-secondary"><?php echo $e(trim($row['tipo'] . ($row['barrio'] !== '' ? ' · ' . $row['barrio'] : ''), ' ·')); ?></span><?php if ($row['direccion'] !== ''): ?><span class="block text-[11px] text-secondary"><?php echo $e($row['direccion']); ?></span><?php endif; ?></td>
                 <td class="px-3 py-2.5"><?php echo $e(RentabilityCalculator::GESTIONES[(string) $row['gestion']] ?? '—'); ?></td>
+                <td class="px-3 py-2.5" data-rentability-updated><?php echo self::updatedCell($row, false); ?></td>
                 <?php if ($missing['team']): ?><td class="px-3 py-2.5"><?php echo $e($row['funcionario'] !== '' ? $row['funcionario'] : 'Sin consultor/a'); ?></td><?php endif; ?>
                 <td class="px-4 py-2.5 text-right"><?php if ($subtab !== ''): ?><a href="<?php echo $e($link((string) $row['codigo'])); ?>" data-commercial-filter-link class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary" aria-label="Ver inmueble #<?php echo $e($row['codigo']); ?>" data-scm-tip="Ver inmueble" data-scm-tip-detail="Abre el inmueble en Inmuebles para actualizar su avalúo catastral."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span></a><?php endif; ?></td>
               </tr>
@@ -251,7 +275,7 @@ final class CommercialRentabilityView
    */
   public static function popup(array $missing, string $baseUrl, string $subtab): string
   {
-    if ((int) ($missing['total'] ?? 0) === 0) return '';
+    if ($missing['total'] === 0) return '';
     $e = static fn($value): string => self::e($value);
     $tool = rtrim($baseUrl, '/') . '/index.php?tab=calculadora_rentabilidad';
     ob_start(); ?>
