@@ -463,6 +463,8 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringContainsString('Generar código adelantado', $chooser);
     self::assertStringContainsString('Ingresar desde cero', $chooser);
     self::assertStringContainsString('data-entry-body hidden', $chooser);
+    self::assertStringNotContainsString('¿Cómo deseas ingresar el inmueble?', $chooser, 'Elegir «Ingresar desde cero» ya responde la pregunta.');
+    self::assertStringContainsString('<input type="hidden" name="modo_ingreso" value="nuevo">', $chooser);
 
     $code = $this->service->reserve(100)['id_inmueble'];
     $this->db->update('wp_jet_cct_inmuebles', ['presenta_aviso'=>'Si','punto_referencia'=>'Frente a la iglesia'], ['codigo'=>$code]);
@@ -478,6 +480,7 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringContainsString('data-property-linked-code', $form);
     self::assertStringContainsString('value="' . $code . '" readonly', $form);
     self::assertStringNotContainsString('Nuevo inmueble · generar código', $form);
+    self::assertStringNotContainsString('¿Cómo deseas ingresar el inmueble?', $form, 'Con el código vinculado no se pregunta cómo ingresarlo.');
     self::assertStringContainsString('value="Frente a la iglesia"', $form);
 
     try { $this->service->save(100, $this->input()); self::fail('Se generó otro código con un código adelantado vinculado.'); } catch (\InvalidArgumentException $exception) {}
