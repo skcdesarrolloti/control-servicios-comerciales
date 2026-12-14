@@ -423,6 +423,21 @@ final class CommercialCallsTest extends TestCase
     $this->service()->delete(['id' => (string) $first]);
   }
 
+  public function testCallWhoseTaskWasDeletedCanBeDeleted(): void
+  {
+    $this->login('101', '13');
+    $id = $this->create();
+    $task = (int) $this->service()->createTask($this->taskInput($id))['id'];
+    $this->db->pdo()->exec('DELETE FROM wp_jet_cct_tickets WHERE _ID = ' . $task);
+    $policy = CommercialCallsDatabase::policy($this->db);
+    $history = CommercialCallsView::history($this->service()->history(['id' => (string) $id]), $policy);
+    self::assertStringContainsString('Eliminada', $history, 'La tarea que ya no existe se marca como eliminada.');
+    self::assertStringNotContainsString('data-commercial-open-case="' . $task . '"', $history, 'No se ofrece abrir una tarea que no existe.');
+    self::assertStringContainsString('data-ccl-delete="' . $id . '"', $history, 'Con la tarea eliminada, la llamada se puede borrar.');
+    $this->service()->delete(['id' => (string) $id]);
+    self::assertSame([], $this->row($id));
+  }
+
   public function testSaveOffersTaskOnlyWhenItDeservesOne(): void
   {
     self::assertSame('task', $this->service()->save(CommercialCallsDatabase::validInput())['next']);

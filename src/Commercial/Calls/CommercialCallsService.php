@@ -116,7 +116,8 @@ final class CommercialCallsService
         // La llamada puede apuntar a una tarea que ya se eliminó: entonces no se ofrece abrirla.
         'tarea_existe' => $task > 0 && array_key_exists((string) $task, $tasks),
         'editable' => $this->policy->canAct('llamadas_editar') && $this->canAccess($row, $me, $team),
-        'borrable' => $this->policy->canAct('llamadas_eliminar') && self::taskId($row) === 0 && $this->canAccess($row, $me, $team),
+        // Se borra si no tiene tarea o si su tarea ya se eliminó (quedó huérfana).
+        'borrable' => $this->policy->canAct('llamadas_eliminar') && ($task === 0 || !array_key_exists((string) $task, $tasks)) && $this->canAccess($row, $me, $team),
         'solicitudes' => (int) ($row['_solicitudes'] ?? 1),
       ];
     }, $result['rows']);
@@ -324,7 +325,7 @@ final class CommercialCallsService
   }
 
   /**
-   * Borra una llamada registrada por error. Solo sin tarea (la tarea ya la heredó) y con su permiso; queda en el registro
+   * Borra una llamada registrada por error. Solo sin tarea (la tarea ya la heredó) o si su tarea ya se eliminó, y con su permiso; queda en el registro
    * de errores del servidor con todos sus datos, por si hay que recuperarla.
    * @param array<string,mixed> $input
    * @return array{message:string,history:int}
@@ -339,7 +340,7 @@ final class CommercialCallsService
     try {
       $call = $this->accessible($id, true);
       $task = self::taskId($call);
-      if ($task > 0) {
+      if ($task > 0 && $this->repository->taskStatuses([(string) $task]) !== []) {
         throw new \InvalidArgumentException('Esta llamada ya tiene la tarea #' . $task . ': no se puede borrar.');
       }
       $this->repository->delete($id);
@@ -883,7 +884,7 @@ final class CommercialCallsService
         'propia' => $mine,
         // Igual que en la tabla: quien puede editar la llamada puede crearle su tarea desde el historial.
         'editable' => $mine && $this->policy->canAct('llamadas_editar'),
-        'borrable' => $mine && $task === 0 && $this->policy->canAct('llamadas_eliminar'),
+        'borrable' => $mine && ($task === 0 || !array_key_exists((string) $task, $statuses)) && $this->policy->canAct('llamadas_eliminar'),
       ];
     }
     foreach ($tasks as $task) {
