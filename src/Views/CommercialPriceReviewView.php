@@ -12,8 +12,8 @@ use SCM\Commercial\PriceReview\PriceReviewRepository;
  * Inmuebles › Precios atípicos por m²: los inmuebles que no se publicaron porque su valor por m² se sale del rango del
  * mercado (CommercialPriceReview). Cada revisión muestra el inmueble, su valor por m² frente al promedio, las muestras con
  * que se comparó y lo que ha pasado; gerencia (inmueble_precio_atipico) la autoriza, la envía a actualizar o cita al
- * consultor/a. El promedio, la mediana, el rango y las muestras solo los ve gerencia; el consultor/a y quien publicó
- * ven el valor por m² del inmueble y su variación. Estilo de Inmuebles.
+ * consultor/a. La mediana, el rango y las muestras solo los ve gerencia; el consultor/a y quien publicó ven el valor
+ * por m² del inmueble, el de su sector y la variación. Estilo de Inmuebles.
  */
 final class CommercialPriceReviewView
 {
@@ -161,8 +161,9 @@ final class CommercialPriceReviewView
             <?php echo $info('Muestras', number_format((int) ($stats['n'] ?? 0)) . ' inmuebles', 'En ' . (string) $mode['scope'] . ((int) ($mode['excluded'] ?? 0) > 0 ? ' · ' . (int) $mode['excluded'] . ' atípicas fuera' : '')); ?>
           </div>
           <?php elseif (!empty($mode['enough'])): ?>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
             <?php echo $info('Valor m² del inmueble', CommercialPriceReview::money((float) $mode['m2'])); ?>
+            <?php echo $info('Valor m² del sector', CommercialPriceReview::money((float) ($mode['stats']['mean'] ?? 0)), 'En ' . (string) $mode['scope']); ?>
             <?php echo $info('Variación', CommercialPriceReview::signed((float) $mode['variation']), !empty($mode['atypical']) ? 'Fuera del rango permitido' : 'Dentro del rango permitido'); ?>
           </div>
           <?php endif; ?>

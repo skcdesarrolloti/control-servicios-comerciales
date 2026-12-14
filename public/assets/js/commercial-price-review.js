@@ -14,6 +14,8 @@
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
   var FIELDS = ["tipo_oferta", "tipo_inmueble", "barrio", "area_construida", "area_privada", "area_terreno", "precio_venta", "precio_arriendo"];
+  // Solo para el resumen de características del paso Revisión de precio.
+  var EXTRA = ["estrato", "habitaciones", "banos", "tiene_parqueadero", "antiguedad_inmueble"];
   var money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 
   function esc(value) {
@@ -45,10 +47,13 @@
   function formValues(form) {
     var code = form.querySelector('[name="codigo_operacion"]');
     var values = { action: "commercial_property_price_check", operacion: "publicar", codigo_operacion: code ? code.value : "", ticket_pk: "0" };
-    FIELDS.forEach(function (name) {
+    FIELDS.concat(EXTRA).forEach(function (name) {
       var field = form.querySelector('[name="' + name + '"]');
-      if (field) values[name] = field.value;
+      if (field && field.tagName === "SELECT" && field.selectedIndex > 0) values[name] = field.options[field.selectedIndex].text.trim();
+      else if (field) values[name] = field.value;
     });
+    // tipo_inmueble, tipo_oferta y barrio van con su valor (el servidor los traduce), no con el texto.
+    ["tipo_oferta", "tipo_inmueble", "barrio"].forEach(function (name) { var field = form.querySelector('[name="' + name + '"]'); if (field) values[name] = field.value; });
     var regime = form.querySelector('[name="pertenece_regimen[]"]') || form.querySelector('[name="pertenece_regimen"]');
     if (regime) values.pertenece_regimen = Array.prototype.filter.call(regime.options || [], function (option) { return option.selected; }).map(function (option) { return option.value; });
     return values;
@@ -70,9 +75,11 @@
       if (!mode.enough) return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + "</strong>Sin muestras suficientes para comparar.</div>";
       return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + ": " + esc(money.format(mode.precio)) + "</strong>" +
         "Valor m² del inmueble: <b>" + esc(money.format(mode.m2)) + "</b><br>" +
+        "Valor m² del sector: <b>" + esc(money.format(mode.sector)) + "</b> <small>(" + esc(mode.scope) + ")</small><br>" +
         'Variación: <span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + "</span></div>";
     }).join("");
-    body.innerHTML = status + '<p class="csg-help">' + esc(check.area_label) + ": " + esc(Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 })) + " m²" + (check.rph ? " (propiedad horizontal)" : "") + "</p>" + '<div class="cpe-price-check-modes">' + modes + "</div>";
+    var features = (check.features || []).map(function (row) { return "<div><span>" + esc(row.label) + "</span><strong>" + esc(row.value) + "</strong></div>"; }).join("");
+    body.innerHTML = status + (features ? '<div class="cpe-price-check-features" aria-label="Características del inmueble">' + features + "</div>" : "") + '<p class="csg-help">' + esc(check.area_label) + ": " + esc(Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 })) + " m²" + (check.rph ? " (propiedad horizontal)" : "") + "</p>" + '<div class="cpe-price-check-modes">' + modes + "</div>";
   }
 
   function refreshCheck(box) {
@@ -95,7 +102,7 @@
   function watchedField(target) {
     if (!target || !target.name) return false;
     var name = target.name.replace(/\[\]$/, "");
-    return name === "pertenece_regimen" || FIELDS.indexOf(name) >= 0;
+    return name === "pertenece_regimen" || FIELDS.indexOf(name) >= 0 || EXTRA.indexOf(name) >= 0;
   }
 
   ["input", "change"].forEach(function (type) {

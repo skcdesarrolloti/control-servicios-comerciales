@@ -54,7 +54,7 @@
     root.querySelector("[data-entry-prev]").hidden = root._step === 0;
     root.querySelector("[data-entry-next]").hidden = root._step === last;
     root.querySelector("[data-property-submit]").hidden = root._step !== last;
-    root.querySelector("[data-entry-progress]").textContent = ["Datos del inmueble","Detalles y condiciones","Ubicación del inmueble","Características seleccionables","Título y descripción","Fotos, galería y video"][root._step] || "";
+    root.querySelector("[data-entry-progress]").textContent = ["Datos del inmueble","Detalles y condiciones","Ubicación del inmueble","Características seleccionables","Título y descripción","Fotos, galería y video","Revisión del precio por m²"][root._step] || "";
     if (previous !== root._step) root.closest(".commercial-entry-shell").scrollTop = 0;
     // Al mostrarse la pestaña, sus textos largos toman su alto (oculta, el alto no se puede medir).
     root.querySelectorAll('[data-entry-panel="' + root._step + '"] textarea').forEach(autosize);

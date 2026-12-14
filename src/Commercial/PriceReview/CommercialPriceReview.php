@@ -171,13 +171,42 @@ final class CommercialPriceReview
       $property['pertenece_copropiedad'] = (is_array($value) ? in_array('Si', array_map('strval', $value), true) : trim((string) $value) === 'Si') ? 'Si' : 'No';
     }
     $check = $this->evaluate($property, (string) $code);
-    $check['modes'] = array_map(static fn(array $mode): array => array_intersect_key($mode, array_flip(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical'])), $check['modes']);
+    // A quien publica: el valor por m² del inmueble, el de su sector (promedio) y la variación; las muestras, solo gerencia.
+    $check['modes'] = array_map(static fn(array $mode): array => array_intersect_key($mode, array_flip(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical', 'scope'])) + ['sector' => (float) ($mode['stats']['mean'] ?? 0)], $check['modes']);
+    $check['features'] = self::features($property, $input);
     $check['summary'] = $check['checked'] ? self::publicSummary($check) : '';
     // Sin muestras no se dice cuántas ni dónde se buscaron: eso es de gerencia.
     if (!$check['checked'] && $check['reason'] !== '' && str_starts_with($check['reason'], 'No hay ')) $check['reason'] = 'No hay suficientes inmuebles parecidos para comparar: se publica sin revisión del valor por m².';
     return $check;
   }
 
+  /**
+   * Resumen de lo que define el precio, para el paso Revisión de precio: lo escrito en el formulario o lo guardado.
+   * @param array<string,mixed> $property @param array<string,mixed> $input
+   * @return list<array{label:string,value:string}>
+   */
+  private static function features(array $property, array $input): array
+  {
+    $text = static function (string $key) use ($input, $property): string {
+      $value = $input[$key] ?? ($property[$key] ?? '');
+      if (is_array($value)) $value = implode(', ', array_map('strval', $value));
+      return trim(strip_tags((string) $value));
+    };
+    $area = MarketStatsService::area($property);
+    $rows = [
+      ['Tipo de inmueble', trim((string) ($property['tipo_inmueble'] ?? ''))],
+      ['Negocio', trim((string) ($property['tipo_negocio'] ?? ''))],
+      ['Barrio', trim((string) ($property['barrio'] ?? ''))],
+      ['Propiedad horizontal', MarketStatsService::isRph($property['pertenece_copropiedad'] ?? '') ? 'Sí' : 'No'],
+      ['Área usada', $area > 0 ? number_format($area, 2, ',', '.') . ' m²' : ''],
+      ['Estrato', $text('estrato')],
+      ['Habitaciones', $text('habitaciones')],
+      ['Baños', $text('banos')],
+      ['Parqueadero', $text('tiene_parqueadero')],
+      ['Antigüedad', $text('antiguedad_inmueble')],
+    ];
+    return array_values(array_map(static fn(array $row): array => ['label' => $row[0], 'value' => $row[1]], array_filter($rows, static fn(array $row): bool => $row[1] !== '')));
+  }
   /**
    * Antes de publicar: si el valor por m² se sale del rango y no hay una autorización para ese mismo precio y área, deja
    * (o actualiza) la revisión, avisa y no deja publicar.
@@ -326,15 +355,15 @@ final class CommercialPriceReview
   }
 
   /**
-   * Lo que ven quien publica y el consultor/a: el valor por m² del inmueble y su variación ("Venta: $ 7.000.000/m², +40 %").
-   * El promedio, la mediana y las muestras solo los ve gerencia. @param array<string,mixed> $check
+   * Lo que ven quien publica y el consultor/a: el valor por m² del inmueble, el de su sector y la variación
+   * ("Venta: $ 7.000.000/m² frente a $ 5.000.000/m² del sector, +40 %"). La mediana, el rango y las muestras solo los ve gerencia. @param array<string,mixed> $check
    */
   public static function publicSummary(array $check): string
   {
     $parts = [];
     foreach ($check['modes'] ?? [] as $mode) {
       if (empty($mode['enough'])) continue;
-      $parts[] = $mode['modo'] . ': ' . self::money((float) $mode['m2']) . '/m², ' . self::signed((float) $mode['variation']);
+      $parts[] = $mode['modo'] . ': ' . self::money((float) $mode['m2']) . '/m² frente a ' . self::money((float) ($mode['stats']['mean'] ?? $mode['sector'] ?? 0)) . '/m² del sector, ' . self::signed((float) $mode['variation']);
     }
     return implode('; ', $parts);
   }

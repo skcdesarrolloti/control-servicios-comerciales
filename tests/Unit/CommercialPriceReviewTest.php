@@ -128,8 +128,11 @@ final class CommercialPriceReviewTest extends TestCase
     $check = $this->service()->evaluateForm(903, ['tipo_inmueble' => '104', 'tipo_oferta' => '119', 'barrio' => 'Manga', 'precio_venta' => '700.000.000', 'area_privada' => '100', 'pertenece_regimen' => ['Si']]);
     self::assertTrue($check['atypical']);
     self::assertSame(40.0, $check['modes'][0]['variation']);
-    self::assertSame(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical'], array_keys($check['modes'][0]), 'Quien publica solo recibe el valor por m² y la variación: ni promedio ni muestras.');
-    self::assertSame('Venta: $ 7.000.000/m², +40 %', $check['summary']);
+    self::assertEqualsCanonicalizing(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical', 'scope', 'sector'], array_keys($check['modes'][0]), 'Quien publica recibe el m² del inmueble, el del sector y la variación; las muestras no.');
+    self::assertEqualsWithDelta(5000000.0, $check['modes'][0]['sector'], 0.01);
+    self::assertSame('Venta: $ 7.000.000/m² frente a $ 5.000.000/m² del sector, +40 %', $check['summary']);
+    self::assertContains(['label' => 'Propiedad horizontal', 'value' => 'Sí'], $check['features']);
+    self::assertContains(['label' => 'Área usada', 'value' => '100,00 m²'], $check['features']);
   }
 
   public function testABlockedPropertyWaitsForTheDecisionAndEachDecisionNotifiesTheConsultant(): void
@@ -140,7 +143,7 @@ final class CommercialPriceReviewTest extends TestCase
     try { $service->guardPublish(904, $this->employee('8')); self::fail('Dejó publicar un precio atípico.'); }
     catch (PriceReviewRequired $exception) {
       $id = $exception->reviewId;
-      self::assertStringContainsString('Venta: $ 7.000.000/m², +40 %', $exception->getMessage());
+      self::assertStringContainsString('Venta: $ 7.000.000/m² frente a $ 5.000.000/m² del sector, +40 %', $exception->getMessage());
       self::assertStringNotContainsString('muestras', $exception->getMessage(), 'El mensaje a quien publica no trae las muestras.');
     }
     $review = $service->repository()->find($id);
@@ -148,7 +151,7 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame(['gina@example.test'], $this->mails[0]['to'], 'El detalle con el promedio y las muestras, solo a gerencia.');
     self::assertStringContainsString('promedio', $this->mails[0]['html']);
     self::assertSame(['laura@example.test', 'pedro@example.test'], $this->mails[1]['to']);
-    self::assertStringContainsString('$ 7.000.000/m², +40 %', $this->mails[1]['html']);
+    self::assertStringContainsString('$ 7.000.000/m² frente a $ 5.000.000/m² del sector, +40 %', $this->mails[1]['html']);
     self::assertStringNotContainsString('promedio', $this->mails[1]['html'], 'Al consultor/a y a quien publicó: solo valor por m² y variación.');
     self::assertStringNotContainsString('muestras', $this->mails[1]['html']);
     self::assertSame(CommercialPriceReview::TEMPLATE_REQUEST, $this->whatsapps[0]['template']);
@@ -215,6 +218,7 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertStringContainsString('data-commercial-property-operation="editar"', $consultant);
     self::assertStringContainsString('+40 %', $consultant);
     self::assertStringContainsString('$ 7.000.000', $consultant);
+    self::assertStringContainsString('Valor m² del sector', $consultant);
     foreach (['Promedio m² del mercado', 'Mediana', 'Rango habitual', 'Muestras'] as $hidden) self::assertStringNotContainsString($hidden, $consultant);
 
     $_SESSION['scm_user_cargo'] = '11';

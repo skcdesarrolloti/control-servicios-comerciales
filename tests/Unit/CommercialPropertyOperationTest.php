@@ -354,6 +354,10 @@ final class CommercialPropertyOperationTest extends TestCase
     $html = CommercialPropertyEntryView::render($entry, 0, 'publicar', $this->code, $this->operations($entry));
     self::assertMatchesRegularExpression('#<select id="cpe-tipo_captacion" name="tipo_captacion" data-locked[^>]*><option value="Nueva" selected>Nueva</option></select>#', $html);
     self::assertStringContainsString('ni al publicarlo de nuevo', $html);
+    // La revisión del valor por m² es el último paso del formulario de publicar, después de Fotos y video.
+    self::assertMatchesRegularExpression('#data-entry-panel="6"[^>]*>.*?data-price-check#s', $html);
+    self::assertStringContainsString('Revisión de precio', $html);
+    self::assertStringNotContainsString('data-price-check', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)), 'Solo al publicar.');
     self::assertSame('Nueva', $entry->validate(0, $this->input(['tipo_captacion'=>'Recaptacion']), 'publicar', $this->code)['tipo_captacion'], 'Aunque llegue otro tipo, se conserva el de la captación.');
 
     $result = $this->operations($this->entry('publicar'))->publish($this->code);
