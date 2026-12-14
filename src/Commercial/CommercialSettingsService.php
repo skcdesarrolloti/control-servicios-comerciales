@@ -60,7 +60,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -145,6 +145,8 @@ final class CommercialSettingsService
       'club_pph' => $section === 'club_pph' ? (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->load() : [],
       'avisos' => ['values' => $signs] + ($section === 'avisos' ? ['per_sign' => CommercialSignService::perSignEmployees($this->db), 'employees' => (new CommercialInternalNotifications($this->db, $this->settings))->employees()] : []),
       'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
+      // Revisión del valor por m² al publicar (CommercialPriceReview): variación máxima y muestras mínimas.
+      'precio_m2' => \SCM\Commercial\PriceReview\CommercialPriceReview::settingsFrom($this->settings),
       'destacados' => ['portals' => $highlights],
       // Inmuebles › Ubicaciones: barrios, rutas, ciudades, departamentos y países (antes Gestor de ubicaciones de WordPress).
       'ubicaciones' => $section === 'ubicaciones' ? (new \SCM\Commercial\Locations\LocationCatalogService($this->db))->load() : [],
@@ -338,6 +340,8 @@ final class CommercialSettingsService
         return $this->saveSigns($data);
       case 'actualizaciones':
         return $this->savePropertyUpdates($data);
+      case 'precio_m2':
+        return \SCM\Commercial\PriceReview\CommercialPriceReview::saveSettings($this->settings, $data, Auth::userId());
       case 'destacados':
         return $this->saveHighlights($data);
       case 'ubicaciones':

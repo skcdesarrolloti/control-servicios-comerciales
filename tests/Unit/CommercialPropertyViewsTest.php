@@ -19,6 +19,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'negocio_desistido' => 'Negocio desistido',
     'adelantados' => 'Códigos adelantados',
     'solicitudes_propietario' => 'Solicitudes del propietario',
+    'precios_atipicos' => 'Precios atípicos por m²',
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',
     'destacados' => 'Inmuebles destacados',
@@ -296,7 +297,8 @@ final class CommercialPropertyViewsTest extends TestCase
   public function testMenuKeepsWorkingWhenTheCountsCannotBeCalculated(): void
   {
     [$db, $policy] = CommercialNotificationsFixture::make(true);
-    self::assertSame([], @(new CommercialPropertiesRepository($db))->menuCounts(true), 'La tabla no tiene las columnas: no debe tumbar el panel.');
+    // Precios atípicos vive en su propia tabla del panel: su conteo sale aunque la de inmuebles falle.
+    self::assertSame(['inmuebles.precios_atipicos' => 0], @(new CommercialPropertiesRepository($db))->menuCounts(true), 'La tabla no tiene las columnas: no debe tumbar el panel.');
 
     $html = CommercialDashboardView::renderTabs(array_keys(CommercialAccessPolicy::VIEWS), 'inicio', [], [], 'http://x', [], $policy);
     self::assertStringContainsString('>Portal</span>', $html);

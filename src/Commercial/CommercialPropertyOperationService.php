@@ -20,7 +20,9 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  *  - actualizar (públicos): además, contador de actualizaciones, motivo (glosario 514), información y evidencia,
  *    historial "Actualizado", registro en jet_cct_actualizaciones, la solicitud de actualización si viene de una, y
  *    avisos al propietario, al consultor/a y a Notificaciones internas.
- *  - publicar (en borrador): primero se guardan los datos y las fotos; publish() exige la portada y publica: post y CCT
+ *  - publicar (en borrador): primero se guardan los datos y las fotos; publish() revisa el valor por m² frente al mercado
+ *    (CommercialPriceReview: si pasa la variación máxima y no está autorizado, no publica y deja la revisión a gerencia),
+ *    exige la portada y publica: post y CCT
  *    en Publico, portales, la tarea Cerrada como Captado o Recaptado, historial "Publicado", el mensaje de la tarea
  *    (hook crear-reporte-publicacion), los puntos del aliado PPH (hook asignar-puntos-efectivo-inmueble) y los avisos.
  * Avisos (shared-notifications, siempre activos, plantillas fijas en docs/plantillas-whatsapp-inmuebles.md): al propietario
@@ -183,6 +185,11 @@ final class CommercialPropertyOperationService
   {
     $pdo = $this->db->pdo();
     $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = '';
+    // Revisión del valor por m² (fuera de la transacción: la revisión y sus avisos quedan aunque no se publique). Si se sale
+    // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
+    $this->entry->operationProperty('publicar', $code);
+    $priceReview = $this->priceReview();
+    $priceReview->guardPublish($code, $this->actor());
     $pdo->beginTransaction();
     try {
       $context = $this->entry->operationProperty('publicar', $code);
@@ -223,8 +230,16 @@ final class CommercialPropertyOperationService
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $exception;
     }
+    try { $priceReview->markPublished($code, trim((string) ($actor['nombre'] ?? ''))); }
+    catch (\Throwable $exception) { error_log('[inmueble:publicar] Revisión de precio: ' . $exception->getMessage()); }
     $this->notify('publicar', $code, $actor, ($republish ? 'Publicado de nuevo (estaba ' . $previous . ') en la página web y los portales' : 'Publicado en la página web y los portales') . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''));
     return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ($republish ? ' publicado de nuevo' : ' publicado') . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
+  }
+
+  /** Revisión del valor por m² con los mismos canales de los avisos de este servicio (en las pruebas, los capturados). */
+  private function priceReview(): \SCM\Commercial\PriceReview\CommercialPriceReview
+  {
+    return new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings, $this->enqueue, $this->whatsapp);
   }
 
   /**

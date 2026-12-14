@@ -127,14 +127,18 @@ final class CommercialCalculatorsTest extends TestCase
     self::assertSame(51.22, MarketStatsService::area(['tipo_inmueble' => 'Apartamento', 'area_privada' => '', 'area_construida' => '51.22']));
     self::assertSame(300.0, MarketStatsService::area(['tipo_inmueble' => 'Casa lote', 'area_terreno' => '300', 'area_construida' => '90']));
     self::assertSame(0.0, MarketStatsService::area(['tipo_inmueble' => 'Parqueadero', 'area_construida' => '12']));
+    // Propiedad horizontal (RPH): el m² va sobre el área privada, también en casas y locales; sin área privada, la regla del tipo.
+    self::assertSame(120.0, MarketStatsService::area(['tipo_inmueble' => 'Casa', 'area_construida' => '150', 'area_privada' => '120', 'pertenece_copropiedad' => 'a:1:{i:0;s:2:"Si";}']));
+    self::assertSame(150.0, MarketStatsService::area(['tipo_inmueble' => 'Casa', 'area_construida' => '150', 'area_privada' => '120', 'pertenece_copropiedad' => 'a:1:{i:0;s:2:"No";}']));
+    self::assertSame(150.0, MarketStatsService::area(['tipo_inmueble' => 'Casa', 'area_construida' => '150', 'area_privada' => '', 'pertenece_copropiedad' => 'Si']));
     self::assertSame([1500000.0, 51.22, 2300000.0, 0.0], [MarketStatsService::number('1.500.000'), MarketStatsService::number('51,22'), MarketStatsService::number('$ 2.300.000'), MarketStatsService::number('')]);
 
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->exec('CREATE TABLE wp_jet_cct_barrios(_ID INTEGER PRIMARY KEY, barrio TEXT, ruta_asignada TEXT)');
     $pdo->exec("INSERT INTO wp_jet_cct_barrios(barrio, ruta_asignada) VALUES ('Manga','8'),('Crespo','8'),('Bocagrande','1')");
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY, cct_status TEXT, codigo TEXT, barrio TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, destinacion TEXT, estrato TEXT, estado TEXT, precio_venta TEXT, precio_arriendo TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, habitaciones TEXT, edad TEXT, parqueadero TEXT, deposito TEXT, vigilancia TEXT)');
-    $insert = $pdo->prepare('INSERT INTO wp_jet_cct_inmuebles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY, cct_status TEXT, codigo TEXT, barrio TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, destinacion TEXT, estrato TEXT, estado TEXT, precio_venta TEXT, precio_arriendo TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, habitaciones TEXT, edad TEXT, parqueadero TEXT, deposito TEXT, vigilancia TEXT, pertenece_copropiedad TEXT)');
+    $insert = $pdo->prepare('INSERT INTO wp_jet_cct_inmuebles(_ID, cct_status, codigo, barrio, tipo_inmueble, tipo_negocio, destinacion, estrato, estado, precio_venta, precio_arriendo, area_construida, area_privada, area_terreno, habitaciones, edad, parqueadero, deposito, vigilancia) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     $yes = 'a:1:{i:0;s:2:"Si";}';
     $no = 'a:1:{i:0;s:2:"No";}';
     foreach ([

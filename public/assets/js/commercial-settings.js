@@ -663,6 +663,20 @@
         return { limits: limits };
       },
     },
+    precio_m2: {
+      title: "Revisión del valor por m²",
+      html: function (settings) {
+        return '<form data-config-form class="text-left">' +
+          intro("Antes de publicar un inmueble se compara su valor por m² con el promedio de la Calculadora de mercado (mismo tipo en su barrio o, con pocas muestras, en su ruta). En propiedad horizontal se usa el área privada. Si la diferencia pasa la <strong>variación máxima</strong>, por encima o por debajo, no se publica y queda en <strong>Inmuebles › Precios atípicos</strong> para que gerencia lo revise. Quién recibe el aviso se elige en Notificaciones internas.") +
+          tableHtml(["Valor", ""], [
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Variación máxima (%)</td><td class="py-2 px-2 text-right">' + numberField("variacion", settings.variacion, 1, 100) + "</td></tr>",
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Muestras mínimas para comparar<span class="block text-[11px] text-secondary font-normal">Con menos inmuebles parecidos no se revisa y se publica normal.</span></td><td class="py-2 px-2 text-right">' + numberField("muestras", settings.muestras, 1, 50) + "</td></tr>",
+          ]) + "</form>";
+      },
+      collect: function (form) {
+        return { variacion: form.querySelector('[name="variacion"]').value, muestras: form.querySelector('[name="muestras"]').value };
+      },
+    },
     destacados: {
       title: "Cupos de destacados",
       html: function (settings) {
@@ -1684,7 +1698,7 @@
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
-    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
+    inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },
   };

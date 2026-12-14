@@ -112,6 +112,7 @@ final class CommercialPropertyEntryView
                 <?php elseif (in_array($name, CommercialPropertyEntryService::MONEY, true)): ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="text" inputmode="numeric" autocomplete="off" maxlength="25" pattern="[0-9.]*(,[0-9]+)?" placeholder="0" data-money value="<?php echo $e(is_numeric($default) ? number_format((float) $default, 0, ',', '.') : $default); ?>">
                 <?php else: $type = in_array($field['type'], ['number','calculated'], true) ? 'number' : (in_array($field['type'], ['date','time'], true) ? $field['type'] : 'text'); ?><input id="<?php echo $e($id); ?>" name="<?php echo $e($name); ?>" type="<?php echo $e($type); ?>" value="<?php echo $e($default); ?>"<?php echo $type === 'number' ? ' min="0" step="any"' : ''; ?><?php echo in_array($name, ['id_ticket','ruta','edad_inmueble'], true) ? ' readonly' : ''; ?>><?php endif; ?>
               </div><?php if ($name === 'pertenece_regimen') echo self::buildingPicker($service, $taskId, $service->draftBuilding($draft), $e); ?><?php if ($name === 'referencia_catastral'): ?><div class="csg-full cpe-cadastral" data-cadastral-warning hidden role="status"></div><?php endif; ?><?php endforeach; ?></div></details>
+            <?php if ($section === 'Precios' && $operation === 'publicar') echo self::priceCheck($e); ?>
             <?php endforeach; ?>
             <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId, $isOperation && $taskId === 0 ? ['operacion'=>$operation,'codigo_operacion'=>$code] : []); ?>
           </section>
@@ -141,7 +142,7 @@ final class CommercialPropertyEntryView
       <div class="csg-full"><label for="cpe-update-notes">Información adicional <span class="csg-help">(opcional)</span></label><textarea id="cpe-update-notes" name="evidencia_texto" rows="2" maxlength="2000" placeholder="Detalle o razón de la actualización"></textarea></div>
       <div class="csg-full"><label class="cpe-file" for="cpe-update-evidence" data-entry-file><span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span><span><strong data-entry-file-name>Seleccionar la evidencia</strong><small>Opcional · JPG o PNG · por ejemplo, la conversación con el propietario</small></span><input id="cpe-update-evidence" name="evidencia_imagen" type="file" accept="image/jpeg,image/png"></label></div>
       <?php elseif ($operation === 'publicar'): ?>
-      <div class="csg-full cpe-neighborhood" role="note"><span class="material-symbols-outlined" aria-hidden="true">public</span><span>Al publicar, el inmueble queda <b>Público</b> en la página y los portales, la tarea de la captación se cierra (Captado o Recaptado; si estaba arrendado, vendido o no público, solo se publica de nuevo), el aliado PPH suma sus puntos si llegó por el Club y avisamos al propietario y al consultor/a. Necesita la foto de portada.</span></div>
+      <div class="csg-full cpe-neighborhood" role="note"><span class="material-symbols-outlined" aria-hidden="true">public</span><span>Al publicar, el inmueble queda <b>Público</b> en la página y los portales, la tarea de la captación se cierra (Captado o Recaptado; si estaba arrendado, vendido o no público, solo se publica de nuevo), el aliado PPH suma sus puntos si llegó por el Club y avisamos al propietario y al consultor/a. Necesita la foto de portada. Antes se revisa el <b>valor por m²</b> (sección Precios): si se sale del rango del mercado, no se publica y pasa a revisión de gerencia.</span></div>
       <?php endif; ?>
     </div>
     <?php return (string) ob_get_clean();
@@ -156,6 +157,16 @@ final class CommercialPropertyEntryView
   {
     foreach ($choices as $choice) if ($choice['value'] === $value) return $choice['label'];
     return $value;
+  }
+
+  /**
+   * Publicar: revisión en vivo del valor por m² frente al mercado (commercial-price-review.js, CommercialPriceReview). Se
+   * recalcula al cambiar el precio, el área, el tipo, el barrio o la propiedad horizontal; el servidor la vuelve a hacer al
+   * publicar y, si se sale del rango sin autorización, no publica.
+   */
+  private static function priceCheck(\Closure $e): string
+  {
+    return '<section class="cpe-price-check" data-price-check aria-live="polite"><div class="cpe-price-check-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">price_check</span></span><div><h3>Revisión del valor por m²</h3><p>Antes de publicar comparamos el valor por m² con el promedio del mercado (mismo tipo en el barrio). En propiedad horizontal se usa el área privada.</p></div></div><div data-price-check-body><p class="csg-help">Escribe el precio y el área para ver la revisión.</p></div></section>';
   }
 
   private static function buildingPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string

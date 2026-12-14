@@ -11,6 +11,8 @@ use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\CommercialPropertyOperationService;
 use SCM\Commercial\CommercialSignAccessDenied;
 use SCM\Commercial\PromotionTermsPdf;
+use SCM\Commercial\PriceReview\CommercialPriceReview;
+use SCM\Commercial\PriceReview\PriceReviewRequired;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Views\CommercialDashboardView;
@@ -256,6 +258,52 @@ final class CommercialPropertyOperationTest extends TestCase
     $operations->publish($this->code); // Ya es público.
   }
 
+  public function testPublishingStopsWhenThePricePerMeterIsAtypicalUntilManagementAuthorizesIt(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    foreach (['_thumbnail_id'=>'55', 'video_del_inmueble'=>'https://youtu.be/abcdefghijk'] as $key => $value) $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    // Mercado: casas en arriendo en El Poblado a $10.000/m²; la del formulario pide 1.500.000 por 100 m² ($15.000/m², +50 %).
+    foreach ([1000000, 1050000, 950000] as $index => $price) {
+      $this->db->insert('wp_jet_cct_inmuebles', ['cct_status'=>'publish','codigo'=>(string) (9000 + $index),'barrio'=>'El Poblado','tipo_inmueble'=>'Casa','tipo_negocio'=>'Arriendo','estado'=>'Publico','precio_arriendo'=>(string) $price,'area_construida'=>'100']);
+    }
+    (new CommercialInternalNotifications($this->db, $settings))->save([CommercialPriceReview::EVENT=>['303']]);
+    $operations = $this->operations($this->entry('publicar'));
+    $id = 0;
+    try { $operations->publish($this->code); self::fail('Se publicó con el valor por m² fuera del rango.'); }
+    catch (PriceReviewRequired $exception) {
+      self::assertStringContainsString('+50 %', $exception->getMessage());
+      self::assertStringContainsString('Quedó en revisión #' . $exception->reviewId, $exception->getMessage());
+      $id = $exception->reviewId;
+    }
+    self::assertNotSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]), 'Sigue sin publicar.');
+    $mail = $this->mails[0];
+    self::assertSame(['ingreso@example.test', 'consultor@example.test'], $mail['to'], 'Un solo correo: gerencia y, en copia, el consultor/a y quien publicó.');
+    self::assertStringContainsString('precio por m² atípico', $mail['subject']);
+    self::assertStringContainsString('pa_id=' . $id, $mail['html']);
+    $request = $this->whatsapp('+573003030303');
+    self::assertSame(CommercialPriceReview::TEMPLATE_REQUEST, $request['template']);
+    self::assertStringStartsWith('precios_atipicos-' . $id . '.', $request['components'][1]['parameters'][0]['text'], 'El botón abre esa revisión con su enlace firmado.');
+
+    $sent = count($this->mails) + count($this->whatsapps);
+    try { $operations->publish($this->code); self::fail('Se publicó sin autorización.'); } catch (PriceReviewRequired) {}
+    self::assertSame($sent, count($this->mails) + count($this->whatsapps), 'Otro intento con el mismo precio no repite el aviso.');
+    self::assertSame('2', (string) $this->db->getVar('SELECT intentos FROM wp_scm_property_price_reviews WHERE id=?', [$id]));
+
+    $review = new CommercialPriceReview($this->db, $settings,
+      function ($to, string $subject, string $html, array $options = []): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); },
+      function (string $phone, string $template, array $components): void { $this->whatsapps[] = compact('phone', 'template', 'components'); });
+    $this->db->update('wp_jet_cct_funcionarios', ['celular'=>'3000000101'], ['_ID'=>1]);
+    $manager = $this->db->getRow('SELECT * FROM wp_jet_cct_funcionarios WHERE id_empleado=?', ['303']);
+    $review->resolve($id, 'autorizar', 'Tiene piscina privada y el propietario no negocia.', '', $manager);
+    $answer = $this->whatsapp('+573000000101');
+    self::assertSame(CommercialPriceReview::TEMPLATE_ANSWER, $answer['template']);
+    self::assertStringContainsString('Autorizada la publicación', $answer['components'][0]['parameters'][2]['text']);
+
+    $result = $operations->publish($this->code);
+    self::assertStringContainsString('publicado', $result['message']);
+    self::assertNotSame('', (string) $this->db->getVar('SELECT publicado FROM wp_scm_property_price_reviews WHERE id=?', [$id]), 'La autorización queda usada.');
+  }
   public function testEachListingOperationNeedsItsPermissionOnAnyPropertyAndKeepsItsConsultant(): void
   {
     // Cargo sin permisos guardados: editar sí (sale del permiso de ingresar), publicar y actualizar no (opcionales).

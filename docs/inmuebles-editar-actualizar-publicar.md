@@ -86,6 +86,16 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 - [ ] Pasar la plantilla del correo al propietario a `EmailTemplate` con "consultor/a" (no "consultor"/"asesor") y "SKC SuCasa Inmobiliaria".
 - [ ] Pruebas: estado y metas, cierre de tarea Captado/Recaptado, historial, correos, permisos.
 
+### Revisión del valor por m² antes de publicar (gerencia, 2026-12-14)
+
+Pedido de gerencia: quien publica ve la revisión del valor por m² y el inmueble no se publica si su variación pasa del máximo (15 % de entrada, Configuración › Inmuebles › Revisión de precio m²). Se calcula con la Calculadora de mercado (`MarketStatsService`):
+
+- **Área**: en propiedad horizontal (RPH, `pertenece_copropiedad` = Si) se usa el **área privada**, también en casas, locales u oficinas; sin área privada, la regla del tipo. La calculadora de mercado usa la misma regla (copia de `control-servicios-inmobiliarios/src/Modules/Tools/MarketStatsService.php`: cambiarla también allá).
+- **Muestras**: mismo tipo de inmueble y negocio en su barrio (estados por defecto de la calculadora), sin el inmueble mismo y sin los atípicos del mercado (1,5 × rango intercuartílico, como «Excluir atípicos»). Con menos de las muestras mínimas (3), se usa la ruta del barrio; si aun así no alcanzan, se publica sin revisión.
+- **Referencia**: el precio promedio por m²; variación = valor del inmueble / promedio − 1, por encima o por debajo. En Arriendo/Venta se revisan los dos precios.
+- **Formulario de publicar**: el recuadro «Revisión del valor por m²» de la sección Precios se recalcula al escribir (`commercial_property_price_check`, sin el listado de muestras).
+- **Al publicar** (`CommercialPropertyOperationService::publish` → `CommercialPriceReview::guardPublish`): si se sale del rango y no hay autorización para ese mismo precio y área (huella), no se publica, queda la revisión en `scm_property_price_reviews` y se avisa a los marcados en Notificaciones internas › «Inmueble con precio por m² atípico por revisar» (correo con el consultor/a y quien publicó en copia; WhatsApp `scm_inmueble_precio_atipico_funcionario_v1` con el enlace firmado a la revisión). Otro intento con el mismo precio no repite el aviso.
+- **Inmuebles › Precios atípicos por m²** (subpestaña `precios_atipicos`; quien no ve todo el equipo, solo las de sus inmuebles o las que intentó publicar): el inmueble, su valor por m² frente al promedio, la mediana, el rango, las muestras (solo con `inmueble_precio_atipico` o `mercado_vista_completa`) y el historial. Con el permiso `inmueble_precio_atipico` (gerencia): **Autorizar publicación**, **Enviar a actualizar** o **Citar al consultor/a** (fecha y hora; sigue pendiente), siempre con comentario. El consultor/a y quien intentó publicarlo reciben la decisión por correo y WhatsApp (`scm_inmueble_precio_atipico_respuesta_v1`). Si después se publica dentro del rango, la revisión queda **Corregida**.
 ## Al terminar cada uno
 
 - `npm run build:css` si hay clases nuevas; `php tools/lint.php`, PHPUnit (`.vendor-test-junction/bin/phpunit`; el único fallo conocido es `CommercialStatusCatalogTest`), PHPStan (base de 74 errores), `tools/check-commercial-property-entry.cjs` (puerto 8771).

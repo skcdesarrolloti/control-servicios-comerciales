@@ -798,3 +798,24 @@
   height:18px;
   accent-color:var(--scm-active);
 }
+/* Publicar: revisión del valor por m² (commercial-price-review.js). */
+.cpe-price-check {
+  margin-top:16px;
+  border:1px solid var(--scm-line);
+  border-radius:12px;
+  padding:16px 18px;
+  background:var(--scm-soft);
+  color:var(--scm-ink);
+}
+.cpe-price-check-head { display:flex; gap:12px; align-items:flex-start; margin-bottom:12px; }
+.cpe-price-check-head h3 { margin:0; font-size:14px; font-weight:700; }
+.cpe-price-check-head p { margin:2px 0 0; font-size:12px; color:var(--scm-muted); line-height:1.5; }
+.cpe-price-check[data-state="atypical"] { border-color:var(--scm-danger, #e63946); background:color-mix(in srgb, var(--scm-danger, #e63946) 6%, #fff); }
+.cpe-price-check[data-state="ok"] { border-color:var(--scm-active); }
+.cpe-price-check-status { display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.5; margin:0 0 10px; }
+.cpe-price-check[data-state="atypical"] .cpe-price-check-status { color:var(--scm-danger, #e63946); }
+.cpe-price-check-modes { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
+.cpe-price-check-mode { background:#fff; border:1px solid var(--scm-line); border-radius:10px; padding:10px 12px; font-size:12px; line-height:1.6; }
+.cpe-price-check-mode strong { display:block; font-size:13px; }
+.cpe-price-check-mode .is-out { color:var(--scm-danger, #e63946); font-weight:700; }
+.cpe-price-check-mode .is-in { color:var(--scm-active); font-weight:700; }

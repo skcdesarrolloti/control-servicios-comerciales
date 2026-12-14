@@ -105,7 +105,7 @@ final class MarketStatsService
     }
 
     $rows = $this->db->getResults(
-      'SELECT _ID, codigo, barrio, tipo_inmueble, tipo_negocio, estado, precio_venta, precio_arriendo, area_construida, area_privada, area_terreno FROM `' . $this->table() . '` WHERE ' . implode(' AND ', $where) . ' ORDER BY _ID DESC',
+      'SELECT _ID, codigo, barrio, tipo_inmueble, tipo_negocio, estado, precio_venta, precio_arriendo, area_construida, area_privada, area_terreno, pertenece_copropiedad FROM `' . $this->table() . '` WHERE ' . implode(' AND ', $where) . ' ORDER BY _ID DESC',
       $args
     );
 
@@ -141,10 +141,16 @@ final class MarketStatsService
 
   /**
    * Área que se usa por tipo (regla del shortcode original); un apartamento sin área privada usa la construida.
+   * En propiedad horizontal (RPH, pertenece_copropiedad = Si) el valor por m² va sobre el área privada, sea cual sea el
+   * tipo (casa o local en conjunto, oficina en edificio…), como lo pidió gerencia; sin área privada sigue la regla del tipo.
    * @param array<string,mixed> $row
    */
   public static function area(array $row): float
   {
+    if (self::isRph($row['pertenece_copropiedad'] ?? '')) {
+      $private = self::number($row['area_privada'] ?? '');
+      if ($private > 0) return $private;
+    }
     $type = mb_strtolower(trim((string) ($row['tipo_inmueble'] ?? '')), 'UTF-8');
     if (in_array($type, self::BUILT_AREA_TYPES, true)) return self::number($row['area_construida'] ?? '');
     if ($type === 'apartamento') {
@@ -153,6 +159,14 @@ final class MarketStatsService
     }
     if (in_array($type, self::LAND_AREA_TYPES, true)) return self::number($row['area_terreno'] ?? '');
     return 0.0;
+  }
+
+  /** ¿Pertenece a propiedad horizontal? JetEngine lo guarda como lista serializada (a:1:{i:0;s:2:"Si";}) o como texto. */
+  public static function isRph(mixed $value): bool
+  {
+    if (is_array($value)) return in_array('Si', array_map('strval', $value), true);
+    $value = trim((string) $value);
+    return $value === 'Si' || str_contains($value, '"Si"');
   }
 
   /** Números de la tabla: "76", "51.22", "1.500.000" o "51,22". */

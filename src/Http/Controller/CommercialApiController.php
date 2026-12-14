@@ -170,6 +170,9 @@ final class CommercialApiController
         // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
         $propOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propFilters, $canSeeAll);
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['owner_requests']['counts']['pendientes'] ?? 0), 'pagination' => []];
+      } elseif ($propFilters['property_subtab'] === 'precios_atipicos') {
+        $propOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($this->policy));
+        $propResult = ['rows' => [], 'total' => (int) ($propOptions['price_reviews']['counts']['pendiente'] ?? 0), 'pagination' => []];
       } else {
         $propResult = $propertiesRepo->search($propFilters, $canSeeAll, (int) ($propFilters['page'] ?? 1), 24);
       }
@@ -2413,6 +2416,36 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[solicitudes-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo cerrar la solicitud. Intenta de nuevo.', 500); }
   }
 
+  /**
+   * Publicar inmueble: revisión en vivo del valor por m² con lo que trae el formulario (sin el listado de muestras). Solo
+   * para quien puede publicar ese inmueble.
+   * @param array<string,mixed> $input
+   */
+  public function propertyPriceCheck(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canAct('inmueble_publicar')) JsonResponse::error('No tienes permiso para publicar inmuebles.', 403);
+    try {
+      $code = (int) ($input['codigo_operacion'] ?? 0);
+      (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar'])))->operationProperty('publicar', $code);
+      JsonResponse::success((new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->evaluateForm($code, $input));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo revisar el valor por m². Intenta de nuevo.', 500); }
+  }
+
+  /** Inmuebles › Precios atípicos: autorizar, enviar a actualizar o citar al consultor/a (gerencia). @param array<string,mixed> $input */
+  public function priceReviewResolve(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', 'precios_atipicos') || !$this->policy->canAct('inmueble_precio_atipico')) JsonResponse::error('No tienes permiso para revisar los precios atípicos.', 403);
+    try {
+      $service = new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings);
+      JsonResponse::success($service->resolve((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), (string) ($input['comentario'] ?? ''), (string) ($input['reunion'] ?? ''), $service->currentEmployee()));
+    } catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la decisión. Intenta de nuevo.', 500); }
+  }
+
   public function propertyUnpublish(array $input): never
   {
     $this->verify($input);
@@ -2520,7 +2553,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -2538,6 +2571,8 @@ final class CommercialApiController
       'id_funcionario' => $clean('id_funcionario'),
       'estado_solicitud' => $clean('estado_solicitud'),
       'tipo_solicitud' => $clean('tipo_solicitud'),
+      'estado_revision' => $clean('estado_revision'),
+      'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),

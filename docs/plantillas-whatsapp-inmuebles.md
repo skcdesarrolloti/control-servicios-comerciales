@@ -261,3 +261,55 @@ Ejemplos:
 - `{{3}}` Apartamento en Cabecera
 - `{{4}}` Finca Raiz Gold
 - `{{5}}` Laura Gómez · Correo: laura@ejemplo.com · Celular: 3007654321
+
+## Revisión del valor por m² (precios atípicos)
+
+Al publicar, si el valor por m² del inmueble se sale del rango del mercado (variación máxima de Configuración › Inmuebles › Revisión de precio m², 15 % de entrada), no se publica y queda una revisión en **Inmuebles › Precios atípicos** (`CommercialPriceReview`). Siempre activas; categoría Utilidad, idioma `es_CO`. El correo va en un solo envío (los marcados en Notificaciones internas › «Inmueble con precio por m² atípico por revisar» y, en copia, el consultor/a y quien intentó publicarlo).
+
+### `scm_inmueble_precio_atipico_funcionario_v1`
+
+A cada marcado (gerencia). Botón `Revisar inmueble` (dinámico, abre esa revisión con su enlace firmado): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=precios_atipicos-12.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+
+```text
+Hola {{1}}, el inmueble *#{{2}}* no se publicó porque su valor por m² se sale del rango del mercado.
+
+*Revisión:* {{3}}.
+*Intentó publicarlo:* {{4}}.
+*Su consultor/a asignado es* {{5}}.
+
+Revise las muestras y decida si autoriza la publicación, lo envía a actualizar o cita al consultor/a.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Gina
+- `{{2}}` 84016
+- `{{3}}` Venta: $ 7.000.000/m² frente a $ 5.000.000/m² del mercado (+40 %, 8 muestras en Cabecera)
+- `{{4}}` Pedro Ruiz
+- `{{5}}` Laura Gómez · Correo: laura@ejemplo.com · Celular: 3007654321
+
+### `scm_inmueble_precio_atipico_respuesta_v1`
+
+Al consultor/a del inmueble y a quien intentó publicarlo (nunca a quien decidió). Botón `Ver revisión` (dinámico, abre esa revisión con su enlace firmado): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=precios_atipicos-12.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+
+```text
+Hola {{1}}, se revisó el valor por m² del inmueble *#{{2}}*.
+
+*Decisión:* {{3}}.
+*Comentario:* {{4}}.
+
+Atentamente,
+{{5}}
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Laura
+- `{{2}}` 84016
+- `{{3}}` Enviado a actualizar: corrija el precio o el área antes de publicarlo (también: «Autorizada la publicación con el precio actual; ya se puede publicar» o «Reunión el 16/12/2026 a las 10:00 a. m. para revisar el precio; el inmueble sigue sin publicar»)
+- `{{4}}` El área privada parece mal escrita; confirma con el certificado de tradición.
+- `{{5}}` Gina Torres · Correo: gina@ejemplo.com · Celular: 3001112233

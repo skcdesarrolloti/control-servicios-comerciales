@@ -324,6 +324,12 @@ final class CommercialPropertiesRepository
     [$where, $args] = $this->buildWhereClauses(['property_subtab' => 'negocio_desistido'], $canSeeAll);
     $pending = (new CommercialOwnerRequests($this->db))->pendingCount($canSeeAll);
     $requests = $pending === null ? [] : ['inmuebles.solicitudes_propietario' => $pending];
+    // Precios atípicos por m²: las pendientes de todo el equipo, o las de sus inmuebles o que intentó publicar.
+    try {
+      $requests['inmuebles.precios_atipicos'] = (new \SCM\Commercial\PriceReview\PriceReviewRepository($this->db))->counts($canSeeAll ? null : trim(Auth::employeeId()))[\SCM\Commercial\PriceReview\PriceReviewRepository::PENDING];
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudieron contar los precios atípicos: ' . $error->getMessage());
+    }
     try {
       return $requests + ['inmuebles.negocio_desistido' => (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . implode(' AND ', $where), $args)];
     } catch (\Throwable $error) {

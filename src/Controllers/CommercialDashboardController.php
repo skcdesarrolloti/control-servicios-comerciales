@@ -83,7 +83,8 @@ final class CommercialDashboardController
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
     $ownerRequests = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'solicitudes_propietario';
-    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests
+    $priceReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'precios_atipicos';
+    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
@@ -95,6 +96,11 @@ final class CommercialDashboardController
       // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
       $propertyOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propertyFilters, $canSeeAll);
       $propertyResult['total'] = (int) ($propertyOptions['owner_requests']['counts']['pendientes'] ?? 0);
+    }
+    if ($priceReviews) {
+      // Precios atípicos por m²: las revisiones del valor por m², no la búsqueda de inmuebles.
+      $propertyOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propertyFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($policy));
+      $propertyResult['total'] = (int) ($propertyOptions['price_reviews']['counts']['pendiente'] ?? 0);
     }
     $subtab = trim((string) ($input['subtab'] ?? 'mine'));
     if (!in_array($subtab, ['mine', 'team', 'due'], true)) {
@@ -169,7 +175,7 @@ final class CommercialDashboardController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -187,6 +193,8 @@ final class CommercialDashboardController
       'id_funcionario' => $clean('id_funcionario'),
       'estado_solicitud' => $clean('estado_solicitud'),
       'tipo_solicitud' => $clean('tipo_solicitud'),
+      'estado_revision' => $clean('estado_revision'),
+      'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
       'page' => max(1, (int) ($input['page'] ?? 1)),

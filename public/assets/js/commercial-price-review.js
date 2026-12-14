@@ -1,0 +1,187 @@
+/**
+ * Revisión del valor por m² (CommercialPriceReview):
+ *  - Publicar inmueble: el recuadro "Revisión del valor por m²" de la sección Precios se recalcula al cambiar el precio,
+ *    el área, el tipo, el barrio o la propiedad horizontal (commercial_property_price_check). Solo informa: el servidor
+ *    vuelve a revisar al publicar y, si se sale del rango sin autorización, no publica.
+ *  - Inmuebles › Precios atípicos: autorizar, enviar a actualizar o citar al consultor/a abre un popup con el comentario
+ *    (y la fecha de la reunión) y lo envía (commercial_price_review_resolve). Delegado: sirve con el listado recargado.
+ */
+(function () {
+  "use strict";
+  var app = document.getElementById("scm-app");
+  if (!app) return;
+  var runtime = {};
+  try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
+  var FIELDS = ["tipo_oferta", "tipo_inmueble", "barrio", "area_construida", "area_privada", "area_terreno", "precio_venta", "precio_arriendo"];
+  var money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  }
+
+  function percent(value) {
+    var n = Number(value) || 0;
+    return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + " %";
+  }
+
+  async function post(values) {
+    var data = new FormData();
+    Object.keys(values).forEach(function (name) {
+      var value = values[name];
+      if (Array.isArray(value)) value.forEach(function (item) { data.append(name + "[]", item); });
+      else data.set(name, value);
+    });
+    data.set("nonce", runtime.nonce || "");
+    var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" });
+    var payload;
+    try { payload = await response.json(); } catch (_error) { throw new Error("No se pudo procesar la respuesta. Intenta de nuevo."); }
+    if (!response.ok || !payload.success) throw new Error((payload.data && payload.data.message) || "No se pudo completar la acción.");
+    return payload.data || {};
+  }
+
+  // ---- Publicar: revisión en vivo -------------------------------------------------------------------------------------
+
+  function formValues(form) {
+    var code = form.querySelector('[name="codigo_operacion"]');
+    var values = { action: "commercial_property_price_check", operacion: "publicar", codigo_operacion: code ? code.value : "", ticket_pk: "0" };
+    FIELDS.forEach(function (name) {
+      var field = form.querySelector('[name="' + name + '"]');
+      if (field) values[name] = field.value;
+    });
+    var regime = form.querySelector('[name="pertenece_regimen[]"]') || form.querySelector('[name="pertenece_regimen"]');
+    if (regime) values.pertenece_regimen = Array.prototype.filter.call(regime.options || [], function (option) { return option.selected; }).map(function (option) { return option.value; });
+    return values;
+  }
+
+  function renderCheck(box, check) {
+    var body = box.querySelector("[data-price-check-body]");
+    if (!check.checked) {
+      box.dataset.state = "none";
+      body.innerHTML = '<p class="csg-help">' + esc(check.reason || "No hay con qué comparar todavía.") + "</p>";
+      return;
+    }
+    box.dataset.state = check.atypical ? "atypical" : "ok";
+    var limit = Number(check.limit) || 0;
+    var status = check.atypical
+      ? '<p class="cpe-price-check-status"><span class="material-symbols-outlined" aria-hidden="true">error</span><span><b>Fuera del rango (máximo ±' + esc(limit.toLocaleString("es-CO")) + " %).</b> Si publicas así, el inmueble no se publica y pasa a revisión de gerencia (Inmuebles › Precios atípicos). Revisa el precio y el área" + (check.rph ? " privada" : "") + " antes de publicar.</span></p>"
+      : '<p class="cpe-price-check-status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span>Dentro del rango del mercado (máximo ±' + esc(limit.toLocaleString("es-CO")) + " %).</span></p>";
+    var modes = (check.modes || []).map(function (mode) {
+      if (!mode.enough) return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + "</strong>Sin muestras suficientes para comparar.</div>";
+      return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + ": " + esc(money.format(mode.precio)) + "</strong>" +
+        "Valor m² del inmueble: <b>" + esc(money.format(mode.m2)) + "</b><br>Promedio m² del mercado: <b>" + esc(money.format(mode.stats.mean)) + "</b><br>" +
+        esc(mode.stats.n) + " muestras en " + esc(mode.scope) + '<br><span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + (mode.variation >= 0 ? " por encima" : " por debajo") + "</span></div>";
+    }).join("");
+    body.innerHTML = status + '<p class="csg-help">' + esc(check.area_label) + ": " + esc(Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 })) + " m²" + (check.rph ? " (propiedad horizontal)" : "") + "</p>" + '<div class="cpe-price-check-modes">' + modes + "</div>";
+  }
+
+  function refreshCheck(box) {
+    var form = box.closest("form");
+    if (!form) return;
+    clearTimeout(box._timer);
+    box._timer = setTimeout(function () {
+      var serial = (box._serial || 0) + 1;
+      box._serial = serial;
+      post(formValues(form)).then(function (check) {
+        if (box._serial === serial) renderCheck(box, check);
+      }).catch(function (error) {
+        if (box._serial !== serial) return;
+        box.dataset.state = "none";
+        box.querySelector("[data-price-check-body]").innerHTML = '<p class="csg-help">' + esc(error.message) + "</p>";
+      });
+    }, 500);
+  }
+
+  function watchedField(target) {
+    if (!target || !target.name) return false;
+    var name = target.name.replace(/\[\]$/, "");
+    return name === "pertenece_regimen" || FIELDS.indexOf(name) >= 0;
+  }
+
+  ["input", "change"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      if (!watchedField(event.target)) return;
+      var form = event.target.closest && event.target.closest("[data-property-entry-form]");
+      var box = form && form.querySelector("[data-price-check]");
+      if (box) refreshCheck(box);
+    }, true);
+  });
+
+  // El formulario llega por AJAX: la primera revisión sale cuando aparece el recuadro.
+  function scan(root) {
+    (root.querySelectorAll ? root.querySelectorAll("[data-price-check]:not([data-price-check-ready])") : []).forEach(function (box) {
+      box.setAttribute("data-price-check-ready", "1");
+      refreshCheck(box);
+    });
+    // El enlace del aviso abre una revisión puntual (pa_id): se lleva a la vista.
+    var selected = root.querySelector ? root.querySelector("[data-price-review-selected]:not([data-price-review-shown])") : null;
+    if (selected) { selected.setAttribute("data-price-review-shown", "1"); selected.scrollIntoView({ block: "start", behavior: "smooth" }); }
+  }
+  new MutationObserver(function (mutations) {
+    mutations.forEach(function (mutation) { mutation.addedNodes.forEach(function (node) { if (node.nodeType === 1) scan(node); }); });
+  }).observe(document.body, { childList: true, subtree: true });
+  scan(document);
+
+  // ---- Precios atípicos: decisión -------------------------------------------------------------------------------------
+
+  var TEXTS = {
+    autorizar: { title: "Autorizar la publicación", icon: "verified", comment: "¿Por qué se autoriza este precio? *", placeholder: "Por ejemplo: tiene vista al mar y remodelación completa; el propietario no baja el precio.", help: "El inmueble se podrá publicar con este precio y esta área. Si los cambian, se revisa de nuevo.", submit: "Autorizar" },
+    actualizar: { title: "Enviar a actualizar", icon: "edit_note", comment: "¿Qué debe actualizar el consultor/a? *", placeholder: "Por ejemplo: el área privada parece mal escrita; confirma con el certificado de tradición. O ajusta el canon con el propietario.", help: "El inmueble sigue sin publicar hasta que corrijan el precio o el área y vuelva a quedar dentro del rango.", submit: "Enviar a actualizar" },
+    reunion: { title: "Citar al consultor/a", icon: "groups", comment: "¿Qué se va a revisar en la reunión? *", placeholder: "Por ejemplo: revisar con el avalúo y las muestras del barrio antes de hablar con el propietario.", help: "La revisión sigue pendiente: después de la reunión, autoriza o envía a actualizar.", submit: "Citar" },
+  };
+  var current = { id: 0, decision: "" };
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest("[data-price-review-decision]");
+    if (button) {
+      var root = button.closest("[data-commercial-price-reviews]");
+      var dialog = root && root.querySelector("[data-price-review-dialog]");
+      if (!dialog) return;
+      current = { id: Number(button.getAttribute("data-review-id")) || 0, decision: button.getAttribute("data-price-review-decision") };
+      var text = TEXTS[current.decision];
+      var form = dialog.querySelector("[data-price-review-form]");
+      form.reset();
+      form.elements.namedItem("decision").value = current.decision;
+      dialog.querySelector("[data-price-review-title]").textContent = text.title;
+      dialog.querySelector("[data-price-review-icon]").textContent = text.icon;
+      dialog.querySelector("[data-price-review-label]").textContent = "Revisión #" + current.id + " · " + (button.getAttribute("data-review-label") || "");
+      dialog.querySelector("[data-price-review-help]").textContent = text.help;
+      dialog.querySelector("[data-price-review-comment-label]").textContent = text.comment;
+      dialog.querySelector("[data-price-review-submit]").textContent = text.submit;
+      form.elements.namedItem("comentario").placeholder = text.placeholder;
+      var meeting = dialog.querySelector("[data-price-review-meeting]");
+      meeting.hidden = current.decision !== "reunion";
+      form.elements.namedItem("reunion").required = current.decision === "reunion";
+      dialog.querySelector("[data-price-review-error]").hidden = true;
+      dialog.showModal();
+      (current.decision === "reunion" ? form.elements.namedItem("reunion") : form.elements.namedItem("comentario")).focus();
+      return;
+    }
+    var cancel = event.target.closest && event.target.closest("[data-price-review-cancel]");
+    if (cancel) { var open = cancel.closest("dialog"); if (open) open.close(); }
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target.closest && event.target.closest("[data-price-review-form]");
+    if (!form) return;
+    event.preventDefault();
+    var dialog = form.closest("dialog");
+    var error = dialog.querySelector("[data-price-review-error]");
+    var comment = String(form.elements.namedItem("comentario").value || "").trim();
+    var meeting = String(form.elements.namedItem("reunion").value || "");
+    if (current.decision === "reunion" && !meeting) { error.textContent = "Elige la fecha y la hora de la reunión."; error.hidden = false; return; }
+    if (comment.length < 3) { error.textContent = "Escribe el comentario: le llega al consultor/a."; error.hidden = false; return; }
+    var submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    var work = function () { return post({ action: "commercial_price_review_resolve", id: String(current.id), decision: current.decision, comentario: comment, reunion: meeting }); };
+    var run = window.SCMLoader ? window.SCMLoader.run({ title: TEXTS[current.decision].title, detail: "Guardamos la decisión y le avisamos al consultor/a.", icon: "pdf" }, work) : work();
+    Promise.resolve(run).then(function () {
+      dialog.close();
+      var root = dialog.closest("[data-commercial-price-reviews]");
+      var active = root && root.querySelector('[data-commercial-filter-link][aria-current="true"]');
+      if (active) active.click(); else window.location.reload();
+    }).catch(function (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }).finally(function () { submit.disabled = false; });
+  });
+})();
