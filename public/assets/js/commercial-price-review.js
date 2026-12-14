@@ -164,6 +164,20 @@
       (current.decision === "reunion" ? form.elements.namedItem("reunion") : form.elements.namedItem("comentario")).focus();
       return;
     }
+    // Recalcular con los datos y las muestras de hoy; el listado se abre en el estado en que quedó, con la revisión.
+    var recalc = event.target.closest && event.target.closest("[data-price-review-recalculate]");
+    if (recalc) {
+      if (recalc.disabled) return;
+      recalc.disabled = true;
+      var reviews = recalc.closest("[data-commercial-price-reviews]");
+      var job = function () { return post({ action: "commercial_price_review_recalculate", id: recalc.getAttribute("data-review-id") }); };
+      var running = window.SCMLoader ? window.SCMLoader.run({ title: "Recalculando la revisión", detail: "Comparamos con los datos actuales del inmueble y las muestras de hoy.", icon: "refresh" }, job) : job();
+      Promise.resolve(running).then(function (data) {
+        var pill = reviews && reviews.querySelector('[data-price-review-state="' + (data && data.estado || "") + '"]');
+        if (pill) pill.click(); else window.location.reload();
+      }).catch(function (err) { if (window.SCMLoader) window.SCMLoader.fail(err.message); else window.alert(err.message); }).finally(function () { recalc.disabled = false; });
+      return;
+    }
     var cancel = event.target.closest && event.target.closest("[data-price-review-cancel]");
     if (cancel) { var open = cancel.closest("dialog"); if (open) open.close(); }
   });

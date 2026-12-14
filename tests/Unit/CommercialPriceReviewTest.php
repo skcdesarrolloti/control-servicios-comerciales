@@ -191,6 +191,34 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame(PriceReviewRepository::FIXED, $service->repository()->find($id)['estado']);
   }
 
+  public function testRecalculatingUsesTheCurrentDataAndSamplesAndClosesItWhenItIsBackInRange(): void
+  {
+    $this->property('905', ['barrio' => 'Manga', 'precio_venta' => '700000000', 'area_privada' => '100']);
+    $service = $this->service();
+    try { $service->guardPublish(905, $this->employee('8')); self::fail('Dejó publicar un precio atípico.'); }
+    catch (PriceReviewRequired $exception) { $id = $exception->reviewId; }
+    $manager = $this->employee('9');
+    $sent = count($this->mails) + count($this->whatsapps);
+    // Sigue fuera del rango: se actualizan sus valores y queda pendiente, con la nota en el historial.
+    $this->db->update('wp_jet_cct_inmuebles', ['precio_venta' => '650000000'], ['codigo' => '905']);
+    $result = $service->recalculate($id, $manager);
+    self::assertSame(PriceReviewRepository::PENDING, $result['estado']);
+    $review = $service->repository()->find($id);
+    self::assertSame(30.0, (float) $review['variacion']);
+    self::assertStringContainsString('+30 %', (string) $review['resumen']);
+    self::assertStringContainsString('sigue fuera del rango', (string) $review['historial']);
+    // Ya dentro del rango: pasa a Corregidos sin publicarse, y el inmueble se publica normal.
+    $this->db->update('wp_jet_cct_inmuebles', ['precio_venta' => '520000000'], ['codigo' => '905']);
+    $result = $service->recalculate($id, $manager);
+    self::assertSame(PriceReviewRepository::FIXED, $result['estado']);
+    self::assertStringContainsString('dentro del rango', $result['message']);
+    self::assertSame('', trim((string) $service->repository()->find($id)['publicado']));
+    self::assertFalse($service->guardPublish(905, $this->employee('8'))['atypical']);
+    self::assertSame($sent, count($this->mails) + count($this->whatsapps), 'Recalcular no envía avisos.');
+    try { $service->recalculate($id, $manager); self::fail('Recalculó una revisión cerrada.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('ya está cerrada', $exception->getMessage()); }
+  }
+
   public function testListingIsScopedToTheConsultantOrThePublisher(): void
   {
     $this->property('905', ['barrio' => 'Manga', 'precio_venta' => '700000000', 'area_privada' => '100', 'id_funcionario' => '5']);
@@ -219,6 +247,7 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame([true, false, false], [$policy->canAct('inmueble_editar'), $policy->canAct('inmueble_precio_atipico'), $policy->canAct('mercado_vista_completa')]);
     $consultant = CommercialPriceReviewView::render($listing, [], $policy, 'http://x');
     self::assertStringNotContainsString('data-price-review-decision', $consultant);
+    self::assertStringNotContainsString('data-price-review-recalculate', $consultant, 'Solo gerencia recalcula.');
     self::assertStringNotContainsString('data-commercial-property-detail="A1"', $consultant, 'Sin permiso, no ve el listado de muestras.');
     self::assertStringContainsString('data-commercial-property-operation="editar"', $consultant);
     self::assertStringContainsString('+40 %', $consultant);
@@ -231,6 +260,7 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame([true, null], [$manager->canAct('inmueble_precio_atipico'), CommercialPriceReview::scopeFor($manager)]);
     $html = CommercialPriceReviewView::render($this->service()->listing(['pa_id' => $listing['rows'][0]['id']], null), [], $manager, 'http://x');
     foreach (['autorizar', 'actualizar', 'reunion'] as $decision) self::assertStringContainsString('data-price-review-decision="' . $decision . '"', $html);
+    self::assertStringContainsString('data-price-review-recalculate', $html);
     self::assertStringContainsString('data-commercial-property-detail="A1"', $html);
     self::assertStringContainsString('Promedio m² del mercado', $html);
     self::assertStringContainsString('data-price-review-selected', $html, 'El enlace del aviso abre esa revisión.');

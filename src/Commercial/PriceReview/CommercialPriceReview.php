@@ -385,6 +385,38 @@ final class CommercialPriceReview
         : 'Publicación del inmueble #' . $code . ' autorizada. Le avisamos al consultor/a y a quien intentó publicarlo: ya puede publicarse con este precio.'), 'estado' => $state, 'publicado' => $published];
   }
 
+  /**
+   * Recalcular una revisión abierta (pendiente o enviada a actualizar) con los datos actuales del inmueble y las reglas
+   * de hoy (muestras, variación máxima). Si sigue fuera del rango, se actualizan sus valores; si ya quedó dentro (o sin
+   * muestras para comparar), pasa a Corregidos y el inmueble se publica normal. Queda en el historial; sin avisos.
+   * @param array<string,mixed> $actor Fila de funcionarios.
+   * @return array{message:string,estado:string}
+   */
+  public function recalculate(int $id, array $actor): array
+  {
+    $review = $this->reviews->find($id);
+    if ($review === null) throw new \InvalidArgumentException('No se encontró la revisión #' . $id . '.');
+    if (!in_array($review['estado'], [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED], true) || trim((string) $review['publicado']) !== '') {
+      throw new \InvalidArgumentException('La revisión #' . $id . ' ya está cerrada: solo se recalculan las pendientes o enviadas a actualizar.');
+    }
+    $code = (int) $review['codigo'];
+    $property = $this->property($code);
+    if ($property === null) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
+    $check = $this->evaluate($property, (string) $code);
+    $actorName = trim((string) ($actor['nombre'] ?? ''));
+    $before = trim((string) $review['resumen']);
+    $after = $check['checked'] ? self::publicSummary($check) : (string) $check['reason'];
+    $now = date('Y-m-d H:i:s');
+    $data = ['datos' => json_encode($check, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'huella' => $check['fingerprint'], 'tipo' => $check['tipo'], 'barrio' => $check['barrio'], 'variacion' => self::worst($check)];
+    if ($check['checked']) $data['resumen'] = mb_substr($after, 0, 500);
+    if ($check['atypical']) {
+      $this->reviews->update($id, $data + ['historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; sigue fuera del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after])]);
+      return ['message' => 'Revisión #' . $id . ' recalculada: sigue fuera del rango (' . $after . ').', 'estado' => (string) $review['estado']];
+    }
+    $this->reviews->update($id, $data + ['estado' => PriceReviewRepository::FIXED, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; ya está dentro del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after])]);
+    return ['message' => 'Revisión #' . $id . ' recalculada: ya está dentro del rango (' . $after . '). Pasó a Corregidos y el inmueble se publica normal.', 'estado' => PriceReviewRepository::FIXED];
+  }
+
   /** "Venta: $ 6.500.000/m² frente a $ 5.000.000/m² (+30 %, 8 muestras en Barrio Manga)" de cada modo revisado. @param array<string,mixed> $check */
   public static function summary(array $check): string
   {
