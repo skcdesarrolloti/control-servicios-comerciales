@@ -754,6 +754,21 @@
         return data;
       },
     },
+    // Calculadora de rentabilidad (Herramientas): fórmulas del libro Presupuesto promoción 2027.
+    rentabilidad: {
+      title: "Calculadora de rentabilidad",
+      html: function (settings) {
+        return '<form data-config-form class="text-left">' +
+          intro("En arriendo, el valor comercial del inmueble se infiere del avalúo catastral (avalúo ÷ porcentaje) y la <strong>renta ajustada</strong> descuenta el factor de ajuste del canon. En arriendo o venta no se infiere: se usa el precio de venta ofertado.") +
+          tableHtml(["Valor", ""], [
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Avalúo catastral frente al valor comercial (%)<span class="block text-[11px] text-secondary font-normal">80 = el avalúo es el 80 % del valor comercial.</span></td><td class="py-2 px-2 text-right">' + numberField("inferencia", settings.inferencia, 1, 100, 0.01) + "</td></tr>",
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Factor de ajuste del canon (%)<span class="block text-[11px] text-secondary font-normal">Descuento sobre el canon para la renta ajustada.</span></td><td class="py-2 px-2 text-right">' + numberField("descuento", settings.descuento, 0, 99, 0.01) + "</td></tr>",
+          ]) + "</form>";
+      },
+      collect: function (form) {
+        return { inferencia: form.querySelector('[name="inferencia"]').value, descuento: form.querySelector('[name="descuento"]').value };
+      },
+    },
     // Campañas compartidas del Generador UTM (Herramientas). En dashboard-marketing cada navegador guardaba sus opciones.
     // Medios y fuentes ya no se configuran aquí: el generador usa la lista única de Configuración › Medios.
     utm: {
@@ -1699,7 +1714,7 @@
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
-    herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
+    herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Calculadora de rentabilidad"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },
   };
 

@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Commercial\Tools;
+
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialPropertiesRepository;
+use SCM\Core\Auth;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+
+/**
+ * Herramientas › Calculadora de rentabilidad: rentabilidad de los inmuebles públicos frente a su avalúo catastral, con
+ * las fórmulas del libro «Presupuesto promoción 2027» (hoja Presupuesto COP, L16:M33):
+ *
+ *  - Arriendo: valor comercial inferido = avalúo catastral / 80 %; renta bruta = canon × 12 / valor comercial;
+ *    renta ajustada = canon × (1 − 10 %) × 12 / valor comercial (el 10 % es el factor de ajuste por descuento).
+ *  - Venta: diferencia = precio ofertado / avalúo catastral − 1.
+ *  - Arriendo o venta: «no existe la inferencia del valor comercial»: el valor comercial es el precio de venta ofertado,
+ *    así que la renta se calcula sobre él y, además, la diferencia del precio frente al avalúo.
+ *
+ * El rango de la herramienta se compara con la renta ajustada (arriendo y arriendo o venta) o con la diferencia (venta).
+ * El 80 % y el 10 % se cambian en Configuración › Herramientas. También lista los inmuebles públicos sin avalúo
+ * catastral (por consultor/a), que salen en el popup del Inicio para que los actualicen.
+ */
+final class RentabilityCalculator
+{
+  public const SETTING = 'commercial_rentabilidad';
+  /** Porcentaje del valor comercial que representa el avalúo catastral y descuento del canon (factor de ajuste). */
+  public const DEFAULTS = ['inferencia' => 80.0, 'descuento' => 10.0];
+  /** Gestión del filtro => texto visible. */
+  public const GESTIONES = ['arriendo' => 'Arriendo', 'venta' => 'Venta', 'arriendo_venta' => 'Arriendo o venta'];
+  /** Ver los inmuebles sin avalúo de todo el equipo y el resumen por consultor/a. */
+  public const TEAM_ACTION = 'rentabilidad_equipo';
+  private const LIMIT = 500;
+
+  public function __construct(private Database $db, private ?Settings $settings = null) {}
+
+  /** @return array{inferencia:float,descuento:float} */
+  public static function settingsFrom(?Settings $settings): array
+  {
+    try {
+      $raw = $settings ? $settings->get(self::SETTING, []) : [];
+    } catch (\Throwable) {
+      $raw = [];
+    }
+    $raw = is_array($raw) ? $raw : [];
+    $inference = is_numeric($raw['inferencia'] ?? null) ? (float) $raw['inferencia'] : self::DEFAULTS['inferencia'];
+    $discount = is_numeric($raw['descuento'] ?? null) ? (float) $raw['descuento'] : self::DEFAULTS['descuento'];
+    return ['inferencia' => max(1.0, min(100.0, $inference)), 'descuento' => max(0.0, min(99.0, $discount))];
+  }
+
+  /** @param array<string,mixed> $data */
+  public static function saveSettings(Settings $settings, array $data, int $userId): string
+  {
+    $inference = str_replace(',', '.', trim((string) ($data['inferencia'] ?? '')));
+    $discount = str_replace(',', '.', trim((string) ($data['descuento'] ?? '')));
+    if (!is_numeric($inference) || (float) $inference < 1 || (float) $inference > 100) throw new \InvalidArgumentException('El avalúo catastral frente al valor comercial va de 1 % a 100 %.');
+    if (!is_numeric($discount) || (float) $discount < 0 || (float) $discount > 99) throw new \InvalidArgumentException('El factor de ajuste va de 0 % a 99 %.');
+    $settings->set(self::SETTING, ['inferencia' => round((float) $inference, 2), 'descuento' => round((float) $discount, 2)], $userId);
+    $settings->refresh();
+    return 'Calculadora de rentabilidad guardada.';
+  }
+
+  /** Quién ve los inmuebles sin avalúo de todo el equipo: null = todos; si no, el id_empleado de la persona. */
+  public static function scopeFor(?CommercialAccessPolicy $policy): ?string
+  {
+    if ($policy instanceof CommercialAccessPolicy && $policy->canAct(self::TEAM_ACTION)) return null;
+    return trim(Auth::employeeId());
+  }
+
+  /** Gestión del inmueble según tipo_negocio: arriendo, venta, arriendo_venta o '' si no se sabe. */
+  public static function business(string $type): string
+  {
+    $type = mb_strtolower($type, 'UTF-8');
+    $rent = str_contains($type, 'arriendo');
+    $sale = str_contains($type, 'venta');
+    return $rent && $sale ? 'arriendo_venta' : ($rent ? 'arriendo' : ($sale ? 'venta' : ''));
+  }
+
+  /**
+   * Cálculo de un inmueble (fila de jet_cct_inmuebles). Las proporciones van como fracción (0,0817 = 8,17 %); null cuando
+   * falta un dato.
+   * @param array<string,mixed> $row
+   * @param array{inferencia:float,descuento:float} $config
+   * @return array<string,mixed>
+   */
+  public static function compute(array $row, array $config): array
+  {
+    $business = self::business((string) ($row['tipo_negocio'] ?? ''));
+    $cadastral = MarketStatsService::number($row['avaluo_catastral'] ?? '');
+    $rent = MarketStatsService::number($row['precio_arriendo'] ?? '');
+    $sale = MarketStatsService::number($row['precio_venta'] ?? '');
+    $inferred = $cadastral > 0 ? $cadastral / ($config['inferencia'] / 100) : 0.0;
+    // Arriendo o venta: el valor comercial es el precio ofertado (no se infiere del avalúo).
+    $commercial = $business === 'arriendo_venta' ? $sale : $inferred;
+    $adjustedMonth = $rent * (1 - $config['descuento'] / 100);
+    $hasRent = $business !== 'venta' && $rent > 0 && $commercial > 0;
+    $gross = $hasRent ? $rent * 12 / $commercial : null;
+    $adjusted = $hasRent ? $adjustedMonth * 12 / $commercial : null;
+    $difference = $business !== 'arriendo' && $sale > 0 && $cadastral > 0 ? $sale / $cadastral - 1 : null;
+    return [
+      'gestion' => $business,
+      'avaluo' => $cadastral,
+      'valor_comercial' => $commercial,
+      'canon' => $rent,
+      'renta_anual' => $rent * 12,
+      'canon_ajustado' => $adjustedMonth,
+      'renta_ajustada_anual' => $adjustedMonth * 12,
+      'renta_bruta' => $gross,
+      'renta_ajustada' => $adjusted,
+      'precio_venta' => $sale,
+      'diferencia' => $difference,
+      // La que se compara con el rango: renta ajustada o, en venta, la diferencia frente al avalúo.
+      'rentabilidad' => $business === 'venta' ? $difference : $adjusted,
+    ];
+  }
+
+  /**
+   * Inmuebles públicos cuya rentabilidad (en %) está en el rango, de la gestión elegida, de mayor a menor.
+   * @param array<string,mixed> $filters desde, hasta (porcentajes, opcionales) y gestion
+   * @return array{rows:list<array<string,mixed>>,total:int,limited:bool,sin_calculo:int,config:array{inferencia:float,descuento:float}}
+   */
+  public function listing(array $filters): array
+  {
+    $config = self::settingsFrom($this->settings);
+    $business = (string) ($filters['gestion'] ?? '');
+    $business = isset(self::GESTIONES[$business]) ? $business : '';
+    $from = self::percentInput($filters['desde'] ?? '');
+    $to = self::percentInput($filters['hasta'] ?? '');
+    if ($from !== null && $to !== null && $from > $to) [$from, $to] = [$to, $from];
+    $rows = [];
+    $withoutData = 0;
+    foreach ($this->publicProperties() as $row) {
+      $result = self::compute($row, $config);
+      if ($business !== '' && $result['gestion'] !== $business) continue;
+      if ($result['gestion'] === '') continue;
+      if ($result['rentabilidad'] === null) {
+        $withoutData++;
+        continue;
+      }
+      $percent = round($result['rentabilidad'] * 100, 2);
+      if (($from !== null && $percent < $from) || ($to !== null && $percent > $to)) continue;
+      $rows[] = self::item($row) + $result;
+    }
+    usort($rows, static fn(array $a, array $b): int => [$b['rentabilidad'], (int) $b['codigo']] <=> [$a['rentabilidad'], (int) $a['codigo']]);
+    return ['rows' => array_slice($rows, 0, self::LIMIT), 'total' => count($rows), 'limited' => count($rows) > self::LIMIT, 'sin_calculo' => $withoutData, 'config' => $config];
+  }
+
+  /**
+   * Inmuebles públicos sin avalúo catastral: los de la persona ($employeeId) o de todo el equipo (null), con el resumen
+   * por consultor/a. Si no se sabe quién es la persona, no hay nada.
+   * @return array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool}
+   */
+  public function missingAppraisal(?string $employeeId): array
+  {
+    $team = $employeeId === null;
+    if (!$team && trim($employeeId) === '') return ['rows' => [], 'total' => 0, 'people' => [], 'team' => false];
+    $rows = [];
+    $people = [];
+    foreach ($this->publicProperties($team ? null : trim($employeeId)) as $row) {
+      if (MarketStatsService::number($row['avaluo_catastral'] ?? '') > 0) continue;
+      $item = self::item($row) + ['gestion' => self::business((string) ($row['tipo_negocio'] ?? ''))];
+      $rows[] = $item;
+      $key = $item['id_funcionario'] !== '' ? $item['id_funcionario'] : '-';
+      $people[$key] ??= ['id' => $item['id_funcionario'], 'nombre' => $item['funcionario'] !== '' ? $item['funcionario'] : 'Sin consultor/a', 'total' => 0];
+      $people[$key]['total']++;
+    }
+    usort($rows, static fn(array $a, array $b): int => [$a['funcionario'], (int) $a['codigo']] <=> [$b['funcionario'], (int) $b['codigo']]);
+    $people = array_values($people);
+    usort($people, static fn(array $a, array $b): int => [$b['total'], $a['nombre']] <=> [$a['total'], $b['nombre']]);
+    return ['rows' => $rows, 'total' => count($rows), 'people' => $people, 'team' => $team];
+  }
+
+  /** Porcentaje escrito por la persona ("7,5", "7.5 %") o null si está vacío. */
+  public static function percentInput(mixed $value): ?float
+  {
+    $raw = str_replace([',', '%', ' '], ['.', '', ''], trim((string) $value));
+    return $raw !== '' && is_numeric($raw) ? (float) $raw : null;
+  }
+
+  public static function percent(?float $ratio): string
+  {
+    return $ratio === null ? '—' : number_format($ratio * 100, 2, ',', '.') . ' %';
+  }
+
+  public static function money(float $value): string
+  {
+    return '$ ' . number_format($value, 0, ',', '.');
+  }
+
+  /**
+   * @param array<string,mixed> $row
+   * @return array{codigo:string,tipo:string,barrio:string,direccion:string,estado:string,id_funcionario:string,funcionario:string}
+   */
+  private static function item(array $row): array
+  {
+    return [
+      'codigo' => trim((string) ($row['codigo'] ?? '')),
+      'tipo' => trim((string) ($row['tipo_inmueble'] ?? '')),
+      'barrio' => trim((string) ($row['barrio'] ?? '')),
+      'direccion' => trim((string) ($row['direccion'] ?? '')),
+      'estado' => trim((string) ($row['estado'] ?? '')),
+      'id_funcionario' => trim((string) ($row['id_funcionario'] ?? '')),
+      'funcionario' => trim((string) ($row['funcionario'] ?? '')),
+    ];
+  }
+
+  /** @return list<array<string,mixed>> Inmuebles públicos (de una persona, exacto por id_funcionario, o de todos). */
+  private function publicProperties(?string $employeeId = null): array
+  {
+    $table = $this->db->table('jet_cct_inmuebles');
+    $columns = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'direccion', 'estado', 'id_funcionario', 'funcionario', 'avaluo_catastral', 'precio_arriendo', 'precio_venta'];
+    $states = CommercialPropertiesRepository::STATUSES_PUBLIC;
+    $where = 'TRIM(COALESCE(`estado`, \'\')) IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
+    $args = $states;
+    if ($employeeId !== null) {
+      $where .= ' AND TRIM(COALESCE(`id_funcionario`, \'\')) = ?';
+      $args[] = $employeeId;
+    }
+    return $this->db->getResults('SELECT `' . implode('`, `', $columns) . '` FROM `' . $table . '` WHERE ' . $where . ' ORDER BY `_ID` DESC', $args);
+  }
+
+}

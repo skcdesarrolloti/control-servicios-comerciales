@@ -98,8 +98,8 @@ final class CommercialApiController
     } elseif ($bucket === 'herramientas') {
       $tool = (string) ($input['herramienta'] ?? '');
       $preapproval = $this->preapprovalService();
-      if (!in_array($tool, ['ganancia_ocasional', 'calculadora_mercado', 'calculadora_aseo', 'generador_utm', 'plan_estrategico'], true) && $this->policy->canSubview('herramientas', 'simulador_ingreso_neto')) $preapproval->syncUsury();
-      $html = \SCM\Views\CommercialToolsView::render($tool, $preapproval,$this->baseUrl, \SCM\Views\CommercialToolsView::context($tool, $this->policy, $this->db, $this->settings));
+      if (!in_array($tool, ['ganancia_ocasional', 'calculadora_mercado', 'calculadora_aseo', 'calculadora_rentabilidad', 'generador_utm', 'plan_estrategico'], true) && $this->policy->canSubview('herramientas', 'simulador_ingreso_neto')) $preapproval->syncUsury();
+      $html = \SCM\Views\CommercialToolsView::render($tool, $preapproval,$this->baseUrl, \SCM\Views\CommercialToolsView::context($tool, $this->policy, $this->db, $this->settings, $input));
     } elseif ($bucket === 'reportes_comerciales') {
       $html = CommercialDashboardView::renderReportsPage((string) ($input['reporte_sub'] ?? ''), $this->policy, $this->baseUrl);
     } elseif ($bucket === 'promocion') {

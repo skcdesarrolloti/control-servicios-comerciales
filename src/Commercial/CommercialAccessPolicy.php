@@ -91,6 +91,7 @@ final class CommercialAccessPolicy
     'inmueble_precio_atipico' => 'Inmuebles: revisar los inmuebles con precio por m² atípico (gerencia): ver sus muestras, autorizar la publicación, enviarlos a actualizar o citar al consultor/a',
     'mercado_vista_completa' => 'Calculadora de mercado: estadística completa y tabla de inmuebles',
     'aseo_vista_interna' => 'Calculadora de aseo: costos, márgenes, utilidades y PDF internos',
+    'rentabilidad_equipo' => 'Calculadora de rentabilidad: ver los inmuebles sin avalúo catastral de todo el equipo y el resumen por consultor/a (sin esto, solo los suyos)',
     'destacados_administrar' => 'Promoción: activar solicitudes de destacado, asignar cupos por persona, liberar y marcar Premium',
     'promocion_ver_ip' => 'Promoción: ver IP y navegador en logs y actividad de portales',
     'pop_gestionar' => 'Material POP: crear y editar productos, ajustar existencias y registrar entregas',
@@ -116,7 +117,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -154,6 +155,7 @@ final class CommercialAccessPolicy
       'ganancia_ocasional' => 'Calculadora de ganancia ocasional',
       'calculadora_mercado' => 'Calculadora de mercado',
       'calculadora_aseo' => 'Calculadora de aseo',
+      'calculadora_rentabilidad' => 'Calculadora de rentabilidad',
       'generador_utm' => 'Generador UTM',
       'plan_estrategico' => 'Plan estratégico',
     ],

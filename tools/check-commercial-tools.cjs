@@ -13,8 +13,9 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php');
     const tool = page.locator('[data-commercial-tool="simulador_ingreso_neto"]');
     await tool.waitFor();
-    assert.equal(await page.locator('[data-commercial-dropdown-menu="herramientas"] a').count(), 6);
+    assert.equal(await page.locator('[data-commercial-dropdown-menu="herramientas"] a').count(), 7);
     assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"]').textContent(), /Simulador de ingreso neto/);
+    assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"]').textContent(), /Calculadora de rentabilidad/);
     // Cada herramienta es su propia pestaña, como en el panel inmobiliario (sin subtab).
     assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"] a').first().getAttribute('href'), /[?&]tab=simulador_ingreso_neto$/);
     assert.equal(await tool.locator('[data-pre-total]').innerText(), '$0');

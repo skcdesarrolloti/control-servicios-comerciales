@@ -60,7 +60,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -153,6 +153,8 @@ final class CommercialSettingsService
       // Videos de inmuebles (grupo Promoción): diseño de la portada e imágenes de cierre (general y por tipo).
       'video' => $section === 'video' ? $this->promotionSection('video') : [],
       'aseo' => $this->cleaningSettings(),
+      // Calculadora de rentabilidad: avalúo catastral frente al valor comercial y factor de ajuste del canon.
+      'rentabilidad' => \SCM\Commercial\Tools\RentabilityCalculator::settingsFrom($this->settings),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),
       'medios' => $this->mediosSettings($section === 'medios'),
@@ -346,6 +348,8 @@ final class CommercialSettingsService
         return $this->saveHighlights($data);
       case 'ubicaciones':
         return (new \SCM\Commercial\Locations\LocationCatalogService($this->db))->apply($data, trim(Auth::employeeId()));
+      case 'rentabilidad':
+        return \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, $data, Auth::userId());
       case 'aseo':
         // Mismas filas que la calculadora de aseo del panel inmobiliario y el plugin de WordPress.
         (new CleaningSettings($this->db))->save($data, trim(Auth::employeeId()));

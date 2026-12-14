@@ -147,7 +147,7 @@ final class CommercialDashboardController
       'calls_html' => $bucket === 'llamadas' ? \SCM\Views\CommercialCallsView::page($input, new \SCM\Commercial\Calls\CommercialCallsService($this->db, $this->settings, $policy, $this->config), $policy) : '',
       'report_sub' => $bucket === 'reportes_comerciales' ? (string) ($input['reporte_sub'] ?? '') : '',
       'tools_view' => $bucket === 'herramientas' ? (string) ($input['herramienta'] ?? '') : '',
-      'tools_context' => $bucket === 'herramientas' ? \SCM\Views\CommercialToolsView::context((string) ($input['herramienta'] ?? ''), $policy, $this->db, $this->settings) : [],
+      'tools_context' => $bucket === 'herramientas' ? \SCM\Views\CommercialToolsView::context((string) ($input['herramienta'] ?? ''), $policy, $this->db, $this->settings, $input) : [],
       'promotion_html' => $bucket === 'promocion' ? \SCM\Views\Promotion\PromotionView::page($input, $policy, $this->db, $this->settings, (string) SCM_BASE_URL, null, null, false) : '',
       'visible_views' => $visibleViews,
       'ticket_employees' => $ticketEmployees,

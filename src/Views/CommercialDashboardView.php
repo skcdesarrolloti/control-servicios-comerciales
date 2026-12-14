@@ -1503,6 +1503,15 @@ final class CommercialDashboardView
               </div>
             </a>
             <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'calculadora_rentabilidad')): ?>
+            <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'calculadora_rentabilidad'])); ?>">
+              <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">percent</span>
+              <div>
+                <span class="block font-semibold text-on-surface">Calculadora de rentabilidad</span>
+                <span class="block text-[11px] text-secondary">Renta frente al avalúo catastral</span>
+              </div>
+            </a>
+            <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'generador_utm')): ?>
             <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'generador_utm'])); ?>">
               <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">link</span>
@@ -1618,7 +1627,7 @@ final class CommercialDashboardView
       'actualizaciones' => 'published_with_changes', 'avisos' => 'signpost', 'abiertos' => 'inbox', 'postergados' => 'hourglass_empty',
       'cerrados' => 'task_alt', 'todas' => 'select_all',
     ];
-    $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
+    $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'calculadora_rentabilidad' => 'percent', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
     $item = static fn(string $label, string $tab, array $params, string $icon): array => ['label' => $label, 'tab' => $tab, 'href' => $params === [] ? '' : self::url($baseUrl, $params), 'icon' => $icon];
     $heading = static fn(string $label): array => ['label' => $label, 'tab' => '', 'href' => '', 'icon' => ''];
     $can = static fn(string $view, string $sub): bool => !$policy instanceof CommercialAccessPolicy || $policy->canSubview($view, $sub);
@@ -1896,6 +1905,9 @@ final class CommercialDashboardView
 
       <!-- Recordatorio de cupos de destacados sin asignar: sale cada vez que se entra a Inicio mientras queden cupos -->
       <?php echo self::renderHighlightQuotaReminder(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [], $baseUrl, $policy); ?>
+
+      <!-- Inmuebles sin avalúo catastral (Calculadora de rentabilidad): se abre solo al entrar mientras haya alguno -->
+      <?php $homeMissingAppraisal = is_array($dashboard['missing_appraisal'] ?? null) ? $dashboard['missing_appraisal'] : []; if ($homeMissingAppraisal !== []) echo CommercialRentabilityView::popup($homeMissingAppraisal, $baseUrl, CommercialRentabilityView::propertySubtab($policy instanceof CommercialAccessPolicy ? $policy : null, !empty($homeMissingAppraisal['team']))); ?>
     </div>
 <?php
     return (string) ob_get_clean();
@@ -6002,7 +6014,7 @@ final class CommercialDashboardView
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
-    'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'plan_estrategico_editar'],
+    'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];
 

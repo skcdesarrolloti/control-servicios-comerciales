@@ -29,6 +29,16 @@ if ($settings->get(SCM\Commercial\Tools\UtmCatalog::SETTING, null) === null) {
   SCM\Commercial\Tools\UtmCatalog::save($settings, ['campanas'=>[['label'=>'Revista Esencia junio','value'=>'esencia-inmobiliaria-edicion-junio-2026']]] + SCM\Commercial\Tools\UtmCatalog::defaults(), 1);
   $settings->set('commercial_permissions', ['8'=>['views'=>['herramientas'],'subviews'=>['herramientas'=>['simulador_ingreso_neto','ganancia_ocasional','calculadora_mercado','calculadora_aseo']],'actions'=>[]]]);
 }
+// Calculadora de rentabilidad: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
+$inmuebleColumns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
+foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'avaluo_catastral', 'precio_venta'] as $column) {
+  if (!in_array($column, $inmuebleColumns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');
+}
+if (!$db->getVar("SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo = '960'")) {
+  foreach ([['960', 'Arriendo', '129200000', '1100000', '', '101'], ['961', 'Venta', '129200000', '', '180000000', '102'], ['962', 'Arriendo', '', '2000000', '', '101'], ['963', 'Venta', '', '', '250000000', '102']] as [$code, $business, $cadastral, $rent, $sale, $employee]) {
+    $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'direccion' => 'Calle ' . $code, 'estado' => 'Publico', 'tipo_negocio' => $business, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga', 'avaluo_catastral' => $cadastral, 'precio_arriendo' => $rent, 'precio_venta' => $sale, 'id_funcionario' => $employee, 'funcionario' => $employee === '101' ? 'Funcionario de prueba' : 'Otra Consultora']);
+  }
+}
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 SCM\Core\App::init($db, new SCM\Core\Auth($db), $csrf, $settings);
 $policy = new SCM\Commercial\CommercialAccessPolicy($settings, $db, ['11']);
@@ -37,7 +47,7 @@ $service = new SCM\Commercial\CommercialOwnerPreapprovalService($db, $policy);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   header('Content-Type: application/json');
   if (($_POST['action'] ?? '') === 'commercial_tickets_filter') {
-    SCM\Http\Response\JsonResponse::success(['html'=>SCM\Views\CommercialToolsView::render($tool = (string) (SCM\Commercial\CommercialAccessPolicy::normalizeToolTab($_POST)['herramienta'] ?? ''), $service, SCM_BASE_URL, SCM\Views\CommercialToolsView::context($tool, $policy, $db, $settings)),'tab'=>'herramientas']);
+    SCM\Http\Response\JsonResponse::success(['html'=>SCM\Views\CommercialToolsView::render($tool = (string) (SCM\Commercial\CommercialAccessPolicy::normalizeToolTab($_POST)['herramienta'] ?? ''), $service, SCM_BASE_URL, SCM\Views\CommercialToolsView::context($tool, $policy, $db, $settings, $_POST)),'tab'=>'herramientas']);
   }
   try {
     $controller = new SCM\Http\Controller\CommercialApiController($db, $settings, $csrf, $config);
@@ -47,6 +57,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $tool = (string) (SCM\Commercial\CommercialAccessPolicy::normalizeToolTab($_GET + ['tab'=>'simulador_ingreso_neto'])['herramienta'] ?? '');
 echo SCM\Views\CommercialDashboardView::render([
-  'bucket'=>'herramientas','policy'=>$policy,'visible_views'=>['herramientas'],'tools_service'=>$service,'tools_view'=>$tool,'tools_context'=>SCM\Views\CommercialToolsView::context($tool, $policy, $db, $settings),'base_url'=>SCM_BASE_URL,
+  'bucket'=>'herramientas','policy'=>$policy,'visible_views'=>['herramientas'],'tools_service'=>$service,'tools_view'=>$tool,'tools_context'=>SCM\Views\CommercialToolsView::context($tool, $policy, $db, $settings, $_GET),'base_url'=>SCM_BASE_URL,
   'runtime'=>['ajaxUrl'=>'http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php','nonce'=>'fixture','initialTab'=>'scm-panel-herramientas'],
 ]);

@@ -45,11 +45,13 @@ final class CommercialToolsView
   /**
    * Datos que necesitan las calculadoras de mercado y aseo según el permiso del cargo, y para el Generador UTM las campañas
    * del catálogo y los medios activos de la lista única (nombre y slug); el Plan estratégico, sus opciones e indicadores.
-   * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>}
+   * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>}
    */
-  public static function context(string $tool, CommercialAccessPolicy $policy, Database $db, ?Settings $settings = null): array
+  /** @param array<string,mixed> $input Filtros de la petición (Calculadora de rentabilidad). */
+  public static function context(string $tool, CommercialAccessPolicy $policy, Database $db, ?Settings $settings = null, array $input = []): array
   {
     return [
+      'rentability' => $tool === 'calculadora_rentabilidad' && $policy->canSubview('herramientas', 'calculadora_rentabilidad') ? CommercialRentabilityView::context($policy, $db, $settings, $input) : [],
       'market_admin' => $policy->canAct('mercado_vista_completa'),
       'cleaning_internal' => $policy->canAct('aseo_vista_interna'),
       'cleaning_config' => $tool === 'calculadora_aseo' ? (new CleaningSettings($db))->read() : [],
@@ -59,7 +61,7 @@ final class CommercialToolsView
     ];
   }
 
-  /** @param array{market_admin?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>} $context */
+  /** @param array{market_admin?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>,rentability?:array<string,mixed>} $context */
   public static function render(string $tool, ?CommercialOwnerPreapprovalService $service, string $baseUrl, array $context = []): string
   {
     if ($tool === 'ganancia_ocasional') return self::occasionalGain();
@@ -67,6 +69,7 @@ final class CommercialToolsView
     if ($tool === 'calculadora_aseo') return self::cleaning(!empty($context['cleaning_internal']), $context['cleaning_config'] ?? []);
     if ($tool === 'generador_utm') return self::utm($context['utm_catalog'] ?? [], $context['utm_medios'] ?? []);
     if ($tool === 'plan_estrategico') return StrategicPlanView::render($context['plan'] ?? [], $baseUrl);
+    if ($tool === 'calculadora_rentabilidad') return CommercialRentabilityView::render($context['rentability'] ?? [], $baseUrl);
     return $service instanceof CommercialOwnerPreapprovalService ? self::netIncome($service) : '';
   }
 

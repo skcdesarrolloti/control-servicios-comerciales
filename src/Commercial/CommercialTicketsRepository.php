@@ -924,7 +924,26 @@ final class CommercialTicketsRepository
       'priority_tasks' => $this->priorityOpenTasksFromRows($openSlaRows, 6),
       'overdue_advisors' => array_values($overdueAdvisors),
       'highlight_quotas' => $this->highlightQuotas($policy),
+      'missing_appraisal' => $this->missingAppraisal($policy),
     ];
+  }
+
+  /**
+   * Inmuebles públicos sin avalúo catastral para el popup del Inicio (Calculadora de rentabilidad): los de la persona o,
+   * con «rentabilidad_equipo», los de todo el equipo. Solo con la herramienta; si falla la consulta, no hay popup.
+   * @return array<string,mixed>
+   */
+  private function missingAppraisal(?CommercialAccessPolicy $policy): array
+  {
+    if (!$policy instanceof CommercialAccessPolicy || !$policy->canView('herramientas') || !$policy->canSubview('herramientas', 'calculadora_rentabilidad')) {
+      return [];
+    }
+    try {
+      return (new \SCM\Commercial\Tools\RentabilityCalculator($this->db))->missingAppraisal(\SCM\Commercial\Tools\RentabilityCalculator::scopeFor($policy));
+    } catch (\Throwable $error) {
+      error_log('[commercial-home] inmuebles sin avalúo: ' . $error->getMessage());
+      return [];
+    }
   }
 
   /**
