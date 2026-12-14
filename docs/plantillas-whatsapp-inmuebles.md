@@ -264,7 +264,7 @@ Ejemplos:
 
 ## Revisión del valor por m² (precios atípicos)
 
-Al publicar, si el valor por m² del inmueble se sale del rango del mercado (variación máxima de Configuración › Inmuebles › Revisión de precio m², 15 % de entrada), no se publica y queda una revisión en **Inmuebles › Precios atípicos** (`CommercialPriceReview`). Siempre activas; categoría Utilidad, idioma `es_CO`. El correo va en un solo envío (los marcados en Notificaciones internas › «Inmueble con precio por m² atípico por revisar» y, en copia, el consultor/a y quien intentó publicarlo).
+Al publicar, si el valor por m² del inmueble se sale del rango del mercado (variación máxima de Configuración › Inmuebles › Revisión de precio m², 15 % de entrada), no se publica y queda una revisión en **Inmuebles › Precios atípicos** (`CommercialPriceReview`). Siempre activas; categoría Utilidad, idioma `es_CO`. El correo con el detalle (promedio y muestras) va solo a los marcados en Notificaciones internas › «Inmueble con precio por m² atípico por revisar»; el consultor/a y quien intentó publicarlo reciben aparte un correo con el valor por m² y la variación.
 
 ### `scm_inmueble_precio_atipico_funcionario_v1`
 

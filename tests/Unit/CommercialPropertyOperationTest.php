@@ -278,7 +278,9 @@ final class CommercialPropertyOperationTest extends TestCase
     }
     self::assertNotSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]), 'Sigue sin publicar.');
     $mail = $this->mails[0];
-    self::assertSame(['ingreso@example.test', 'consultor@example.test'], $mail['to'], 'Un solo correo: gerencia y, en copia, el consultor/a y quien publicó.');
+    self::assertSame(['ingreso@example.test'], $mail['to'], 'El detalle, a gerencia.');
+    self::assertSame(['consultor@example.test'], $this->mails[1]['to'], 'Al consultor/a y a quien publicó, aparte: solo valor por m² y variación.');
+    self::assertStringNotContainsString('promedio', $this->mails[1]['html']);
     self::assertStringContainsString('precio por m² atípico', $mail['subject']);
     self::assertStringContainsString('pa_id=' . $id, $mail['html']);
     $request = $this->whatsapp('+573003030303');

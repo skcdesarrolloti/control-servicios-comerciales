@@ -171,9 +171,10 @@ final class CommercialPriceReview
       $property['pertenece_copropiedad'] = (is_array($value) ? in_array('Si', array_map('strval', $value), true) : trim((string) $value) === 'Si') ? 'Si' : 'No';
     }
     $check = $this->evaluate($property, (string) $code);
-    foreach ($check['modes'] as &$mode) unset($mode['items']);
-    unset($mode);
-    $check['summary'] = $check['checked'] ? self::summary($check) : '';
+    $check['modes'] = array_map(static fn(array $mode): array => array_intersect_key($mode, array_flip(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical'])), $check['modes']);
+    $check['summary'] = $check['checked'] ? self::publicSummary($check) : '';
+    // Sin muestras no se dice cuántas ni dónde se buscaron: eso es de gerencia.
+    if (!$check['checked'] && $check['reason'] !== '' && str_starts_with($check['reason'], 'No hay ')) $check['reason'] = 'No hay suficientes inmuebles parecidos para comparar: se publica sin revisión del valor por m².';
     return $check;
   }
 
@@ -203,7 +204,7 @@ final class CommercialPriceReview
     $actorId = trim((string) ($actor['id_empleado'] ?? ''));
     $actorName = trim((string) ($actor['nombre'] ?? ''));
     $consultant = $this->employee(trim((string) ($property['id_funcionario'] ?? ''))) ?? ['id_empleado' => trim((string) ($property['id_funcionario'] ?? '')), 'nombre' => trim((string) ($property['funcionario'] ?? '')), 'correo' => '', 'celular' => ''];
-    $summary = self::summary($check);
+    $summary = self::publicSummary($check);
     $variation = self::worst($check);
     $snapshot = json_encode($check, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $open = $this->reviews->forCode((string) $code, [PriceReviewRepository::PENDING])[0] ?? null;
@@ -220,7 +221,7 @@ final class CommercialPriceReview
         'huella' => $fingerprint, 'datos' => $snapshot, 'historial' => self::appendHistory('[]', $event)]);
     }
     if ($changed) $this->notifyRequest($id, $code, $check, $consultant, $actor);
-    throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: su valor por m² se sale del rango del mercado (' . $summary . '; máximo ±' . self::percent($check['limit']) . '). Quedó en revisión #' . $id
+    throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: su valor por m² se sale del rango permitido (' . $summary . '; máximo ±' . self::percent($check['limit']) . '). Quedó en revisión #' . $id
       . ' (Inmuebles › Precios atípicos) y avisamos a gerencia para que la autorice, la mande a actualizar o cite al consultor/a. También puedes corregir el precio o el área y volver a publicar.', $id);
   }
 
@@ -324,6 +325,19 @@ final class CommercialPriceReview
     return implode('; ', $parts);
   }
 
+  /**
+   * Lo que ven quien publica y el consultor/a: el valor por m² del inmueble y su variación ("Venta: $ 7.000.000/m², +40 %").
+   * El promedio, la mediana y las muestras solo los ve gerencia. @param array<string,mixed> $check
+   */
+  public static function publicSummary(array $check): string
+  {
+    $parts = [];
+    foreach ($check['modes'] ?? [] as $mode) {
+      if (empty($mode['enough'])) continue;
+      $parts[] = $mode['modo'] . ': ' . self::money((float) $mode['m2']) . '/m², ' . self::signed((float) $mode['variation']);
+    }
+    return implode('; ', $parts);
+  }
   public static function money(float $value): string
   {
     return '$ ' . number_format($value, 0, ',', '.');
@@ -435,9 +449,16 @@ final class CommercialPriceReview
       . $p('<b>Consultor/a del inmueble:</b> ' . $e($consultantName !== '' ? $consultantName : 'Sin asignar') . '.')
       . $p('Revisa las muestras y decide: autorizar la publicación con ese precio, enviarlo a actualizar o citar al consultor/a.')
       . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
-    $emails = array_merge($internal->emails(self::EVENT), [trim((string) ($consultant['correo'] ?? '')), trim((string) ($actor['correo'] ?? ''))]);
-    $this->sendMail($emails, 'Inmueble #' . $code . ' con precio por m² atípico por revisar', 'Precio por m² por revisar', $body,
+    $managers = $internal->emails(self::EVENT);
+    $this->sendMail($managers, 'Inmueble #' . $code . ' con precio por m² atípico por revisar', 'Precio por m² por revisar', $body,
       [['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Revisar el inmueble']], 'precio-m2:' . $id . ':' . $check['fingerprint'] . ':correo');
+    $team = array_values(array_filter([trim((string) ($consultant['correo'] ?? '')), trim((string) ($actor['correo'] ?? ''))], static fn(string $email): bool => !in_array(strtolower($email), array_map('strtolower', $managers), true)));
+    $this->sendMail($team, 'Inmueble #' . $code . ' en revisión por su precio por m²', 'Inmueble en revisión',
+      $p('El inmueble <b>#' . $code . '</b> no se publicó: su valor por m² se sale del rango permitido (máximo ±' . $e(self::percent((float) $check['limit'])) . ').')
+      . $p('<b>' . $e(self::publicSummary($check)) . '</b>' . ($check['rph'] ? ' (sobre el área privada, por ser propiedad horizontal)' : '') . '.')
+      . $p('Gerencia lo revisará y les avisaremos su decisión. También pueden corregir el precio o el área y volver a publicarlo.')
+      . $p('<b>Construimos confianza, protegemos su patrimonio.</b>'),
+      [['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Ver la revisión']], 'precio-m2:' . $id . ':' . $check['fingerprint'] . ':correo-equipo');
 
     $line = CommercialCallsNotifier::contactLine(['nombre_empleado' => $consultantName, 'correo_empleado' => (string) ($consultant['correo'] ?? ''), 'celular_empleado' => (string) ($consultant['celular'] ?? '')]);
     $actorId = trim((string) ($actor['id_empleado'] ?? ''));

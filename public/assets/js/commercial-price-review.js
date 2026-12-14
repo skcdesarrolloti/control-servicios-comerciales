@@ -1,7 +1,8 @@
 /**
  * Revisión del valor por m² (CommercialPriceReview):
  *  - Publicar inmueble: el recuadro "Revisión del valor por m²" de la sección Precios se recalcula al cambiar el precio,
- *    el área, el tipo, el barrio o la propiedad horizontal (commercial_property_price_check). Solo informa: el servidor
+ *    el área, el tipo, el barrio o la propiedad horizontal (commercial_property_price_check). Solo muestra el valor por m²
+ *    y la variación (el promedio y las muestras son de gerencia). Solo informa: el servidor
  *    vuelve a revisar al publicar y, si se sale del rango sin autorización, no publica.
  *  - Inmuebles › Precios atípicos: autorizar, enviar a actualizar o citar al consultor/a abre un popup con el comentario
  *    (y la fecha de la reunión) y lo envía (commercial_price_review_resolve). Delegado: sirve con el listado recargado.
@@ -68,8 +69,8 @@
     var modes = (check.modes || []).map(function (mode) {
       if (!mode.enough) return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + "</strong>Sin muestras suficientes para comparar.</div>";
       return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + ": " + esc(money.format(mode.precio)) + "</strong>" +
-        "Valor m² del inmueble: <b>" + esc(money.format(mode.m2)) + "</b><br>Promedio m² del mercado: <b>" + esc(money.format(mode.stats.mean)) + "</b><br>" +
-        esc(mode.stats.n) + " muestras en " + esc(mode.scope) + '<br><span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + (mode.variation >= 0 ? " por encima" : " por debajo") + "</span></div>";
+        "Valor m² del inmueble: <b>" + esc(money.format(mode.m2)) + "</b><br>" +
+        'Variación: <span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + "</span></div>";
     }).join("");
     body.innerHTML = status + '<p class="csg-help">' + esc(check.area_label) + ": " + esc(Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 })) + " m²" + (check.rph ? " (propiedad horizontal)" : "") + "</p>" + '<div class="cpe-price-check-modes">' + modes + "</div>";
   }

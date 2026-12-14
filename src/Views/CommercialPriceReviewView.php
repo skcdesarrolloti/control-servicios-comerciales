@@ -12,8 +12,8 @@ use SCM\Commercial\PriceReview\PriceReviewRepository;
  * Inmuebles › Precios atípicos por m²: los inmuebles que no se publicaron porque su valor por m² se sale del rango del
  * mercado (CommercialPriceReview). Cada revisión muestra el inmueble, su valor por m² frente al promedio, las muestras con
  * que se comparó y lo que ha pasado; gerencia (inmueble_precio_atipico) la autoriza, la envía a actualizar o cita al
- * consultor/a. El listado de muestras (códigos y barrios) solo lo ve quien revisa o tiene la vista completa de la
- * Calculadora de mercado. Estilo de Inmuebles.
+ * consultor/a. El promedio, la mediana, el rango y las muestras solo los ve gerencia; el consultor/a y quien publicó
+ * ven el valor por m² del inmueble y su variación. Estilo de Inmuebles.
  */
 final class CommercialPriceReviewView
 {
@@ -33,7 +33,8 @@ final class CommercialPriceReviewView
     $url = static fn(array $params): string => rtrim($baseUrl, '/') . '/index.php?' . http_build_query(array_filter(['tab' => 'inmuebles', 'property_subtab' => 'precios_atipicos'] + $params, static fn($value): bool => $value !== '' && $value !== null));
     $can = static fn(string $action): bool => !$policy instanceof CommercialAccessPolicy || $policy->canAct($action);
     $canResolve = $can('inmueble_precio_atipico');
-    $canSamples = $canResolve || $can('mercado_vista_completa');
+    // Promedio, mediana, rango y muestras: solo gerencia. Los demás ven el valor por m² del inmueble y su variación.
+    $canSamples = $canResolve;
     $empty = [PriceReviewRepository::PENDING => 'No hay inmuebles con precio atípico por revisar.', PriceReviewRepository::RETURNED => 'No hay inmuebles enviados a actualizar.', PriceReviewRepository::APPROVED => 'No hay publicaciones autorizadas recientes.', PriceReviewRepository::FIXED => 'No hay revisiones corregidas recientes.'];
     ob_start(); ?>
     <div data-commercial-price-reviews class="space-y-4">
@@ -115,8 +116,6 @@ final class CommercialPriceReviewView
     $stateTone = [PriceReviewRepository::PENDING => 'bg-error-container text-on-error-container', PriceReviewRepository::RETURNED => 'bg-secondary-container text-on-surface', PriceReviewRepository::APPROVED => 'bg-primary/10 text-primary', PriceReviewRepository::FIXED => 'bg-surface-container text-on-surface'][$state] ?? 'bg-surface-container text-on-surface';
     $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? 'Autorizado y publicado' : 'Autorizado, sin publicar', PriceReviewRepository::FIXED => 'Corregido y publicado'][$state] ?? $state;
     $info = static fn(string $title, string $value, string $note = ''): string => '<div class="bg-surface-container-low rounded-xl px-3 py-2"><span class="block text-[11px] text-secondary">' . $e($title) . '</span><strong class="block text-sm text-on-surface">' . $e($value) . '</strong>' . ($note !== '' ? '<span class="block text-[11px] text-secondary">' . $e($note) . '</span>' : '') . '</div>';
-    $samples = 0;
-    foreach ($check['modes'] ?? [] as $mode) $samples += count($mode['items'] ?? []);
     ob_start(); ?>
     <article class="bg-surface-container-lowest p-5 rounded-2xl border <?php echo $open ? 'border-primary shadow-md' : 'border-surface-container shadow-xs'; ?> space-y-4" data-price-review="<?php echo $e($id); ?>"<?php echo $open ? ' data-price-review-selected' : ''; ?> id="precio-atipico-<?php echo $e($id); ?>">
       <header class="flex flex-wrap items-start justify-between gap-3">
@@ -153,13 +152,18 @@ final class CommercialPriceReviewView
               <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-surface-container text-secondary">Sin muestras suficientes</span>
             <?php endif; ?>
           </div>
-          <?php if (!empty($mode['enough'])): ?>
+          <?php if (!empty($mode['enough']) && $canSamples): ?>
           <div class="grid grid-cols-2 lg:grid-cols-5 gap-2">
             <?php echo $info('Valor m² del inmueble', CommercialPriceReview::money((float) $mode['m2'])); ?>
             <?php echo $info('Promedio m² del mercado', CommercialPriceReview::money((float) ($stats['mean'] ?? 0)), 'Referencia de la revisión'); ?>
             <?php echo $info('Mediana m²', CommercialPriceReview::money((float) ($stats['median'] ?? 0))); ?>
             <?php echo $info('Rango habitual', CommercialPriceReview::money((float) ($stats['lower'] ?? 0)) . ' – ' . CommercialPriceReview::money((float) ($stats['upper'] ?? 0)), '±1 desviación'); ?>
             <?php echo $info('Muestras', number_format((int) ($stats['n'] ?? 0)) . ' inmuebles', 'En ' . (string) $mode['scope'] . ((int) ($mode['excluded'] ?? 0) > 0 ? ' · ' . (int) $mode['excluded'] . ' atípicas fuera' : '')); ?>
+          </div>
+          <?php elseif (!empty($mode['enough'])): ?>
+          <div class="grid grid-cols-2 gap-2">
+            <?php echo $info('Valor m² del inmueble', CommercialPriceReview::money((float) $mode['m2'])); ?>
+            <?php echo $info('Variación', CommercialPriceReview::signed((float) $mode['variation']), !empty($mode['atypical']) ? 'Fuera del rango permitido' : 'Dentro del rango permitido'); ?>
           </div>
           <?php endif; ?>
           <?php if ($canSamples && ($mode['items'] ?? []) !== []): ?>
@@ -221,7 +225,6 @@ final class CommercialPriceReviewView
         <?php if ($state === PriceReviewRepository::APPROVED && !$published && $can('inmueble_publicar')): ?>
           <button type="button" class="<?php echo self::PRIMARY; ?>" data-commercial-property-operation="publicar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Publicar inmueble" data-scm-tip-detail="Ya está autorizado con este precio y esta área: revísalo y publícalo."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>Publicar</button>
         <?php endif; ?>
-        <?php if (!$canSamples && $samples > 0): ?><span class="text-[11px] text-secondary self-center">Las muestras las ve gerencia en esta revisión.</span><?php endif; ?>
       </footer>
     </article>
     <?php return (string) ob_get_clean();
