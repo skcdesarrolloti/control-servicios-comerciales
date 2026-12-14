@@ -33,7 +33,12 @@ if (!\SCM\Commercial\Mandates\MandateSignatureWebhook::validSignature($body, (st
   error_log('[mandatos:webhook] Aviso con firma X-Signature-SHA256 que no coincide.');
 }
 try {
-  $result = (new \SCM\Commercial\Mandates\MandateSignatureWebhook($scmDb, $signature, \SCM\Commercial\Mandates\MandateSignatureWebhook::downloader(\SCM\Support\StoredFileService::fromRuntime())))->process($notice);
+  $webhook = new \SCM\Commercial\Mandates\MandateSignatureWebhook($scmDb, $signature, \SCM\Commercial\Mandates\MandateSignatureWebhook::downloader(\SCM\Support\StoredFileService::fromRuntime()));
+  // El inventario y el acta de entrega (panel inmobiliario) usan la misma cuenta: su aviso se reenvía allá.
+  if ($webhook->isServicesContract($notice)) {
+    $respond(200, \SCM\Commercial\Mandates\MandateSignatureWebhook::forward((string) ($scmConfig['services_url'] ?? ''), $body, (string) ($_SERVER['HTTP_X_SIGNATURE_SHA256'] ?? '')));
+  }
+  $result = $webhook->process($notice);
   $respond(200, $result);
 } catch (\Throwable $error) {
   error_log('[mandatos:webhook] ' . $error->getMessage());

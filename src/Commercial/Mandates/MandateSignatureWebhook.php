@@ -38,6 +38,54 @@ final class MandateSignatureWebhook
     return $header !== '' && (hash_equals(bin2hex($hmac), strtolower($header)) || hash_equals(base64_encode($hmac), $header));
   }
 
+  /**
+   * ¿El aviso es de un contrato del panel inmobiliario (inventario o acta de entrega)? eSignatures tiene un solo webhook
+   * por cuenta: esos avisos se reenvían a control-servicios-inmobiliarios/public/esignatures-webhook.php. Un contrato
+   * que es el vigente de un mandato nunca se reenvía.
+   * @param array<string,mixed> $notice
+   */
+  public function isServicesContract(array $notice): bool
+  {
+    $contract = trim((string) ($notice['data']['contract']['id'] ?? ''));
+    if ($contract === '') {
+      return false;
+    }
+    $table = $this->db->table('jet_cct_contrato_mandato');
+    if ($this->db->getVar('SELECT COUNT(*) FROM `' . $table . '` WHERE id_esignatures = ?', [$contract])) {
+      return false;
+    }
+    $metadata = (string) ($notice['data']['contract']['metadata'] ?? '');
+    if ($metadata === '') {
+      $metadata = (string) ($this->signature->contractInfo($contract)['metadata'] ?? '');
+    }
+    return preg_match('/^(inventario|acta):\d+$/', trim($metadata)) === 1;
+  }
+
+  /**
+   * Reenvía el aviso tal como llegó (cuerpo y firma) al panel inmobiliario y devuelve su respuesta. Si allá falla, lanza
+   * la excepción: este webhook responde 500 y eSignatures reintenta.
+   */
+  public static function forward(string $servicesUrl, string $body, string $signature): string
+  {
+    $servicesUrl = rtrim(trim($servicesUrl), '/');
+    if ($servicesUrl === '') {
+      throw new \RuntimeException('Falta INMOBILIARIO_URL para reenviar el aviso del inventario o del acta de entrega.');
+    }
+    $curl = curl_init($servicesUrl . '/esignatures-webhook.php');
+    curl_setopt_array($curl, [
+      CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 90,
+      CURLOPT_HTTPHEADER => array_values(array_filter(['Content-Type: application/json', $signature !== '' ? 'X-Signature-SHA256: ' . $signature : ''])),
+    ]);
+    $response = curl_exec($curl);
+    $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    $error = curl_error($curl);
+    curl_close($curl);
+    if ($response === false || $status < 200 || $status >= 300) {
+      throw new \RuntimeException('El panel inmobiliario no procesó el aviso (HTTP ' . $status . '): ' . ($response === false ? $error : mb_substr((string) $response, 0, 200)));
+    }
+    return 'Panel inmobiliario: ' . trim((string) $response);
+  }
+
   /** @param array<string,mixed> $notice */
   public function process(array $notice): string
   {

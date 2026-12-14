@@ -58,6 +58,9 @@ el crédito de la garantía (`MandateCalculator`) y lo guarda en `wp_jet_cct_cre
   los formularios de WordPress (`formularios/comun/conexion.php`).
 - Webhook de eSignatures (panel de eSignatures › API): `https://sucasainmobiliaria.com.co/dashboard-comercial/public/esignatures-webhook.php`.
   El de WordPress (`/formularios/comun/webhook_esignatures.php`) también sirve: los dos actualizan la misma tabla.
+  Los avisos de contratos que no son mandatos y traen `metadata` `inventario:ID` o `acta:ID` (inventario y acta de entrega
+  del panel de servicios inmobiliarios) se reenvían con su firma a `{INMOBILIARIO_URL}/esignatures-webhook.php`; para eso el
+  webhook de la cuenta debe ser el de este panel (no el de WordPress) y `INMOBILIARIO_URL` debe estar en el `.env`.
 - Columna `id_ticket` del mandato (tarea de donde se creó): `php bin/add-mandate-task-field.php --aplicar`. Sin ella, la
   tarea encuentra sus mandatos por el estudio y el inmueble.
 - Plantillas, título, roles y representante legal están fijos en `MandateSignature` (como `esignatures_config.php`).
