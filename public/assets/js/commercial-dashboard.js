@@ -1280,8 +1280,20 @@
           notify("info", error.message);
           return;
         }
-        caseContent.innerHTML = '<div class="commercial-case-error"><i class="fas fa-circle-exclamation" aria-hidden="true"></i><h2>No pudimos abrir la tarea</h2><p></p><button type="button" class="commercial-primary-btn" data-commercial-retry-case>Reintentar</button></div>';
-        var paragraph = caseContent.querySelector("p");
+        // Con el diseño del panel y su botón de cerrar (si la tarea no existe, reintentar no sirve: solo se cierra).
+        var missing = error.status === 404 || /no existe/i.test(error.message || "");
+        caseContent.innerHTML =
+          '<div class="relative w-full py-16 px-8 flex flex-col items-center justify-center text-center">' +
+            '<button type="button" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center transition-all cursor-pointer" data-commercial-close-case aria-label="Cerrar"><span class="material-symbols-outlined text-[20px]">close</span></button>' +
+            '<div class="w-14 h-14 mb-4 rounded-2xl bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined text-[28px]">' + (missing ? "search_off" : "error") + '</span></div>' +
+            '<h3 class="text-base font-bold text-on-surface">No pudimos abrir la tarea</h3>' +
+            '<p class="text-xs text-secondary mt-1 max-w-sm" data-commercial-case-error-text></p>' +
+            '<div class="mt-5 flex gap-2">' +
+              '<button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface bg-surface-container hover:bg-surface-container-high transition-colors cursor-pointer" data-commercial-close-case>Cerrar</button>' +
+              (missing ? '' : '<button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-white hover:opacity-90 transition-colors cursor-pointer" data-commercial-retry-case>Reintentar</button>') +
+            '</div>' +
+          '</div>';
+        var paragraph = caseContent.querySelector("[data-commercial-case-error-text]");
         if (paragraph) paragraph.textContent = error.message;
       });
   }

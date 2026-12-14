@@ -113,6 +113,8 @@ final class CommercialCallsService
         'mes' => trim((string) ($row['mes_inmueble'] ?? '')),
         'tarea' => $task,
         'tarea_estado' => $task > 0 ? ($tasks[(string) $task] ?? '') : '',
+        // La llamada puede apuntar a una tarea que ya se eliminó: entonces no se ofrece abrirla.
+        'tarea_existe' => $task > 0 && array_key_exists((string) $task, $tasks),
         'editable' => $this->policy->canAct('llamadas_editar') && $this->canAccess($row, $me, $team),
         'borrable' => $this->policy->canAct('llamadas_eliminar') && self::taskId($row) === 0 && $this->canAccess($row, $me, $team),
         'solicitudes' => (int) ($row['_solicitudes'] ?? 1),
@@ -875,7 +877,7 @@ final class CommercialCallsService
         'tipo' => 'Llamada', 'merece' => trim((string) ($call['merece_ticket'] ?? '')), 'id' => (int) $call['_ID'], 'ts' => (int) ($call['fecha'] ?? 0), 'fecha' => self::dateLabel($call['fecha'] ?? 0),
         'medio' => (string) ($call['medio'] ?? ''), 'tema' => (string) ($call['tema_ayuda'] ?? ''),
         'responsable' => $names[trim((string) ($call['id_empleado'] ?? ''))] ?? '',
-        'tarea' => $task, 'tarea_estado' => $statuses[(string) $task] ?? '',
+        'tarea' => $task, 'tarea_estado' => $statuses[(string) $task] ?? '', 'tarea_existe' => $task > 0 && array_key_exists((string) $task, $statuses),
         'aliado' => $mine ? (string) ($call['nombre_pph'] ?? '') : '',
         'descripcion' => $mine ? (string) ($call['descripcion'] ?? '') : '',
         'propia' => $mine,
@@ -890,7 +892,7 @@ final class CommercialCallsService
           'tipo' => 'Tarea sin llamada', 'id' => (int) $task['_ID'], 'ts' => (int) ($task['fecha'] ?? 0), 'fecha' => self::dateLabel($task['fecha'] ?? 0),
           'medio' => (string) ($task['medio'] ?? ''), 'tema' => (string) ($task['tema_ayuda'] ?? ''),
           'responsable' => $names[trim((string) ($task['id_empleado'] ?? ''))] ?? '',
-          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
+          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'tarea_existe' => true, 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
         ];
       }
     }

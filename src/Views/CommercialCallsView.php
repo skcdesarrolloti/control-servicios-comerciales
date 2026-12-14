@@ -86,8 +86,8 @@ final class CommercialCallsView
       $partner = $row['tarjeta'] !== '' || $row['aliado'] !== '' ? '<small class="ccl-partner">' . self::e(trim($row['aliado'] . ' · ' . $row['tarjeta'], ' ·')) . '</small>' : '';
       // Si el contacto tiene varias solicitudes sin tarea, el botón pregunta de cuál (data-ccl-pick); con una sola, la abre.
       if ($row['tarea'] > 0) {
-        $status = '<span class="ccl-status">' . self::e($row['tarea_estado'] ?: 'Sin estado') . '</span>';
-        $task = ($canOpenTask ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $row['tarea'] . '">#' . (int) $row['tarea'] . '</button>' : '<span>#' . (int) $row['tarea'] . '</span>') . $status;
+        $status = '<span class="ccl-status">' . self::e(empty($row['tarea_existe']) ? 'Eliminada' : ($row['tarea_estado'] ?: 'Sin estado')) . '</span>';
+        $task = ($canOpenTask && !empty($row['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $row['tarea'] . '">#' . (int) $row['tarea'] . '</button>' : '<span>#' . (int) $row['tarea'] . '</span>') . $status;
       } elseif ($row['merece'] === 'No') {
         // Marcada que no merece tarea: solo se dice. Para crearla, primero se edita la llamada y se marca que sí la merece.
         $task = '<span class="ccl-muted">No merece tarea</span>';
@@ -398,7 +398,7 @@ final class CommercialCallsView
     $html .= '<ol class="ccl-history">';
     foreach ($history['items'] as $item) {
       $task = $item['tarea'] > 0
-        ? ($policy->canAct('ver_ticket') && $item['propia'] ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $item['tarea'] . '">Tarea #' . (int) $item['tarea'] . '</button>' : '<span>Tarea #' . (int) $item['tarea'] . '</span>') . ($item['tarea_estado'] !== '' ? ' <span class="ccl-status">' . self::e($item['tarea_estado']) . '</span>' : '')
+        ? ($policy->canAct('ver_ticket') && $item['propia'] && !empty($item['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $item['tarea'] . '">Tarea #' . (int) $item['tarea'] . '</button>' : '<span>Tarea #' . (int) $item['tarea'] . '</span>') . (empty($item['tarea_existe']) ? ' <span class="ccl-status">Eliminada</span>' : ($item['tarea_estado'] !== '' ? ' <span class="ccl-status">' . self::e($item['tarea_estado']) . '</span>' : ''))
         : ($item['tipo'] === 'Llamada' && ($item['merece'] ?? '') === 'No'
           ? '<span class="ccl-muted">No merece tarea</span>'
           : ($item['tipo'] === 'Llamada' && !empty($item['editable']) && $policy->canAct('llamadas_tarea')
