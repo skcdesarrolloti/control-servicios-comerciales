@@ -974,7 +974,9 @@
   // Las herramientas y las secciones de Promoción son pestañas propias (?tab=simulador_ingreso_neto, ?tab=analitica_web)
   // dentro de su grupo del menú (CommercialAccessPolicy::SUBVIEWS de herramientas y promocion).
   function topTabFor(tab) {
-    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "generador_utm", "plan_estrategico"].indexOf(tab) >= 0) return "herramientas";
+    // El Plan estratégico es de Herramientas (permiso y endpoints), pero su botón va en el encabezado.
+    if (tab === "plan_estrategico") return "plan_estrategico";
+    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube"].indexOf(tab) >= 0) return "reportes_comerciales";

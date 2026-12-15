@@ -73,7 +73,9 @@ final class CommercialStrategicPlanTest extends TestCase
     // Su configuración es una pestaña del grupo Herramientas del menú Configuración.
     self::assertStringContainsString("['herramientas', 'construction', 'Herramientas'", $source);
     self::assertStringContainsString('["plan", "Plan estratégico"]', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-settings.js'));
-    self::assertStringContainsString('"generador_utm", "plan_estrategico"].indexOf(tab) >= 0) return "herramientas"', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
+    // Su botón va en el encabezado (no en el menú Herramientas) y se marca activo él, no Herramientas.
+    self::assertStringContainsString('if (tab === "plan_estrategico") return "plan_estrategico";', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
+    self::assertStringContainsString('data-commercial-tab="plan_estrategico"', $source);
   }
 
   public function testListsEnrichRowsLikeThePluginAndFilter(): void

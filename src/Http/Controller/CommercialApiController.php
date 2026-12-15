@@ -199,7 +199,7 @@ final class CommercialApiController
     $topicHierarchy = $this->tickets->topicStatusHierarchy($navigation['topics']);
     JsonResponse::success([
       'html' => $html,
-      'tabs_html' => CommercialDashboardView::renderTabs($visibleViews, $bucket, $filters, $tabCounts, $this->baseUrl, $topicHierarchy, $this->policy),
+      'tabs_html' => CommercialDashboardView::renderTabs($visibleViews, $bucket, $filters + ['herramienta' => (string) ($input['herramienta'] ?? '')], $tabCounts, $this->baseUrl, $topicHierarchy, $this->policy),
       'tab' => $bucket,
     ]);
   }

@@ -526,6 +526,17 @@ final class CommercialDashboardView
               Auth::user()
             );
           ?>
+          <?php
+            // Plan estratégico: va en el encabezado, no en el menú Herramientas (su permiso sigue siendo la subpestaña
+            // herramientas › plan_estrategico). data-commercial-tab="plan_estrategico" (topTabFor) lo marca activo al navegar.
+            $planActive = $bucket === 'herramientas' && (string) ($data['tools_view'] ?? '') === 'plan_estrategico';
+          ?>
+          <?php if (in_array('herramientas', $views, true) && (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'plan_estrategico'))): ?>
+            <a href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'plan_estrategico'])); ?>" data-commercial-tab="plan_estrategico" class="<?php echo $planActive ? 'active ' : ''; ?>flex items-center gap-space-xs font-label-md text-label-md text-secondary-fixed hover:text-on-primary [&.active]:text-on-primary [&.active]:bg-surface-container-lowest/15 px-space-sm py-space-xs rounded-lg transition-colors cursor-pointer" data-scm-tip="Plan estratégico" data-scm-tip-detail="Objetivos, metas, tareas y campañas."<?php echo $planActive ? ' aria-current="page"' : ''; ?>>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">flag</span>
+              <span class="hidden lg:inline">Plan estratégico</span>
+            </a>
+          <?php endif; ?>
           <?php if ($manualUrl !== ''): ?>
             <a href="<?php echo esc_url($manualUrl); ?>" target="_blank" rel="noopener" data-scm-manual-link class="hidden lg:flex items-center gap-space-xs font-label-md text-label-md text-secondary-fixed hover:text-on-primary transition-colors cursor-pointer" data-scm-tip="Ver guía" data-scm-tip-detail="Abre el manual de uso en la guía de esta pantalla.">
               <span class="material-symbols-outlined text-[18px]">menu_book</span>
@@ -718,7 +729,7 @@ final class CommercialDashboardView
 
       <!-- Second Row: Navegación de Pestañas con Dropdowns -->
       <div class="h-12 bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] px-margin flex items-center justify-between overflow-visible relative z-30">
-        <?php echo self::renderTabs($views, $bucket, $filters, $tabCounts, $baseUrl, $topicHierarchy, $policy); ?>
+        <?php echo self::renderTabs($views, $bucket, $filters + ['herramienta' => (string) ($data['tools_view'] ?? '')], $tabCounts, $baseUrl, $topicHierarchy, $policy); ?>
         <div class="hidden 2xl:flex items-center gap-space-xs font-label-sm text-label-sm text-on-surface-variant">
           <span class="w-2 h-2 rounded-full bg-primary-container animate-pulse"></span>
           <span>Red Operativa Online</span>
@@ -1458,10 +1469,10 @@ final class CommercialDashboardView
         </div>
       <?php endif; ?>
 
-      <!-- Dropdown Herramientas (Simulador de ingreso neto, Ganancia ocasional, Calculadora de mercado, Calculadora de aseo, Generador UTM) -->
+      <!-- Dropdown Herramientas (Simulador de ingreso neto, Ganancia ocasional, Calculadora de mercado, Calculadora de aseo, Inteligencia inmobiliaria, Generador UTM). El Plan estratégico va en el encabezado. -->
       <?php if (in_array('herramientas', $views, true)): ?>
         <div class="relative group/nav" data-commercial-dropdown="herramientas">
-          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo $bucket === 'herramientas' ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="herramientas" data-commercial-dropdown-trigger="herramientas" aria-expanded="false">
+          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo $bucket === 'herramientas' && (string) ($filters['herramienta'] ?? '') !== 'plan_estrategico' ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="herramientas" data-commercial-dropdown-trigger="herramientas" aria-expanded="false">
             <span class="material-symbols-outlined text-[16px]" aria-hidden="true">handyman</span>
             <span>Herramientas</span>
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
@@ -1518,15 +1529,6 @@ final class CommercialDashboardView
               <div>
                 <span class="block font-semibold text-on-surface">Generador UTM</span>
                 <span class="block text-[11px] text-secondary">Enlaces de campaña con fuente y medio</span>
-              </div>
-            </a>
-            <?php endif; ?>
-            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'plan_estrategico')): ?>
-            <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'plan_estrategico'])); ?>">
-              <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">flag</span>
-              <div>
-                <span class="block font-semibold text-on-surface">Plan estratégico</span>
-                <span class="block text-[11px] text-secondary">Objetivos, metas, tareas y campañas</span>
               </div>
             </a>
             <?php endif; ?>
