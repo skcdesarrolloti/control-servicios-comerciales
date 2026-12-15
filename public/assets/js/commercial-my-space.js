@@ -309,7 +309,7 @@
       body.innerHTML = errorHtml("No se pudo cargar el reporte. Recarga la página.");
       return Promise.resolve();
     }
-    return window.SCMBudgetViews.mount(body, { action: "commercial_me_budget", tab: "resumen", note: "Tus metas y tu ejecución, con las mismas cifras del Reporte funcionario de Reportes." });
+    return window.SCMBudgetViews.mount(body, { action: "commercial_me_budget", detailAction: "commercial_me_budget_detail", tab: "resumen", note: "Tus metas y tu ejecución, con las mismas cifras del Reporte funcionario de Reportes." });
   }
 
   // --- Popup ---------------------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ namespace SCM\Http\Controller;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Profile\BudgetReportCache;
 use SCM\Commercial\Profile\CommercialBudgetReport;
+use SCM\Commercial\Profile\StaffProfileRepository;
 use SCM\Commercial\Reports\CommercialBillingDocument;
 use SCM\Commercial\Reports\CommercialBillingNotifier;
 use SCM\Commercial\Reports\CommercialManualReport;
@@ -101,12 +102,36 @@ final class CommercialReportsApiController
       $report = ($this->budgets)();
       $ids = (array) ($this->budgetCache->remember('empleados|' . $year, $refresh, static fn(): array => ['ids' => $report->employeeIds($year)])['ids'] ?? []);
       $key = ($employee === '' ? 'empresa' : 'funcionario|' . $employee) . '|' . $year . '|' . $month;
-      $data = $this->budgetCache->remember($key, $refresh, static fn(): array => $employee === '' ? $report->buildTeam($year, $month) : $report->build($employee, $year, $month));
+      $data = $this->budgetCache->remember($key, $refresh, static fn(): array => $employee === '' ? $report->buildTeam($year, $month) : $report->build($employee, $year, $month, (new StaffProfileRepository($this->db))->cargoScope($employee)['own']));
     } catch (\RuntimeException $exception) {
       error_log('[presupuesto-resultado] ' . $exception->getMessage());
       JsonResponse::error($exception->getMessage(), 502);
     }
     JsonResponse::success($data + $period + ['empleado' => $employee, 'me' => $this->me(), 'employees' => $this->employeeNames(array_values(array_map('strval', $ids)))]);
+  }
+
+  /**
+   * «Ver detalles» de una actividad en Presupuesto y resultado: sus registros y desgloses, de toda la empresa
+   * (`empleado` vacío) o de un funcionario. Solo quien tiene la subpestaña.
+   * @param array<string,mixed> $input
+   */
+  public function budgetResultsDetail(array $input): never
+  {
+    $this->require($input, 'presupuesto_resultado');
+    $period = CommercialBudgetReport::period($input);
+    $employee = is_scalar($input['empleado'] ?? null) ? trim((string) $input['empleado']) : '';
+    if ($employee !== '' && !ctype_digit($employee)) {
+      JsonResponse::error('El funcionario no es válido.', 422);
+    }
+    try {
+      $data = ($this->budgets)()->detail(CommercialBudgetReport::detailType($input), (string) ($input['tipo_valor'] ?? ''), $employee, $period['year'], $period['month']);
+    } catch (\DomainException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      error_log('[presupuesto-resultado] ' . $exception->getMessage());
+      JsonResponse::error($exception->getMessage(), 502);
+    }
+    JsonResponse::success($data + ['empleado' => $employee]);
   }
 
   /**

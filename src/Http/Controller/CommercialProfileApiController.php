@@ -113,4 +113,17 @@ final class CommercialProfileApiController
       return ($this->budgets)()->build($me, $period['year'], $period['month'], $this->profiles->cargoScope($me)['own']) + $period;
     });
   }
+
+  /**
+   * «Ver detalles» de una actividad de Mis ejecuciones y presupuestos: sus registros y desgloses, siempre del
+   * funcionario de la sesión.
+   * @param array<string,mixed> $input
+   */
+  public function budgetDetail(array $input): never
+  {
+    $this->guarded($input, function (string $me) use ($input): array {
+      $period = CommercialBudgetReport::period($input);
+      return ($this->budgets)()->detail(CommercialBudgetReport::detailType($input), (string) ($input['tipo_valor'] ?? ''), $me, $period['year'], $period['month']);
+    });
+  }
 }

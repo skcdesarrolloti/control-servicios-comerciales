@@ -191,6 +191,87 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame(['tareas', 'inmuebles', 'avisos_nuevos'], array_column($report->build('3', 2026, 2, [3], $now)['indicators'], 'key'), 'Las exclusiones personales de Reportes.');
   }
 
+  public function testBudgetDetailOnlyKeepsRecordsThatMatchTheExecution(): void
+  {
+    $calls = [];
+    $fetch = static function (array $requests) use (&$calls): array {
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls[] = $request;
+        $out[$index] = match ($request['route']) {
+          // Reportes trae filas de otros funcionarios en febrero y una que no cuadra en marzo.
+          'ejecucion/mensual' => ['success' => true, 'items' => [
+            ['month' => 1, 'ejecutado' => 2, 'detalle' => [
+              ['month' => 1, 'id_empleado' => '100', 'tipo_inmueble' => 'Casa', 'destinacion' => 'Vivienda', 'fecha_evento' => '2026-01-05 10:00:00', 'id_inmueble' => '11', 'telefono' => '300'],
+              ['month' => 1, 'id_empleado' => '999', 'tipo_inmueble' => 'Apartamento', 'destinacion' => '', 'fecha_evento' => '2026-01-06'],
+            ]],
+            ['month' => 2, 'ejecutado' => 2, 'detalle' => [
+              ['month' => 2, 'id_empleado' => '100', 'tipo_inmueble' => 'Casa'],
+              ['month' => 2, 'id_empleado' => '200', 'tipo_inmueble' => 'Local'],
+            ]],
+            ['month' => 3, 'ejecutado' => 0, 'detalle' => [['month' => 3, 'id_empleado' => '100', 'tipo_inmueble' => 'Lote']]],
+          ]],
+          'ejecucion/funcionario-mensual' => ['success' => true, 'items' => [['month' => 1, 'ejecutado' => 2], ['month' => 2, 'ejecutado' => 1], ['month' => 3, 'ejecutado' => 2]]],
+          default => null,
+        };
+      }
+      return $out;
+    };
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $detail = $report->detail('Captaciones', 'cantidad', '100', 2026, 3);
+    self::assertTrue($detail['available']);
+    self::assertSame([1, 1, 2], array_column($detail['records'], 'month'), 'Enero cuadra completo; en febrero solo las de la persona.');
+    self::assertSame([3], $detail['unmatched'], 'Marzo no cuadra y no se muestra.');
+    self::assertNotContains('Local', array_column(array_column($detail['records'], 'dims'), 'tipo_inmueble'), 'Nunca registros de otro funcionario.');
+    self::assertSame(['tipo_inmueble', 'destinacion'], array_column($detail['dimensions'], 'key'), 'Solo los campos con datos; sin «Funcionario» en lo de una persona.');
+    self::assertSame('2026-01-05', $detail['records'][0]['fecha']);
+    self::assertSame('11', $detail['records'][0]['inmueble']);
+    self::assertStringNotContainsString('300', json_encode($detail['records']) ?: '', 'Sin el teléfono del cliente.');
+    self::assertSame(['100'], array_values(array_unique(array_column($calls, 'id_empleado'))));
+
+    $calls = [];
+    $team = $report->detail('Captaciones', 'cantidad', '', 2026, 2);
+    self::assertCount(4, $team['records'], 'Toda la empresa: cuadra con la ejecución general.');
+    foreach ($calls as $call) {
+      self::assertArrayNotHasKey('id_empleado', $call);
+    }
+    self::assertFalse($report->detail('Oferta inmobiliaria', 'cantidad', '100', 2026, 2)['available'], 'La oferta es un inventario: sin detalle.');
+  }
+
+  public function testBudgetBringsThePendingDeliveries(): void
+  {
+    $calls = [];
+    $fetch = static function (array $requests) use (&$calls): array {
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls[] = $request;
+        $out[$index] = match ($request['route']) {
+          'presupuestos/list' => ['success' => true, 'presupuestos' => [['id_empleado' => '100', 'tipo_presupuesto' => 'Estudios a la aseguradora', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 4]]],
+          'reportes/estudios-aseguradoras' => ['success' => true, 'pendientes_entrega_acumulado' => ['total' => 2, 'detalle' => [
+            ['num_solicitud' => 'A1', 'cliente' => 'Ana', 'aseguradora' => 'El libertador', 'dias' => '4', 'funcionario' => 'Luis', 'fecha_ref' => '2026-02-10 08:00:00', 'valor' => '1000000.00', 'ticket_entrega' => '77'],
+            ['num_solicitud' => 'A2', 'cliente' => 'Bea', 'dias' => '9', 'funcionario' => 'Luis', 'valor' => '500000'],
+          ]]],
+          default => ['success' => true, 'items' => []],
+        };
+      }
+      return $out;
+    };
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $mine = $report->build('100', 2026, 2, [7])['pending_deliveries'];
+    self::assertSame(2, $mine['total']);
+    self::assertSame(1500000.0, $mine['value']);
+    self::assertSame(['A2', 'A1'], array_column($mine['rows'], 'solicitud'), 'Los más atrasados primero.');
+    self::assertSame('', $mine['rows'][0]['funcionario'], 'En lo de una persona no se repite su nombre.');
+    $pending = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'reportes/estudios-aseguradoras'));
+    self::assertSame('100', $pending[0]['id_empleado']);
+
+    $calls = [];
+    $team = $report->buildTeam(2026, 2)['pending_deliveries'];
+    self::assertSame('Luis', $team['rows'][0]['funcionario']);
+    $pending = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'reportes/estudios-aseguradoras'));
+    self::assertArrayNotHasKey('id_empleado', $pending[0], 'Toda la empresa: el global.');
+  }
+
   public function testBudgetCarriesTheWholeYearTargets(): void
   {
     $fetch = static fn(array $requests): array => array_map(static fn(array $request): array => match ($request['route']) {
@@ -285,6 +366,11 @@ final class CommercialMySpaceTest extends TestCase
     self::assertStringContainsString('SCMBudgetViews.mount(body, { action: "commercial_me_budget"', $mine);
     self::assertStringNotContainsString('<iframe', $mine, 'Sin reportes embebidos.');
     self::assertSame('budgetResults', CommercialActionRouter::REPORT_ACTIONS['commercial_budget_results']);
+    self::assertSame('budgetResultsDetail', CommercialActionRouter::REPORT_ACTIONS['commercial_budget_results_detail']);
+    foreach (['data-bv-detail-open', 'commercial_budget_results_detail', 'Pendientes por entregar', 'Desglosar por'] as $needle) {
+      self::assertStringContainsString($needle, $script);
+    }
+    self::assertStringContainsString('detailAction: "commercial_me_budget_detail"', $mine);
 
     // Gerencia (acceso total): la página de Reportes la dibuja commercial-budget-views.js, no commercial-reports.js.
     $previous = $_SESSION ?? [];
@@ -310,7 +396,7 @@ final class CommercialMySpaceTest extends TestCase
     }
     self::assertSame(['Mis tareas', 'Mi calendario', 'Mis reportes'], array_column(CommercialDashboardView::userQuickLinks(['mis_tickets', 'calendario', 'reportes_comerciales'], null), 'label'));
     self::assertSame([], CommercialDashboardView::userQuickLinks(['inicio'], null));
-    self::assertSame(['profile', 'policies', 'policy', 'policyConfirm', 'functions', 'budget'], array_values(CommercialActionRouter::PROFILE_ACTIONS));
+    self::assertSame(['profile', 'policies', 'policy', 'policyConfirm', 'functions', 'budget', 'budgetDetail'], array_values(CommercialActionRouter::PROFILE_ACTIONS));
     self::assertSame('Mis ejecuciones y presupuestos', CommercialDashboardView::USER_MENU[3][2]);
     $view = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
     self::assertStringContainsString('commercial-my-space.js', $view);

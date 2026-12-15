@@ -109,8 +109,17 @@
     return Math.round(list.reduce(function (sum, value) { return sum + Math.min(value, 200); }, 0) / list.length * 10) / 10;
   }
 
+  // Botón «Ver detalles» de una actividad (registros y desgloses). Las de inventario no tienen detalle registro a registro.
+  function detailButton(activity, compact) {
+    if (activity.stock) return "";
+    var attrs = ' data-bv-detail-open data-type="' + esc(activity.name) + '" data-money="' + (activity.is_money ? "1" : "0") + '"';
+    return compact
+      ? '<button type="button" class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 align-middle ml-1 cursor-pointer"' + attrs + ' data-scm-tip="Ver detalles" data-scm-tip-detail="Los registros de esta actividad y su desglose por tipo de inmueble, destinación, barrio, medio…" aria-label="Ver detalles">' + icon("manage_search", 16) + "</button>"
+      : '<button type="button" class="' + GHOST + ' mt-3 w-full justify-center"' + attrs + '>' + icon("manage_search", 15) + "Ver detalles</button>";
+  }
+
   function name(activity) {
-    return '<span class="font-semibold text-on-surface">' + esc(activity.name) + "</span>" +
+    return '<span class="font-semibold text-on-surface">' + esc(activity.name) + "</span>" + detailButton(activity, true) +
       (activity.stock ? " " + badge("Inventario", "muted") : "") + (activity.is_money ? " " + badge("Valor", "code") : "") +
       (activity.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó toda la ejecución</span>' : "");
   }
@@ -159,9 +168,31 @@
     }).join("") + "</div></section>";
   }
 
+  // Pendientes por entregar: estudios aprobados cuyo contrato falta entregar (acumulado), como el Reporte funcionario.
+  // Se muestran si la persona (o la empresa) tiene la meta de estudios o si hay alguno pendiente.
+  function pendingHtml(data) {
+    var p = data.pending_deliveries;
+    var hasStudies = (data.activities || []).some(function (a) { return fold(a.name).indexOf("estudios a la aseguradora") === 0; });
+    if (!p || (!hasStudies && !p.total)) return "";
+    var team = (p.rows || []).some(function (r) { return r.funcionario; });
+    var head = '<div class="flex flex-wrap items-center gap-3 mb-3"><div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 scm-head-icon">' + icon("local_shipping", 22) + '</div><div class="min-w-0 flex-1"><div class="flex items-center gap-2"><h4 class="text-sm font-bold text-on-surface">Pendientes por entregar</h4><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-inverse-surface text-on-secondary">' + number(p.total) + "</span></div>" +
+      '<p class="text-[11px] text-secondary">Estudios a la aseguradora aprobados cuyo contrato falta entregar, acumulados' + (p.total ? " · Valor " + esc(number(p.value, true)) : "") + ".</p></div></div>";
+    var body;
+    if (!p.available) body = '<p class="text-xs text-error">Reportes no entregó los pendientes por entregar. Intenta de nuevo en unos minutos.</p>';
+    else if (!p.total) body = '<p class="text-xs text-secondary">No hay pendientes por entregar.</p>';
+    else body = '<div class="overflow-x-auto rounded-xl border border-surface-container"><table class="w-full text-xs text-on-surface"><thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr>' +
+      ["Solicitud", "Cliente", "Aseguradora"].concat(team ? ["Funcionario"] : []).concat(["Aprobado", "Días", "Tarea de entrega", "Valor"]).map(function (label, index, all) { return '<th class="' + TH + (index >= all.length - 2 ? " text-right" : " text-left") + '">' + label + "</th>"; }).join("") +
+      '</tr></thead><tbody class="divide-y divide-surface-container">' + p.rows.map(function (r) {
+        return '<tr data-bv-item data-bv-text="' + esc(fold([r.solicitud, r.cliente, r.aseguradora, r.funcionario, "pendientes por entregar"].join(" "))) + '"><td class="py-2 px-3 whitespace-nowrap">' + esc(r.solicitud || "—") + '</td><td class="py-2 px-3">' + esc(r.cliente || "—") + '</td><td class="py-2 px-3">' + esc(r.aseguradora || "—") + "</td>" +
+          (team ? '<td class="py-2 px-3">' + esc(r.funcionario || "—") + "</td>" : "") +
+          '<td class="py-2 px-3 whitespace-nowrap">' + esc(r.fecha || "—") + '</td><td class="py-2 px-3 text-right font-semibold">' + number(r.dias) + '</td><td class="py-2 px-3 text-right">' + esc(r.tarea || "—") + '</td><td class="py-2 px-3 text-right whitespace-nowrap">' + number(r.valor, true) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+    return '<section class="' + CARD + ' p-5 mb-4">' + head + body + "</section>";
+  }
+
   function summaryHtml(data) {
     var month = data.month;
-    return indicatorsHtml(data) + (data.activities.length ? '<p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-2">Metas de ' + esc(MONTHS[month - 1].toLowerCase()) + "</p>" : "") +
+    return indicatorsHtml(data) + pendingHtml(data) + (data.activities.length ? '<p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-2">Metas de ' + esc(MONTHS[month - 1].toLowerCase()) + "</p>" : "") +
       '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">' + data.activities.map(function (a) {
       var money = !!a.is_money;
       var mediums = a.by_medium;
@@ -170,7 +201,7 @@
         figureHtml(MONTHS[month - 1], a.month || {}, money) +
         (mediums && mediums.length ? '<div class="mt-3"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-1.5">Por medio en ' + MONTHS[month - 1].toLowerCase() + '</p><div class="flex flex-wrap gap-1.5">' + mediums.map(function (m) {
           return '<span class="px-2 py-0.5 rounded-full text-[11px] bg-surface-container text-on-surface">' + esc(m.name) + " <strong>" + Number(m.total).toLocaleString("es-CO") + "</strong></span>";
-        }).join("") + "</div></div>" : "") + "</article>";
+        }).join("") + "</div></div>" : "") + detailButton(a, false) + "</article>";
     }).join("") + "</div>";
   }
 
@@ -274,6 +305,84 @@
       '<p class="text-[11px] text-secondary mt-2">Metas cargadas en Reportes para ' + esc(data.year) + ". En las de inventario (oferta), el año es la meta del último mes.</p>";
   }
 
+  // --- Ver detalles: registros de una actividad y su desglose ------------------------------------------------------
+  // Los registros con que Reportes cuenta la actividad (CommercialBudgetReport::detail), del mes de corte o de lo
+  // acumulado del año, agrupados por el campo que se elija (tipo de inmueble, destinación, barrio, medio…).
+  var DETAIL_LIMIT = 300;
+
+  function groupRecords(records, key, money) {
+    var groups = {};
+    records.forEach(function (r) {
+      var label = (r.dims && r.dims[key]) || "Sin dato";
+      if (!groups[label]) groups[label] = { label: label, count: 0, value: 0 };
+      groups[label].count++;
+      groups[label].value += Number(r.value || 0);
+    });
+    var list = Object.keys(groups).map(function (k) { return groups[k]; });
+    list.sort(function (a, b) { return money ? b.value - a.value || b.count - a.count : b.count - a.count || b.value - a.value; });
+    return list;
+  }
+
+  function detailHtml(detail, view, ctx) {
+    var data = detail;
+    var monthName = MONTHS[data.month - 1];
+    var back = '<button type="button" class="' + GHOST + '" data-bv-detail-back>' + icon("arrow_back", 15) + "Volver</button>";
+    var head = '<div class="' + CARD + ' rounded-3xl p-6 mb-4"><div class="flex flex-wrap items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 scm-head-icon">' + icon("manage_search", 22) + '</div><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><h3 class="text-lg font-bold text-on-surface">' + esc(data.name) + "</h3>" + (data.is_money ? badge("Valor", "code") : badge("Cantidad", "muted")) + "</div>" +
+      '<p class="text-xs text-secondary mt-1">Detalle de los registros con que Reportes cuenta esta actividad' + (ctx ? " · " + esc(ctx) : "") + ". Elige el periodo y por qué desglosar.</p></div>" + back + "</div></div>";
+    if (!data.available) {
+      return head + emptyHtml("search_off", "Sin detalle para esta actividad", data.message || "Reportes no entregó el detalle.");
+    }
+    var monthRecords = data.records.filter(function (r) { return r.month === data.month; });
+    var records = view.period === "mes" ? monthRecords : data.records;
+    var periods = [["mes", monthName, monthRecords.length], ["acumulado", "Acumulado ene–" + SHORT[data.month - 1].toLowerCase(), data.records.length]];
+    var pill = function (active, attrs, label, count) {
+      return '<button type="button" ' + attrs + ' class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ' + (active ? "bg-inverse-surface text-on-secondary shadow-sm" : "bg-surface-container hover:bg-surface-container-high text-on-surface") + '">' + esc(label) + (count === undefined ? "" : ' <span class="px-1.5 rounded-full text-[10px] ' + (active ? "bg-white/20" : "bg-surface-container-lowest") + '">' + number(count) + "</span>") + "</button>";
+    };
+    var unmatched = (data.unmatched || []).filter(function (m) { return view.period === "acumulado" || m === data.month; });
+    var notice = unmatched.length ? '<p class="text-[11px] text-error mb-3">' + icon("info", 15) + " En " + unmatched.map(function (m) { return MONTHS[m - 1].toLowerCase(); }).join(", ") + " los registros de Reportes no cuadran con lo ejecutado, así que " + (unmatched.length === 1 ? "ese mes no se incluye" : "esos meses no se incluyen") + " en el detalle.</p>" : "";
+    var html = head + '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">Periodo</span>' + periods.map(function (p) { return pill(view.period === p[0], 'data-bv-detail-period="' + p[0] + '"', p[1], p[2]); }).join("") + "</div>" + notice;
+    if (!records.length) {
+      return html + emptyHtml("inbox", "Sin registros en el periodo", "No hay registros de esta actividad en " + (view.period === "mes" ? monthName.toLowerCase() : "lo que va del año") + ".");
+    }
+    var dims = data.dimensions || [];
+    var dim = dims.filter(function (d) { return d.key === view.dim; })[0] || dims[0];
+    var withValue = records.some(function (r) { return r.value !== null && r.value !== undefined; });
+    var total = records.length;
+    var totalValue = records.reduce(function (sum, r) { return sum + Number(r.value || 0); }, 0);
+    if (dim) {
+      var groups = groupRecords(records, dim.key, data.is_money);
+      html += '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">Desglosar por</span>' + dims.map(function (d) { return pill(d.key === dim.key, 'data-bv-detail-dim="' + esc(d.key) + '"', d.label); }).join("") + "</div>" +
+        '<div class="' + CARD + ' overflow-x-auto mb-4"><table class="w-full text-xs text-on-surface"><thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr><th class="' + TH + ' text-left">' + esc(dim.label) + '</th><th class="' + TH + ' text-right">Cantidad</th><th class="' + TH + ' text-left min-w-[160px]">Participación</th>' + (withValue ? '<th class="' + TH + ' text-right">Valor</th>' : "") + "</tr></thead><tbody class=\"divide-y divide-surface-container\">" +
+        groups.map(function (g) {
+          var share = data.is_money && totalValue ? g.value * 100 / totalValue : g.count * 100 / total;
+          share = Math.round(share * 10) / 10;
+          return '<tr class="hover:bg-surface-container-low/60"><td class="py-2 px-3 font-semibold">' + esc(g.label) + '</td><td class="py-2 px-3 text-right">' + number(g.count) + '</td><td class="py-2 px-3"><div class="flex items-center gap-2"><div class="flex-1 h-1.5 rounded-full bg-surface-container overflow-hidden"><div class="h-full rounded-full bg-primary" style="width:' + Math.min(100, share) + '%"></div></div><span class="text-[11px] text-secondary w-12 text-right">' + pctText(share) + "</span></div></td>" + (withValue ? '<td class="py-2 px-3 text-right whitespace-nowrap">' + number(g.value, true) + "</td>" : "") + "</tr>";
+        }).join("") +
+        '<tr class="bg-surface-container-low font-bold"><td class="py-2 px-3">Total</td><td class="py-2 px-3 text-right">' + number(total) + '</td><td class="py-2 px-3"></td>' + (withValue ? '<td class="py-2 px-3 text-right whitespace-nowrap">' + number(totalValue, true) + "</td>" : "") + "</tr></tbody></table></div>";
+    }
+    // Lista de registros (para mostrarlos si se piden en una reunión).
+    var term = fold(view.term);
+    var columns = [["fecha", "Fecha"], ["inmueble", "Inmueble"], ["referencia", "Referencia"], ["cliente", "Cliente"]].filter(function (c) { return records.some(function (r) { return r[c[0]]; }); });
+    var dimCols = dims.slice(0, 4);
+    var filtered = records.filter(function (r) {
+      if (!term) return true;
+      var text = [r.fecha, r.inmueble, r.referencia, r.cliente, r.direccion, r.observacion].concat(Object.keys(r.dims || {}).map(function (k) { return r.dims[k]; })).join(" ");
+      return fold(text).indexOf(term) !== -1;
+    });
+    var shown = filtered.slice(0, DETAIL_LIMIT);
+    html += '<div class="flex flex-wrap items-center gap-2 mb-2"><h4 class="text-sm font-bold text-on-surface">Registros</h4><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-surface-container">' + number(filtered.length) + '</span><input type="search" class="' + INPUT + ' sm:max-w-[260px] sm:ml-auto" placeholder="Buscar en los registros…" aria-label="Buscar en los registros" data-bv-detail-search value="' + esc(view.term) + '"></div>' +
+      '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface"><thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr>' + (view.period === "acumulado" ? '<th class="' + TH + ' text-left">Mes</th>' : "") +
+      columns.map(function (c) { return '<th class="' + TH + ' text-left">' + c[1] + "</th>"; }).join("") + dimCols.map(function (d) { return '<th class="' + TH + ' text-left">' + esc(d.label) + "</th>"; }).join("") + (withValue ? '<th class="' + TH + ' text-right">Valor</th>' : "") + "</tr></thead><tbody class=\"divide-y divide-surface-container\">" +
+      (shown.length ? shown.map(function (r) {
+        return '<tr class="hover:bg-surface-container-low/60"' + (r.direccion || r.observacion ? ' title="' + esc([r.direccion, r.observacion].filter(Boolean).join(" · ")) + '"' : "") + ">" + (view.period === "acumulado" ? '<td class="py-2 px-3 whitespace-nowrap">' + SHORT[r.month - 1] + "</td>" : "") +
+          columns.map(function (c) { return '<td class="py-2 px-3' + (c[0] === "fecha" ? " whitespace-nowrap" : "") + '">' + esc(r[c[0]] || "—") + "</td>"; }).join("") +
+          dimCols.map(function (d) { return '<td class="py-2 px-3">' + esc((r.dims && r.dims[d.key]) || "—") + "</td>"; }).join("") +
+          (withValue ? '<td class="py-2 px-3 text-right whitespace-nowrap">' + (r.value === null || r.value === undefined ? "—" : number(r.value, true)) + "</td>" : "") + "</tr>";
+      }).join("") : '<tr><td colspan="20" class="py-6 text-center text-secondary">Ningún registro coincide con la búsqueda.</td></tr>') + "</tbody></table></div>" +
+      (filtered.length > DETAIL_LIMIT ? '<p class="text-[11px] text-secondary mt-2">Se muestran los primeros ' + DETAIL_LIMIT + " de " + number(filtered.length) + " registros; usa la búsqueda para encontrar uno.</p>" : "");
+    return html;
+  }
+
   var RENDER = { resumen: summaryHtml, anual: annualHtml, mensual: monthlyHtml, presupuesto: budgetHtml };
 
   // --- Montaje ------------------------------------------------------------------------------------------------------
@@ -296,9 +405,63 @@
       '<button type="submit" class="' + PRIMARY + '">' + icon("filter_alt", 15) + "Filtrar</button>" +
       (team ? '<button type="button" class="' + GHOST + '" data-bv-refresh title="Volver a consultar Reportes (las cifras se guardan unos minutos)">' + icon("refresh", 15) + "Actualizar</button>" : "") +
       '<p class="text-[11px] text-secondary basis-full" data-bv-note>' + esc(options.note || "Las mismas cifras del Reporte funcionario de Reportes.") + "</p></form>" +
-      '<div data-bv-result></div>';
+      '<div data-bv-result></div><div data-bv-detail hidden></div>';
     var form = root.querySelector("[data-bv-form]");
     var result = root.querySelector("[data-bv-result]");
+    var detailBox = root.querySelector("[data-bv-detail]");
+    var detailView = null;
+
+    function drawDetail() {
+      detailBox.innerHTML = detailHtml(detailView.data, detailView, team ? scopeLabel() : "");
+    }
+
+    function showDetail(show) {
+      detailBox.hidden = !show;
+      form.classList.toggle("hidden", show);
+      result.hidden = show;
+      if (!show) { detailBox.innerHTML = ""; detailView = null; }
+      (show ? detailBox : root).scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+
+    function openDetail(type, money) {
+      var loader = window.SCMLoader;
+      var fields = { tipo: type, tipo_valor: money ? "valor" : "cantidad", year: state.year, month: state.month };
+      if (team) fields.empleado = state.employee;
+      if (loader) loader.show({ title: "Consultando el detalle", detail: "Reportes está buscando los registros de «" + type + "»." });
+      return post(options.detailAction, fields).then(function (data) {
+        if (loader) loader.hide();
+        // Si el mes de corte no tiene registros, abre en lo acumulado.
+        var inMonth = (data.records || []).some(function (r) { return r.month === data.month; });
+        detailView = { data: data, period: inMonth || !(data.records || []).length ? "mes" : "acumulado", dim: "", term: "" };
+        drawDetail();
+        showDetail(true);
+      }).catch(function (error) {
+        if (loader) loader.hide();
+        // El error se muestra en el mismo panel: en Mi gestión la vista ya está dentro de una ventana.
+        detailView = { data: { name: type, is_money: money, month: state.month, available: false, message: error.message || "No se pudo cargar el detalle." }, period: "mes", dim: "", term: "" };
+        drawDetail();
+        showDetail(true);
+      });
+    }
+
+    detailBox.addEventListener("click", function (event) {
+      if (!detailView) return;
+      if (event.target.closest("[data-bv-detail-back]")) { showDetail(false); return; }
+      var period = event.target.closest("[data-bv-detail-period]");
+      var dim = event.target.closest("[data-bv-detail-dim]");
+      if (period) detailView.period = period.getAttribute("data-bv-detail-period");
+      else if (dim) detailView.dim = dim.getAttribute("data-bv-detail-dim");
+      else return;
+      drawDetail();
+    });
+    detailBox.addEventListener("input", function (event) {
+      if (!detailView || !event.target.matches("[data-bv-detail-search]")) return;
+      detailView.term = event.target.value;
+      var position = event.target.selectionStart;
+      drawDetail();
+      var input = detailBox.querySelector("[data-bv-detail-search]");
+      if (input) { input.focus(); input.setSelectionRange(position, position); }
+    });
 
     function fillSelects() {
       var years = [];
@@ -409,6 +572,11 @@
       load(true);
     });
     result.addEventListener("click", function (event) {
+      var opener = event.target.closest("[data-bv-detail-open]");
+      if (opener && options.detailAction) {
+        openDetail(opener.getAttribute("data-type"), opener.getAttribute("data-money") === "1");
+        return;
+      }
       var tab = event.target.closest("[data-bv-tab]");
       if (!tab || !state.data) return;
       state.tab = tab.getAttribute("data-bv-tab");
@@ -430,6 +598,6 @@
   // Reportes › Presupuesto y resultado (CommercialDashboardView::renderReportsPage).
   app.querySelectorAll("[data-commercial-budget-results]").forEach(function (section) {
     var content = section.querySelector("[data-report-content]");
-    if (content) mount(content, { action: "commercial_budget_results", team: true, tab: "anual", note: "Toda la empresa suma las metas de todos los funcionarios y toma la ejecución general de cada actividad, como «Toda la empresa» en Reportes." });
+    if (content) mount(content, { action: "commercial_budget_results", detailAction: "commercial_budget_results_detail", team: true, tab: "anual", note: "Toda la empresa suma las metas de todos los funcionarios y toma la ejecución general de cada actividad, como «Toda la empresa» en Reportes." });
   });
 })();

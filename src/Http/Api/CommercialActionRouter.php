@@ -75,6 +75,7 @@ final class CommercialActionRouter
     'commercial_rent_commission_mark' => 'rentMark',
     'commercial_rent_commission_unmark' => 'rentUnmark',
     'commercial_budget_results' => 'budgetResults',
+    'commercial_budget_results_detail' => 'budgetResultsDetail',
     'commercial_youtube_videos_report' => 'youtubeVideos',
     'commercial_reports_value' => 'value',
     'commercial_reports_manual_options' => 'manualOptions',
@@ -169,6 +170,7 @@ final class CommercialActionRouter
     'commercial_me_policy_confirm' => 'policyConfirm',
     'commercial_me_functions' => 'functions',
     'commercial_me_budget' => 'budget',
+    'commercial_me_budget_detail' => 'budgetDetail',
   ];
 
   private CommercialApiController $controller;

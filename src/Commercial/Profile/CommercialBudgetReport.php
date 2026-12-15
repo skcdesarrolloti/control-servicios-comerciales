@@ -136,7 +136,9 @@ final class CommercialBudgetReport
       $requests[] = ['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']];
       $keys[] = $key;
     }
-    $responses = $requests ? ($this->fetch)($requests) : [];
+    $pendingIndex = count($requests);
+    $requests[] = self::pendingRequest($year, '');
+    $responses = ($this->fetch)($requests);
     $activities = [];
     foreach ($keys as $index => $key) {
       $group = $groups[$key];
@@ -147,7 +149,7 @@ final class CommercialBudgetReport
       }
       $activities[] = $activity;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities];
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, true)];
   }
 
   /**
@@ -158,7 +160,7 @@ final class CommercialBudgetReport
   {
     // Sin id, Reportes devolvería los presupuestos de todos los funcionarios.
     if (trim($employeeId) === '') {
-      return ['year' => $year, 'month' => $month, 'activities' => [], 'indicators' => []];
+      return ['year' => $year, 'month' => $month, 'activities' => [], 'indicators' => [], 'pending_deliveries' => null];
     }
     $groups = self::groupBudget($this->budgetRows($year, $employeeId));
 
@@ -178,7 +180,10 @@ final class CommercialBudgetReport
       $requests[] = $request;
       $owners[] = null;
     }
-    $responses = $requests ? ($this->fetch)($requests) : [];
+    $pendingIndex = count($requests);
+    $requests[] = self::pendingRequest($year, $employeeId);
+    $owners[] = null;
+    $responses = ($this->fetch)($requests);
 
     $execution = [];
     $detail = [];
@@ -205,7 +210,7 @@ final class CommercialBudgetReport
     foreach ($historyIndex as $slot => $index) {
       $history[$slot] = $responses[$index] ?? null;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month)];
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, false)];
   }
 
   /**
@@ -375,6 +380,214 @@ final class CommercialBudgetReport
       ];
     }
     return $out;
+  }
+
+  /**
+   * Pendientes por entregar: estudios a la aseguradora aprobados cuyo contrato falta entregar, acumulados (como
+   * PendientesEntregaStatus del Reporte funcionario, con reportes/estudios-aseguradoras e include_acumulado). Sin
+   * funcionario es el global de la empresa.
+   * @return array<string,scalar>
+   */
+  private static function pendingRequest(int $year, string $employeeId): array
+  {
+    return ['route' => 'reportes/estudios-aseguradoras', 'year' => $year, 'include_acumulado' => 1] + ($employeeId !== '' ? ['id_empleado' => $employeeId] : []);
+  }
+
+  /** @return array{available:bool,total:int,value:float,rows:list<array<string,mixed>>} */
+  private static function pendingDeliveries(?array $response, bool $team): array
+  {
+    $block = is_array($response) ? ($response['pendientes_entrega_acumulado'] ?? null) : null;
+    if (!is_array($block) || !is_array($block['detalle'] ?? null)) {
+      return ['available' => false, 'total' => 0, 'value' => 0.0, 'rows' => []];
+    }
+    $rows = [];
+    foreach ($block['detalle'] as $row) {
+      if (!is_array($row)) {
+        continue;
+      }
+      $rows[] = [
+        'solicitud' => trim((string) ($row['num_solicitud'] ?? '')),
+        'cliente' => trim((string) ($row['cliente'] ?? '')),
+        'aseguradora' => trim((string) ($row['aseguradora'] ?? '')),
+        'funcionario' => $team ? trim((string) ($row['funcionario'] ?? '')) : '',
+        'fecha' => substr(trim((string) ($row['fecha_ref'] ?? '')), 0, 10),
+        'dias' => (int) ($row['dias'] ?? 0),
+        'estado' => trim((string) ($row['estado_contrato'] ?? '')),
+        'tarea' => trim((string) ($row['ticket_entrega'] ?? '')),
+        'valor' => (float) ($row['valor'] ?? 0),
+      ];
+    }
+    usort($rows, static fn(array $a, array $b): int => $b['dias'] <=> $a['dias']);
+    return ['available' => true, 'total' => count($rows), 'value' => array_sum(array_column($rows, 'valor')), 'rows' => $rows];
+  }
+
+  /** Actividad pedida en «Ver detalles». @param array<string,mixed> $input */
+  public static function detailType(array $input): string
+  {
+    $type = is_scalar($input['tipo'] ?? null) ? trim((string) $input['tipo']) : '';
+    if ($type === '' || mb_strlen($type) > 120) {
+      throw new \DomainException('Elige una actividad para ver su detalle.');
+    }
+    return $type;
+  }
+
+  /** Campos por los que se puede desglosar el detalle de una actividad, en este orden. */
+  private const DIMENSIONS = [
+    'tipo_inmueble' => 'Tipo de inmueble', 'destinacion' => 'Destinación', 'categoria' => 'Categoría',
+    'tipo_captacion' => 'Tipo de captación', 'estado' => 'Estado', 'estado_contrato' => 'Estado del contrato',
+    'aseguradora' => 'Aseguradora', 'estrato' => 'Estrato', 'barrio' => 'Barrio', 'ruta' => 'Ruta', 'medio' => 'Medio',
+    'origen' => 'Origen', 'procedencia' => 'Procedencia', 'tema_ayuda' => 'Tema', 'departamento' => 'Departamento',
+    'prioridad' => 'Prioridad', 'tipo_aviso' => 'Tipo de aviso', 'uso' => 'Uso', 'tipo_llamada' => 'Tipo de llamada',
+    'merece_ticket' => '¿Merece tarea?', 'pertenece_fondo' => 'Pertenece al fondo', 'sucursal' => 'Sucursal',
+    'funcionario' => 'Funcionario',
+  ];
+  /** Datos de cada registro que se muestran en la lista (nunca el teléfono del cliente). */
+  private const RECORD_FIELDS = [
+    'fecha' => ['fecha_evento', 'fecha_entrega', 'fecha_ref'], 'inmueble' => ['id_inmueble', 'inmueble'],
+    'referencia' => ['num_solicitud', 'contrato', 'id_ticket'], 'cliente' => ['cliente', 'arrendatario', 'nombre'],
+    'direccion' => ['direccion_inmueble'], 'observacion' => ['observacion'],
+  ];
+  private const MONEY_FIELDS = ['valor', 'total_valor'];
+
+  /**
+   * Detalle de una actividad para «Ver detalles»: los registros con que Reportes la cuenta (ejecucion/mensual con
+   * incluir_detalle) y por qué campos se pueden desglosar (tipo de inmueble, destinación, barrio, medio…).
+   * Solo se entregan los registros que cuadran con lo ejecutado de cada mes: en algunas actividades Reportes devuelve
+   * filas de todo el equipo aunque se pida un funcionario; entonces se toman las suyas por `id_empleado` y, si aun así
+   * no cuadran, ese mes queda sin detalle (nunca se muestran registros de otros como si fueran de la persona).
+   * @param string $employeeId vacío = toda la empresa
+   * @return array<string,mixed>
+   */
+  public function detail(string $type, string $valueType, string $employeeId, int $year, int $month): array
+  {
+    $group = ['type' => self::typeName($type), 'value_type' => $valueType === 'valor' ? 'valor' : 'cantidad', 'targets' => []];
+    $money = $group['value_type'] === 'valor';
+    $base = ['year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']];
+    $out = ['name' => $group['type'], 'is_money' => $money, 'year' => $year, 'month' => $month, 'available' => false, 'months' => [], 'dimensions' => [], 'records' => [], 'unmatched' => []];
+    if (self::isStock($group) || self::isRetired($group['type'])) {
+      $out['message'] = 'Esta actividad es un inventario al cierre de cada mes: Reportes no la entrega registro por registro.';
+      return $out;
+    }
+    $person = $employeeId !== '' ? ['id_empleado' => $employeeId] : [];
+    $requests = [$base + $person + ['route' => 'ejecucion/mensual', 'incluir_detalle' => 1]];
+    if ($person !== []) {
+      $requests[] = $base + $person + ['route' => 'ejecucion/funcionario-mensual'];
+    }
+    $responses = ($this->fetch)($requests);
+    $detail = $responses[0] ?? null;
+    if (!is_array($detail) || !is_array($detail['items'] ?? null)) {
+      $out['message'] = 'Reportes no entregó el detalle. Intenta de nuevo en unos minutos.';
+      return $out;
+    }
+    // Lo ejecutado de cada mes con que se compara el detalle.
+    $done = array_fill(1, 12, 0.0);
+    foreach ((array) (($person !== [] ? ($responses[1]['items'] ?? null) : $detail['items']) ?? []) as $item) {
+      $m = is_array($item) ? (int) ($item['month'] ?? 0) : 0;
+      if ($m >= 1 && $m <= 12) {
+        $done[$m] += (float) ($item['ejecutado'] ?? 0);
+      }
+    }
+    $byMonth = [];
+    foreach ($detail['items'] as $item) {
+      foreach (is_array($item) ? (array) ($item['detalle'] ?? []) : [] as $row) {
+        $m = is_array($row) ? (int) ($row['month'] ?? $item['month'] ?? 0) : 0;
+        if ($m >= 1 && $m <= $month) {
+          $byMonth[$m][] = $row;
+        }
+      }
+    }
+    $measure = static function (array $rows) use ($money): float {
+      if (!$money) {
+        return (float) count($rows);
+      }
+      $sum = 0.0;
+      foreach ($rows as $row) {
+        foreach (self::MONEY_FIELDS as $field) {
+          if (isset($row[$field]) && is_numeric($row[$field])) {
+            $sum += (float) $row[$field];
+            break;
+          }
+        }
+      }
+      return $sum;
+    };
+    // Los conteos deben ser exactos; en pesos se tolera el redondeo.
+    $same = static fn(float $a, float $b): bool => abs($a - $b) <= ($money ? max(1.0, abs($b) * 0.001) : 0.5);
+    $records = [];
+    $anyRows = false;
+    for ($m = 1; $m <= $month; $m++) {
+      $rows = $byMonth[$m] ?? [];
+      $anyRows = $anyRows || $rows !== [];
+      if (!$same($measure($rows), $done[$m]) && $person !== []) {
+        $rows = array_values(array_filter($rows, static fn(array $row): bool => trim((string) ($row['id_empleado'] ?? '')) === $employeeId));
+      }
+      if (!$same($measure($rows), $done[$m])) {
+        if ($done[$m] > 0 || $rows !== []) {
+          $out['unmatched'][] = $m;
+        }
+        continue;
+      }
+      foreach ($rows as $row) {
+        $records[] = self::record($row, $m, $money, $person === []);
+      }
+    }
+    if (!$anyRows && array_sum($done) > 0) {
+      $out['message'] = 'Reportes no tiene el detalle registro por registro de esta actividad.';
+      return $out;
+    }
+    $dimensions = [];
+    foreach (self::DIMENSIONS as $field => $label) {
+      if ($field === 'funcionario' && $person !== []) {
+        continue;
+      }
+      foreach ($records as $record) {
+        if (($record['dims'][$field] ?? '') !== '') {
+          $dimensions[] = ['key' => $field, 'label' => $label];
+          break;
+        }
+      }
+    }
+    $out['available'] = true;
+    $out['dimensions'] = $dimensions;
+    $out['records'] = $records;
+    return $out;
+  }
+
+  /** @param array<string,mixed> $row @return array<string,mixed> */
+  private static function record(array $row, int $month, bool $money, bool $team): array
+  {
+    $dims = [];
+    foreach (array_keys(self::DIMENSIONS) as $field) {
+      if (($field === 'funcionario' && !$team) || !array_key_exists($field, $row)) {
+        continue;
+      }
+      $value = trim((string) $row[$field]);
+      if ($field === 'medio' && $value !== '') {
+        $value = mb_convert_case(mb_strtolower($value, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+      }
+      $dims[$field] = $value;
+    }
+    $record = ['month' => $month, 'dims' => $dims, 'value' => null];
+    foreach (self::RECORD_FIELDS as $key => $fields) {
+      $record[$key] = '';
+      foreach ($fields as $field) {
+        $value = trim((string) ($row[$field] ?? ''));
+        if ($value !== '') {
+          $record[$key] = $key === 'fecha' ? substr($value, 0, 10) : $value;
+          break;
+        }
+      }
+    }
+    foreach (self::MONEY_FIELDS as $field) {
+      if (isset($row[$field]) && is_numeric($row[$field])) {
+        $record['value'] = (float) $row[$field];
+        break;
+      }
+    }
+    if (!$money && $record['value'] === null && isset($row['valor_canon']) && is_numeric($row['valor_canon'])) {
+      $record['value'] = (float) $row['valor_canon'];
+    }
+    return $record;
   }
 
   private static function fold(string $value): string
