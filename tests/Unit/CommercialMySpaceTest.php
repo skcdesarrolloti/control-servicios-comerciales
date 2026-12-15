@@ -367,6 +367,9 @@ final class CommercialMySpaceTest extends TestCase
     self::assertStringNotContainsString('<iframe', $mine, 'Sin reportes embebidos.');
     self::assertSame('budgetResults', CommercialActionRouter::REPORT_ACTIONS['commercial_budget_results']);
     self::assertSame('budgetResultsDetail', CommercialActionRouter::REPORT_ACTIONS['commercial_budget_results_detail']);
+    // La pestaña llega por el menú sin recargar la página: se vigila el panel (si no, queda en «Cargando…»).
+    self::assertStringContainsString('new MutationObserver(scan).observe(app', $script);
+    self::assertStringContainsString('data-bv-mounted', $script);
     foreach (['data-bv-detail-open', 'commercial_budget_results_detail', 'Pendientes por entregar', 'Desglosar por'] as $needle) {
       self::assertStringContainsString($needle, $script);
     }

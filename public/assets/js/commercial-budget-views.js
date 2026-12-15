@@ -596,8 +596,17 @@
   window.SCMBudgetViews = { mount: mount };
 
   // Reportes › Presupuesto y resultado (CommercialDashboardView::renderReportsPage).
-  app.querySelectorAll("[data-commercial-budget-results]").forEach(function (section) {
-    var content = section.querySelector("[data-report-content]");
-    if (content) mount(content, { action: "commercial_budget_results", detailAction: "commercial_budget_results_detail", team: true, tab: "anual", note: "Toda la empresa suma las metas de todos los funcionarios y toma la ejecución general de cada actividad, como «Toda la empresa» en Reportes." });
-  });
+  // La pestaña puede llegar después, cuando el menú carga su contenido sin recargar la página (como commercial-reports.js):
+  // se vigila el panel y cada sección se monta una sola vez.
+  function scan() {
+    app.querySelectorAll("[data-commercial-budget-results]").forEach(function (section) {
+      var content = section.querySelector("[data-report-content]");
+      if (!content || section.hasAttribute("data-bv-mounted")) return;
+      section.setAttribute("data-bv-mounted", "1");
+      mount(content, { action: "commercial_budget_results", detailAction: "commercial_budget_results_detail", team: true, tab: "anual", note: "Toda la empresa suma las metas de todos los funcionarios y toma la ejecución general de cada actividad, como «Toda la empresa» en Reportes." });
+    });
+  }
+
+  new MutationObserver(scan).observe(app, { childList: true, subtree: true });
+  scan();
 })();
