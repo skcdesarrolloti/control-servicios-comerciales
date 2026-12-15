@@ -27,7 +27,7 @@
   var MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
   var SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
   var TABS = [
-    { key: "resumen", label: "Resumen del mes", icon: "dashboard", hint: "Cada actividad con su meta y lo que llevas en el mes" },
+    { key: "resumen", label: "Resumen del mes", icon: "dashboard", hint: "Tus cumplimientos del mes y cada actividad con su meta y lo que llevas en el mes (lo acumulado y el año están en Ejecución anual)" },
     { key: "anual", label: "Ejecución anual", icon: "bar_chart", hint: "El mes, lo acumulado del año y el año completo por actividad" },
     { key: "mensual", label: "Ejecución mensual", icon: "calendar_view_month", hint: "Ejecutado y meta de cada actividad mes a mes" },
     { key: "presupuesto", label: "Presupuesto", icon: "request_quote", hint: "Las metas asignadas para cada mes del año" },
@@ -123,14 +123,30 @@
       '<div class="flex justify-between gap-2 text-[11px] text-secondary mt-1.5 whitespace-nowrap" title="' + esc("Ejecutado " + number(figures.done, money) + " · Meta " + number(figures.target, money)) + '"><span>Ejecutado <strong class="text-on-surface">' + short(figures.done, money) + '</strong></span><span>Meta <strong class="text-on-surface">' + short(figures.target, money) + "</strong></span></div></div>";
   }
 
+  // Indicadores de cumplimiento del mes (tareas, inmuebles y avisos), como en el Reporte funcionario de Reportes.
+  var INDICATOR_ICONS = { tareas: "task_alt", inmuebles: "home_work", avisos_nuevos: "signpost", avisos_retoques: "format_paint" };
+  function indicatorsHtml(data) {
+    var list = data.indicators || [];
+    if (!list.length) return "";
+    var monthName = MONTHS[data.month - 1].toLowerCase();
+    return '<section class="mb-4"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-2">Cumplimiento en ' + esc(monthName) + '</p><div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">' + list.map(function (i) {
+      var detail = !i.available ? '<span class="text-error">Reportes no entregó este indicador</span>'
+        : i.total > 0 ? esc(i.done_label) + ' <strong class="text-on-surface">' + number(i.done) + '</strong> de <strong class="text-on-surface">' + number(i.total) + "</strong>"
+        : "Sin registros en el mes";
+      return '<article class="' + CARD + ' p-4" data-bv-item data-bv-text="' + esc(fold(i.name)) + '"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">' + icon(INDICATOR_ICONS[i.key] || "fact_check", 22) + '</div><div class="min-w-0 flex-1"><span class="block text-[11px] font-medium text-secondary">' + esc(i.name) + '</span><strong class="block text-base font-bold ' + tone(i.pct).text + '">' + pctText(i.pct) + "</strong></div></div>" +
+        '<div class="mt-3">' + bar(i.pct) + '</div><p class="text-[11px] text-secondary mt-1.5">' + detail + "</p></article>";
+    }).join("") + "</div></section>";
+  }
+
   function summaryHtml(data) {
     var month = data.month;
-    return '<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">' + data.activities.map(function (a) {
+    return indicatorsHtml(data) + (data.activities.length ? '<p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-2">Metas de ' + esc(MONTHS[month - 1].toLowerCase()) + "</p>" : "") +
+      '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">' + data.activities.map(function (a) {
       var money = !!a.is_money;
       var mediums = a.by_medium;
       return '<article class="' + CARD + ' p-5" data-bv-item data-bv-text="' + esc(fold(a.name)) + '"><div class="flex items-start justify-between gap-3 mb-3"><h4 class="text-sm font-bold text-on-surface">' + esc(a.name) + '</h4><div class="flex gap-1">' + (a.stock ? badge("Inventario", "muted") : "") + (money ? badge("Valor", "code") : badge("Cantidad", "muted")) + "</div></div>" +
         (a.available === false ? '<p class="text-[11px] text-error mb-2">Reportes no entregó toda la ejecución; las cifras pueden estar incompletas.</p>' : "") +
-        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">' + figureHtml(MONTHS[month - 1], a.month || {}, money) + figureHtml(a.stock ? "Al cierre" : "Acumulado", a.accumulated || {}, money) + figureHtml("Año completo", a.year || {}, money) + "</div>" +
+        figureHtml(MONTHS[month - 1], a.month || {}, money) +
         (mediums && mediums.length ? '<div class="mt-3"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-1.5">Por medio en ' + MONTHS[month - 1].toLowerCase() + '</p><div class="flex flex-wrap gap-1.5">' + mediums.map(function (m) {
           return '<span class="px-2 py-0.5 rounded-full text-[11px] bg-surface-container text-on-surface">' + esc(m.name) + " <strong>" + Number(m.total).toLocaleString("es-CO") + "</strong></span>";
         }).join("") + "</div></div>" : "") + "</article>";
@@ -256,7 +272,7 @@
     function draw() {
       var data = state.data;
       var activities = data.activities || [];
-      if (!activities.length) {
+      if (!activities.length && !(data.indicators || []).length) {
         result.innerHTML = emptyHtml("query_stats", team ? "Sin metas para " + scopeLabel().toLowerCase() + " en " + data.year : "No tienes presupuestos para " + data.year, "Cuando se asignen metas en Reportes aparecerán aquí con su ejecución.");
         return;
       }

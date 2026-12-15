@@ -110,7 +110,7 @@ final class CommercialProfileApiController
   {
     $this->guarded($input, function (string $me) use ($input): array {
       $period = CommercialBudgetReport::period($input);
-      return ($this->budgets)()->build($me, $period['year'], $period['month']) + $period;
+      return ($this->budgets)()->build($me, $period['year'], $period['month'], $this->profiles->cargoScope($me)['own']) + $period;
     });
   }
 }

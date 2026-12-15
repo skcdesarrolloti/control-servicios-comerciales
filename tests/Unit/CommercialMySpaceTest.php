@@ -137,6 +137,44 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame([], $calls, 'Sin id no se consulta Reportes (devolvería a todos).');
   }
 
+  public function testBudgetBringsTheMonthComplianceIndicators(): void
+  {
+    $calls = [];
+    $fetch = static function (array $requests) use (&$calls): array {
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls[] = $request;
+        $out[$index] = match ($request['route'] . ':' . ($request['tipo'] ?? '')) {
+          'presupuestos/list:' => ['success' => true, 'presupuestos' => [['tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6]]],
+          'historial:tickets' => ['success' => true, 'data' => [['total' => 10, 'cumple' => 8, 'incumple' => 2]]],
+          'historial:avisos' => ['success' => true, 'data' => [['total_deseados' => 4, 'total_colocados' => 1, 'retoques' => ['total' => 0, 'ok' => 0]]]],
+          'historial:actualizaciones' => null,
+          default => ['success' => true, 'items' => []],
+        };
+      }
+      return $out;
+    };
+    $now = new \DateTimeImmutable('2026-12-15 10:00', new \DateTimeZone('America/Bogota'));
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $byKey = array_column($report->build('100', 2026, 2, [6], $now)['indicators'], null, 'key');
+    self::assertSame(['tareas', 'avisos_nuevos', 'avisos_retoques'], array_keys($byKey), 'El cargo 6 no ve el cumplimiento de inmuebles.');
+    self::assertSame(80.0, $byKey['tareas']['pct']);
+    self::assertSame(25.0, $byKey['avisos_nuevos']['pct']);
+    self::assertNull($byKey['avisos_retoques']['pct'], 'Sin registros no hay porcentaje.');
+    $history = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'historial'));
+    self::assertCount(2, $history, 'Avisos nuevos y de retoque salen de la misma lectura.');
+    self::assertSame('2026-02-28', $history[0]['fecha_ref'], 'Al cierre del mes de corte.');
+    self::assertSame('Arriendo,Venta', $history[0]['temas'], 'Las tareas del cargo 6 son de Arriendo y Venta.');
+    self::assertSame(['100'], array_values(array_unique(array_column($history, 'id_empleado'))));
+
+    $byKey = array_column($report->build('100', 2026, 12, [3], $now)['indicators'], null, 'key');
+    self::assertFalse($byKey['inmuebles']['available'], 'Si Reportes no responde se avisa.');
+    $last = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'historial'));
+    self::assertSame('2026-12-15', end($last)['fecha_ref'], 'Un mes sin terminar se lee a hoy.');
+    self::assertSame([], $report->build('100', 2026, 2, [7], $now)['indicators'], 'El cargo 7 no usa estos indicadores.');
+    self::assertSame(['tareas', 'inmuebles', 'avisos_nuevos'], array_column($report->build('3', 2026, 2, [3], $now)['indicators'], 'key'), 'Las exclusiones personales de Reportes.');
+  }
+
   public function testBudgetCarriesTheWholeYearTargets(): void
   {
     $fetch = static fn(array $requests): array => array_map(static fn(array $request): array => match ($request['route']) {
