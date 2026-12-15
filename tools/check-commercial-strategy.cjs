@@ -263,7 +263,7 @@ async function openTab(page, tab, rows) {
     await drill(page, 'Aumentar cierres de arriendo');
     await list.locator('tr', { hasText: 'Estudios presentados' }).locator('[data-plan-action="edit"]').click();
     await form.locator('#cps-f-presupuesto:not([disabled])').waitFor();
-    assert.deepEqual(await form.locator('#cps-f-presupuesto option').evaluateAll(nodes => nodes.map(node => node.value)), ['', 'Captaciones|valor', 'Precaptaciones|cantidad']);
+    assert.deepEqual(await form.locator('#cps-f-presupuesto option').evaluateAll(nodes => nodes.map(node => node.value)), ['', 'Avisos nuevos|cantidad', 'Captaciones|valor', 'Precaptaciones|cantidad']);
     await form.locator('#cps-f-presupuesto').selectOption('Captaciones|valor');
     assert.equal(await form.locator('#cps-f-valor_meta').evaluate(node => node.readOnly), true, 'Con actividad, la meta la trae Reportes.');
     await form.locator('[data-plan-form-submit]').click();
@@ -273,6 +273,9 @@ async function openTab(page, tab, rows) {
     await page.waitForFunction(() => /Meta \$\s?12\.000\.000/.test(Array.from(document.querySelectorAll('[data-plan-list] tr')).find(row => row.textContent.includes('Estudios presentados')).innerText));
     assert.match(await linked.locator('.cps-budget__tag').innerText(), /Presupuesto: Captaciones \(valor\) · \d{4}/);
     assert.equal(await linked.locator('[data-plan-action="goal"]').count(), 0, 'El avance de una meta vinculada no se escribe a mano.');
+    // Su estado lo calcula el sistema (90 %: En Proceso) y no se cambia en la fila.
+    assert.equal(await linked.locator('[data-plan-state]').count(), 0);
+    assert.equal(await linked.locator('.cps-auto .cps-badge').innerText(), 'En Proceso');
     assert.match(await linked.locator('a[target="_blank"]').getAttribute('href'), /informe-anual\?anio=\d{4}&actividad=Captaciones$/);
     assert.equal(await linked.locator('a[data-commercial-tab="reportes_comerciales"]').count(), 1);
     assert.equal(await root.locator('[data-plan-budget-sync]').isVisible(), true);

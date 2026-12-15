@@ -318,6 +318,8 @@
   /** Estado editable en la fila (quien edita el plan; en tareas, también sus responsables). */
   function stateControl(plan, type, row) {
     var editable = plan.canEdit || (type === "tareas" && row.mine);
+    // Una meta vinculada al presupuesto toma su estado de las cifras de Reportes: no se cambia a mano.
+    if (type === "metas" && row.presupuesto) return '<span class="cps-auto" title="Lo calcula el sistema con las cifras de Reportes: Realizado al llegar al 100 %">' + badge(row.estado) + icon("auto_mode") + "</span>";
     if (!editable) return badge(row.estado);
     var states = type === "metas" ? plan.options.estados_meta || [] : plan.options.estados_tarea || [];
     var kind = { Completado: "done", Realizado: "done", "En Proceso": "progress" }[row.estado] || "pending";
@@ -512,14 +514,21 @@
     box.innerHTML = head + '<span class="ctl-input"><select id="cps-f-presupuesto" name="presupuesto"><option value="">Sin vincular: los valores se escriben a mano</option>' + options + "</select></span>" +
       '<small class="cps-part-note" data-plan-budget-note>' + (failure
         ? esc("No se pudieron cargar las actividades de Reportes (" + failure + "). Puedes guardar sin cambiar el vínculo.")
-        : "Al vincularla, el valor de la meta es el presupuesto de toda la empresa en el periodo del objetivo (" + year + ") y el valor actual, lo ejecutado; se actualizan solos.") + "</small>";
+        : "Al vincularla, el valor de la meta es el presupuesto de toda la empresa en el periodo del objetivo (" + year + ") y el valor actual, lo ejecutado; se actualizan solos y el estado pasa solo a Realizado al llegar al 100 %.") + "</small>";
     applyBudgetLock(root);
   }
 
-  /** Con actividad elegida, el valor de la meta y el actual no se escriben: los trae Reportes. */
+  /** Con actividad elegida, el valor de la meta, el actual y el estado no se escriben: salen de Reportes. */
   function applyBudgetLock(root) {
     var select = root.querySelector("#cps-f-presupuesto");
     var linked = !!(select && select.value && select.value !== "__loading" && !select.disabled);
+    var state = root.querySelector("#cps-f-estado");
+    if (state && root.querySelector("[data-plan-budget-field]")) {
+      // Un select no tiene readOnly: se marca y se devuelve al valor que tenía si lo cambian.
+      state.classList.toggle("cps-locked", linked);
+      state.title = linked ? "Lo calcula el sistema: Realizado al llegar al 100 %" : "";
+      state.setAttribute("data-locked", linked ? state.value : "");
+    }
     ["valor_actual", "valor_meta"].forEach(function (name) {
       var input = root.querySelector("#cps-f-" + name);
       if (!input) return;
@@ -1105,6 +1114,10 @@
     if (!root) return;
     if (event.target.matches("[data-plan-state]")) {
       changeState(root, event.target);
+      return;
+    }
+    if (event.target.matches("#cps-f-estado") && event.target.getAttribute("data-locked")) {
+      event.target.value = event.target.getAttribute("data-locked");
       return;
     }
     if (event.target.matches("#cps-f-presupuesto")) {

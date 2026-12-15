@@ -25,6 +25,8 @@ $_SESSION['scm_csrf']['commercial_nonce'] = 'fixture';
 $input = json_decode((string) base64_decode((string) ($argv[5] ?? ''), true), true);
 $input = (is_array($input) ? $input : []) + ['nonce' => 'fixture'];
 $config = ['base_url' => SCM_BASE_URL, 'dashboard_admin_cargos' => ['13']];
+// _presupuesto: metas ya vinculadas al presupuesto de Reportes antes de la petición (StrategicPlanBudget::SETTING).
+if (is_array($input['_presupuesto'] ?? null)) $settings->set(SCM\Commercial\Strategy\StrategicPlanBudget::SETTING, $input['_presupuesto']);
 $controller = new SCM\Http\Controller\CommercialApiController($db, $settings, $csrf, $config);
 register_shutdown_function(static function () use ($db): void {
   echo PHP_EOL . json_encode([

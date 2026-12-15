@@ -189,3 +189,5 @@ button.cps-crumb:hover { background:#fff; text-decoration:underline }
 .cps-people-table th { width:auto }
 .cps-people-table td:last-child { min-width:150px }
 .ctl-dialog__body .ctl-note .material-symbols-outlined { font-size:15px; vertical-align:-3px; color:var(--ctl-blue) }
+.cps-auto { display:inline-flex; align-items:center; gap:3px; color:var(--ctl-muted) }
+.cps-auto > .material-symbols-outlined { font-size:15px }

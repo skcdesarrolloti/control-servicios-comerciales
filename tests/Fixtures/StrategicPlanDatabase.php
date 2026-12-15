@@ -96,7 +96,7 @@ final class StrategicPlanDatabase
   /**
    * Reportes de prueba para StrategicPlanBudget: Precaptaciones en cantidad (10 al mes de 101 y 5 de 202; la empresa
    * ejecuta 12 al mes, 101 ejecuta 8 y 202, 3) y Captaciones en valor (1.000.000 al mes de 101; la empresa ejecuta
-   * 900.000). $calls cuenta las lecturas.
+   * 900.000) y Avisos nuevos (2 al mes de 101; la empresa ejecuta 3: pasa del 100 %). $calls cuenta las lecturas.
    * @return \Closure():\SCM\Commercial\Profile\CommercialBudgetReport
    */
   public static function budgetReport(?int &$calls = null): \Closure
@@ -108,8 +108,9 @@ final class StrategicPlanDatabase
         $budget[] = ['id_empleado' => '101', 'tipo_presupuesto' => 'Precaptaciones', 'tipo_valor' => 'cantidad', 'month' => $month, 'value' => 10];
         $budget[] = ['id_empleado' => '202', 'tipo_presupuesto' => 'Precaptaciones', 'tipo_valor' => 'cantidad', 'month' => $month, 'value' => 5];
         $budget[] = ['id_empleado' => '101', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'valor', 'month' => $month, 'value' => 1000000];
+        $budget[] = ['id_empleado' => '101', 'tipo_presupuesto' => 'Avisos nuevos', 'tipo_valor' => 'cantidad', 'month' => $month, 'value' => 2];
       }
-      $done = ['Precaptaciones' => ['' => 12, '101' => 8, '202' => 3], 'Captaciones' => ['' => 900000, '101' => 900000, '202' => 0]];
+      $done = ['Precaptaciones' => ['' => 12, '101' => 8, '202' => 3], 'Captaciones' => ['' => 900000, '101' => 900000, '202' => 0], 'Avisos nuevos' => ['' => 3, '101' => 3, '202' => 0]];
       $out = [];
       foreach ($requests as $index => $request) {
         $calls++;

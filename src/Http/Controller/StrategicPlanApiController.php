@@ -154,6 +154,9 @@ final class StrategicPlanApiController
     $id = (int) ($input['id'] ?? 0);
     if ($type === 'tareas') $this->requireOwnerOrEdit('tareas', $id, 'Solo los responsables de la tarea o quien edita el plan pueden cambiar su estado.');
     else $this->requireEdit();
+    if ($type === 'metas' && $this->budget->link($id) !== null) {
+      JsonResponse::error('Esta meta va vinculada al presupuesto de Reportes: su avance y su estado los calcula el sistema.', 422);
+    }
     $value = array_key_exists('valor_actual', $input) ? self::scalar($input['valor_actual']) : null;
     try {
       $name = $this->plan->setStatus($type, $id, self::scalar($input['estado'] ?? ''), $value, $this->author());

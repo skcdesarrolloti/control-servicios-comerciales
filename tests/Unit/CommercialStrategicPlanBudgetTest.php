@@ -80,8 +80,8 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
   {
     $budget = $this->budget();
     $activities = $budget->activities(2026);
-    self::assertSame(['Captaciones (en valor $)', 'Precaptaciones'], array_column($activities, 'nombre'));
-    self::assertSame('Precaptaciones|cantidad', $activities[1]['valor']);
+    self::assertSame(['Avisos nuevos', 'Captaciones (en valor $)', 'Precaptaciones'], array_column($activities, 'nombre'));
+    self::assertSame('Precaptaciones|cantidad', $activities[2]['valor']);
 
     self::assertTrue($budget->setLink($this->ids['meta'], 'Precaptaciones|cantidad', 7));
     self::assertFalse($budget->setLink($this->ids['meta'], 'Precaptaciones|cantidad', 7), 'Sin cambios no vuelve a guardar.');
@@ -91,7 +91,7 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
     $sync = $budget->sync(2026, '101', false, [], strtotime('2026-12-15 12:00:00'));
     self::assertSame([1, 1, []], [$sync['vinculadas'], $sync['actualizadas'], $sync['sin_presupuesto']]);
     $goal = $this->plan()->find('metas', $this->ids['meta']);
-    self::assertSame(['180', '144', '101'], [$goal['valor_meta'], $goal['valor_actual'], $goal['cct_author_id']]);
+    self::assertSame(['180', '144', '101', 'En Proceso'], [$goal['valor_meta'], $goal['valor_actual'], $goal['cct_author_id'], $goal['estado']]);
     $again = $this->budget()->sync(2026, '101', false, [], strtotime('2026-12-15 12:00:00'));
     self::assertSame(0, $again['actualizadas'], 'Con las mismas cifras no se toca la meta.');
     self::assertSame(0, $this->calls, 'La segunda vez sale de la caché.');
@@ -124,6 +124,24 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
     self::assertSame(['actividad' => 'Captaciones', 'tipo_valor' => 'valor', 'periodo' => 'S2 2027'], $budget->describe([$newGoal])[$newGoal]);
   }
 
+  public function testLinkedGoalStateFollowsTheFigures(): void
+  {
+    self::assertSame('Sin realizar', StrategicPlanBudget::stateFor(['target' => 10.0, 'done' => 0.0, 'pct' => 0.0]));
+    self::assertSame('En Proceso', StrategicPlanBudget::stateFor(['target' => 10.0, 'done' => 9.99, 'pct' => 99.9]));
+    self::assertSame('Realizado', StrategicPlanBudget::stateFor(['target' => 10.0, 'done' => 10.0, 'pct' => 100.0]));
+    self::assertSame('En Proceso', StrategicPlanBudget::stateFor(['target' => 0.0, 'done' => 4.0, 'pct' => null]), 'Sin meta no se da por cumplida.');
+
+    // Avisos nuevos: la empresa ejecuta 36 de 24 en el año: la meta pasa sola a Realizado.
+    $budget = $this->budget();
+    $budget->setLink($this->ids['meta2'], 'Avisos nuevos|cantidad', 7);
+    self::assertSame(1, $budget->sync(2026, '101', false, [], strtotime('2026-12-15 12:00:00'))['actualizadas']);
+    $goal = $this->plan()->find('metas', $this->ids['meta2']);
+    self::assertSame(['24', '36', 'Realizado'], [$goal['valor_meta'], $goal['valor_actual'], $goal['estado']]);
+
+    // Una meta sin vincular sigue con el estado que le pongan.
+    self::assertSame('En Proceso', $this->plan()->find('metas', $this->ids['meta'])['estado']);
+  }
+
   public function testResponsiblesSeeTheirOwnBudgetInTheActivity(): void
   {
     $budget = $this->budget();
@@ -144,7 +162,7 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
     self::assertSame(403, self::endpoint('8', '101', 'Funcionario de prueba', 'commercial_plan_budget_activities', ['anio' => '2026'])['status']);
     $activities = self::endpoint('7', '202', 'Segundo consultor', 'commercial_plan_budget_activities', ['anio' => '2026']);
     self::assertSame(200, $activities['status']);
-    self::assertSame(['Captaciones|valor', 'Precaptaciones|cantidad'], array_column($activities['json']['data']['actividades'], 'valor'));
+    self::assertSame(['Avisos nuevos|cantidad', 'Captaciones|valor', 'Precaptaciones|cantidad'], array_column($activities['json']['data']['actividades'], 'valor'));
     // Volver a consultar Reportes, también.
     self::assertSame(403, self::endpoint('9', '101', 'Funcionario de prueba', 'commercial_plan_budget_sync', ['anio' => '2026', 'refresh' => '1'])['status']);
     self::assertSame(200, self::endpoint('9', '101', 'Funcionario de prueba', 'commercial_plan_budget_sync', ['anio' => '2026'])['status']);
@@ -154,6 +172,12 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
     ])]);
     self::assertSame(200, $save['status']);
     self::assertSame('Guardado con las cifras del presupuesto.', $save['json']['data']['message']);
+    // Vinculada, su estado ya no se cambia a mano; sin vincular, sí.
+    $links = ['_presupuesto' => ['1' => ['actividad' => 'Precaptaciones', 'tipo_valor' => 'cantidad']]];
+    $locked = self::endpoint('13', '101', 'Funcionario de prueba', 'commercial_plan_status', ['tipo' => 'metas', 'id' => 1, 'estado' => 'Realizado'] + $links);
+    self::assertSame(422, $locked['status']);
+    self::assertStringContainsString('los calcula el sistema', $locked['json']['data']['message']);
+    self::assertSame(200, self::endpoint('13', '101', 'Funcionario de prueba', 'commercial_plan_status', ['tipo' => 'metas', 'id' => 2, 'estado' => 'Realizado'] + $links)['status']);
 
     // El presupuesto de los responsables: el responsable ve el suyo; otro funcionario sin Presupuesto y resultado, no.
     self::assertSame(403, self::endpoint('9', '202', 'Segundo consultor', 'commercial_plan_budget_people', ['id' => 1])['status']);

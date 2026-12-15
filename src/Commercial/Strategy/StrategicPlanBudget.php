@@ -15,7 +15,9 @@ use SCM\Core\Settings;
  * «Gestor Estratégico»); con él, el valor de la meta es el presupuesto de toda la empresa en el periodo del objetivo
  * (el año, el semestre, el trimestre o el mes) y el valor actual, lo ejecutado en esos meses. Las cifras salen de la
  * API de Reportes con CommercialBudgetReport, las mismas de Reportes › Informes › Presupuesto y resultado (y con su
- * misma caché), y se escriben en la meta para que el plugin también las vea.
+ * misma caché), y se escriben en la meta para que el plugin también las vea. Su estado también lo calcula el sistema
+ * (stateFor): Realizado al llegar al 100 %, En Proceso con algo ejecutado y Sin realizar sin nada. Las metas sin
+ * vincular (manuales o que no mide Reportes) y las tareas siguen con el estado que les pongan.
  */
 final class StrategicPlanBudget
 {
@@ -206,6 +208,17 @@ final class StrategicPlanBudget
     return ['target' => $target, 'done' => $done, 'pct' => $target > 0 ? round($done * 100 / $target, 1) : null];
   }
 
+  /**
+   * Estado de una meta vinculada según sus cifras: Realizado al llegar a la meta (100 %), En Proceso con algo ejecutado y
+   * Sin realizar sin nada. Sigue a las cifras: si Reportes corrige lo ejecutado por debajo de la meta, vuelve a En Proceso.
+   * @param array{target:float,done:float,pct:?float} $figures
+   */
+  public static function stateFor(array $figures): string
+  {
+    if ($figures['target'] > 0 && $figures['done'] >= $figures['target']) return 'Realizado';
+    return $figures['done'] > 0 ? 'En Proceso' : 'Sin realizar';
+  }
+
   /** @param list<array<string,mixed>> $activities @param array{actividad:string,tipo_valor:string} $link @return array<string,mixed>|null */
   private static function pick(array $activities, array $link): ?array
   {
@@ -257,7 +270,7 @@ final class StrategicPlanBudget
         continue;
       }
       $figures = self::figures($activity, $period['months'], self::cutoff($year, $now));
-      if ($this->plan->setGoalValues($goal, self::number($figures['target']), self::number($figures['done']), $author, $now)) {
+      if ($this->plan->setGoalValues($goal, self::number($figures['target']), self::number($figures['done']), $author, $now, self::stateFor($figures))) {
         $result['actualizadas']++;
       }
     }

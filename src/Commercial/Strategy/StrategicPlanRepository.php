@@ -496,16 +496,20 @@ final class StrategicPlanRepository
   }
 
   /**
-   * Escribe en la meta el valor de la meta y el actual que trae Reportes (StrategicPlanBudget). Devuelve si cambió algo:
-   * si las cifras son las mismas no se toca la meta, para no mover su fecha de modificación en cada consulta.
+   * Escribe en la meta el valor de la meta, el actual y el estado que salen de Reportes (StrategicPlanBudget). Devuelve si
+   * cambió algo: si todo es igual no se toca la meta, para no mover su fecha de modificación en cada consulta.
    */
-  public function setGoalValues(int $id, string $target, string $done, string $author, ?int $now = null): bool
+  public function setGoalValues(int $id, string $target, string $done, string $author, ?int $now = null, ?string $state = null): bool
   {
     $goal = $this->find('metas', $id);
     if ($goal === null) return false;
     $same = static fn(mixed $stored, string $value): bool => is_numeric((string) $stored) && abs((float) $stored - (float) $value) < 0.005;
-    if ($same($goal['valor_meta'] ?? '', $target) && $same($goal['valor_actual'] ?? '', $done)) return false;
-    $this->db->update($this->db->table('jet_cct_metas'), ['valor_meta' => $target, 'valor_actual' => $done, 'cct_modified' => date('Y-m-d H:i:s', $now ?? time()), 'cct_author_id' => $author], ['_ID' => $id]);
+    $state = in_array($state, self::GOAL_STATES, true) ? $state : null;
+    $sameState = $state === null || self::text($goal['estado'] ?? '') === $state;
+    if ($same($goal['valor_meta'] ?? '', $target) && $same($goal['valor_actual'] ?? '', $done) && $sameState) return false;
+    $data = ['valor_meta' => $target, 'valor_actual' => $done, 'cct_modified' => date('Y-m-d H:i:s', $now ?? time()), 'cct_author_id' => $author];
+    if ($state !== null) $data['estado'] = $state;
+    $this->db->update($this->db->table('jet_cct_metas'), $data, ['_ID' => $id]);
     unset($this->cache['metas']);
     return true;
   }
