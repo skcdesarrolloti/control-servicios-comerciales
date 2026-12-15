@@ -389,6 +389,7 @@ final class CommercialActionRouter
       'commercial_property_price_check' => 'propertyPriceCheck',
       'commercial_price_review_resolve' => 'priceReviewResolve',
       'commercial_price_review_recalculate' => 'priceReviewRecalculate',
+      'commercial_price_review_sample' => 'priceReviewSample',
       'commercial_property_history' => 'propertyHistory',
       'commercial_property_history_pdf' => 'propertyHistoryPdf',
       'commercial_property_transfer_options' => 'propertyTransferOptions',

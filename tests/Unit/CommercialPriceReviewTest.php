@@ -219,6 +219,38 @@ final class CommercialPriceReviewTest extends TestCase
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('ya está cerrada', $exception->getMessage()); }
   }
 
+  public function testManagementSendsASampleToBeUpdatedToItsOwnConsultant(): void
+  {
+    foreach (['7001' => 300000000, '7002' => 310000000, '7003' => 290000000] as $code => $price) {
+      $this->property((string) $code, ['barrio' => 'Bocagrande', 'precio_venta' => (string) $price, 'area_construida' => '100', 'estado' => 'Publico', 'id_funcionario' => '8']);
+    }
+    $this->property('7010', ['barrio' => 'Bocagrande', 'precio_venta' => '600000000', 'area_construida' => '100']);
+    $service = $this->service();
+    try { $service->guardPublish(7010, $this->employee('5')); self::fail('Dejó publicar un precio atípico.'); }
+    catch (PriceReviewRequired $exception) { $id = $exception->reviewId; }
+    $this->mails = []; $this->whatsapps = [];
+    try { $service->requestSampleUpdate($id, '9999', 'Revisa el precio.', $this->employee('9')); self::fail('Envió un inmueble que no es muestra.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('no está en las muestras', $exception->getMessage()); }
+
+    $result = $service->requestSampleUpdate($id, '7001', 'Confirma el precio con el propietario.', $this->employee('9'));
+    self::assertStringContainsString('Pedro Publicador', $result['message']);
+    self::assertSame(['pedro@example.test'], array_values((array) $this->mails[0]['to']), 'Al consultor/a de la muestra, no al del inmueble revisado.');
+    self::assertStringContainsString('Confirma el precio con el propietario.', $this->mails[0]['html']);
+    self::assertSame(['+573004445566'], array_column($this->whatsapps, 'phone'));
+    self::assertSame(CommercialPriceReview::TEMPLATE_ANSWER, $this->whatsapps[0]['template']);
+    $values = array_column($this->whatsapps[0]['components'][0]['parameters'], 'text');
+    self::assertSame(['Pedro', '7001'], [$values[0], $values[1]]);
+    self::assertSame('Actualizar el precio o el área: Venta $ 300.000.000 con 100,00 m²: $ 3.000.000/m² frente a $ 3.000.000/m² del sector (0 %)', $values[2]);
+    self::assertSame(['destination' => StaffPanelLink::PROPERTY_TO_UPDATE, 'employee' => '8', 'record' => 7001], StaffPanelLink::verify($this->whatsapps[0]['components'][1]['parameters'][0]['text']), 'El botón abre ese inmueble en Mis inmuebles.');
+
+    $policy = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    $_SESSION['scm_user_cargo'] = '11';
+    $html = CommercialPriceReviewView::render($service->listing(['pa_id' => $id], null), [], $policy, 'http://x');
+    self::assertStringContainsString('data-review-sample="7001"', $html);
+    self::assertMatchesRegularExpression('#Enviado el \d\d/\d\d</span>\s*<button[^>]*data-review-sample="7001"#', $html, 'La muestra queda marcada como enviada.');
+    self::assertStringContainsString('style="display:none" data-price-review-meeting', $html, 'La fecha de la reunión no se ve hasta elegir Citar.');
+  }
+
   public function testListingIsScopedToTheConsultantOrThePublisher(): void
   {
     $this->property('905', ['barrio' => 'Manga', 'precio_venta' => '700000000', 'area_privada' => '100', 'id_funcionario' => '5']);

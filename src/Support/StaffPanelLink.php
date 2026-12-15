@@ -26,6 +26,7 @@ final class StaffPanelLink
     self::BILLING_COMMERCIAL => ['tab' => 'cuentas_cobro'],
     self::BILLING_SIGNS => ['tab' => 'reportes_avisos', 'rc_estado' => 'cuentas_avisos'],
     self::PRICE_REVIEWS => ['tab' => 'inmuebles', 'property_subtab' => 'precios_atipicos'],
+    self::PROPERTY_TO_UPDATE => ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles'],
   ];
   /** Cotizaciones con menos de 3 inmuebles que esperan la autorización de gerencia. */
   public const QUOTES_TO_AUTHORIZE = 'cotizaciones_por_autorizar';
@@ -34,11 +35,13 @@ final class StaffPanelLink
   public const BILLING_SIGNS = 'cuentas_cobro_avisos';
   /** Inmuebles › Precios atípicos: revisiones del valor por m² que no dejaron publicar un inmueble (CommercialPriceReview). */
   public const PRICE_REVIEWS = 'precios_atipicos';
+  /** Mis inmuebles con el inmueble buscado por su código: una muestra del precio por m² que gerencia envió a actualizar. */
+  public const PROPERTY_TO_UPDATE = 'inmueble_actualizar';
   /**
    * Destinos que abren un registro puntual: el número va en el enlace (destino-número, firmado con él) y llega a la vista
    * en este parámetro. Así el aviso de una solicitud abre esa solicitud y no solo la lista.
    */
-  public const RECORD_PARAMS = [self::QUOTES_TO_AUTHORIZE => 'ca_id', self::BILLING_COMMERCIAL => 'rc_cuenta', self::BILLING_SIGNS => 'rc_cuenta', self::PRICE_REVIEWS => 'pa_id'];
+  public const RECORD_PARAMS = [self::QUOTES_TO_AUTHORIZE => 'ca_id', self::BILLING_COMMERCIAL => 'rc_cuenta', self::BILLING_SIGNS => 'rc_cuenta', self::PRICE_REVIEWS => 'pa_id', self::PROPERTY_TO_UPDATE => 'busqueda'];
   private const EMPLOYEE = '[0-9A-Za-z_-]{1,40}';
 
   /** Lo que va en el {{1}} del botón dinámico (destino[-número].vence.id_empleado.firma). */

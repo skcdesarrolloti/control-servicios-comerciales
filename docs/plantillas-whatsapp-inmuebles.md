@@ -292,7 +292,7 @@ Ejemplos:
 
 ### `scm_inmueble_precio_atipico_respuesta_v1`
 
-Al consultor/a del inmueble y a quien intentó publicarlo (nunca a quien decidió). Botón `Ver revisión` (dinámico, abre esa revisión con su enlace firmado): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=precios_atipicos-12.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Al consultor/a del inmueble y a quien intentó publicarlo (nunca a quien decidió). La misma plantilla avisa al consultor/a de una **muestra** que gerencia envía a actualizar desde la revisión: `{{2}}` es el código de la muestra, `{{3}}` «Actualizar el precio o el área: Arriendo $ 1.840.000 con 49,00 m²: $ 37.551/m² frente a $ 30.502/m² del sector (+23,1 %)» y el botón abre ese inmueble en Mis inmuebles (`index.php?ir=inmueble_actualizar-150980.1767225600.1234.9f2c…`). Botón `Ver revisión` (dinámico, abre esa revisión con su enlace firmado): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=precios_atipicos-12.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, se revisó el valor por m² del inmueble *#{{2}}*.

@@ -81,13 +81,13 @@ final class CommercialPriceReviewView
             <div><h2 class="text-base font-bold text-on-surface" data-price-review-title>Decidir</h2><p class="text-xs text-secondary" data-price-review-label></p></div>
           </div>
           <p class="text-xs text-secondary" data-price-review-help></p>
-          <label class="block text-xs font-bold text-on-surface" data-price-review-meeting hidden>Fecha y hora de la reunión *
+          <label class="text-xs font-bold text-on-surface" style="display:none" data-price-review-meeting>Fecha y hora de la reunión *
             <input type="datetime-local" name="reunion" class="mt-1.5 <?php echo self::INPUT; ?>">
           </label>
           <label class="block text-xs font-bold text-on-surface"><span data-price-review-comment-label>Comentario *</span>
             <textarea name="comentario" rows="4" maxlength="2000" required class="mt-1.5 <?php echo self::INPUT; ?>"></textarea>
           </label>
-          <p class="text-xs text-secondary">Le llega al consultor/a y a quien intentó publicarlo por correo y WhatsApp, y queda en el historial de la revisión.</p>
+          <p class="text-xs text-secondary" data-price-review-note>Le llega al consultor/a y a quien intentó publicarlo por correo y WhatsApp, y queda en el historial de la revisión.</p>
           <p class="text-xs text-error" data-price-review-error hidden></p>
           <div class="flex justify-end gap-2">
             <button type="button" data-price-review-cancel class="px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold border border-outline-variant/30 cursor-pointer">Cancelar</button>
@@ -112,6 +112,9 @@ final class CommercialPriceReviewView
     $state = (string) $row['estado'];
     $variation = (float) $row['variacion'];
     $published = trim((string) ($row['publicado'] ?? '')) !== '';
+    // Muestras que gerencia ya envió a actualizar (la última fecha de cada una), del historial de la revisión.
+    $samplesSent = [];
+    foreach ($row['events'] ?? [] as $event) if (is_array($event) && trim((string) ($event['muestra'] ?? '')) !== '') $samplesSent[(string) $event['muestra']] = (string) ($event['fecha'] ?? '');
     $label = 'Inmueble #' . $code . ' · ' . trim((string) $row['tipo']) . (trim((string) $row['barrio']) !== '' ? ' en ' . trim((string) $row['barrio']) : '');
     $stateTone = [PriceReviewRepository::PENDING => 'bg-error-container text-on-error-container', PriceReviewRepository::RETURNED => 'bg-secondary-container text-on-surface', PriceReviewRepository::APPROVED => 'bg-primary/10 text-primary', PriceReviewRepository::FIXED => 'bg-surface-container text-on-surface'][$state] ?? 'bg-surface-container text-on-surface';
     $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? 'Autorizado y publicado' : 'Autorizado, sin publicar', PriceReviewRepository::FIXED => $published ? 'Corregido y publicado' : 'Dentro del rango, por publicar'][$state] ?? $state;
@@ -175,6 +178,7 @@ final class CommercialPriceReviewView
                   <thead class="bg-surface-container-low text-secondary uppercase tracking-wide text-[11px]"><tr>
                     <th scope="col" class="text-left px-3 py-2">Inmueble</th><th scope="col" class="text-left px-3 py-2">Barrio</th><th scope="col" class="text-left px-3 py-2">Estado</th>
                     <th scope="col" class="text-right px-3 py-2">Precio</th><th scope="col" class="text-right px-3 py-2">Área</th><th scope="col" class="text-right px-3 py-2">Valor m²</th><th scope="col" class="text-right px-3 py-2">Frente al inmueble</th>
+                    <?php if ($canResolve): ?><th scope="col" class="text-right px-3 py-2"><span class="sr-only">Acciones</span></th><?php endif; ?>
                   </tr></thead>
                   <tbody class="divide-y divide-surface-container">
                     <?php foreach ($mode['items'] as $item): $gap = (float) $item['m2'] > 0 ? ((float) $mode['m2'] / (float) $item['m2'] - 1) * 100 : 0.0; ?>
@@ -186,6 +190,14 @@ final class CommercialPriceReviewView
                       <td class="px-3 py-2 text-right"><?php echo $e(number_format((float) $item['area'], 2, ',', '.')); ?> m²</td>
                       <td class="px-3 py-2 text-right font-semibold"><?php echo $e(CommercialPriceReview::money((float) $item['m2'])); ?></td>
                       <td class="px-3 py-2 text-right"><?php echo $e(CommercialPriceReview::signed($gap)); ?></td>
+                      <?php if ($canResolve): $sentOn = $samplesSent[(string) $item['codigo']] ?? ''; ?>
+                      <td class="px-3 py-2 text-right whitespace-nowrap">
+                        <?php if (trim((string) $item['codigo']) !== ''): ?>
+                          <?php if ($sentOn !== ''): ?><span class="mr-1 text-[10px] text-secondary">Enviado el <?php echo $e(substr($sentOn, 8, 2) . '/' . substr($sentOn, 5, 2)); ?></span><?php endif; ?>
+                          <button type="button" class="<?php echo self::BUTTON; ?>" data-price-review-decision="muestra" data-review-id="<?php echo $e($id); ?>" data-review-sample="<?php echo $e($item['codigo']); ?>" data-review-label="<?php echo $e('Muestra #' . $item['codigo'] . ' · ' . CommercialPriceReview::money((float) $item['m2']) . '/m²'); ?>" data-scm-tip="Enviar a actualizar" data-scm-tip-detail="Avisa al consultor/a de este inmueble que revise su precio o su área con el propietario."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit_note</span><?php echo $sentOn !== '' ? 'Reenviar' : 'Actualizar'; ?></button>
+                        <?php endif; ?>
+                      </td>
+                      <?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
                   </tbody>

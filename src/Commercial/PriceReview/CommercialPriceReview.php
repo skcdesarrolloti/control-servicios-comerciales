@@ -34,6 +34,8 @@ final class CommercialPriceReview
   /** variacion: máximo en % (por encima o por debajo del promedio); muestras: mínimo de inmuebles para comparar. */
   public const DEFAULTS = ['variacion' => 15, 'muestras' => 3];
   public const EVENT = 'inmueble_precio_atipico';
+  /** Una muestra que gerencia envía a actualizar: al consultor/a de ese inmueble y copia a los marcados. */
+  public const EVENT_SAMPLE = 'inmueble_muestra_actualizar';
   /** A los marcados (gerencia): la revisión pendiente, con el botón a la revisión (StaffPanelLink, firmado). */
   public const TEMPLATE_REQUEST = 'scm_inmueble_precio_atipico_funcionario_v1';
   /** Al consultor/a y a quien intentó publicarlo: la decisión, firmada por quien la tomó. */
@@ -415,6 +417,69 @@ final class CommercialPriceReview
     }
     $this->reviews->update($id, $data + ['estado' => PriceReviewRepository::FIXED, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; ya está dentro del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after])]);
     return ['message' => 'Revisión #' . $id . ' recalculada: ya está dentro del rango (' . $after . '). Pasó a Corregidos y el inmueble se publica normal.', 'estado' => PriceReviewRepository::FIXED];
+  }
+
+  /**
+   * Gerencia, revisando un precio atípico, envía a actualizar un inmueble de las muestras (su precio o su área no cuadran
+   * con el sector). Le llega a su consultor/a (correo y WhatsApp, con el enlace firmado a ese inmueble en Mis inmuebles) y
+   * a los marcados en copia; queda en el historial de la revisión, que marca la muestra como enviada.
+   * @param array<string,mixed> $reviewer Fila de funcionarios.
+   * @return array{message:string}
+   */
+  public function requestSampleUpdate(int $id, string $sampleCode, string $comment, array $reviewer): array
+  {
+    $comment = mb_substr(trim(strip_tags($comment)), 0, 2000);
+    if (mb_strlen($comment) < 3) throw new \InvalidArgumentException('Escribe qué debe revisar el consultor/a del inmueble.');
+    $review = $this->reviews->find($id);
+    if ($review === null) throw new \InvalidArgumentException('No se encontró la revisión #' . $id . '.');
+    $sampleCode = trim($sampleCode);
+    $data = json_decode((string) $review['datos'], true);
+    $sample = null; $mode = null;
+    foreach (is_array($data) ? ($data['modes'] ?? []) : [] as $candidate) {
+      foreach ($candidate['items'] ?? [] as $item) {
+        if ($sampleCode !== '' && (string) ($item['codigo'] ?? '') === $sampleCode) { $sample = $item; $mode = $candidate; break 2; }
+      }
+    }
+    if ($sample === null || $mode === null) throw new \InvalidArgumentException('El inmueble #' . $sampleCode . ' no está en las muestras de la revisión #' . $id . '.');
+    $property = $this->property((int) $sampleCode) ?? [];
+    $consultant = $this->employee(trim((string) ($property['id_funcionario'] ?? '')));
+    if ($consultant === null) throw new \InvalidArgumentException('El inmueble #' . $sampleCode . ' no tiene consultor/a asignado: asígnalo antes de enviarlo a actualizar.');
+    $reviewerId = trim((string) ($reviewer['id_empleado'] ?? ''));
+    $reviewerName = trim((string) ($reviewer['nombre'] ?? ''));
+    $consultantId = trim((string) $consultant['id_empleado']);
+    $consultantName = trim((string) ($consultant['nombre'] ?? ''));
+    $mean = (float) ($mode['stats']['mean'] ?? 0);
+    $gap = $mean > 0 ? PricePerMeter::variation((float) $sample['m2'], $mean) : 0.0;
+    $facts = $mode['modo'] . ' ' . self::money((float) $sample['precio']) . ' con ' . number_format((float) $sample['area'], 2, ',', '.') . ' m²: ' . self::money((float) $sample['m2']) . '/m² frente a ' . self::money($mean) . '/m² del sector (' . self::signed($gap) . ')';
+    $decision = 'Actualizar el precio o el área: ' . $facts;
+
+    $now = date('Y-m-d H:i:s');
+    $this->reviews->update($id, ['historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $reviewerName, 'accion' => 'Envió a actualizar la muestra #' . $sampleCode . ' (' . ($consultantName !== '' ? $consultantName : 'sin consultor/a') . ')', 'detalle' => $comment, 'muestra' => $sampleCode])]);
+
+    $internal = new CommercialInternalNotifications($this->db, $this->settings);
+    $e = static fn($value): string => EmailTemplate::e((string) $value);
+    $p = static fn(string $html): string => '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#061d49;">' . $html . '</p>';
+    $signature = CommercialCallsNotifier::contactLine(['nombre_empleado' => $reviewerName, 'correo_empleado' => (string) ($reviewer['correo'] ?? ''), 'celular_empleado' => (string) ($reviewer['celular'] ?? '')]);
+    $body = $p('Hola ' . $e(self::firstName($consultantName)) . ', revisando el valor por m² de otro inmueble del sector, <b>' . $e($reviewerName) . '</b> encontró que el inmueble <b>#' . $e($sampleCode) . '</b> debe actualizarse.')
+      . $p('<b>' . $e($facts) . '</b>.') . $p('<b>Comentario:</b> ' . nl2br($e($comment)))
+      . $p('Revisa con el propietario el precio y confirma el área' . (MarketStatsService::isRph($property['pertenece_copropiedad'] ?? '') ? ' privada' : '') . '; luego actualiza el inmueble en el panel.')
+      . $p('Atentamente,<br>' . $e($signature)) . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+    $copies = array_filter($internal->emails(self::EVENT_SAMPLE), static fn(string $email): bool => strcasecmp($email, trim((string) ($reviewer['correo'] ?? ''))) !== 0);
+    $dedupe = 'precio-m2:' . $id . ':muestra:' . $sampleCode . ':' . md5($comment);
+    $this->sendMail(array_merge([trim((string) ($consultant['correo'] ?? ''))], $copies), 'Inmueble #' . $sampleCode . ': actualiza su precio o su área', 'Inmueble por actualizar', $body,
+      [['url' => StaffPanelLink::openUrl(StaffPanelLink::PROPERTY_TO_UPDATE, (int) $sampleCode), 'label' => 'Ver el inmueble']], $dedupe . ':correo');
+    $people = [$consultantId => $consultant];
+    foreach ($internal->recipients(self::EVENT_SAMPLE, 'whatsapp') as $person) {
+      if (!isset($people[$person['id']])) $people[$person['id']] = ['id_empleado' => $person['id'], 'nombre' => $person['nombre'], 'celular' => $person['celular']];
+    }
+    $sent = false;
+    foreach ($people as $personId => $person) {
+      if ((string) $personId === $reviewerId) continue;
+      $this->sendWhatsApp((string) ($person['celular'] ?? ''), self::TEMPLATE_ANSWER, [self::firstName((string) ($person['nombre'] ?? '')), $sampleCode, $decision, $comment, $signature],
+        StaffPanelLink::reference(StaffPanelLink::PROPERTY_TO_UPDATE, (string) $personId, null, (int) $sampleCode), $dedupe . ':whatsapp:' . $personId);
+      $sent = $sent || (string) $personId === $consultantId;
+    }
+    return ['message' => 'Inmueble #' . $sampleCode . ' enviado a actualizar. Le avisamos a ' . ($consultantName !== '' ? $consultantName : 'su consultor/a') . ' por correo' . ($sent ? ' y WhatsApp' : '') . '.'];
   }
 
   /** "Venta: $ 6.500.000/m² frente a $ 5.000.000/m² (+30 %, 8 muestras en Barrio Manga)" de cada modo revisado. @param array<string,mixed> $check */

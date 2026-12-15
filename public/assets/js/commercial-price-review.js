@@ -136,9 +136,11 @@
   var TEXTS = {
     autorizar: { title: "Autorizar la publicación", icon: "verified", comment: "¿Por qué se autoriza este precio? *", placeholder: "Por ejemplo: tiene vista al mar y remodelación completa; el propietario no baja el precio.", help: "El inmueble se publica enseguida con este precio y esta área, y salen los avisos de publicación (propietario, consultor/a y Notificaciones internas). Si le falta algo para publicarse, queda autorizado y le avisamos al consultor/a.", submit: "Autorizar y publicar" },
     actualizar: { title: "Enviar a actualizar", icon: "edit_note", comment: "¿Qué debe actualizar el consultor/a? *", placeholder: "Por ejemplo: el área privada parece mal escrita; confirma con el certificado de tradición. O ajusta el canon con el propietario.", help: "El inmueble sigue sin publicar hasta que corrijan el precio o el área y vuelva a quedar dentro del rango.", submit: "Enviar a actualizar" },
+    muestra: { title: "Enviar la muestra a actualizar", icon: "edit_note", comment: "¿Qué debe revisar el consultor/a de este inmueble? *", placeholder: "Por ejemplo: el canon está muy por encima del sector; confirma el precio con el propietario y el área privada.", help: "Este inmueble es una de las muestras del sector y su valor por m² no cuadra. Le avisamos a su consultor/a para que revise el precio o el área con el propietario y lo actualice.", note: "Le llega al consultor/a de ese inmueble por correo y WhatsApp (copia a los marcados en Notificaciones internas) y queda en el historial de la revisión.", submit: "Enviar a actualizar" },
     reunion: { title: "Citar al consultor/a", icon: "groups", comment: "¿Qué se va a revisar en la reunión? *", placeholder: "Por ejemplo: revisar con el avalúo y las muestras del barrio antes de hablar con el propietario.", help: "La revisión sigue pendiente: después de la reunión, autoriza o envía a actualizar.", submit: "Citar" },
   };
-  var current = { id: 0, decision: "" };
+  var current = { id: 0, decision: "", sample: "" };
+  var NOTE = "Le llega al consultor/a y a quien intentó publicarlo por correo y WhatsApp, y queda en el historial de la revisión.";
 
   document.addEventListener("click", function (event) {
     var button = event.target.closest && event.target.closest("[data-price-review-decision]");
@@ -146,7 +148,7 @@
       var root = button.closest("[data-commercial-price-reviews]");
       var dialog = root && root.querySelector("[data-price-review-dialog]");
       if (!dialog) return;
-      current = { id: Number(button.getAttribute("data-review-id")) || 0, decision: button.getAttribute("data-price-review-decision") };
+      current = { id: Number(button.getAttribute("data-review-id")) || 0, decision: button.getAttribute("data-price-review-decision"), sample: button.getAttribute("data-review-sample") || "" };
       var text = TEXTS[current.decision];
       var form = dialog.querySelector("[data-price-review-form]");
       form.reset();
@@ -159,7 +161,10 @@
       dialog.querySelector("[data-price-review-submit]").textContent = text.submit;
       form.elements.namedItem("comentario").placeholder = text.placeholder;
       var meeting = dialog.querySelector("[data-price-review-meeting]");
-      meeting.hidden = current.decision !== "reunion";
+      // La fecha solo para citar al consultor/a (con style: la clase del campo no deja que hidden lo oculte).
+      meeting.style.display = current.decision === "reunion" ? "block" : "none";
+      var note = dialog.querySelector("[data-price-review-note]");
+      if (note) note.textContent = text.note || NOTE;
       form.elements.namedItem("reunion").required = current.decision === "reunion";
       dialog.querySelector("[data-price-review-error]").hidden = true;
       dialog.showModal();
@@ -196,7 +201,9 @@
     if (comment.length < 3) { error.textContent = "Escribe el comentario: le llega al consultor/a."; error.hidden = false; return; }
     var submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
-    var work = function () { return post({ action: "commercial_price_review_resolve", id: String(current.id), decision: current.decision, comentario: comment, reunion: meeting }); };
+    var work = current.decision === "muestra"
+      ? function () { return post({ action: "commercial_price_review_sample", id: String(current.id), muestra: current.sample, comentario: comment }); }
+      : function () { return post({ action: "commercial_price_review_resolve", id: String(current.id), decision: current.decision, comentario: comment, reunion: meeting }); };
     var run = window.SCMLoader ? window.SCMLoader.run({ title: TEXTS[current.decision].title, detail: "Guardamos la decisión y le avisamos al consultor/a.", icon: "pdf" }, work) : work();
     Promise.resolve(run).then(function () {
       dialog.close();

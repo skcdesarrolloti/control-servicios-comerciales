@@ -2453,6 +2453,18 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la decisión. Intenta de nuevo.', 500); }
   }
 
+  /** Precios atípicos › una muestra a actualizar: avisa al consultor/a de ese inmueble (gerencia). */
+  public function priceReviewSample(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', 'precios_atipicos') || !$this->policy->canAct('inmueble_precio_atipico')) JsonResponse::error('No tienes permiso para revisar los precios atípicos.', 403);
+    try {
+      $service = new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings);
+      JsonResponse::success($service->requestSampleUpdate((int) ($input['id'] ?? 0), (string) ($input['muestra'] ?? ''), (string) ($input['comentario'] ?? ''), $service->currentEmployee()));
+    } catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo enviar el inmueble a actualizar. Intenta de nuevo.', 500); }
+  }
+
   /** Precios atípicos › Recalcular: la revisión con los datos actuales del inmueble y las reglas de hoy (gerencia). */
   public function priceReviewRecalculate(array $input): never
   {
