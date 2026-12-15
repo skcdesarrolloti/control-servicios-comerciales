@@ -73,7 +73,7 @@ final class StrategicPlanView
       . ' data-plan-year-current="' . $year . '">'
       . '<header class="ctl-hero cps-hero"><div class="ctl-hero__text"><span class="ctl-eyebrow"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Plan anual</span><h1>Plan estratégico <span class="cps-hero__year" data-plan-year-title>' . $year . '</span></h1>'
       . '<p>Cada año tiene su plan: objetivos de cada gestión, sus metas medibles, las tareas que las cumplen y las campañas de cada tarea. Elige el año para ver su avance; registra los avances de tus tareas y los resultados de tus campañas.'
-      . ($canEdit ? ' Para repetir un objetivo el año siguiente, cópialo con sus metas. Los catálogos (gestiones, unidades, tipos y actores) se ajustan en <strong>Configuración › Plan estratégico</strong>.' : '') . '</p></div></header>'
+      . ($canEdit ? ' Para repetir un objetivo el año siguiente, cópialo con sus metas. Las gestiones se crean y editan aquí mismo; las unidades, tipos y actores, en <strong>Configuración › Plan estratégico</strong>.' : '') . '</p></div></header>'
       . '<nav class="cps-years" aria-label="Año del plan"><span class="cps-years__label"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Año del plan</span>'
       . '<button type="button" class="cps-year-step" data-plan-year-step="-1" aria-label="Año anterior" title="Año anterior"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button>'
       . '<div class="cps-years__list" data-plan-years>' . $pills . '</div>'

@@ -72,7 +72,7 @@ final class StrategicPlanApiController
     $type = self::scalar($input['tipo'] ?? '');
     $id = (int) ($input['id'] ?? 0);
     try {
-      $name = $this->plan->delete($type, $id);
+      $name = $this->plan->delete($type, $id, $this->author());
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }

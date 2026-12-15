@@ -285,6 +285,9 @@ final class StrategicPlanRepository
    */
   public function save(string $table, int $id, array $input, string $author, ?int $now = null): int
   {
+    if ($table === 'gestiones') {
+      return $this->saveManagement($id, $input, $author, $now);
+    }
     if (!in_array($table, self::ENTITIES, true)) {
       throw new \InvalidArgumentException('Tipo de registro no válido.');
     }
@@ -312,8 +315,11 @@ final class StrategicPlanRepository
   }
 
   /** Elimina un registro sin hijos; con hijos explica qué hay que mover o eliminar primero. Devuelve su nombre. */
-  public function delete(string $table, int $id): string
+  public function delete(string $table, int $id, string $author = '', ?int $now = null): string
   {
+    if ($table === 'gestiones') {
+      return $this->deleteManagement($id, $author, $now);
+    }
     if (!in_array($table, self::ENTITIES, true)) {
       throw new \InvalidArgumentException('Tipo de registro no válido.');
     }
@@ -334,6 +340,57 @@ final class StrategicPlanRepository
     $this->db->delete($this->db->table('jet_cct_' . $table), ['_ID' => $id]);
     unset($this->cache[$table]);
     return self::text($row[self::NAMES[$table]] ?? '');
+  }
+
+  /**
+   * Crea o edita una gestión desde el plan. Es el mismo catálogo de Configuración › Plan estratégico: se guarda con
+   * saveCatalogs (nombre único y, si cambia el nombre, se actualiza en los objetivos que la usan).
+   * @param array<string,mixed> $input nombre, definicion, alcance.
+   */
+  private function saveManagement(int $id, array $input, string $author, ?int $now): int
+  {
+    $name = self::limit(self::text($input['nombre'] ?? ''), 200);
+    if ($name === '') {
+      throw new \InvalidArgumentException('Escribe el nombre de la gestión.');
+    }
+    $rows = $this->managementRows();
+    $item = ['id' => $id, 'nombre' => $name, 'definicion' => self::text($input['definicion'] ?? ''), 'alcance' => self::text($input['alcance'] ?? '')];
+    if ($id > 0) {
+      if (!isset($rows[$id])) {
+        throw new \InvalidArgumentException('La gestión ya no existe. Recarga la lista.');
+      }
+      $rows[$id] = $item;
+    } else {
+      $rows[] = $item;
+    }
+    $this->saveCatalogs(['gestiones' => array_values($rows)], $author, $now);
+    foreach ($this->rows('gestiones') as $row) {
+      if (self::fold((string) ($row['nombre'] ?? '')) === self::fold($name)) return (int) $row['_ID'];
+    }
+    return $id;
+  }
+
+  /** Elimina una gestión que ningún objetivo usa (si la usan, saveCatalogs explica cuántos). Devuelve su nombre. */
+  private function deleteManagement(int $id, string $author, ?int $now): string
+  {
+    $rows = $this->managementRows();
+    if (!isset($rows[$id])) {
+      throw new \InvalidArgumentException('La gestión ya no existe. Recarga la lista.');
+    }
+    $name = $rows[$id]['nombre'];
+    unset($rows[$id]);
+    $this->saveCatalogs(['gestiones' => array_values($rows), 'confirm_delete' => true], $author, $now);
+    return $name;
+  }
+
+  /** @return array<int,array{id:int,nombre:string,definicion:string,alcance:string}> */
+  private function managementRows(): array
+  {
+    $rows = [];
+    foreach ($this->rows('gestiones') as $row) {
+      $rows[(int) $row['_ID']] = ['id' => (int) $row['_ID'], 'nombre' => self::text($row['nombre'] ?? ''), 'definicion' => self::text($row['definicion'] ?? ''), 'alcance' => self::text($row['alcance'] ?? '')];
+    }
+    return $rows;
   }
 
   /**
@@ -766,7 +823,7 @@ final class StrategicPlanRepository
     $names = fn(string $source, mixed $ids): array => array_values(array_filter(array_map(fn(int $item): string => self::text($this->find($source, $item)[self::NAMES[$source]] ?? ''), self::ids($ids))));
     switch ($table) {
       case 'gestiones':
-        // Pestaña Gestiones (como en el plugin): solo lectura aquí; se editan en Configuración › Plan estratégico.
+        // Pestaña Gestiones: quien edita el plan las crea, edita y elimina aquí (saveManagement) o en Configuración.
         // Con año, cuenta solo sus objetivos de ese año.
         $objectives = array_filter($this->rows('objetivos'), fn(array $objective): bool => self::fold((string) ($objective['perspectiva'] ?? '')) === self::fold((string) ($row['nombre'] ?? ''))
           && ($this->year === 0 || $this->objectiveYear($objective) === $this->year));

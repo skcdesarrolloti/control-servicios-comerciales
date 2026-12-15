@@ -17,7 +17,7 @@
   var runtime = {};
   try { runtime = JSON.parse((app && app.getAttribute("data-scm-runtime")) || "{}") || {}; } catch (_error) { runtime = {}; }
 
-  var SINGULAR = { objetivos: "objetivo", metas: "meta", tareas: "tarea", campanas: "campaña" };
+  var SINGULAR = { gestiones: "gestión", objetivos: "objetivo", metas: "meta", tareas: "tarea", campanas: "campaña" };
   var NO_GROUP = "Sin asignar";
   var GLOSSARY = [["gestiones", "Gestiones"], ["tipos_campana", "Tipos de campaña"], ["tipos_medio", "Tipos de medio"], ["tipos_mercadeo", "Tipos de mercadeo"], ["frecuencias", "Frecuencias"], ["actores", "Actores"], ["unidades", "Unidades"]];
 
@@ -206,8 +206,7 @@
     var create = root.querySelector("[data-plan-new]");
     var type = plan.tab === "mis_tareas" ? "tareas" : plan.tab;
     if (label && SINGULAR[type]) label.textContent = (type === "objetivos" ? "Nuevo " : "Nueva ") + SINGULAR[type];
-    // Las gestiones se editan en Configuración › Plan estratégico.
-    if (create) create.hidden = plan.tab === "mis_tareas" || plan.tab === "gestiones";
+    if (create) create.hidden = plan.tab === "mis_tareas";
     renderContext(root);
   }
 
@@ -327,7 +326,7 @@
     }
     if (plan.canEdit && type === "metas") html += action("goal", row, "Actualizar avance", "trending_up");
     if (plan.canEdit && type === "objetivos") html += action("copy", row, "Copiar a otro año", "content_copy");
-    if (plan.canEdit && type !== "gestiones") {
+    if (plan.canEdit) {
       html += action("edit", row, "Editar", "edit");
       html += action("delete", row, "Eliminar", "delete", " is-danger");
     }
@@ -468,6 +467,12 @@
     var plain = function (values) { return (values || []).map(function (value) { return { value: value, label: value }; }); };
     var names = function (key) { return catalog(plan, key).map(function (row) { return { value: row.valor, label: row.nombre }; }); };
     var ids = function (key) { return catalog(plan, key).map(function (row) { return { value: String(row.id), label: row.nombre }; }); };
+    if (type === "gestiones") {
+      // Es el catálogo de Configuración › Plan estratégico: si cambia el nombre, cambia en sus objetivos.
+      return textInput("nombre", "Gestión (perspectiva)", item.nombre, { required: true, wide: true, max: 200, placeholder: "Financiera" }) +
+        textArea("definicion", "Definición", item.definicion, { rows: 3 }) +
+        textArea("alcance", "Alcance", item.alcance, { rows: 3 });
+    }
     if (type === "objetivos") {
       return textArea("nombre_objetivo", "Objetivo", item.nombre, { required: true, rows: 2, max: 2000 }) +
         select("perspectiva", "Gestión (perspectiva)", names("gestiones"), item.perspectiva, { required: true }) +

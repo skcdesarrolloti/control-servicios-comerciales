@@ -195,4 +195,36 @@ final class CommercialStrategicPlanYearsTest extends TestCase
     self::assertSame([200, []], [$list['status'], $list['json']['data']['rows']]);
     self::assertArrayHasKey('anios', $list['json']['data']);
   }
+  public function testManagementsAreCreatedEditedAndDeletedFromThePlan(): void
+  {
+    $plan = $this->plan();
+    $id = $plan->save('gestiones', 0, ['nombre' => 'Gestión Financiera', 'definicion' => 'Rentabilidad', 'alcance' => 'Toda la empresa'], '101');
+    $names = array_column($plan->list('gestiones', [], ''), 'alcance', 'nombre');
+    self::assertSame('Toda la empresa', $names['Gestión Financiera'] ?? null);
+
+    // Renombrar la gestión en uso la cambia también en sus objetivos.
+    $used = array_values(array_filter($plan->list('gestiones', [], ''), static fn(array $row): bool => $row['nombre'] === 'Gestión Comercial'))[0];
+    $plan->save('gestiones', (int) $used['id'], ['nombre' => 'Gestión Comercial y Ventas', 'definicion' => '', 'alcance' => ''], '101');
+    self::assertSame('Gestión Comercial y Ventas', $plan->find('objetivos', $this->ids['objetivo'])['perspectiva'] ?? null);
+
+    self::assertSame('Gestión Financiera', $plan->delete('gestiones', $id, '101'));
+    self::assertNotContains('Gestión Financiera', array_column($plan->list('gestiones', [], ''), 'nombre'));
+    try {
+      $plan->save('gestiones', 0, ['nombre' => 'gestión comercial y ventas'], '101');
+      self::fail('No debe repetir el nombre.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('repetido', $exception->getMessage());
+    }
+    $this->expectExceptionMessage('lo usan');
+    $plan->delete('gestiones', (int) $used['id'], '101');
+  }
+
+  public function testManagementReportsLinkOpensInANewTabWithPermission(): void
+  {
+    self::assertSame('https://reportes-gerenciales-skc.netlify.app/dashboard/informe-anual?anio=2026&actividad=Precaptaciones', \SCM\Views\CommercialDashboardView::managementReportsUrl(strtotime('2026-12-15 12:00:00')));
+    self::assertContains('reportes_gerenciales', CommercialAccessPolicy::OPT_IN_ACTIONS);
+    self::assertFalse(\SCM\Views\CommercialDashboardView::canSeeManagementReports(null));
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
+    self::assertMatchesRegularExpression('/data-report-external="reportes_gerenciales" href="<\?php echo esc_url\(self::managementReportsUrl\(\)\); \?>" target="_blank" rel="noopener noreferrer"/', $source);
+  }
 }

@@ -1440,6 +1440,18 @@ final class CommercialDashboardView
                 </div>
               </div>
             <?php endforeach; ?>
+            <?php if (self::canSeeManagementReports($policy)): ?>
+              <?php // Tablero externo: abre en otra pestaña (sin data-commercial-tab, para que la navegación del panel no lo tome). ?>
+              <?php if (self::allowedStandaloneReports($policy) !== [] || self::allowedReportGroups($policy) !== []): ?><div class="my-1 border-t border-surface-container"></div><?php endif; ?>
+              <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-report-external="reportes_gerenciales" href="<?php echo esc_url(self::managementReportsUrl()); ?>" target="_blank" rel="noopener noreferrer">
+                <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span></span>
+                <div class="flex-1 min-w-0">
+                  <span class="block font-semibold text-on-surface">Reportes gerenciales</span>
+                  <span class="block text-[11px] text-secondary">Informe anual por actividad (abre en otra pestaña)</span>
+                </div>
+                <span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">open_in_new</span>
+              </a>
+            <?php endif; ?>
           </div>
         </div>
       <?php endif; ?>
@@ -1576,6 +1588,14 @@ final class CommercialDashboardView
                   <div class="px-3 pt-2.5 pb-1 text-[11px] font-bold uppercase tracking-wide text-secondary"><?php echo esc_html($item['label']); ?></div>
                   <?php continue; ?>
                 <?php endif; ?>
+                <?php if (!empty($item['external'])): ?>
+                  <a class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-on-surface hover:bg-surface-container-lowest" data-report-external="reportes_gerenciales" href="<?php echo esc_url($item['href']); ?>" target="_blank" rel="noopener noreferrer">
+                    <span class="material-symbols-outlined text-[19px] text-secondary" aria-hidden="true"><?php echo esc_html($item['icon']); ?></span>
+                    <span class="flex-1"><?php echo esc_html($item['label']); ?></span>
+                    <span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">open_in_new</span>
+                  </a>
+                  <?php continue; ?>
+                <?php endif; ?>
                 <a class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-on-surface hover:bg-surface-container-lowest" data-commercial-tab="<?php echo esc_attr($item['tab']); ?>" href="<?php echo esc_url($item['href']); ?>">
                   <span class="material-symbols-outlined text-[19px] text-secondary" aria-hidden="true"><?php echo esc_html($item['icon']); ?></span>
                   <span class="flex-1 min-w-0"><?php echo esc_html($item['label']); ?></span>
@@ -1609,7 +1629,7 @@ final class CommercialDashboardView
    * @param array<int,string> $views
    * @param CommercialAccessPolicy|null $policy
    * @param array<int,array<string,mixed>> $portfolioLinks
-   * @return array<string,array{0:string,1:string,2:array<int,array{label:string,tab:string,href:string,icon:string}>}>
+   * @return array<string,array{0:string,1:string,2:array<int,array{label:string,tab:string,href:string,icon:string,external?:bool}>}>
    */
   public static function mobileNavSections(array $views, string $baseUrl, $policy, array $portfolioLinks): array
   {
@@ -1686,6 +1706,9 @@ final class CommercialDashboardView
           foreach ($subs as $key) {
             $list[] = $item($labels[$key], $view, ['tab' => $key], self::REPORT_MENU[$key][0]);
           }
+        }
+        if (self::canSeeManagementReports($policy)) {
+          $list[] = ['label' => 'Reportes gerenciales', 'tab' => '', 'href' => self::managementReportsUrl(), 'icon' => 'analytics', 'external' => true];
         }
       } elseif (isset(CommercialAccessPolicy::TAB_GROUPS[$view])) {
         foreach (CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
@@ -5921,6 +5944,22 @@ final class CommercialDashboardView
     'informes' => ['Informes', 'insights', 'Metas y videos publicados', ['presupuesto_resultado', 'videos_youtube']],
   ];
 
+  /** Tablero externo de reportes gerenciales: se abre en otra pestaña desde Reportes e informes (permiso reportes_gerenciales). */
+  public const MANAGEMENT_REPORTS_URL = 'https://reportes-gerenciales-skc.netlify.app/dashboard/informe-anual';
+
+  /** Enlace a los reportes gerenciales con el año en curso (Bogotá) y la actividad Precaptaciones. */
+  public static function managementReportsUrl(?int $now = null): string
+  {
+    $year = (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone(new \DateTimeZone('America/Bogota'))->format('Y');
+    return self::MANAGEMENT_REPORTS_URL . '?' . http_build_query(['anio' => $year, 'actividad' => 'Precaptaciones']);
+  }
+
+  /** @param CommercialAccessPolicy|null $policy */
+  public static function canSeeManagementReports($policy): bool
+  {
+    return $policy instanceof CommercialAccessPolicy && $policy->canAct('reportes_gerenciales');
+  }
+
   /** Subpestañas de reportes que van sueltas, de primeras en el menú y sin grupo (sin pestañas en su página). */
   public const REPORT_STANDALONE = ['mis_reportes', 'mis_reportes_avisos'];
 
@@ -6005,7 +6044,7 @@ final class CommercialDashboardView
 
   /** Acciones de la configuración de accesos, agrupadas por módulo. Toda acción de CommercialAccessPolicy::ACTIONS va en un grupo. */
   private const PERMISSION_ACTION_GROUPS = [
-    'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar'],
+    'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales'],
     'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],

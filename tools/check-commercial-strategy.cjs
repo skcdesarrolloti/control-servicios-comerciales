@@ -54,7 +54,16 @@ async function openTab(page, tab, rows) {
 
     // Gestiones → objetivos → metas con "Ver"; la ruta muestra cada nivel y Gestiones sigue resaltada.
     await openTab(page, 'gestiones', 2);
-    assert.equal(await root.locator('[data-plan-new]').isVisible(), false, 'Las gestiones se editan en Configuración.');
+    // Las gestiones se crean y eliminan aquí mismo.
+    assert.equal(await root.locator('[data-plan-new-label]').innerText(), 'Nueva gestión');
+    await root.locator('[data-plan-new]').click();
+    await root.locator('#cps-f-nombre').fill('Gestión de Prueba');
+    await root.locator('#cps-f-alcance').fill('Solo la prueba');
+    await root.locator('[data-plan-form-submit]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-plan-list] tbody tr').length === 3 && !document.querySelector('[data-plan-list]').hasAttribute('aria-busy'));
+    await list.locator('tr', { hasText: 'Gestión de Prueba' }).locator('[data-plan-action="delete"]').click();
+    await root.locator('[data-plan-confirm-ok]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-plan-list] tbody tr').length === 2 && !document.querySelector('[data-plan-list]').hasAttribute('aria-busy'));
     await drill(page, 'Gestión Comercial');
     assert.equal(await list.locator('tbody tr').count(), 1);
     assert.equal(await root.locator('[data-plan-tab="gestiones"]').getAttribute('aria-pressed'), 'true');
