@@ -1,12 +1,15 @@
 (function () {
   "use strict";
-  // Herramientas › Plan estratégico. Adaptación de la interfaz del plugin de WordPress "Gestor Estratégico" V30.9
+  // Plan estratégico (botón del encabezado). Adaptación de la interfaz del plugin de WordPress "Gestor Estratégico" V30.9
   // (shortcode [gestor_estrategia]: renderTableHTML, renderFilters, gpe_ver_hijos, gpe_abrir_modal, gpe_gestion_avances y
   // gpe_gestion_resultados) con el diseño de las herramientas. Si cambia el flujo en uno, cambiarlo en el otro.
   // "Ver" de cada fila abre la pestaña hija ya filtrada (en el plugin abría un modal con historial "Volver"). Los
   // catálogos se editan en Configuración › Plan estratégico. Los datos vienen de commercial_plan_* y el servidor vuelve a
   // validar cada permiso. La pestaña llega por AJAX: los eventos se delegan en document y las raíces se detectan con un
   // MutationObserver.
+  // El plan es por años: el selector de año (plan.year) va en cada petición (anio) y filtra listas e indicadores. Los
+  // indicadores abren su lista del año, el nombre de cada fila baja a lo de adentro, el estado de metas y tareas se cambia
+  // en la misma fila, el avance de una meta se actualiza en un popup y un objetivo se copia con sus metas a otro año.
   if (window.__commercialStrategyLoaded) return;
   window.__commercialStrategyLoaded = true;
 
@@ -38,6 +41,11 @@
     return json.data || {};
   }
 
+  /** Petición con el año que se está viendo: el servidor devuelve los indicadores de ese año. */
+  function call(root, action, fields) {
+    return request(action, Object.assign({ anio: String(state(root).year) }, fields || {}));
+  }
+
   /** AAAA-MM-DD → dd/mm/aaaa. */
   function day(value) {
     var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
@@ -67,11 +75,14 @@
       options: options,
       canEdit: root.getAttribute("data-plan-can-edit") === "1",
       user: root.getAttribute("data-plan-user") || "",
+      year: Number(root.getAttribute("data-plan-year-current")) || new Date().getFullYear(),
       seq: 0,
       timer: 0,
       form: null,
       log: null,
       confirm: null,
+      goal: null,
+      copy: null,
     };
     return root.__plan;
   }
@@ -93,9 +104,44 @@
       if (summary[key] != null) node.textContent = String(summary[key]);
     });
     var metas = root.querySelector('[data-plan-hint="metas"]');
-    if (metas) metas.textContent = summary.metas_realizadas + " realizadas · " + summary.metas_vencidas + " vencidas";
+    if (metas) metas.textContent = summary.metas_realizadas + " realizadas";
     var tareas = root.querySelector('[data-plan-hint="tareas"]');
     if (tareas) tareas.textContent = summary.tareas_completadas + " completadas · " + summary.tareas_en_proceso + " en proceso";
+  }
+
+  // ── Años ──────────────────────────────────────────────────────────────────
+
+  function yearsList(plan) {
+    var list = (plan.options.anios || []).slice();
+    if (!list.some(function (item) { return Number(item.anio) === plan.year; })) list.push({ anio: plan.year, objetivos: 0 });
+    return list.sort(function (a, b) { return a.anio - b.anio; });
+  }
+
+  function renderYears(root) {
+    var plan = state(root);
+    var box = root.querySelector("[data-plan-years]");
+    if (box) {
+      box.innerHTML = yearsList(plan).map(function (item) {
+        var count = Number(item.objetivos) || 0;
+        return '<button type="button" class="cps-year" data-plan-year="' + item.anio + '" aria-pressed="' + (Number(item.anio) === plan.year ? "true" : "false") + '">' + item.anio +
+          "<small>" + (count === 1 ? "1 objetivo" : count + " objetivos") + "</small></button>";
+      }).join("");
+      var active = box.querySelector('[aria-pressed="true"]');
+      if (active && active.scrollIntoView && box.scrollWidth > box.clientWidth) active.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+    var title = root.querySelector("[data-plan-year-title]");
+    if (title) title.textContent = String(plan.year);
+  }
+
+  /** Cambia de año: vuelve a la pestaña de partida (lo que se estaba viendo era de otro año). */
+  function setYear(root, year) {
+    var plan = state(root);
+    if (!year || year === plan.year) return;
+    plan.year = year;
+    renderYears(root);
+    var start = rootTab(plan);
+    plan.trail = [];
+    switchTab(root, start === "mis_tareas" ? "mis_tareas" : "gestiones");
   }
 
   // ── Filtros (renderFilters del plugin) ────────────────────────────────────
@@ -151,7 +197,8 @@
         return '<option value="' + esc(option.value) + '"' + (String(current[def[0]] || "") === option.value ? " selected" : "") + ">" + esc(option.label) + "</option>";
       }).join("");
       return '<label class="ctl-field"><span class="ctl-label">' + esc(def[1]) + '</span><span class="ctl-input"><select data-plan-filter="' + def[0] + '">' + options + "</select></span></label>";
-    }).join("");
+    }).join("") + (Object.keys(current).some(function (key) { return current[key]; }) || plan.search
+      ? '<button type="button" class="ctl-ghost cps-clear" data-plan-clear>' + icon("filter_alt_off") + "Limpiar</button>" : "");
     root.querySelectorAll("[data-plan-tab]").forEach(function (button) {
       button.setAttribute("aria-pressed", button.getAttribute("data-plan-tab") === rootTab(plan) ? "true" : "false");
     });
@@ -172,10 +219,11 @@
     var list = root.querySelector("[data-plan-list]");
     list.setAttribute("aria-busy", "true");
     try {
-      var data = await request("commercial_plan_list", { lista: plan.tab, filters: JSON.stringify(Object.assign({ q: plan.search }, plan.filters[plan.tab] || {}, plan.context ? plan.context.filter : {})) });
+      var data = await call(root, "commercial_plan_list", { lista: plan.tab, filters: JSON.stringify(Object.assign({ q: plan.search }, plan.filters[plan.tab] || {}, plan.context ? plan.context.filter : {})) });
       if (seq !== plan.seq) return;
       plan.rows = data.rows || [];
       updateSummary(root, data.summary);
+      if (data.anios) { plan.options.anios = data.anios; renderYears(root); }
       list.innerHTML = renderList(plan);
       status(root, "");
     } catch (error) {
@@ -196,7 +244,9 @@
 
   function renderList(plan) {
     if (!plan.rows.length) {
-      var empty = plan.tab === "mis_tareas" ? "No tienes tareas asignadas con estos filtros." : "Sin registros con estos filtros.";
+      var empty = plan.tab === "mis_tareas" ? "No tienes tareas asignadas en " + plan.year + " con estos filtros."
+        : plan.tab === "objetivos" && !(plan.filters.objetivos || {}).responsable ? "No hay objetivos en " + plan.year + (plan.canEdit ? ". Crea uno o copia los de otro año (botón Copiar de cada objetivo)." : ".")
+          : "Sin registros en " + plan.year + " con estos filtros.";
       return '<div class="ctl-empty">' + icon("inbox") + "<p>" + esc(empty) + "</p></div>";
     }
     var groups = {};
@@ -205,15 +255,15 @@
       (groups[key] = groups[key] || []).push(row);
     });
     // Dentro de un padre la lista es una sola tabla: la ruta de arriba ya dice a qué pertenece.
-    if (plan.tab === "gestiones" || plan.context) groups = { "": plan.rows };
+    if (plan.tab === "gestiones" || (plan.context && !plan.context.group)) groups = { "": plan.rows };
     var keys = Object.keys(groups).sort(function (a, b) {
       if (a === NO_GROUP) return 1;
       if (b === NO_GROUP) return -1;
       return a.localeCompare(b, "es");
     });
     var heads = {
-      gestiones: ["Gestión", "Alcance", "Objetivos", ""],
-      objetivos: ["Objetivo", "Metas", "Responsables", ""],
+      gestiones: ["Gestión", "Alcance", "Objetivos " + plan.year, ""],
+      objetivos: ["Objetivo", "Avance", "Responsables", ""],
       metas: ["Meta (KPI)", "Tareas", "Fecha límite", ""],
       tareas: ["Tarea", "Estado", "Bitácora", "Responsables", ""],
       mis_tareas: ["Tarea", "Estado", "Bitácora", "Responsables", ""],
@@ -243,6 +293,28 @@
     return '<div class="cps-progress"><div class="cps-progress__text"><span>' + esc(label) + "</span><b>" + done + "/" + total + '</b></div><div class="cps-progress__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i data-tone="' + tone + '" style="width:' + pct + '%"></i></div></div>';
   }
 
+  /** Barra de un porcentaje (avance de objetivos y gestiones, cumplimiento de metas). */
+  function pctBar(pct, label) {
+    if (pct == null) return '<span class="cps-muted">Sin metas medibles</span>';
+    var tone = pct >= 80 ? "good" : pct >= 40 ? "mid" : "low";
+    return '<div class="cps-progress"><div class="cps-progress__text"><span>' + esc(label) + "</span><b>" + pct + ' %</b></div><div class="cps-progress__bar" role="progressbar" aria-label="' + esc(label) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i data-tone="' + tone + '" style="width:' + pct + '%"></i></div></div>';
+  }
+
+  /** El nombre baja a lo de adentro (igual que "Ver …"). */
+  function nameLink(row, hint) {
+    return '<button type="button" class="cps-name cps-name-link" data-plan-action="children" data-id="' + row.id + '" title="' + esc(hint) + '">' + esc(row.nombre) + "</button>";
+  }
+
+  /** Estado editable en la fila (quien edita el plan; en tareas, también sus responsables). */
+  function stateControl(plan, type, row) {
+    var editable = plan.canEdit || (type === "tareas" && row.mine);
+    if (!editable) return badge(row.estado);
+    var states = type === "metas" ? plan.options.estados_meta || [] : plan.options.estados_tarea || [];
+    var kind = { Completado: "done", Realizado: "done", "En Proceso": "progress" }[row.estado] || "pending";
+    return '<span class="cps-state" data-kind="' + kind + '"><select data-plan-state="' + type + '" data-id="' + row.id + '" aria-label="Estado de ' + esc(row.nombre) + '">' +
+      states.map(function (value) { return '<option value="' + esc(value) + '"' + (value === row.estado ? " selected" : "") + ">" + esc(value) + "</option>"; }).join("") + "</select></span>";
+  }
+
   function action(kind, row, label, iconName, extra) {
     return '<button type="button" class="cps-action' + (extra || "") + '" data-plan-action="' + kind + '" data-id="' + row.id + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + icon(iconName) + "</button>";
   }
@@ -253,6 +325,8 @@
       html += '<button type="button" class="cps-link" data-plan-action="children" data-id="' + row.id + '">' + icon(child[1]) + "Ver " + esc(child[2]) + "</button>";
       if (plan.canEdit) html += action("create-child", row, "Crear " + SINGULAR[child[0]] + " aquí", "add", " is-add");
     }
+    if (plan.canEdit && type === "metas") html += action("goal", row, "Actualizar avance", "trending_up");
+    if (plan.canEdit && type === "objetivos") html += action("copy", row, "Copiar a otro año", "content_copy");
     if (plan.canEdit && type !== "gestiones") {
       html += action("edit", row, "Editar", "edit");
       html += action("delete", row, "Eliminar", "delete", " is-danger");
@@ -263,30 +337,32 @@
   function renderRow(plan, row) {
     var tab = plan.tab;
     if (tab === "gestiones") {
-      return "<tr><td><strong class=\"cps-name\">" + esc(row.nombre) + "</strong>" + (row.definicion ? '<small class="cps-desc">' + esc(row.definicion) + "</small>" : "") + "</td>" +
+      return "<tr><td>" + nameLink(row, "Ver sus objetivos de " + plan.year) + (row.definicion ? '<small class="cps-desc">' + esc(row.definicion) + "</small>" : "") + "</td>" +
         '<td class="cps-details">' + (row.alcance ? esc(row.alcance) : '<span class="cps-muted">—</span>') + "</td>" +
-        '<td><span class="cps-count">' + row.objetivos_total + "</span></td>" +
+        '<td><span class="cps-count">' + row.objetivos_total + "</span>" + (row.objetivos_total ? pctBar(row.avance, "Avance") : "") + "</td>" +
         rowActions(plan, "gestiones", row, ["objetivos", "flag", "objetivos"]) + "</tr>";
     }
     if (tab === "objetivos") {
       var period = [row.periodo_tipo, row.periodo_valor].filter(Boolean).join(" ");
-      return "<tr><td><strong class=\"cps-name\">" + esc(row.nombre) + "</strong><small>" +
+      return "<tr><td>" + nameLink(row, "Ver sus metas") + "<small>" +
         [row.valor_objetivo ? "Valor: " + esc(row.valor_objetivo) : "", period ? "Periodo: " + esc(period) : ""].filter(Boolean).join(" · ") + "</small></td>" +
-        "<td>" + bar(row.metas_realizadas, row.metas_total, "Realizadas") + "</td><td>" + people(row.responsables) + "</td>" +
+        '<td><div class="cps-stack">' + pctBar(row.avance, "Avance de sus metas") + bar(row.metas_realizadas, row.metas_total, "Metas realizadas") + "</div></td><td>" + people(row.responsables) + "</td>" +
         rowActions(plan, "objetivos", row, ["metas", "target", "metas"]) + "</tr>";
     }
     if (tab === "metas") {
       var overdue = row.fecha_limite && row.fecha_limite < today() && row.estado !== "Realizado";
-      var measure = "Actual " + esc(row.valor_actual) + " / Meta " + esc(row.valor_meta) + (row.unidad ? " " + esc(row.unidad) : "") + (row.cumplimiento != null ? " · " + row.cumplimiento + " %" : "");
-      return "<tr><td><strong class=\"cps-name\">" + esc(row.nombre) + "</strong><span class=\"cps-line\">" + badge(row.estado) + "<small>" + measure + "</small></span></td>" +
+      var measure = "Actual " + esc(row.valor_actual) + " / Meta " + esc(row.valor_meta) + (row.unidad ? " " + esc(row.unidad) : "");
+      return "<tr><td>" + nameLink(row, "Ver sus tareas") + '<span class="cps-line">' + stateControl(plan, "metas", row) + "<small>" + measure + "</small></span>" +
+        (row.cumplimiento != null ? pctBar(row.cumplimiento, "Cumplimiento") : "") + "</td>" +
         "<td>" + bar(row.tareas_completadas, row.tareas_total, "Completadas") + "</td>" +
         '<td><span class="cps-date' + (overdue ? " is-late" : "") + '">' + (row.fecha_limite ? icon(overdue ? "warning" : "event") + esc(day(row.fecha_limite)) : "—") + "</span></td>" +
         rowActions(plan, "metas", row, ["tareas", "checklist", "tareas"]) + "</tr>";
     }
     if (tab === "tareas" || tab === "mis_tareas") {
       var dates = row.fecha_inicio || row.fecha_fin ? icon("date_range") + esc(day(row.fecha_inicio) || "—") + " – " + esc(day(row.fecha_fin) || "—") : "";
-      return "<tr><td><strong class=\"cps-name\">" + esc(row.nombre) + "</strong>" + (row.descripcion ? '<small class="cps-desc">' + esc(row.descripcion) + "</small>" : "") +
-        (dates ? '<span class="cps-dates">' + dates + "</span>" : "") + "</td><td>" + badge(row.estado) + "</td>" +
+      var late = row.fecha_fin && row.fecha_fin < today() && row.estado !== "Completado";
+      return "<tr><td>" + nameLink(row, "Ver sus campañas") + (row.descripcion ? '<small class="cps-desc">' + esc(row.descripcion) + "</small>" : "") +
+        (dates ? '<span class="cps-dates' + (late ? " is-late" : "") + '">' + dates + (late ? " · vencida" : "") + "</span>" : "") + "</td><td>" + stateControl(plan, "tareas", row) + "</td>" +
         '<td><button type="button" class="cps-log-button" data-plan-action="log" data-id="' + row.id + '">' + icon("history_edu") + "Bitácora <b>" + (row.avances || []).length + "</b></button></td>" +
         "<td>" + people(row.responsables) + "</td>" + rowActions(plan, "tareas", row, ["campanas", "campaign", "campañas"]) + "</tr>";
     }
@@ -362,9 +438,33 @@
       }).join("") : '<p class="ctl-note">No hay opciones en la lista.</p>') + "</div></fieldset>";
   }
 
+  /** Años para elegir: los del plan y unos alrededor del que se está viendo. */
+  function yearOptions(plan, selected) {
+    var years = {};
+    yearsList(plan).forEach(function (item) { years[item.anio] = true; });
+    for (var y = plan.year - 1; y <= plan.year + 2; y++) years[y] = true;
+    if (selected) years[selected] = true;
+    return Object.keys(years).map(Number).sort().map(function (y) { return { value: String(y), label: String(y) }; });
+  }
+
+  /** Semestre, trimestre o mes según el periodo (Anual o sin periodo no lo piden). */
+  function partSelect(plan, type, value) {
+    var parts = (plan.options.periodo_partes || {})[type];
+    if (!parts) return '<span class="ctl-label">Parte del año</span><p class="ctl-note cps-part-note">Todo el año.</p>';
+    var text = { Semestral: "Semestre", Trimestral: "Trimestre", Mensual: "Mes" }[type];
+    return '<label class="ctl-label" for="cps-f-periodo_parte">' + text + ' <b class="ctl-required" aria-hidden="true">*</b></label><span class="ctl-input"><select id="cps-f-periodo_parte" name="periodo_parte" required><option value="">Selecciona…</option>' +
+      parts.map(function (part) { return '<option value="' + esc(part) + '"' + (part === value ? " selected" : "") + ">" + esc(part) + "</option>"; }).join("") + "</select></span>";
+  }
+
   function formFields(plan, type, item) {
     var o = plan.options;
-    var named = function (rows) { return (rows || []).map(function (row) { return { value: String(row.id), label: row.nombre }; }); };
+    // Padres: primero los del año que se está viendo; los de otros años llevan su año.
+    var named = function (rows) {
+      var mine = function (row) { return (row.anios || []).indexOf(plan.year) >= 0; };
+      return (rows || []).slice().sort(function (a, b) { return (mine(b) ? 1 : 0) - (mine(a) ? 1 : 0); }).map(function (row) {
+        return { value: String(row.id), label: row.nombre + (mine(row) || !(row.anios || []).length ? "" : " (" + row.anios.join(", ") + ")") };
+      });
+    };
     var plain = function (values) { return (values || []).map(function (value) { return { value: value, label: value }; }); };
     var names = function (key) { return catalog(plan, key).map(function (row) { return { value: row.valor, label: row.nombre }; }); };
     var ids = function (key) { return catalog(plan, key).map(function (row) { return { value: String(row.id), label: row.nombre }; }); };
@@ -372,8 +472,9 @@
       return textArea("nombre_objetivo", "Objetivo", item.nombre, { required: true, rows: 2, max: 2000 }) +
         select("perspectiva", "Gestión (perspectiva)", names("gestiones"), item.perspectiva, { required: true }) +
         textInput("valor_objetivo", "Valor del objetivo", item.valor_objetivo, { max: 60, placeholder: "40%" }) +
-        select("periodo_tipo", "Periodo", plain(o.periodos), item.periodo_tipo, { empty: "Sin periodo" }) +
-        textInput("periodo_valor", "Valor del periodo", item.periodo_valor, { max: 40, placeholder: "2026" }) +
+        select("anio", "Año del plan", yearOptions(plan, item.anio || plan.year), String(item.anio || plan.year), { required: true }) +
+        select("periodo_tipo", "Periodo", plain(o.periodos), item.periodo_tipo || "Anual", { empty: "Sin periodo" }) +
+        '<div class="ctl-field" data-plan-part-field>' + partSelect(plan, item.periodo_tipo || "Anual", item.periodo_parte) + "</div>" +
         multi("responsable_area", "Responsables", plain(o.funcionarios), item.responsables);
     }
     if (type === "metas") {
@@ -418,7 +519,9 @@
     var editing = item && item.id;
     plan.form = { type: type, id: editing ? item.id : 0 };
     root.querySelector("[data-plan-form-title]").textContent = (editing ? "Editar " : "Crear ") + SINGULAR[type];
-    root.querySelector("[data-plan-form-fields]").innerHTML = formFields(plan, type, Object.assign({}, item || {}, prefill || {}));
+    // Una meta nueva vence, de entrada, al cierre del año que se está viendo.
+    var defaults = !editing && type === "metas" ? { fecha_limite: plan.year + "-12-31" } : {};
+    root.querySelector("[data-plan-form-fields]").innerHTML = formFields(plan, type, Object.assign(defaults, item || {}, prefill || {}));
     root.querySelectorAll("[data-plan-multi]").forEach(countMulti);
     formError(root, "");
     dialog.showModal();
@@ -466,8 +569,9 @@
     submit.disabled = true;
     formError(root, "");
     try {
-      var data = await request("commercial_plan_save", { tipo: plan.form.type, id: plan.form.id, data: JSON.stringify(collect(form)) });
+      var data = await call(root, "commercial_plan_save", { tipo: plan.form.type, id: plan.form.id, data: JSON.stringify(collect(form)) });
       plan.options = data.options || plan.options;
+      renderYears(root);
       updateSummary(root, data.summary);
       root.querySelector("[data-plan-form-dialog]").close();
       renderFilters(root);
@@ -522,7 +626,7 @@
     button.disabled = true;
     logError(root, "");
     try {
-      var data = await request(plan.log.task ? "commercial_plan_progress" : "commercial_plan_result", {
+      var data = await call(root, plan.log.task ? "commercial_plan_progress" : "commercial_plan_result", {
         id: plan.log.id,
         descripcion: form.elements.descripcion.value.trim(),
         finalizar: plan.log.task && form.elements.finalizar.checked ? "1" : "0",
@@ -543,6 +647,123 @@
     }
   }
 
+  // ── Cambios rápidos: estado, avance de una meta y copia a otro año ─────────
+
+  async function changeState(root, select) {
+    var plan = state(root);
+    var row = findRow(plan, select.getAttribute("data-id"));
+    if (!row) return;
+    var type = select.getAttribute("data-plan-state");
+    var previous = row.estado;
+    select.disabled = true;
+    try {
+      var data = await call(root, "commercial_plan_status", { tipo: type, id: row.id, estado: select.value });
+      updateSummary(root, data.summary);
+      status(root, data.message || "Actualizado.");
+      await load(root);
+    } catch (error) {
+      select.value = previous;
+      status(root, error.message, true);
+    } finally {
+      select.disabled = false;
+    }
+  }
+
+  function goalPreview(root) {
+    var plan = state(root);
+    var form = root.querySelector("[data-plan-goal-form]");
+    var row = plan.goal && plan.goal.row;
+    if (!form || !row) return;
+    var value = parseFloat(String(form.elements.valor_actual.value).replace(",", "."));
+    var target = parseFloat(String(row.valor_meta).replace(",", "."));
+    var box = root.querySelector("[data-plan-goal-preview]");
+    if (!(target > 0) || isNaN(value)) { box.innerHTML = ""; return; }
+    var pct = Math.round(Math.min(100, Math.max(0, value / target * 100)));
+    box.innerHTML = pctBar(pct, "Cumplimiento (meta " + row.valor_meta + (row.unidad ? " " + row.unidad : "") + ")") +
+      (pct >= 100 && form.elements.estado.value !== "Realizado" ? '<p class="ctl-note">Ya alcanzó la meta: puedes marcarla como <b>Realizado</b>.</p>' : "");
+  }
+
+  function openGoal(root, row) {
+    var plan = state(root);
+    plan.goal = { row: row };
+    var form = root.querySelector("[data-plan-goal-form]");
+    root.querySelector("[data-plan-goal-subject]").textContent = row.nombre;
+    form.elements.valor_actual.value = row.valor_actual || "0";
+    form.elements.estado.innerHTML = (plan.options.estados_meta || []).map(function (value) { return '<option value="' + esc(value) + '"' + (value === row.estado ? " selected" : "") + ">" + esc(value) + "</option>"; }).join("");
+    var error = root.querySelector("[data-plan-goal-error]");
+    error.hidden = true;
+    goalPreview(root);
+    root.querySelector("[data-plan-goal-dialog]").showModal();
+    form.elements.valor_actual.select();
+  }
+
+  async function submitGoal(root) {
+    var plan = state(root);
+    var form = root.querySelector("[data-plan-goal-form]");
+    if (!plan.goal) return;
+    var button = root.querySelector("[data-plan-goal-submit]");
+    var error = root.querySelector("[data-plan-goal-error]");
+    button.disabled = true;
+    try {
+      var data = await call(root, "commercial_plan_status", { tipo: "metas", id: plan.goal.row.id, estado: form.elements.estado.value, valor_actual: form.elements.valor_actual.value.trim() });
+      updateSummary(root, data.summary);
+      root.querySelector("[data-plan-goal-dialog]").close();
+      status(root, data.message || "Actualizado.");
+      await load(root);
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function openCopy(root, row) {
+    var plan = state(root);
+    plan.copy = { id: row.id };
+    root.querySelector("[data-plan-copy-subject]").textContent = row.nombre + (row.anio ? " (" + row.anio + ")" : "");
+    var target = (row.anio || plan.year) + 1;
+    root.querySelector("[data-plan-copy-year]").innerHTML = yearOptions(plan, target).filter(function (option) { return Number(option.value) !== Number(row.anio); }).map(function (option) {
+      return '<option value="' + option.value + '"' + (Number(option.value) === target ? " selected" : "") + ">" + option.label + "</option>";
+    }).join("");
+    root.querySelector("[data-plan-copy-error]").hidden = true;
+    root.querySelector("[data-plan-copy-dialog]").showModal();
+  }
+
+  async function submitCopy(root) {
+    var plan = state(root);
+    if (!plan.copy) return;
+    var button = root.querySelector("[data-plan-copy-submit]");
+    var error = root.querySelector("[data-plan-copy-error]");
+    var year = Number(root.querySelector("[data-plan-copy-year]").value);
+    button.disabled = true;
+    try {
+      var data = await call(root, "commercial_plan_copy", { id: plan.copy.id, anio_destino: String(year) });
+      plan.options = data.options || plan.options;
+      renderYears(root);
+      if (data.anios) plan.options.anios = data.anios;
+      root.querySelector("[data-plan-copy-dialog]").close();
+      renderYears(root);
+      status(root, data.message || "Copiado.");
+      await load(root);
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  /** Un indicador abre su lista del año (agrupada como en la pestaña), con "Volver" a donde se estaba. */
+  function openStat(root, key) {
+    var plan = state(root);
+    if (key === "mis_tareas") { switchTab(root, "mis_tareas"); return; }
+    var labels = { objetivos: "Objetivos", metas: "Metas", metas_vencidas: "Metas vencidas", tareas: "Tareas", campanas: "Campañas" };
+    if (!labels[key]) return;
+    plan.trail = [{ tab: rootTab(plan) === "mis_tareas" ? "mis_tareas" : "gestiones", context: null }];
+    switchTab(root, key === "metas_vencidas" ? "metas" : key, { filter: key === "metas_vencidas" ? { vencidas: "1" } : {}, prefill: null, group: true, title: "Todo el plan " + plan.year, label: labels[key] + " de " + plan.year });
+  }
+
   // ── Eliminar y glosario ───────────────────────────────────────────────────
 
   function openConfirm(root, type, row) {
@@ -561,8 +782,9 @@
     var error = root.querySelector("[data-plan-confirm-error]");
     button.disabled = true;
     try {
-      var data = await request("commercial_plan_delete", { tipo: plan.confirm.type, id: plan.confirm.id });
+      var data = await call(root, "commercial_plan_delete", { tipo: plan.confirm.type, id: plan.confirm.id });
       plan.options = data.options || plan.options;
+      renderYears(root);
       updateSummary(root, data.summary);
       root.querySelector("[data-plan-confirm-dialog]").close();
       renderFilters(root);
@@ -600,6 +822,30 @@
       if (dialog) dialog.close();
       return;
     }
+    var yearButton = event.target.closest("[data-plan-year]");
+    if (yearButton) {
+      setYear(root, Number(yearButton.getAttribute("data-plan-year")));
+      return;
+    }
+    var step = event.target.closest("[data-plan-year-step]");
+    if (step) {
+      setYear(root, plan.year + Number(step.getAttribute("data-plan-year-step")));
+      return;
+    }
+    var open = event.target.closest("[data-plan-open]");
+    if (open) {
+      openStat(root, open.getAttribute("data-plan-open"));
+      return;
+    }
+    if (event.target.closest("[data-plan-clear]")) {
+      plan.filters[plan.tab] = {};
+      plan.search = "";
+      var search = root.querySelector("[data-plan-search]");
+      if (search) search.value = "";
+      renderFilters(root);
+      load(root);
+      return;
+    }
     var tab = event.target.closest("[data-plan-tab]");
     if (tab) {
       switchTab(root, tab.getAttribute("data-plan-tab"));
@@ -614,9 +860,9 @@
     var crumb = event.target.closest("[data-plan-crumb]");
     if (crumb) {
       var index = Number(crumb.getAttribute("data-plan-crumb"));
-      var step = plan.trail[index];
+      var back = plan.trail[index];
       plan.trail = plan.trail.slice(0, index);
-      if (step) switchTab(root, step.tab, step.context, true);
+      if (back) switchTab(root, back.tab, back.context, true);
       return;
     }
     if (event.target.closest("[data-plan-new]")) {
@@ -664,12 +910,29 @@
       openConfirm(root, type, row);
     } else if (kind === "log") {
       openLog(root, row);
+    } else if (kind === "goal") {
+      openGoal(root, row);
+    } else if (kind === "copy") {
+      openCopy(root, row);
     }
   });
 
   document.addEventListener("change", function (event) {
     var root = event.target.closest && event.target.closest("[data-commercial-strategy]");
     if (!root) return;
+    if (event.target.matches("[data-plan-state]")) {
+      changeState(root, event.target);
+      return;
+    }
+    if (event.target.matches("#cps-f-periodo_tipo")) {
+      var part = root.querySelector("[data-plan-part-field]");
+      if (part) part.innerHTML = partSelect(state(root), event.target.value, "");
+      return;
+    }
+    if (event.target.closest("[data-plan-goal-form]")) {
+      goalPreview(root);
+      return;
+    }
     var filter = event.target.closest("[data-plan-filter]");
     if (filter) {
       var plan = state(root);
@@ -692,6 +955,10 @@
       plan.timer = window.setTimeout(function () { load(root); }, 300);
       return;
     }
+    if (event.target.closest("[data-plan-goal-form]")) {
+      goalPreview(root);
+      return;
+    }
     if (event.target.matches("[data-plan-multi-search]")) {
       var text = event.target.value.trim().toLowerCase();
       event.target.closest("[data-plan-multi]").querySelectorAll(".cps-check").forEach(function (item) {
@@ -709,6 +976,12 @@
     } else if (event.target.matches("[data-plan-log-form]")) {
       event.preventDefault();
       submitLog(root);
+    } else if (event.target.matches("[data-plan-goal-form]")) {
+      event.preventDefault();
+      submitGoal(root);
+    } else if (event.target.matches("[data-plan-copy-form]")) {
+      event.preventDefault();
+      submitCopy(root);
     } else if (event.target.closest("[data-plan-confirm-dialog]")) {
       event.preventDefault();
       confirmDelete(root);
@@ -719,6 +992,7 @@
     document.querySelectorAll("[data-commercial-strategy]").forEach(function (root) {
       if (root.__planReady) return;
       root.__planReady = true;
+      renderYears(root);
       renderFilters(root);
       load(root);
     });

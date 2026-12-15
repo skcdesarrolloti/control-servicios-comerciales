@@ -1,8 +1,29 @@
-/* Herramientas › Plan estratégico (StrategicPlanView, commercial-strategy.js). Se apoya en commercial-tools.css (.ctl-*):
+/* Plan estratégico (StrategicPlanView, commercial-strategy.js). Se apoya en commercial-tools.css (.ctl-*):
    aquí solo van las pestañas, la barra de filtros, las listas agrupadas, las bitácoras y los popups del plan. */
 /* El plan usa casi todo el ancho del panel: sus tablas tienen muchas columnas. */
 .ctl.cps { max-width:none }
-.cps-stats { grid-template-columns:repeat(5,minmax(0,1fr)); margin-top:24px }
+.cps-stats { grid-template-columns:repeat(6,minmax(0,1fr)); margin-top:16px }
+/* Indicadores: cada uno abre su lista del año. */
+.cps-stat { font:inherit; text-align:left; cursor:pointer; transition:border-color .15s, box-shadow .15s, transform .15s }
+.cps-stat:hover { border-color:var(--ctl-blue); box-shadow:0 6px 18px rgba(15,23,42,.08); transform:translateY(-1px) }
+.cps-stat:focus-visible { outline:3px solid rgba(30,60,118,.35); outline-offset:2px }
+.cps-stat.is-late strong { color:#b91c1c }
+.cps-stat.is-late { border-color:#fecaca; background:#fff7f7 }
+.cps-stat.is-total small { color:#cbd5e1 }
+
+/* Año del plan */
+.cps-hero__year { color:var(--ctl-orange) }
+.cps-years { display:flex; align-items:center; gap:8px; margin-top:18px; padding:8px 10px; border:1px solid var(--ctl-line); border-radius:16px; background:#fff }
+.cps-years__label { display:inline-flex; align-items:center; gap:6px; padding-right:6px; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ctl-muted); white-space:nowrap }
+.cps .cps-years__label .material-symbols-outlined { font-size:18px; color:var(--ctl-orange) }
+.cps-years__list { display:flex; flex:1; gap:6px; min-width:0; overflow-x:auto; scrollbar-width:thin }
+.cps-year { display:grid; justify-items:start; gap:0; min-width:92px; padding:6px 12px; border:1px solid transparent; border-radius:12px; background:#f1f5f9; color:var(--ctl-navy); font:inherit; font-size:15px; font-weight:700; line-height:1.2; cursor:pointer; white-space:nowrap }
+.cps-year small { font-size:10.5px; font-weight:600; color:var(--ctl-muted) }
+.cps-year:hover { border-color:#cbd5e1; background:#fff }
+.cps-year[aria-pressed=true] { background:var(--ctl-navy); color:#fff; box-shadow:0 4px 12px rgba(6,29,73,.25) }
+.cps-year[aria-pressed=true] small { color:var(--ctl-gold) }
+.cps-year-step { display:inline-grid; place-items:center; width:34px; height:34px; flex:none; border:1px solid var(--ctl-line); border-radius:10px; background:#fff; color:var(--ctl-navy); cursor:pointer }
+.cps-year-step:hover { background:var(--ctl-sky) }
 .cps-board { margin-top:20px }
 .cps-tabs { margin-bottom:16px }
 .cps-tabs button { display:inline-flex; align-items:center; gap:6px }
@@ -50,6 +71,23 @@ button.cps-crumb:hover { background:#fff; text-decoration:underline }
 .cps-table td { padding:10px 10px; vertical-align:top }
 .cps-table td:first-child { width:42% }
 .cps-name { display:block; color:var(--ctl-navy); font-size:13px; line-height:1.4 }
+/* El nombre baja a lo de adentro, como "Ver …". */
+.cps-name-link { padding:0; border:0; background:none; font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer }
+.cps-name-link:hover { color:var(--ctl-blue); text-decoration:underline }
+.cps-stack { display:grid; gap:8px }
+.cps-table td .cps-progress { margin-top:6px }
+.cps-dates.is-late { color:#b91c1c; font-weight:600 }
+.cps-clear { align-self:end }
+/* Estado editable en la fila: la píldora es un selector. */
+.cps-state { display:inline-flex; border-radius:999px }
+.cps-state select { appearance:none; padding:3px 24px 3px 10px; border:0; border-radius:999px; background:transparent url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2710%27 height=%276%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 stroke=%27currentColor%27 fill=%27none%27 stroke-width=%271.5%27/%3E%3C/svg%3E") no-repeat right 9px center; color:inherit; font:inherit; font-size:11px; font-weight:700; cursor:pointer }
+.cps-state select:focus-visible { outline:2px solid var(--ctl-blue); outline-offset:1px }
+.cps-state[data-kind=done] { background:#dcfce7; color:#166534 }
+.cps-state[data-kind=progress] { background:#dbeafe; color:#1e40af }
+.cps-state[data-kind=pending] { background:#fef3c7; color:#92400e }
+.cps-goal-preview { margin-top:14px }
+.cps-goal-preview .ctl-note { margin-top:8px }
+.cps-part-note { margin:10px 0 0 }
 .cps-table small { display:block; margin-top:3px; font-size:11.5px; line-height:1.45; color:var(--ctl-muted) }
 .cps-desc { padding-left:8px; border-left:3px solid var(--ctl-line); white-space:pre-line }
 .cps-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px }
@@ -128,6 +166,7 @@ button.cps-crumb:hover { background:#fff; text-decoration:underline }
 
 @media (max-width:1080px) {
   .cps-stats { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .cps-years__label { display:none }
   .cps-toolbar { grid-template-columns:1fr }
 }
 @media (max-width:720px) {

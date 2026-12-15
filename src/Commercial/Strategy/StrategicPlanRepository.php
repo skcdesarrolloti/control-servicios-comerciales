@@ -18,6 +18,11 @@ use SCM\Core\Database;
  * columna `historial_resultados` que escribía el plugin no existe en la tabla, así que nunca se guardaron).
  *
  * Las tablas son pequeñas (decenas de filas): se leen completas y se filtran en PHP, igual en MySQL y en SQLite.
+ *
+ * El plan es por años: el año de un objetivo es el de su periodo_valor ("2026", "S1 2026", "T3 2026", "Marzo 2026";
+ * el plugin guardaba solo "2026"), y si no trae año, el de su creación. Metas, tareas y campañas toman el año subiendo
+ * por la cadena (meta → objetivo, tarea → sus metas, campaña → sus tareas), así que una tarea con metas de dos años
+ * aparece en los dos. Los filtros y los indicadores reciben el año (anio); sin él cuentan todo el plan.
  */
 final class StrategicPlanRepository
 {
@@ -26,6 +31,14 @@ final class StrategicPlanRepository
   public const PERIODS = ['Anual', 'Semestral', 'Trimestral', 'Mensual'];
   public const LISTS = ['mis_tareas', 'gestiones', 'objetivos', 'metas', 'tareas', 'campanas'];
   public const ENTITIES = ['objetivos', 'metas', 'tareas', 'campanas'];
+  /** Partes del año de cada periodo (se guardan antes del año en periodo_valor: "S1 2026"). */
+  public const PERIOD_PARTS = [
+    'Semestral' => ['S1', 'S2'],
+    'Trimestral' => ['T1', 'T2', 'T3', 'T4'],
+    'Mensual' => ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+  ];
+  public const MIN_YEAR = 2020;
+  public const MAX_YEAR = 2100;
 
   /**
    * Catálogos del plan (Configuración › Plan estratégico). key: la columna cuyo valor guardan los registros (el nombre,
@@ -51,6 +64,8 @@ final class StrategicPlanRepository
   private Database $db;
   /** @var array<string,list<array<string,mixed>>> */
   private array $cache = [];
+  /** Año con que se pintan las listas (cuenta los hijos de ese año); 0 = todos. */
+  private int $year = 0;
 
   public function __construct(Database $db)
   {
@@ -61,16 +76,26 @@ final class StrategicPlanRepository
 
   /**
    * Una lista del plan con los datos para pintarla, ya filtrada.
-   * @param array<string,mixed> $filters q, gestion, objetivo, meta, tarea, estado, responsable, tipo, medio.
+   * @param array<string,mixed> $filters anio, q, gestion, objetivo, meta, tarea, estado, vencidas, responsable, tipo, medio.
    * @return list<array<string,mixed>>
    */
-  public function list(string $type, array $filters, string $currentName): array
+  public function list(string $type, array $filters, string $currentName, ?int $now = null): array
   {
     if (!in_array($type, self::LISTS, true)) {
       throw new \InvalidArgumentException('Lista del plan no válida.');
     }
     $table = $type === 'mis_tareas' ? 'tareas' : $type;
-    $rows = array_map(fn(array $row): array => $this->present($table, $row, $currentName), $this->rows($table));
+    $this->year = self::yearFilter($filters['anio'] ?? null);
+    $source = $this->rows($table);
+    if ($this->year > 0 && $table !== 'gestiones') {
+      $source = array_values(array_filter($source, fn(array $row): bool => in_array($this->year, $this->yearsOf($table, (int) $row['_ID']), true)));
+    }
+    $rows = array_map(fn(array $row): array => $this->present($table, $row, $currentName), $source);
+    $this->year = 0;
+    if ($table === 'metas' && self::text($filters['vencidas'] ?? '') === '1') {
+      $today = self::dateOf($now ?? time());
+      $rows = array_values(array_filter($rows, static fn(array $row): bool => $row['fecha_limite'] !== '' && $row['fecha_limite'] < $today && $row['estado'] !== 'Realizado'));
+    }
     if ($type === 'mis_tareas') {
       $rows = array_values(array_filter($rows, static fn(array $row): bool => $row['mine']));
     }
@@ -97,14 +122,15 @@ final class StrategicPlanRepository
    * Indicadores del encabezado.
    * @return array{objetivos:int,metas:int,metas_realizadas:int,metas_vencidas:int,tareas:int,tareas_completadas:int,tareas_en_proceso:int,campanas:int,mis_pendientes:int}
    */
-  public function summary(string $currentName, ?int $now = null): array
+  public function summary(string $currentName, ?int $now = null, int $year = 0): array
   {
     $today = self::dateOf($now ?? time());
-    $metas = $this->rows('metas');
-    $tareas = $this->rows('tareas');
+    $inYear = fn(string $table): array => $year > 0 ? array_values(array_filter($this->rows($table), fn(array $row): bool => in_array($year, $this->yearsOf($table, (int) $row['_ID']), true))) : $this->rows($table);
+    $metas = $inYear('metas');
+    $tareas = $inYear('tareas');
     $mine = array_filter($tareas, static fn(array $row): bool => self::includesName((string) ($row['responsable'] ?? ''), $currentName) && ($row['estado'] ?? '') !== 'Completado');
     return [
-      'objetivos' => count($this->rows('objetivos')),
+      'objetivos' => count($inYear('objetivos')),
       'metas' => count($metas),
       'metas_realizadas' => count(array_filter($metas, static fn(array $row): bool => ($row['estado'] ?? '') === 'Realizado')),
       'metas_vencidas' => count(array_filter($metas, static function (array $row) use ($today): bool {
@@ -114,9 +140,86 @@ final class StrategicPlanRepository
       'tareas' => count($tareas),
       'tareas_completadas' => count(array_filter($tareas, static fn(array $row): bool => ($row['estado'] ?? '') === 'Completado')),
       'tareas_en_proceso' => count(array_filter($tareas, static fn(array $row): bool => ($row['estado'] ?? '') === 'En Proceso')),
-      'campanas' => count($this->rows('campanas')),
+      'campanas' => count($inYear('campanas')),
       'mis_pendientes' => count($mine),
     ];
+  }
+
+  /**
+   * Años del plan para el selector: los de los objetivos (con cuántos tiene cada uno), más el año en curso y el
+   * siguiente, para poder planear el próximo.
+   * @return list<array{anio:int,objetivos:int}>
+   */
+  public function years(?int $now = null): array
+  {
+    $current = (int) substr(self::dateOf($now ?? time()), 0, 4);
+    $counts = [$current => 0, $current + 1 => 0];
+    foreach ($this->rows('objetivos') as $row) {
+      $year = $this->objectiveYear($row);
+      if ($year > 0) $counts[$year] = ($counts[$year] ?? 0) + 1;
+    }
+    ksort($counts);
+    $out = [];
+    foreach ($counts as $year => $count) $out[] = ['anio' => (int) $year, 'objetivos' => $count];
+    return $out;
+  }
+
+  /** Año en curso (Bogotá). */
+  public static function currentYear(?int $now = null): int
+  {
+    return (int) substr(self::dateOf($now ?? time()), 0, 4);
+  }
+
+  /**
+   * Año de un periodo_valor ("2026", "S1 2026", "Marzo 2026"); si no trae año, el de la fecha de creación; 0 si
+   * tampoco.
+   */
+  public static function yearOfPeriod(string $periodValue, string $created = ''): int
+  {
+    if (preg_match('/(?<!\d)(\d{4})(?!\d)/', $periodValue, $match) === 1 && (int) $match[1] >= 1990 && (int) $match[1] <= self::MAX_YEAR) {
+      return (int) $match[1];
+    }
+    return preg_match('/^(\d{4})-\d{2}-\d{2}/', trim($created), $match) === 1 ? (int) $match[1] : 0;
+  }
+
+  /** La parte del año guardada antes del año ("S1", "T3", "Marzo") si es una de PERIOD_PARTS del periodo. */
+  public static function periodPart(string $periodType, string $periodValue): string
+  {
+    $parts = self::PERIOD_PARTS[$periodType] ?? [];
+    $first = self::text(preg_replace('/(?<!\d)\d{4}(?!\d)/', '', $periodValue) ?? '');
+    foreach ($parts as $part) {
+      if (self::fold($part) === self::fold($first)) return $part;
+    }
+    return '';
+  }
+
+  /** @param array<string,mixed> $row */
+  private function objectiveYear(array $row): int
+  {
+    return self::yearOfPeriod(self::text($row['periodo_valor'] ?? ''), self::text($row['cct_created'] ?? ''));
+  }
+
+  /** Años a los que pertenece un registro subiendo por la cadena hasta sus objetivos. @return list<int> */
+  public function yearsOf(string $table, int $id): array
+  {
+    $row = $this->find($table, $id);
+    if ($row === null) return [];
+    $out = match ($table) {
+      'objetivos' => [$this->objectiveYear($row)],
+      'metas' => $this->yearsOf('objetivos', (int) ($row['id_objetivo'] ?? 0)),
+      'tareas' => array_merge([], ...array_map(fn(int $goal): array => $this->yearsOf('metas', $goal), self::ids($row['id_meta'] ?? ''))),
+      'campanas' => array_merge([], ...array_map(fn(int $task): array => $this->yearsOf('tareas', $task), self::ids($row['id_tarea'] ?? ''))),
+      default => [],
+    };
+    $out = array_values(array_unique(array_filter($out, static fn(int $year): bool => $year > 0)));
+    sort($out);
+    return $out;
+  }
+
+  private static function yearFilter(mixed $value): int
+  {
+    $year = (int) (is_scalar($value) ? $value : 0);
+    return $year >= self::MIN_YEAR && $year <= self::MAX_YEAR ? $year : 0;
   }
 
   /**
@@ -134,7 +237,8 @@ final class StrategicPlanRepository
       }, $this->rows($key));
       usort($catalogs[$key], static fn(array $a, array $b): int => strcmp(self::fold($a['nombre']), self::fold($b['nombre'])));
     }
-    $pick = fn(string $table): array => array_map(static fn(array $row): array => ['id' => (int) $row['_ID'], 'nombre' => self::text($row[self::NAMES[$table]] ?? '')], $this->rows($table));
+    // Con sus años: los formularios ofrecen primero los padres del año que se está viendo.
+    $pick = fn(string $table): array => array_map(fn(array $row): array => ['id' => (int) $row['_ID'], 'nombre' => self::text($row[self::NAMES[$table]] ?? ''), 'anios' => $this->yearsOf($table, (int) $row['_ID'])], $this->rows($table));
     return [
       'catalogs' => $catalogs,
       'funcionarios' => $this->employees(),
@@ -144,6 +248,8 @@ final class StrategicPlanRepository
       'estados_tarea' => self::TASK_STATES,
       'estados_meta' => self::GOAL_STATES,
       'periodos' => self::PERIODS,
+      'periodo_partes' => self::PERIOD_PARTS,
+      'anios' => $this->years(),
     ];
   }
 
@@ -256,6 +362,93 @@ final class StrategicPlanRepository
       'cct_author_id' => $author,
     ], ['_ID' => $campaignId]);
     unset($this->cache['campanas']);
+  }
+
+  /**
+   * Cambio rápido desde la lista: el estado de una meta o una tarea y, en una meta, su valor actual. No toca los demás
+   * campos. Devuelve el nombre del registro.
+   */
+  public function setStatus(string $table, int $id, string $state, ?string $currentValue, string $author, ?int $now = null): string
+  {
+    if (!in_array($table, ['metas', 'tareas'], true)) throw new \InvalidArgumentException('Solo las metas y las tareas cambian de estado aquí.');
+    $row = $this->find($table, $id);
+    if ($row === null) throw new \InvalidArgumentException('El registro ya no existe. Recarga la lista.');
+    $states = $table === 'metas' ? self::GOAL_STATES : self::TASK_STATES;
+    $state = self::text($state);
+    if (!in_array($state, $states, true)) throw new \InvalidArgumentException('Elige un estado válido.');
+    $data = ['estado' => $state];
+    if ($table === 'metas' && $currentValue !== null) $data['valor_actual'] = self::number($currentValue, 'el valor actual');
+    $this->db->update($this->db->table('jet_cct_' . $table), $data + ['cct_modified' => date('Y-m-d H:i:s', $now ?? time()), 'cct_author_id' => $author], ['_ID' => $id]);
+    unset($this->cache[$table]);
+    return self::text($row[self::NAMES[$table]] ?? '');
+  }
+
+  /**
+   * Copia un objetivo y sus metas a otro año, para repetir el plan: el periodo queda en el año nuevo, las metas empiezan
+   * en 0 y "Sin realizar" y su fecha límite se corre los mismos años. Las tareas y campañas no se copian (son la
+   * ejecución de cada año). Devuelve el _ID del objetivo nuevo y cuántas metas se copiaron.
+   * @return array{id:int,metas:int}
+   */
+  public function copyObjective(int $id, int $year, string $author, ?int $now = null): array
+  {
+    $objective = $this->find('objetivos', $id);
+    if ($objective === null) throw new \InvalidArgumentException('El objetivo ya no existe. Recarga la lista.');
+    if (self::yearFilter($year) === 0) throw new \InvalidArgumentException('Elige un año válido.');
+    $from = $this->objectiveYear($objective);
+    if ($from === $year) throw new \InvalidArgumentException('El objetivo ya es de ' . $year . '. Elige otro año.');
+    $stamp = date('Y-m-d H:i:s', $now ?? time());
+    $base = ['cct_status' => 'publish', 'cct_created' => $stamp, 'cct_modified' => $stamp, 'cct_author_id' => $author];
+    $type = self::text($objective['periodo_tipo'] ?? '');
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $this->db->insert($this->db->table('jet_cct_objetivos'), [
+        'nombre_objetivo' => self::text($objective['nombre_objetivo'] ?? ''),
+        'perspectiva' => self::text($objective['perspectiva'] ?? ''),
+        'periodo_tipo' => $type,
+        'periodo_valor' => self::periodValue($type, self::periodPart($type, self::text($objective['periodo_valor'] ?? '')), $year),
+        'valor_objetivo' => self::text($objective['valor_objetivo'] ?? ''),
+        'responsable_area' => self::text($objective['responsable_area'] ?? ''),
+      ] + $base);
+      $newId = (int) $this->db->lastInsertId();
+      $copied = 0;
+      foreach (array_reverse($this->rows('metas')) as $goal) {
+        if ((int) ($goal['id_objetivo'] ?? 0) !== $id) continue;
+        $limit = self::dateOf((int) ($goal['fecha_limite'] ?? 0));
+        $this->db->insert($this->db->table('jet_cct_metas'), [
+          'nombre_meta' => self::text($goal['nombre_meta'] ?? ''),
+          'id_objetivo' => (string) $newId,
+          'valor_actual' => '0',
+          'valor_meta' => self::numeric($goal['valor_meta'] ?? ''),
+          'unidad' => self::text($goal['unidad'] ?? ''),
+          'fecha_limite' => $limit !== '' && $from > 0 ? self::timestamp(self::shiftYears($limit, $year - $from)) : 0,
+          'estado' => 'Sin realizar',
+        ] + $base);
+        $copied++;
+      }
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      $pdo->rollBack();
+      throw $exception;
+    } finally {
+      $this->cache = [];
+    }
+    return ['id' => $newId, 'metas' => $copied];
+  }
+
+  /** periodo_valor de un año y su parte: "2026", "S1 2026", "Marzo 2026". */
+  public static function periodValue(string $type, string $part, int $year): string
+  {
+    return in_array($part, self::PERIOD_PARTS[$type] ?? [], true) ? $part . ' ' . $year : (string) $year;
+  }
+
+  /** AAAA-MM-DD corrida n años (29 de febrero pasa a 28 si el año no es bisiesto). */
+  private static function shiftYears(string $date, int $years): string
+  {
+    [$y, $m, $d] = array_map('intval', explode('-', $date));
+    $y += $years;
+    while (!checkdate($m, $d, $y)) $d--;
+    return sprintf('%04d-%02d-%02d', $y, $m, $d);
   }
 
   // ── Catálogos (Configuración › Plan estratégico) ─────────────────────────
@@ -436,11 +629,23 @@ final class StrategicPlanRepository
     if ($period !== '' && !in_array($period, self::PERIODS, true) && $period !== self::text($current['periodo_tipo'] ?? '')) {
       throw new \InvalidArgumentException('Elige un periodo válido.');
     }
+    // El formulario manda el año (obligatorio: el plan es por años) y la parte del año; periodo_valor se arma con ellos.
+    if (array_key_exists('anio', $input)) {
+      $year = self::yearFilter($input['anio']);
+      if ($year === 0) throw new \InvalidArgumentException('Elige el año del objetivo.');
+      $part = self::text($input['periodo_parte'] ?? '');
+      if (isset(self::PERIOD_PARTS[$period]) && !in_array($part, self::PERIOD_PARTS[$period], true)) {
+        throw new \InvalidArgumentException('Elige ' . ['Semestral' => 'el semestre', 'Trimestral' => 'el trimestre', 'Mensual' => 'el mes'][$period] . ' del objetivo.');
+      }
+      $periodValue = self::periodValue($period, $part, $year);
+    } else {
+      $periodValue = self::limit(self::text($input['periodo_valor'] ?? ''), 40);
+    }
     return [
       'nombre_objetivo' => $name,
       'perspectiva' => $perspective,
       'periodo_tipo' => $period,
-      'periodo_valor' => self::limit(self::text($input['periodo_valor'] ?? ''), 40),
+      'periodo_valor' => $periodValue,
       'valor_objetivo' => self::limit(self::text($input['valor_objetivo'] ?? ''), 60),
       'responsable_area' => $this->namesValue($input['responsable_area'] ?? [], (string) ($current['responsable_area'] ?? '')),
     ];
@@ -562,18 +767,24 @@ final class StrategicPlanRepository
     switch ($table) {
       case 'gestiones':
         // Pestaña Gestiones (como en el plugin): solo lectura aquí; se editan en Configuración › Plan estratégico.
-        $objectives = array_filter($this->rows('objetivos'), static fn(array $objective): bool => self::fold((string) ($objective['perspectiva'] ?? '')) === self::fold((string) ($row['nombre'] ?? '')));
+        // Con año, cuenta solo sus objetivos de ese año.
+        $objectives = array_filter($this->rows('objetivos'), fn(array $objective): bool => self::fold((string) ($objective['perspectiva'] ?? '')) === self::fold((string) ($row['nombre'] ?? ''))
+          && ($this->year === 0 || $this->objectiveYear($objective) === $this->year));
         return $out + [
           'definicion' => self::text($row['definicion'] ?? ''),
           'alcance' => self::text($row['alcance'] ?? ''),
           'objetivos_total' => count($objectives),
+          'avance' => self::average(array_map(fn(array $objective): ?int => $this->objectiveProgress((int) $objective['_ID']), $objectives)),
         ];
       case 'objetivos':
-        $goals =array_filter($this->rows('metas'), static fn(array $meta): bool => (int) ($meta['id_objetivo'] ?? 0) === $id);
+        $goals = array_filter($this->rows('metas'), static fn(array $meta): bool => (int) ($meta['id_objetivo'] ?? 0) === $id);
         return $out + [
           'perspectiva' => self::text($row['perspectiva'] ?? ''),
           'periodo_tipo' => self::text($row['periodo_tipo'] ?? ''),
           'periodo_valor' => self::text($row['periodo_valor'] ?? ''),
+          'anio' => $this->objectiveYear($row),
+          'periodo_parte' => self::periodPart(self::text($row['periodo_tipo'] ?? ''), self::text($row['periodo_valor'] ?? '')),
+          'avance' => $this->objectiveProgress($id),
           'valor_objetivo' => self::text($row['valor_objetivo'] ?? ''),
           'responsables' => self::split((string) ($row['responsable_area'] ?? '')),
           'metas_total' => count($goals),
@@ -586,6 +797,7 @@ final class StrategicPlanRepository
         $objective = $this->find('objetivos', (int) ($row['id_objetivo'] ?? 0));
         return $out + [
           'id_objetivo' => (string) (int) ($row['id_objetivo'] ?? 0),
+          'anios' => $this->yearsOf('metas', $id),
           'gestiones' => $this->managementsOf('metas', $id),
           'objetivo' => self::text($objective['nombre_objetivo'] ?? ''),
           'valor_actual' => self::numeric($row['valor_actual'] ?? ''),
@@ -601,6 +813,7 @@ final class StrategicPlanRepository
         $responsables = self::split((string) ($row['responsable'] ?? ''));
         return $out + [
           'descripcion' => self::text($row['descripcion'] ?? ''),
+          'anios' => $this->yearsOf('tareas', $id),
           'gestiones' => $this->managementsOf('tareas', $id),
           'id_meta' => array_map('strval', self::ids($row['id_meta'] ?? '')),
           'metas' => $names('metas', $row['id_meta'] ?? ''),
@@ -618,6 +831,7 @@ final class StrategicPlanRepository
       case 'campanas':
         return $out + [
           'tipo_campana' => self::text($row['tipo_campana'] ?? ''),
+          'anios' => $this->yearsOf('campanas', $id),
           'gestiones' => $this->managementsOf('campanas', $id),
           'id_tarea' => array_map('strval', self::ids($row['id_tarea'] ?? '')),
           'tareas' => $names('tareas', $row['id_tarea'] ?? ''),
@@ -633,6 +847,29 @@ final class StrategicPlanRepository
         ];
     }
     return $out;
+  }
+
+  /** Cumplimiento de una meta (valor actual / meta, 0–100; Realizado = 100); null sin valor de meta. @param array<string,mixed> $goal */
+  private static function goalProgress(array $goal): ?int
+  {
+    if (($goal['estado'] ?? '') === 'Realizado') return 100;
+    $target = (float) self::numeric($goal['valor_meta'] ?? 0);
+    if ($target <= 0) return null;
+    return (int) round(min(100, max(0, (float) self::numeric($goal['valor_actual'] ?? 0) / $target * 100)));
+  }
+
+  /** Avance de un objetivo: el promedio del cumplimiento de sus metas medibles. */
+  private function objectiveProgress(int $id): ?int
+  {
+    $goals = array_filter($this->rows('metas'), static fn(array $meta): bool => (int) ($meta['id_objetivo'] ?? 0) === $id);
+    return self::average(array_map([self::class, 'goalProgress'], $goals));
+  }
+
+  /** @param array<int|string,int|null> $values */
+  private static function average(array $values): ?int
+  {
+    $values = array_filter($values, static fn(?int $value): bool => $value !== null);
+    return $values === [] ? null : (int) round(array_sum($values) / count($values));
   }
 
   /**

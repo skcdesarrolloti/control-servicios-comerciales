@@ -16,7 +16,8 @@ use SCM\Http\Response\JsonResponse;
  * Endpoints de Herramientas › Plan estratégico (CommercialActionRouter::STRATEGY_ACTIONS). Todos validan el nonce y la
  * subpestaña; crear, editar y eliminar exigen plan_estrategico_editar. Registrar un avance o un resultado lo puede hacer
  * también quien figura como responsable de la tarea o la campaña. El plan no tiene datos reservados: lo que se lista lo
- * puede ver cualquiera con la subpestaña.
+ * puede ver cualquiera con la subpestaña. El plan es por años: cada petición trae el año que se está viendo (anio) y
+ * los indicadores que devuelve son de ese año.
  */
 final class StrategicPlanApiController
 {
@@ -33,17 +34,19 @@ final class StrategicPlanApiController
     $this->plan = new StrategicPlanRepository($db);
   }
 
-  /** @param array<string,mixed> $input lista (mis_tareas, objetivos, metas, tareas, campanas) y filtros en `filters` (JSON). */
+  /** @param array<string,mixed> $input lista (mis_tareas, objetivos, metas, tareas, campanas), anio y filtros en `filters` (JSON). */
   public function list(array $input): never
   {
     $this->guard($input);
     $type = self::scalar($input['lista'] ?? '');
+    $filters = self::json($input['filters'] ?? '');
+    $filters['anio'] = $input['anio'] ?? ($filters['anio'] ?? '');
     try {
-      $rows = $this->plan->list($type, self::json($input['filters'] ?? ''), Auth::user());
+      $rows = $this->plan->list($type, $filters, Auth::user());
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
-    JsonResponse::success(['lista' => $type, 'rows' => $rows, 'summary' => $this->plan->summary(Auth::user())]);
+    JsonResponse::success(['lista' => $type, 'rows' => $rows, 'summary' => $this->summary($input), 'anios' => $this->plan->years()]);
   }
 
   /** @param array<string,mixed> $input tipo, id y los campos en `data` (JSON). */
@@ -58,7 +61,7 @@ final class StrategicPlanApiController
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
-    JsonResponse::success(['id' => $id, 'message' => 'Guardado.', 'options' => $this->plan->options(), 'summary' => $this->plan->summary(Auth::user())]);
+    JsonResponse::success(['id' => $id, 'message' => 'Guardado.', 'options' => $this->plan->options(), 'summary' => $this->summary($input)]);
   }
 
   /** @param array<string,mixed> $input tipo e id. */
@@ -75,7 +78,7 @@ final class StrategicPlanApiController
     }
     // El plan no tiene historial propio: queda en el log del servidor quién eliminó qué.
     error_log(sprintf('[plan-estrategico] %s eliminó %s #%d «%s»', $this->author(), $type, $id, $name));
-    JsonResponse::success(['message' => 'Eliminado: ' . $name . '.', 'options' => $this->plan->options(), 'summary' => $this->plan->summary(Auth::user())]);
+    JsonResponse::success(['message' => 'Eliminado: ' . $name . '.', 'options' => $this->plan->options(), 'summary' => $this->summary($input)]);
   }
 
   /** @param array<string,mixed> $input id de la tarea, descripcion y finalizar (1/0). */
@@ -90,7 +93,7 @@ final class StrategicPlanApiController
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
-    JsonResponse::success(['message' => $finish ? 'Avance registrado y tarea completada.' : 'Avance registrado.', 'summary' => $this->plan->summary(Auth::user())]);
+    JsonResponse::success(['message' => $finish ? 'Avance registrado y tarea completada.' : 'Avance registrado.', 'summary' => $this->summary($input)]);
   }
 
   /** @param array<string,mixed> $input id de la campaña y descripcion. */
@@ -104,7 +107,55 @@ final class StrategicPlanApiController
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
-    JsonResponse::success(['message' => 'Resultado registrado.', 'summary' => $this->plan->summary(Auth::user())]);
+    JsonResponse::success(['message' => 'Resultado registrado.', 'summary' => $this->summary($input)]);
+  }
+
+  /**
+   * Cambio rápido de estado de una meta o tarea (y del valor actual de una meta). Lo hace quien edita el plan; el estado
+   * de una tarea, también sus responsables (como sus avances).
+   * @param array<string,mixed> $input tipo (metas, tareas), id, estado y valor_actual (opcional, metas).
+   */
+  public function status(array $input): never
+  {
+    $this->guard($input);
+    $type = self::scalar($input['tipo'] ?? '');
+    $id = (int) ($input['id'] ?? 0);
+    if ($type === 'tareas') $this->requireOwnerOrEdit('tareas', $id, 'Solo los responsables de la tarea o quien edita el plan pueden cambiar su estado.');
+    else $this->requireEdit();
+    $value = array_key_exists('valor_actual', $input) ? self::scalar($input['valor_actual']) : null;
+    try {
+      $name = $this->plan->setStatus($type, $id, self::scalar($input['estado'] ?? ''), $value, $this->author());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    JsonResponse::success(['message' => 'Actualizado: ' . $name . '.', 'summary' => $this->summary($input)]);
+  }
+
+  /** Copia un objetivo y sus metas a otro año. @param array<string,mixed> $input id del objetivo y anio_destino. */
+  public function copy(array $input): never
+  {
+    $this->guard($input);
+    $this->requireEdit();
+    $year = (int) self::scalar($input['anio_destino'] ?? '');
+    try {
+      $copy = $this->plan->copyObjective((int) ($input['id'] ?? 0), $year, $this->author());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $goals = $copy['metas'] === 1 ? '1 meta' : $copy['metas'] . ' metas';
+    JsonResponse::success([
+      'id' => $copy['id'],
+      'message' => 'Objetivo copiado a ' . $year . ' con ' . $goals . ' (en 0 y sin realizar).',
+      'options' => $this->plan->options(),
+      'anios' => $this->plan->years(),
+      'summary' => $this->summary($input),
+    ]);
+  }
+
+  /** Indicadores del año que se está viendo. @param array<string,mixed> $input @return array<string,int> */
+  private function summary(array $input): array
+  {
+    return $this->plan->summary(Auth::user(), null, (int) self::scalar($input['anio'] ?? ''));
   }
 
   /** @param array<string,mixed> $input */

@@ -1,4 +1,4 @@
-/* Herramientas › Plan estratégico en el navegador. Run against the local-only fixture: php -S 127.0.0.1:8772 -t . */
+/* Plan estratégico (botón del encabezado) en el navegador. Run against the local-only fixture: php -S 127.0.0.1:8772 -t . */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
@@ -7,7 +7,7 @@ const BASE = 'http://127.0.0.1:8772/tests/Fixtures/commercial-strategy.php';
 
 /** "Ver" en la fila que contiene el texto: baja al nivel hijo y espera a que la ruta lo muestre. */
 async function drill(page, rowText) {
-  await page.locator('[data-plan-list] tr', { hasText: rowText }).locator('[data-plan-action="children"]').click();
+  await page.locator('[data-plan-list] tr', { hasText: rowText }).locator('.cps-link[data-plan-action="children"]').click();
   await page.waitForFunction(text => {
     const current = document.querySelector('[data-plan-context] .cps-crumb.is-current');
     return current && current.textContent === text && !document.querySelector('[data-plan-list]').hasAttribute('aria-busy');
@@ -32,9 +32,17 @@ async function openTab(page, tab, rows) {
     await page.goto(BASE);
     const root = page.locator('[data-commercial-strategy]');
     await root.waitFor();
+    // El plan va en el encabezado, no en el menú Herramientas, y se marca activo él.
     const menu = page.locator('[data-commercial-dropdown-menu="herramientas"]');
-    assert.equal(await menu.locator('a').count(), 6);
-    assert.match(await menu.locator('a').last().getAttribute('href'), /[?&]tab=plan_estrategico$/);
+    assert.equal(await menu.locator('a[href*="tab=plan_estrategico"]').count(), 0);
+    const headerLink = page.locator('header a[data-commercial-tab="plan_estrategico"]');
+    assert.match(await headerLink.getAttribute('href'), /[?&]tab=plan_estrategico$/);
+    assert.match(await headerLink.getAttribute('class'), /(^|\s)active(\s|$)/);
+    assert.equal(await page.locator('[data-commercial-dropdown-trigger="herramientas"].active').count(), 0);
+    // Abre en el año en curso.
+    const year = new Date().getFullYear();
+    assert.equal(await page.locator('[data-plan-year-title]').innerText(), String(year));
+    assert.equal(await page.locator('[data-plan-year="' + year + '"]').getAttribute('aria-pressed'), 'true');
 
     // Solo dos pestañas; abre en Mis tareas porque el funcionario tiene una pendiente.
     const list = root.locator('[data-plan-list]');
@@ -55,7 +63,7 @@ async function openTab(page, tab, rows) {
     assert.deepEqual(await root.locator('[data-plan-context] .cps-crumb').allInnerTexts(), ['Gestiones', 'Gestión Comercial', 'Aumentar cierres de arriendo']);
     assert.match(await root.locator('[data-plan-context]').innerText(), /Metas del objetivo/i);
     assert.equal(await root.locator('[data-plan-filter="objetivo"]').count(), 0);
-    assert.match(await list.locator('tr', { hasText: 'Cerrar 30 arriendos' }).innerText(), /Actual 12 \/ Meta 30 % · 40 %/);
+    assert.match(await list.locator('tr', { hasText: 'Cerrar 30 arriendos' }).innerText(), /Actual 12 \/ Meta 30 %[\s\S]*Cumplimiento\s*40 %/);
 
     // "+" en una meta crea una tarea con esa meta ya marcada.
     await list.locator('tr', { hasText: 'Cerrar 30 arriendos' }).locator('[data-plan-action="create-child"]').click();
@@ -130,7 +138,7 @@ async function openTab(page, tab, rows) {
     await list.locator('tr', { hasText: 'Posicionar la marca' }).locator('[data-plan-action="delete"]').click();
     await confirm.locator('[data-plan-confirm-ok]').click();
     await confirm.waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => document.querySelector('[data-plan-list]').textContent.includes('Sin registros'));
+    await page.waitForFunction(() => document.querySelector('[data-plan-list]').textContent.includes('No hay objetivos en'));
     assert.equal(await root.locator('[data-plan-stat="objetivos"]').innerText(), '1');
 
     // Mis tareas: filtro de gestión (sube por meta → objetivo → gestión).
@@ -184,6 +192,62 @@ async function openTab(page, tab, rows) {
     await popup.locator('.swal2-confirm').click();
     await page.waitForFunction(() => !document.querySelector('.swal2-popup [data-plan-catalog]'));
 
+    // Indicadores: "Metas vencidas" abre esas metas del año, agrupadas por objetivo, con "Volver".
+    await root.locator('[data-plan-open="metas_vencidas"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-plan-context] .cps-crumb.is-current')?.textContent.startsWith('Metas vencidas')
+      && !document.querySelector('[data-plan-list]').hasAttribute('aria-busy'));
+    assert.equal(await list.locator('tbody tr').count(), 1);
+    assert.match(await list.locator('.cps-group__title').first().innerText(), /Aumentar cierres de arriendo/);
+
+    // Avance de una meta en su popup: con el valor de la meta sugiere marcarla Realizado.
+    await list.locator('tr', { hasText: 'Cerrar 30 arriendos' }).locator('[data-plan-action="goal"]').click();
+    const goal = root.locator('[data-plan-goal-dialog]');
+    await goal.waitFor({ state: 'visible' });
+    await goal.locator('[name="valor_actual"]').fill('30');
+    await page.waitForFunction(() => /marcarla como Realizado/.test(document.querySelector('[data-plan-goal-preview]').textContent));
+    await goal.locator('[name="estado"]').selectOption('Realizado');
+    await goal.locator('[data-plan-goal-submit]').click();
+    await goal.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('[data-plan-stat="metas_vencidas"]').textContent === '0' && /Sin registros/.test(document.querySelector('[data-plan-list]').textContent));
+    await root.locator('[data-plan-back]').click();
+
+    // Estado rápido de una tarea desde su fila.
+    await openTab(page, 'gestiones', 2);
+    await root.locator('[data-plan-open="tareas"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-plan-list] [data-plan-state="tareas"]').length >= 2 && !document.querySelector('[data-plan-list]').hasAttribute('aria-busy'));
+    const before = Number(await root.locator('[data-plan-stat="tareas"]').innerText());
+    await list.locator('tr', { hasText: 'Visitar copropiedades' }).locator('[data-plan-state]').selectOption('Completado');
+    await page.waitForFunction(() => /Actualizado: Visitar copropiedades/.test(document.querySelector('[data-plan-status]').textContent));
+    assert.match(await root.locator('[data-plan-hint="tareas"]').innerText(), /^2 completadas/);
+    assert.equal(Number(await root.locator('[data-plan-stat="tareas"]').innerText()), before);
+
+    // Copiar un objetivo con sus metas al año siguiente; el selector de año lo muestra allá.
+    await root.locator('[data-plan-open="objetivos"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-plan-context] .cps-crumb.is-current')?.textContent.startsWith('Objetivos'));
+    await list.locator('tr', { hasText: 'Aumentar cierres de arriendo' }).locator('[data-plan-action="copy"]').click();
+    const copy = root.locator('[data-plan-copy-dialog]');
+    await copy.waitFor({ state: 'visible' });
+    assert.equal(await copy.locator('[data-plan-copy-year]').inputValue(), String(year + 1));
+    await copy.locator('[data-plan-copy-submit]').click();
+    await copy.waitFor({ state: 'hidden' });
+    await page.waitForFunction(next => /1 objetivo/.test(document.querySelector('[data-plan-year="' + next + '"]').textContent), year + 1);
+    await root.locator('[data-plan-year="' + (year + 1) + '"]').click();
+    await page.waitForFunction(next => document.querySelector('[data-plan-year-title]').textContent === String(next)
+      && document.querySelector('[data-plan-stat="objetivos"]').textContent === '1' && document.querySelector('[data-plan-stat="metas"]').textContent === '2'
+      && document.querySelector('[data-plan-stat="tareas"]').textContent === '0', year + 1);
+    await drill(page, 'Gestión Comercial');
+    await drill(page, 'Aumentar cierres de arriendo');
+    assert.match(await list.locator('tr', { hasText: 'Cerrar 30 arriendos' }).innerText(), /Sin realizar[\s\S]*Actual 0 \/ Meta 30/);
+    // Un objetivo nuevo pide el año (el que se está viendo) y la parte del año según el periodo.
+    await root.locator('[data-plan-back]').click();
+    await root.locator('[data-plan-new]').click();
+    assert.equal(await form.locator('[name="anio"]').inputValue(), String(year + 1));
+    await form.locator('[name="periodo_tipo"]').selectOption('Trimestral');
+    assert.equal(await form.locator('[name="periodo_parte"] option').count(), 5);
+    await form.locator('footer [data-plan-close]').click();
+    await root.locator('[data-plan-year-step="-1"]').click();
+    await page.waitForFunction(current => document.querySelector('[data-plan-year-title]').textContent === String(current), year);
+
     assert.equal(errors.length, 0, errors.join('\n'));
 
     // Cargo sin plan_estrategico_editar: solo ve, y registra avances únicamente en sus tareas.
@@ -193,7 +257,7 @@ async function openTab(page, tab, rows) {
     const readerRoot = reader.locator('[data-commercial-strategy]');
     await reader.waitForFunction(() => document.querySelector('[data-plan-list]').textContent.includes('Visitar copropiedades'));
     assert.equal(await readerRoot.locator('[data-plan-new]').count(), 0);
-    assert.equal(await readerRoot.locator('[data-plan-action="edit"], [data-plan-action="delete"], [data-plan-action="create-child"]').count(), 0);
+    assert.equal(await readerRoot.locator('[data-plan-action="edit"], [data-plan-action="delete"], [data-plan-action="create-child"], [data-plan-action="goal"], [data-plan-action="copy"]').count(), 0);
     await readerRoot.locator('[data-plan-list] tr', { hasText: 'Visitar copropiedades' }).locator('[data-plan-action="log"]').click();
     assert.equal(await readerRoot.locator('[data-plan-log-form]').isVisible(), true);
     await readerRoot.locator('[data-plan-log-dialog] header [data-plan-close]').click();

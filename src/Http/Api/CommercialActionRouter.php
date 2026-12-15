@@ -44,6 +44,8 @@ final class CommercialActionRouter
     'commercial_plan_delete' => 'delete',
     'commercial_plan_progress' => 'progress',
     'commercial_plan_result' => 'result',
+    'commercial_plan_status' => 'status',
+    'commercial_plan_copy' => 'copy',
   ];
 
   /** Endpoints de Notificaciones › Campañas y Plantillas de correo: los atiende CampaignApiController. */

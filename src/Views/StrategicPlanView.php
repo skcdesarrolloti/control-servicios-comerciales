@@ -11,8 +11,10 @@ use SCM\Core\Database;
 use SCM\Views\Promotion\PromotionView;
 
 /**
- * Herramientas › Plan estratégico (?tab=plan_estrategico). Adaptación del panel del plugin "Gestor Estratégico" V30.9 de
- * WordPress con el diseño de las herramientas: indicadores, pestañas Mis tareas y Gestiones, y desde cada gestión "Ver"
+ * Plan estratégico (?tab=plan_estrategico; botón del encabezado, permiso de la subpestaña herramientas › plan_estrategico).
+ * Adaptación del panel del plugin "Gestor Estratégico" V30.9 de WordPress con el diseño de las herramientas. El plan es
+ * por años: el selector de año filtra los indicadores y las listas (StrategicPlanRepository::yearsOf), y cada objetivo se
+ * puede copiar con sus metas a otro año. Indicadores que abren su lista, pestañas Mis tareas y Gestiones, y desde cada gestión "Ver"
  * baja por objetivos → metas → tareas → campañas con una ruta (migas) para volver a cualquier nivel, y popups internos para crear, editar, eliminar y llevar las bitácoras. Las listas las pinta
  * commercial-strategy.js con commercial_plan_list; sus estilos y su script se piden solo al abrir esta herramienta.
  * Los catálogos (gestiones, unidades, tipos, frecuencias y actores) se editan en Configuración › Plan estratégico.
@@ -23,46 +25,66 @@ final class StrategicPlanView
   public const ASSET_JS = '/assets/js/commercial-strategy.js';
 
   /**
-   * @return array{can_edit:bool,user:string,options:array<string,mixed>,summary:array<string,int>}
+   * Abre en el año en curso.
+   * @return array{can_edit:bool,user:string,year:int,options:array<string,mixed>,summary:array<string,int>}
    */
-  public static function context(CommercialAccessPolicy $policy, Database $db): array
+  public static function context(CommercialAccessPolicy $policy, Database $db, ?int $now = null): array
   {
     $repository = new StrategicPlanRepository($db);
+    $year = StrategicPlanRepository::currentYear($now);
     return [
       'can_edit' => $policy->canAct('plan_estrategico_editar'),
       'user' => Auth::user(),
+      'year' => $year,
       'options' => $repository->options(),
-      'summary' => $repository->summary(Auth::user()),
+      'summary' => $repository->summary(Auth::user(), $now, $year),
     ];
   }
 
-  /** @param array{can_edit?:bool,user?:string,options?:array<string,mixed>,summary?:array<string,int>} $context */
+  /** @param array{can_edit?:bool,user?:string,year?:int,options?:array<string,mixed>,summary?:array<string,int>} $context */
   public static function render(array $context, string $baseUrl): string
   {
     $canEdit = !empty($context['can_edit']);
+    $year = (int) ($context['year'] ?? 0) ?: StrategicPlanRepository::currentYear();
     $summary = ($context['summary'] ?? []) + array_fill_keys(['objetivos', 'metas', 'metas_realizadas', 'metas_vencidas', 'tareas', 'tareas_completadas', 'tareas_en_proceso', 'campanas', 'mis_pendientes'], 0);
+    $years = is_array($context['options']['anios'] ?? null) ? $context['options']['anios'] : [];
+    $pills = '';
+    foreach ($years as $item) {
+      $value = (int) ($item['anio'] ?? 0);
+      $count = (int) ($item['objetivos'] ?? 0);
+      $pills .= '<button type="button" class="cps-year" data-plan-year="' . $value . '" aria-pressed="' . ($value === $year ? 'true' : 'false') . '">' . $value
+        . '<small>' . ($count === 1 ? '1 objetivo' : $count . ' objetivos') . '</small></button>';
+    }
     $options = json_encode($context['options'] ?? [], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
     $start = $summary['mis_pendientes'] > 0 ? 'mis_tareas' : 'gestiones';
     $tabs = '';
     foreach (['mis_tareas' => ['person_check', 'Mis tareas'], 'gestiones' => ['account_tree', 'Gestiones']] as $key => [$icon, $label]) {
       $tabs .= '<button type="button" data-plan-tab="' . $key . '" aria-pressed="' . ($key === $start ? 'true' : 'false') . '"><span class="material-symbols-outlined" aria-hidden="true">' . $icon . '</span>' . $label . '</button>';
     }
-    $stat = static fn(string $key, string $label, string $hint = '', string $class = ''): string => '<div class="ctl-stat' . ($class !== '' ? ' ' . $class : '') . '"><span>' . self::e($label) . '</span><strong data-plan-stat="' . $key . '">' . (int) $summary[$key] . '</strong>'
-      . ($hint !== '' ? '<small data-plan-hint="' . $key . '">' . self::e($hint) . '</small>' : '') . '</div>';
+    // Cada indicador abre su lista del año (data-plan-open).
+    $stat = static fn(string $key, string $label, string $open, string $hint = '', string $class = ''): string => '<button type="button" class="ctl-stat cps-stat' . ($class !== '' ? ' ' . $class : '') . '" data-plan-open="' . $open . '" title="Ver ' . self::e(mb_strtolower($label)) . '">'
+      . '<span>' . self::e($label) . '</span><strong data-plan-stat="' . $key . '">' . (int) $summary[$key] . '</strong>'
+      . ($hint !== '' ? '<small data-plan-hint="' . $key . '">' . self::e($hint) . '</small>' : '<small>Ver lista</small>') . '</button>';
     $close = '<button type="button" class="ctl-icon" data-plan-close aria-label="Cerrar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>';
 
     return '<link rel="stylesheet" href="' . self::e(PromotionView::assetUrl($baseUrl, self::ASSET_CSS)) . '" data-commercial-module-style="plan_estrategico">'
       . '<section class="ctl cps" data-commercial-tool="plan_estrategico" data-commercial-strategy data-commercial-module-script="' . self::e(PromotionView::assetUrl($baseUrl, self::ASSET_JS)) . '"'
-      . ' data-plan-start="' . $start . '" data-plan-can-edit="' . ($canEdit ? '1' : '0') . '" data-plan-user="' . self::e($context['user'] ?? '') . '" data-plan-options="' . self::e($options) . '">'
-      . '<header class="ctl-hero"><div class="ctl-hero__text"><span class="ctl-eyebrow"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Herramientas</span><h1>Plan estratégico</h1>'
-      . '<p>Objetivos de cada gestión, sus metas medibles, las tareas que las cumplen y las campañas de cada tarea. Registra los avances de tus tareas y los resultados de tus campañas.'
-      . ($canEdit ? ' Los catálogos (gestiones, unidades, tipos y actores) se ajustan en <strong>Configuración › Plan estratégico</strong>.' : '') . '</p></div></header>'
+      . ' data-plan-start="' . $start . '" data-plan-can-edit="' . ($canEdit ? '1' : '0') . '" data-plan-user="' . self::e($context['user'] ?? '') . '" data-plan-options="' . self::e($options) . '"'
+      . ' data-plan-year-current="' . $year . '">'
+      . '<header class="ctl-hero cps-hero"><div class="ctl-hero__text"><span class="ctl-eyebrow"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Plan anual</span><h1>Plan estratégico <span class="cps-hero__year" data-plan-year-title>' . $year . '</span></h1>'
+      . '<p>Cada año tiene su plan: objetivos de cada gestión, sus metas medibles, las tareas que las cumplen y las campañas de cada tarea. Elige el año para ver su avance; registra los avances de tus tareas y los resultados de tus campañas.'
+      . ($canEdit ? ' Para repetir un objetivo el año siguiente, cópialo con sus metas. Los catálogos (gestiones, unidades, tipos y actores) se ajustan en <strong>Configuración › Plan estratégico</strong>.' : '') . '</p></div></header>'
+      . '<nav class="cps-years" aria-label="Año del plan"><span class="cps-years__label"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Año del plan</span>'
+      . '<button type="button" class="cps-year-step" data-plan-year-step="-1" aria-label="Año anterior" title="Año anterior"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button>'
+      . '<div class="cps-years__list" data-plan-years>' . $pills . '</div>'
+      . '<button type="button" class="cps-year-step" data-plan-year-step="1" aria-label="Año siguiente" title="Año siguiente"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button></nav>'
       . '<div class="ctl-stats cps-stats">'
-      . $stat('mis_pendientes', 'Mis tareas pendientes', 'Asignadas a ti y sin completar', 'is-total')
-      . $stat('objetivos', 'Objetivos')
-      . $stat('metas', 'Metas', $summary['metas_realizadas'] . ' realizadas · ' . $summary['metas_vencidas'] . ' vencidas')
-      . $stat('tareas', 'Tareas', $summary['tareas_completadas'] . ' completadas · ' . $summary['tareas_en_proceso'] . ' en proceso')
-      . $stat('campanas', 'Campañas')
+      . $stat('mis_pendientes', 'Mis tareas pendientes', 'mis_tareas', 'Asignadas a ti y sin completar', 'is-total')
+      . $stat('objetivos', 'Objetivos', 'objetivos')
+      . $stat('metas', 'Metas', 'metas', $summary['metas_realizadas'] . ' realizadas')
+      . $stat('metas_vencidas', 'Metas vencidas', 'metas_vencidas', 'Fecha límite pasada y sin realizar', 'is-late')
+      . $stat('tareas', 'Tareas', 'tareas', $summary['tareas_completadas'] . ' completadas · ' . $summary['tareas_en_proceso'] . ' en proceso')
+      . $stat('campanas', 'Campañas', 'campanas')
       . '</div>'
       . '<section class="ctl-card cps-board">'
       . '<div class="ctl-segment cps-tabs" role="group" aria-label="Secciones del plan">' . $tabs . '</div>'
@@ -102,6 +124,24 @@ final class StrategicPlanView
       . '<header><h2 id="cps-confirm-title"><span class="material-symbols-outlined" aria-hidden="true">delete</span>Eliminar</h2>' . $close . '</header>'
       . '<div class="ctl-dialog__body"><p data-plan-confirm-text></p><p class="ctl-error" data-plan-confirm-error hidden></p></div>'
       . '<footer><button type="button" class="ctl-ghost" data-plan-close>Cancelar</button><button type="submit" class="ctl-primary cps-danger" data-plan-confirm-ok>Eliminar</button></footer>'
+      . '</form></dialog>'
+      // Actualizar el avance de una meta: valor actual y estado, sin abrir todo el formulario.
+      . '<dialog class="ctl-dialog cps-dialog cps-dialog--confirm" data-plan-goal-dialog aria-labelledby="cps-goal-title"><form method="dialog" data-plan-goal-form novalidate>'
+      . '<header><h2 id="cps-goal-title"><span class="material-symbols-outlined" aria-hidden="true">trending_up</span>Actualizar avance</h2>' . $close . '</header>'
+      . '<div class="ctl-dialog__body"><p class="cps-log-subject" data-plan-goal-subject></p><div class="ctl-grid cps-form-grid">'
+      . '<div class="ctl-field"><label class="ctl-label" for="cps-goal-value">Valor actual</label><span class="ctl-input"><input id="cps-goal-value" name="valor_actual" inputmode="decimal" maxlength="30" autocomplete="off"></span></div>'
+      . '<div class="ctl-field"><label class="ctl-label" for="cps-goal-state">Estado</label><span class="ctl-input"><select id="cps-goal-state" name="estado"></select></span></div>'
+      . '</div><div class="cps-goal-preview" data-plan-goal-preview></div><p class="ctl-error" data-plan-goal-error hidden></p></div>'
+      . '<footer><button type="button" class="ctl-ghost" data-plan-close>Cancelar</button><button type="submit" class="ctl-primary" data-plan-goal-submit><span class="material-symbols-outlined" aria-hidden="true">save</span>Guardar</button></footer>'
+      . '</form></dialog>'
+      // Copiar un objetivo con sus metas a otro año.
+      . '<dialog class="ctl-dialog cps-dialog cps-dialog--confirm" data-plan-copy-dialog aria-labelledby="cps-copy-title"><form method="dialog" data-plan-copy-form novalidate>'
+      . '<header><h2 id="cps-copy-title"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span>Copiar a otro año</h2>' . $close . '</header>'
+      . '<div class="ctl-dialog__body"><p class="cps-log-subject" data-plan-copy-subject></p>'
+      . '<div class="ctl-field"><label class="ctl-label" for="cps-copy-year">Año de destino</label><span class="ctl-input"><select id="cps-copy-year" name="anio_destino" data-plan-copy-year></select></span></div>'
+      . '<p class="ctl-note">Se crea el objetivo en ese año con sus metas en 0 y «Sin realizar»; las fechas límite se corren al año nuevo. Las tareas y campañas no se copian.</p>'
+      . '<p class="ctl-error" data-plan-copy-error hidden></p></div>'
+      . '<footer><button type="button" class="ctl-ghost" data-plan-close>Cancelar</button><button type="submit" class="ctl-primary" data-plan-copy-submit><span class="material-symbols-outlined" aria-hidden="true">content_copy</span>Copiar</button></footer>'
       . '</form></dialog>'
       . '</section>';
   }
