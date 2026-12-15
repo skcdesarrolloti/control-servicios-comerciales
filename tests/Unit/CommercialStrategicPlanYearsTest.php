@@ -225,6 +225,6 @@ final class CommercialStrategicPlanYearsTest extends TestCase
     self::assertContains('reportes_gerenciales', CommercialAccessPolicy::OPT_IN_ACTIONS);
     self::assertFalse(\SCM\Views\CommercialDashboardView::canSeeManagementReports(null));
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
-    self::assertMatchesRegularExpression('/data-report-external="reportes_gerenciales" href="<\?php echo esc_url\(self::managementReportsUrl\(\)\); \?>" target="_blank" rel="noopener noreferrer"/', $source);
+    self::assertMatchesRegularExpression('/data-report-external="reportes_gerenciales" href="<\?php echo esc_url\(self::managementReportsEntryUrl\(\)\); \?>" target="_blank" rel="noopener noreferrer"/', $source);
   }
 }

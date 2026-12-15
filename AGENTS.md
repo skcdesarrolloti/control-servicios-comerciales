@@ -28,6 +28,7 @@
 - En los modales del panel, preferir popups internos y conservar el contexto de la tarea; evitar abrir pestañas nuevas si la acción puede resolverse dentro de la app.
 - En registros CCT creados o modificados por funcionarios, `cct_author_id` debe guardar el `id_empleado` real de `wp_jet_cct_funcionarios`, no el `_ID` interno de la sesión.
 - Al editar una llamada **sin tarea** se corrigen su medio (si se registró mal) y si merece o no tarea; con tarea quedan fijos porque la tarea heredó el medio. Si la persona vuelve por otro medio es otra solicitud (llamada nueva) en el historial del contacto, porque las estadísticas cuentan por medio.
+- El botón **Reportes gerenciales** (permiso `reportes_gerenciales`) abre `public/reportes-gerenciales.php`, que firma al hacer clic el `id_empleado` de la sesión (`ReportesGerencialesLink`, 10 min, clave `REPORTES_ENLACE_SECRET` del .env, la misma del config.php de Reportes) y redirige al tablero. Reportes muestra lo que ve el cargo según su Configuración › Visibilidad por cargo. No firmar el enlace al pintar la página: vencería antes del clic.
 - Las acciones destructivas deben pedir confirmación clara y dejar trazabilidad cuando el módulo ya maneja historial.
 - El nombre corporativo visible en vistas, PDFs, correos e informes es `SKC SuCasa Inmobiliaria`.
 - Quien atiende al cliente es **consultor/a**, nunca "asesor": en textos visibles (vistas, PDFs, correos, plantillas) se dice "Su consultor/a asignado" (no "Te atiende" ni "Tu asesor") y "consultor/a" donde iría "asesor".

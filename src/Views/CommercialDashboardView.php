@@ -1443,7 +1443,7 @@ final class CommercialDashboardView
             <?php if (self::canSeeManagementReports($policy)): ?>
               <?php // Tablero externo: abre en otra pestaña (sin data-commercial-tab, para que la navegación del panel no lo tome). ?>
               <?php if (self::allowedStandaloneReports($policy) !== [] || self::allowedReportGroups($policy) !== []): ?><div class="my-1 border-t border-surface-container"></div><?php endif; ?>
-              <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-report-external="reportes_gerenciales" href="<?php echo esc_url(self::managementReportsUrl()); ?>" target="_blank" rel="noopener noreferrer">
+              <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-report-external="reportes_gerenciales" href="<?php echo esc_url(self::managementReportsEntryUrl()); ?>" target="_blank" rel="noopener noreferrer">
                 <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span></span>
                 <div class="flex-1 min-w-0">
                   <span class="block font-semibold text-on-surface">Reportes gerenciales</span>
@@ -1708,7 +1708,7 @@ final class CommercialDashboardView
           }
         }
         if (self::canSeeManagementReports($policy)) {
-          $list[] = ['label' => 'Reportes gerenciales', 'tab' => '', 'href' => self::managementReportsUrl(), 'icon' => 'analytics', 'external' => true];
+          $list[] = ['label' => 'Reportes gerenciales', 'tab' => '', 'href' => self::managementReportsEntryUrl(), 'icon' => 'analytics', 'external' => true];
         }
       } elseif (isset(CommercialAccessPolicy::TAB_GROUPS[$view])) {
         foreach (CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
@@ -5952,6 +5952,15 @@ final class CommercialDashboardView
   {
     $year = (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone(new \DateTimeZone('America/Bogota'))->format('Y');
     return self::MANAGEMENT_REPORTS_URL . '?' . http_build_query(['anio' => $year, 'actividad' => 'Precaptaciones']);
+  }
+
+  /**
+   * Lo que abre el botón: una página del panel que firma el enlace con el funcionario de la sesión al hacer clic
+   * (`public/reportes-gerenciales.php`), para que Reportes muestre lo que ve su cargo.
+   */
+  public static function managementReportsEntryUrl(): string
+  {
+    return (defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '') . '/reportes-gerenciales.php';
   }
 
   /** @param CommercialAccessPolicy|null $policy */
