@@ -181,6 +181,13 @@ final class CommercialMySpaceTest extends TestCase
     $last = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'historial'));
     self::assertSame('2026-12-15', end($last)['fecha_ref'], 'Un mes sin terminar se lee a hoy.');
     self::assertSame([], $report->build('100', 2026, 2, [7], $now)['indicators'], 'El cargo 7 no usa estos indicadores.');
+
+    $calls = [];
+    self::assertSame(['tareas', 'inmuebles', 'avisos_nuevos', 'avisos_retoques'], array_column($report->build('100', 2026, 2, [1], $now)['indicators'], 'key'), 'El cargo 1 suma lo del 6 y conserva el de inmuebles.');
+    $tickets = array_values(array_filter($calls, static fn(array $call): bool => ($call['tipo'] ?? '') === 'tickets'));
+    self::assertSame('Captacion,Arriendo,Venta', $tickets[0]['temas'], 'Sus tareas son de Captación más las de Promoción (Arriendo y Venta).');
+    self::assertSame([1, 6], CommercialBudgetReport::effectiveCargos([1, 9]));
+    self::assertSame([6], CommercialBudgetReport::effectiveCargos([6]), 'El cargo 6 no cambia.');
     self::assertSame(['tareas', 'inmuebles', 'avisos_nuevos'], array_column($report->build('3', 2026, 2, [3], $now)['indicators'], 'key'), 'Las exclusiones personales de Reportes.');
   }
 

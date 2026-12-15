@@ -43,6 +43,14 @@ final class CommercialBudgetReport
   ];
 
   /**
+   * El cargo 1 (Asistente de Captación y Actualización de Inmuebles) suma lo del 6 (Asistente de Promoción y
+   * Colocación). Copia de CARGOS_SUMADOS (reportes/frontend/src/config/ejecucionTipos.js).
+   */
+  private const SUMMED_CARGOS = [1 => [6]];
+  /** Temas de las tareas de cada cargo (getTemasAyudaTicketsByCargo de Reportes, sin la suma). */
+  private const CARGO_TICKET_TOPICS = [1 => ['Captacion'], 6 => ['Arriendo', 'Venta']];
+
+  /**
    * Indicadores que Reportes no muestra a cada funcionario (copia de INDICADORES_EXCLUIDOS_POR_FUNCIONARIO en
    * reportes/frontend/src/config/actividadesFuncionarioExclusiones.js: mantener ambas iguales).
    */
@@ -200,15 +208,26 @@ final class CommercialBudgetReport
     return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month)];
   }
 
+  /**
+   * Cargos con que se decide qué ve la persona: su cargo principal (el primero de id_cargo, como Reportes) y los que
+   * suma (copia de CARGOS_SUMADOS en reportes/frontend/src/config/ejecucionTipos.js: mantener ambas iguales).
+   * @param list<int> $cargoIds @return list<int>
+   */
+  public static function effectiveCargos(array $cargoIds): array
+  {
+    $cargo = (int) ($cargoIds[0] ?? 0);
+    return $cargo > 0 ? array_merge([$cargo], self::SUMMED_CARGOS[$cargo] ?? []) : [];
+  }
+
   /** Indicadores que ve la persona según sus cargos y las exclusiones de Reportes. @param list<int> $cargoIds @return list<string> */
   private static function indicatorKeys(string $employeeId, array $cargoIds): array
   {
-    // Reportes decide por el cargo principal del funcionario (el primero de id_cargo).
-    $cargo = (int) ($cargoIds[0] ?? 0);
+    // Con cargos sumados se ve lo que vea cualquiera de ellos.
+    $cargos = self::effectiveCargos($cargoIds) ?: [0];
     $excluded = self::EXCLUDED_INDICATORS[trim($employeeId)] ?? [];
     $keys = [];
     foreach (self::INDICATORS as $key => $indicator) {
-      if (!in_array($cargo, $indicator['hidden_cargos'], true) && !in_array($indicator['reportes'], $excluded, true)) {
+      if (array_diff($cargos, $indicator['hidden_cargos']) !== [] && !in_array($indicator['reportes'], $excluded, true)) {
         $keys[] = $key;
       }
     }
@@ -244,10 +263,14 @@ final class CommercialBudgetReport
     return $requests;
   }
 
-  /** Temas de las tareas por cargo, como getTemasAyudaTicketsByCargo (dashboardUtils.js). @param list<int> $cargoIds @return list<string> */
+  /** Temas de las tareas según los cargos (con los sumados), como getTemasAyudaTicketsByCargo (dashboardUtils.js). @param list<int> $cargoIds @return list<string> */
   private static function ticketTopics(array $cargoIds): array
   {
-    return in_array(6, $cargoIds, true) ? ['Arriendo', 'Venta'] : (in_array(1, $cargoIds, true) ? ['Captacion'] : []);
+    $topics = [];
+    foreach (self::effectiveCargos($cargoIds) as $cargo) {
+      $topics = array_merge($topics, self::CARGO_TICKET_TOPICS[$cargo] ?? []);
+    }
+    return array_values(array_unique($topics));
   }
 
   /**
