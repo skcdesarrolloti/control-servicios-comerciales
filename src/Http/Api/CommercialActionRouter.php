@@ -46,6 +46,9 @@ final class CommercialActionRouter
     'commercial_plan_result' => 'result',
     'commercial_plan_status' => 'status',
     'commercial_plan_copy' => 'copy',
+    'commercial_plan_budget_activities' => 'budgetActivities',
+    'commercial_plan_budget_sync' => 'budgetSync',
+    'commercial_plan_budget_people' => 'budgetPeople',
   ];
 
   /** Endpoints de Notificaciones › Campañas y Plantillas de correo: los atiende CampaignApiController. */

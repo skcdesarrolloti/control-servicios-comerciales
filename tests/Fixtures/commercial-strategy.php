@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $router = new SCM\Http\Api\CommercialActionRouter(
       new SCM\Http\Controller\CommercialApiController($db, $settings, $csrf, $config),
       null,
-      static fn(): SCM\Http\Controller\StrategicPlanApiController => new SCM\Http\Controller\StrategicPlanApiController($db, $settings, $csrf, $config)
+      static fn(): SCM\Http\Controller\StrategicPlanApiController => new SCM\Http\Controller\StrategicPlanApiController($db, $settings, $csrf, $config, Tests\Fixtures\StrategicPlanDatabase::budgetReport(), new SCM\Commercial\Profile\BudgetReportCache(dirname(__DIR__, 2) . '/output/commercial-strategy-budget'))
     );
     $router->dispatch((string) ($_POST['action'] ?? ''), $_POST);
   } catch (Throwable $exception) { http_response_code(500); echo json_encode(['success' => false, 'data' => ['message' => $exception->getMessage()]]); }

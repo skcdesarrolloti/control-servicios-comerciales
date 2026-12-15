@@ -93,6 +93,38 @@ final class StrategicPlanDatabase
     return $ids;
   }
 
+  /**
+   * Reportes de prueba para StrategicPlanBudget: Precaptaciones en cantidad (10 al mes de 101 y 5 de 202; la empresa
+   * ejecuta 12 al mes, 101 ejecuta 8 y 202, 3) y Captaciones en valor (1.000.000 al mes de 101; la empresa ejecuta
+   * 900.000). $calls cuenta las lecturas.
+   * @return \Closure():\SCM\Commercial\Profile\CommercialBudgetReport
+   */
+  public static function budgetReport(?int &$calls = null): \Closure
+  {
+    $calls = 0;
+    $fetch = static function (array $requests) use (&$calls): array {
+      $budget = [];
+      foreach (range(1, 12) as $month) {
+        $budget[] = ['id_empleado' => '101', 'tipo_presupuesto' => 'Precaptaciones', 'tipo_valor' => 'cantidad', 'month' => $month, 'value' => 10];
+        $budget[] = ['id_empleado' => '202', 'tipo_presupuesto' => 'Precaptaciones', 'tipo_valor' => 'cantidad', 'month' => $month, 'value' => 5];
+        $budget[] = ['id_empleado' => '101', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'valor', 'month' => $month, 'value' => 1000000];
+      }
+      $done = ['Precaptaciones' => ['' => 12, '101' => 8, '202' => 3], 'Captaciones' => ['' => 900000, '101' => 900000, '202' => 0]];
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls++;
+        $employee = (string) ($request['id_empleado'] ?? '');
+        $out[$index] = match ($request['route'] ?? '') {
+          'presupuestos/list' => ['success' => true, 'presupuestos' => array_values(array_filter($budget, static fn(array $row): bool => $employee === '' || $row['id_empleado'] === $employee))],
+          'ejecucion/mensual', 'ejecucion/funcionario-mensual' => ['success' => true, 'items' => array_map(static fn(int $month): array => ['month' => $month, 'ejecutado' => $done[(string) $request['tipo']][$employee] ?? 0], range(1, 12))],
+          default => null,
+        };
+      }
+      return $out;
+    };
+    return static fn(): \SCM\Commercial\Profile\CommercialBudgetReport => new \SCM\Commercial\Profile\CommercialBudgetReport($fetch);
+  }
+
   /** @param array<string,mixed> $session */
   public static function login(string $cargo, string $employee, string $name = 'Funcionario de prueba', array $session = []): void
   {

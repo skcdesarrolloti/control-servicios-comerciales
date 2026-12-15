@@ -444,7 +444,7 @@ final class StrategicPlanRepository
    * Copia un objetivo y sus metas a otro año, para repetir el plan: el periodo queda en el año nuevo, las metas empiezan
    * en 0 y "Sin realizar" y su fecha límite se corre los mismos años. Las tareas y campañas no se copian (son la
    * ejecución de cada año). Devuelve el _ID del objetivo nuevo y cuántas metas se copiaron.
-   * @return array{id:int,metas:int}
+   * @return array{id:int,metas:int,pares:array<int,int>}
    */
   public function copyObjective(int $id, int $year, string $author, ?int $now = null): array
   {
@@ -469,6 +469,7 @@ final class StrategicPlanRepository
       ] + $base);
       $newId = (int) $this->db->lastInsertId();
       $copied = 0;
+      $pairs = [];
       foreach (array_reverse($this->rows('metas')) as $goal) {
         if ((int) ($goal['id_objetivo'] ?? 0) !== $id) continue;
         $limit = self::dateOf((int) ($goal['fecha_limite'] ?? 0));
@@ -481,6 +482,7 @@ final class StrategicPlanRepository
           'fecha_limite' => $limit !== '' && $from > 0 ? self::timestamp(self::shiftYears($limit, $year - $from)) : 0,
           'estado' => 'Sin realizar',
         ] + $base);
+        $pairs[(int) $goal['_ID']] = (int) $this->db->lastInsertId();
         $copied++;
       }
       $pdo->commit();
@@ -490,7 +492,22 @@ final class StrategicPlanRepository
     } finally {
       $this->cache = [];
     }
-    return ['id' => $newId, 'metas' => $copied];
+    return ['id' => $newId, 'metas' => $copied, 'pares' => $pairs];
+  }
+
+  /**
+   * Escribe en la meta el valor de la meta y el actual que trae Reportes (StrategicPlanBudget). Devuelve si cambió algo:
+   * si las cifras son las mismas no se toca la meta, para no mover su fecha de modificación en cada consulta.
+   */
+  public function setGoalValues(int $id, string $target, string $done, string $author, ?int $now = null): bool
+  {
+    $goal = $this->find('metas', $id);
+    if ($goal === null) return false;
+    $same = static fn(mixed $stored, string $value): bool => is_numeric((string) $stored) && abs((float) $stored - (float) $value) < 0.005;
+    if ($same($goal['valor_meta'] ?? '', $target) && $same($goal['valor_actual'] ?? '', $done)) return false;
+    $this->db->update($this->db->table('jet_cct_metas'), ['valor_meta' => $target, 'valor_actual' => $done, 'cct_modified' => date('Y-m-d H:i:s', $now ?? time()), 'cct_author_id' => $author], ['_ID' => $id]);
+    unset($this->cache['metas']);
+    return true;
   }
 
   /** periodo_valor de un año y su parte: "2026", "S1 2026", "Marzo 2026". */

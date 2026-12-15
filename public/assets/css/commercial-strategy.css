@@ -175,3 +175,17 @@ button.cps-crumb:hover { background:#fff; text-decoration:underline }
   .cps-toolbar__actions > * { flex:1 }
   .cps-tabs button { flex:1 1 auto }
 }
+
+/* Metas vinculadas al presupuesto de Reportes (StrategicPlanBudget) */
+.cps-budget { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px }
+.cps-budget__tag { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; background:var(--ctl-sky); color:var(--ctl-blue); font-size:12px; line-height:1.4 }
+.cps-budget__tag b { color:var(--ctl-navy) }
+.cps-budget__tag .material-symbols-outlined { font-size:15px }
+.cps-budget__links { display:inline-flex; flex-wrap:wrap; gap:4px 12px }
+.cps-budget__link { display:inline-flex; align-items:center; gap:4px; color:var(--ctl-blue); font-size:12px; font-weight:600; text-decoration:none }
+.cps-budget__link:hover { color:var(--ctl-navy); text-decoration:underline }
+.cps-budget__link .material-symbols-outlined { font-size:15px }
+.cps-locked { background:#f1f5f9 !important; color:var(--ctl-muted) !important; cursor:not-allowed }
+.cps-people-table th { width:auto }
+.cps-people-table td:last-child { min-width:150px }
+.ctl-dialog__body .ctl-note .material-symbols-outlined { font-size:15px; vertical-align:-3px; color:var(--ctl-blue) }

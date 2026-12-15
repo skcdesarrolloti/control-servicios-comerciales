@@ -62,7 +62,9 @@
   function state(root) {
     if (root.__plan) return root.__plan;
     var options = {};
+    var budget = {};
     try { options = JSON.parse(root.getAttribute("data-plan-options") || "{}") || {}; } catch (_error) { options = {}; }
+    try { budget = JSON.parse(root.getAttribute("data-plan-budget") || "{}") || {}; } catch (_error) { budget = {}; }
     root.__plan = {
       tab: root.getAttribute("data-plan-start") || "objetivos",
       filters: {},
@@ -83,6 +85,12 @@
       confirm: null,
       goal: null,
       copy: null,
+      // Presupuesto de Reportes: enlaces que ve el cargo, actividades por año (promesas), años ya consultados y
+      // cuántas metas vinculadas tiene cada año.
+      budget: budget,
+      activities: {},
+      synced: {},
+      linked: {},
     };
     return root.__plan;
   }
@@ -225,6 +233,9 @@
       if (data.anios) { plan.options.anios = data.anios; renderYears(root); }
       list.innerHTML = renderList(plan);
       status(root, "");
+      toggleSyncButton(root);
+      // La primera vez que se abre un año, trae de Reportes las cifras de sus metas vinculadas.
+      if (!plan.synced[plan.year]) syncBudget(root, false);
     } catch (error) {
       if (seq !== plan.seq) return;
       list.innerHTML = '<div class="ctl-empty">' + icon("error") + "<p>" + esc(error.message) + "</p></div>";
@@ -324,7 +335,9 @@
       html += '<button type="button" class="cps-link" data-plan-action="children" data-id="' + row.id + '">' + icon(child[1]) + "Ver " + esc(child[2]) + "</button>";
       if (plan.canEdit) html += action("create-child", row, "Crear " + SINGULAR[child[0]] + " aquí", "add", " is-add");
     }
-    if (plan.canEdit && type === "metas") html += action("goal", row, "Actualizar avance", "trending_up");
+    // Una meta vinculada al presupuesto toma su avance de Reportes: no se escribe a mano.
+    if (plan.canEdit && type === "metas" && !row.presupuesto) html += action("goal", row, "Actualizar avance", "trending_up");
+    if (type === "tareas" && row.presupuesto && (plan.budget.personas_todos || row.mine)) html += action("budget", row, "Presupuesto de los responsables", "monitoring");
     if (plan.canEdit && type === "objetivos") html += action("copy", row, "Copiar a otro año", "content_copy");
     if (plan.canEdit) {
       html += action("edit", row, "Editar", "edit");
@@ -350,9 +363,10 @@
     }
     if (tab === "metas") {
       var overdue = row.fecha_limite && row.fecha_limite < today() && row.estado !== "Realizado";
-      var measure = "Actual " + esc(row.valor_actual) + " / Meta " + esc(row.valor_meta) + (row.unidad ? " " + esc(row.unidad) : "");
+      var money = row.presupuesto && row.presupuesto.tipo_valor === "valor";
+      var measure = "Actual " + esc(amount(row.valor_actual, money)) + " / Meta " + esc(amount(row.valor_meta, money)) + (row.unidad ? " " + esc(row.unidad) : "");
       return "<tr><td>" + nameLink(row, "Ver sus tareas") + '<span class="cps-line">' + stateControl(plan, "metas", row) + "<small>" + measure + "</small></span>" +
-        (row.cumplimiento != null ? pctBar(row.cumplimiento, "Cumplimiento") : "") + "</td>" +
+        (row.cumplimiento != null ? pctBar(row.cumplimiento, "Cumplimiento") : "") + budgetChip(plan, row) + "</td>" +
         "<td>" + bar(row.tareas_completadas, row.tareas_total, "Completadas") + "</td>" +
         '<td><span class="cps-date' + (overdue ? " is-late" : "") + '">' + (row.fecha_limite ? icon(overdue ? "warning" : "event") + esc(day(row.fecha_limite)) : "—") + "</span></td>" +
         rowActions(plan, "metas", row, ["tareas", "checklist", "tareas"]) + "</tr>";
@@ -393,6 +407,157 @@
     renderFilters(root);
     root.querySelector("[data-plan-list]").innerHTML = '<div class="ctl-empty">' + icon("hourglass_empty") + "<p>Cargando…</p></div>";
     return load(root);
+  }
+
+  // ── Presupuesto de Reportes (StrategicPlanBudget) ─────────────────────────
+
+  /** Cifra de la meta: en pesos si la actividad se mide en valor. */
+  function amount(value, money) {
+    if (!money || value === "" || value == null || isNaN(Number(value))) return value == null ? "" : String(value);
+    return "$ " + Number(value).toLocaleString("es-CO", { maximumFractionDigits: 0 });
+  }
+
+  /** Actividad del presupuesto de la meta y sus enlaces (Presupuesto y resultado; Reportes gerenciales en otra pestaña). */
+  function budgetChip(plan, row) {
+    var link = row.presupuesto;
+    if (!link) return "";
+    var links = "";
+    if (plan.budget.informe) {
+      links += '<a class="cps-budget__link" href="' + esc(plan.budget.informe) + '" data-commercial-tab="reportes_comerciales">' + icon("monitoring") + "Presupuesto y resultado</a>";
+    }
+    if (plan.budget.gerenciales) {
+      var url = plan.budget.gerenciales + "?anio=" + encodeURIComponent(plan.year) + "&actividad=" + encodeURIComponent(link.actividad);
+      links += '<a class="cps-budget__link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + icon("open_in_new") + "Reportes gerenciales</a>";
+    }
+    return '<div class="cps-budget"><span class="cps-budget__tag" title="El valor de la meta y el actual salen del presupuesto de Reportes">' + icon("link") +
+      "<span>Presupuesto: <b>" + esc(link.actividad) + "</b>" + (link.tipo_valor === "valor" ? " (valor)" : "") + (link.periodo ? " · " + esc(link.periodo) : "") + "</span></span>" +
+      (links ? '<span class="cps-budget__links">' + links + "</span>" : "") + "</div>";
+  }
+
+  function toggleSyncButton(root) {
+    var plan = state(root);
+    var button = root.querySelector("[data-plan-budget-sync]");
+    if (button) button.hidden = !(plan.linked[plan.year] > 0 || plan.tab === "metas");
+  }
+
+  /** Trae de Reportes las cifras de las metas vinculadas del año; refresh vuelve a consultar (no usa la caché). */
+  async function syncBudget(root, refresh) {
+    var plan = state(root);
+    var year = plan.year;
+    plan.synced[year] = true;
+    var button = root.querySelector("[data-plan-budget-sync]");
+    if (refresh && button) button.disabled = true;
+    if (refresh) status(root, "Consultando Reportes…");
+    try {
+      var data = await call(root, "commercial_plan_budget_sync", refresh ? { refresh: "1" } : {});
+      plan.linked[year] = data.vinculadas || 0;
+      if (year !== plan.year) return;
+      toggleSyncButton(root);
+      if (data.actualizadas) {
+        updateSummary(root, data.summary);
+        if (["metas", "objetivos", "gestiones"].indexOf(plan.tab) >= 0) await load(root);
+      }
+      var missing = (data.sin_presupuesto || []).length ? " Sin presupuesto en " + year + ": " + data.sin_presupuesto.join(", ") + "." : "";
+      if (refresh) {
+        status(root, data.vinculadas
+          ? "Cifras de Reportes al día: " + (data.vinculadas === 1 ? "1 meta vinculada" : data.vinculadas + " metas vinculadas") + (data.actualizadas ? ", " + data.actualizadas + " con cifras nuevas." : ", sin cambios.") + missing
+          : "No hay metas vinculadas al presupuesto en " + year + ".");
+      } else if (data.actualizadas) {
+        status(root, (data.actualizadas === 1 ? "1 meta tomó" : data.actualizadas + " metas tomaron") + " las cifras nuevas de Reportes." + missing);
+      }
+    } catch (error) {
+      if (refresh) status(root, error.message, true);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  /** Actividades con presupuesto de la empresa en un año (se piden una vez por año). */
+  function budgetActivities(root, year) {
+    var plan = state(root);
+    if (!plan.activities[year]) {
+      plan.activities[year] = request("commercial_plan_budget_activities", { anio: String(year) }).then(function (data) { return data.actividades || []; });
+      plan.activities[year].catch(function () { delete plan.activities[year]; });
+    }
+    return plan.activities[year];
+  }
+
+  /** Año del objetivo elegido en el formulario de la meta. */
+  function objectiveYear(plan, id) {
+    var objective = (plan.options.objetivos || []).filter(function (row) { return String(row.id) === String(id); })[0];
+    return objective && objective.anios && objective.anios.length ? objective.anios[0] : plan.year;
+  }
+
+  /** Selector «Actividad del presupuesto» de la meta, con las actividades del año de su objetivo. */
+  async function fillBudgetField(root) {
+    var plan = state(root);
+    var box = root.querySelector("[data-plan-budget-field]");
+    if (!box) return;
+    var value = box.getAttribute("data-value") || "";
+    var objective = root.querySelector("#cps-f-id_objetivo");
+    var year = objectiveYear(plan, objective ? objective.value : "");
+    var head = '<label class="ctl-label" for="cps-f-presupuesto">Actividad del presupuesto (Reportes)</label>';
+    box.innerHTML = head + '<span class="ctl-input"><select id="cps-f-presupuesto" name="presupuesto" disabled><option value="__loading">Cargando las actividades de ' + year + "…</option></select></span>";
+    applyBudgetLock(root);
+    var list = null;
+    var failure = "";
+    try { list = await budgetActivities(root, year); } catch (error) { failure = error.message; }
+    if (!box.isConnected || box !== root.querySelector("[data-plan-budget-field]")) return;
+    var options = (list || []).map(function (item) {
+      return '<option value="' + esc(item.valor) + '"' + (item.valor === value ? " selected" : "") + ">" + esc(item.nombre) + "</option>";
+    }).join("");
+    if (value && !(list || []).some(function (item) { return item.valor === value; })) {
+      options += '<option value="' + esc(value) + '" selected>' + esc(value.split("|")[0]) + (list ? " (sin presupuesto en " + year + ")" : "") + "</option>";
+    }
+    box.innerHTML = head + '<span class="ctl-input"><select id="cps-f-presupuesto" name="presupuesto"><option value="">Sin vincular: los valores se escriben a mano</option>' + options + "</select></span>" +
+      '<small class="cps-part-note" data-plan-budget-note>' + (failure
+        ? esc("No se pudieron cargar las actividades de Reportes (" + failure + "). Puedes guardar sin cambiar el vínculo.")
+        : "Al vincularla, el valor de la meta es el presupuesto de toda la empresa en el periodo del objetivo (" + year + ") y el valor actual, lo ejecutado; se actualizan solos.") + "</small>";
+    applyBudgetLock(root);
+  }
+
+  /** Con actividad elegida, el valor de la meta y el actual no se escriben: los trae Reportes. */
+  function applyBudgetLock(root) {
+    var select = root.querySelector("#cps-f-presupuesto");
+    var linked = !!(select && select.value && select.value !== "__loading" && !select.disabled);
+    ["valor_actual", "valor_meta"].forEach(function (name) {
+      var input = root.querySelector("#cps-f-" + name);
+      if (!input) return;
+      input.readOnly = linked;
+      input.classList.toggle("cps-locked", linked);
+      input.title = linked ? "Lo trae Reportes" : "";
+    });
+  }
+
+  /** Presupuesto personal de los responsables de la tarea en las actividades de sus metas. */
+  async function openPeople(root, row) {
+    var dialog = root.querySelector("[data-plan-people-dialog]");
+    if (!dialog) return;
+    var body = root.querySelector("[data-plan-people-body]");
+    root.querySelector("[data-plan-people-subject]").textContent = row.nombre;
+    body.innerHTML = '<div class="ctl-empty">' + icon("hourglass_empty") + "<p>Consultando Reportes…</p></div>";
+    dialog.showModal();
+    try {
+      var data = await call(root, "commercial_plan_budget_people", { id: row.id });
+      var groups = data.grupos || [];
+      if (!groups.length) {
+        body.innerHTML = '<div class="ctl-empty">' + icon("link_off") + "<p>Las metas de esta tarea ya no están vinculadas al presupuesto.</p></div>";
+        return;
+      }
+      body.innerHTML = (data.todos ? "" : '<p class="ctl-note">Ves solo tu presupuesto; el de los demás responsables lo ve quien tiene Presupuesto y resultado.</p>') +
+        groups.map(function (group) {
+          var money = group.tipo_valor === "valor";
+          var rows = (group.personas || []).map(function (person) {
+            return "<tr><td>" + esc(person.nombre) + "</td>" + (person.sin_presupuesto
+              ? '<td colspan="3" class="cps-muted">Sin presupuesto personal en esta actividad</td>'
+              : "<td>" + esc(amount(String(person.target), money)) + "</td><td>" + esc(amount(String(person.done), money)) + "</td><td>" + pctBar(person.pct, "Cumplimiento") + "</td>") + "</tr>";
+          }).join("") || '<tr><td colspan="4" class="cps-muted">La tarea no tiene responsables.</td></tr>';
+          return '<h3>' + esc(group.meta) + '</h3><p class="ctl-note">' + icon("link") + " " + esc(group.actividad) + (group.periodo ? " · " + esc(group.periodo) : "") + "</p>" +
+            '<table class="cps-people-table"><thead><tr><th>Responsable</th><th>Presupuesto</th><th>Ejecutado</th><th>Cumplimiento</th></tr></thead><tbody>' + rows + "</tbody></table>";
+        }).join("");
+    } catch (error) {
+      body.innerHTML = '<div class="ctl-empty">' + icon("error") + "<p>" + esc(error.message) + "</p></div>";
+    }
   }
 
   // ── Formulario (gpe_abrir_modal del plugin) ───────────────────────────────
@@ -489,6 +654,7 @@
         textInput("valor_actual", "Valor actual", item.valor_actual, { inputmode: "decimal", max: 30, placeholder: "0" }) +
         textInput("valor_meta", "Valor de la meta", item.valor_meta, { inputmode: "decimal", max: 30, placeholder: "100" }) +
         select("unidad", "Unidad", units, item.unidad, { empty: "Sin unidad" }) +
+        '<div class="ctl-field ctl-full" data-plan-budget-field data-value="' + esc(item.presupuesto ? item.presupuesto.actividad + "|" + item.presupuesto.tipo_valor : "") + '"></div>' +
         textInput("fecha_limite", "Fecha límite", item.fecha_limite, { type: "date" }) +
         select("estado", "Estado", plain(o.estados_meta), item.estado || "Sin realizar", { required: true });
     }
@@ -528,6 +694,7 @@
     var defaults = !editing && type === "metas" ? { fecha_limite: plan.year + "-12-31" } : {};
     root.querySelector("[data-plan-form-fields]").innerHTML = formFields(plan, type, Object.assign(defaults, item || {}, prefill || {}));
     root.querySelectorAll("[data-plan-multi]").forEach(countMulti);
+    fillBudgetField(root);
     formError(root, "");
     dialog.showModal();
     var first = dialog.querySelector("textarea, input:not([type=search]), select");
@@ -574,14 +741,19 @@
     submit.disabled = true;
     formError(root, "");
     try {
-      var data = await call(root, "commercial_plan_save", { tipo: plan.form.type, id: plan.form.id, data: JSON.stringify(collect(form)) });
+      var values = collect(form);
+      // Si las actividades no alcanzaron a cargar, el vínculo queda como estaba.
+      if (values.presupuesto === "__loading") delete values.presupuesto;
+      var data = await call(root, "commercial_plan_save", { tipo: plan.form.type, id: plan.form.id, data: JSON.stringify(values) });
       plan.options = data.options || plan.options;
       renderYears(root);
       updateSummary(root, data.summary);
       root.querySelector("[data-plan-form-dialog]").close();
       renderFilters(root);
-      status(root, "Se guardó " + (plan.form.type === "objetivos" ? "el " : "la ") + SINGULAR[plan.form.type] + ".");
+      var saved = data.message && data.message !== "Guardado." ? data.message : "Se guardó " + (plan.form.type === "objetivos" ? "el " : "la ") + SINGULAR[plan.form.type] + ".";
+      // Después de recargar: la lista limpia el aviso al cargar.
       await load(root);
+      status(root, saved);
     } catch (error) {
       formError(root, error.message);
     } finally {
@@ -875,6 +1047,10 @@
       openForm(root, plan.tab === "mis_tareas" ? "tareas" : plan.tab, null, plan.context ? plan.context.prefill : null);
       return;
     }
+    if (event.target.closest("[data-plan-budget-sync]")) {
+      syncBudget(root, true);
+      return;
+    }
     if (event.target.closest("[data-plan-glossary]")) {
       openGlossary(root);
       return;
@@ -919,6 +1095,8 @@
       openGoal(root, row);
     } else if (kind === "copy") {
       openCopy(root, row);
+    } else if (kind === "budget") {
+      openPeople(root, row);
     }
   });
 
@@ -927,6 +1105,18 @@
     if (!root) return;
     if (event.target.matches("[data-plan-state]")) {
       changeState(root, event.target);
+      return;
+    }
+    if (event.target.matches("#cps-f-presupuesto")) {
+      applyBudgetLock(root);
+      return;
+    }
+    if (event.target.matches("#cps-f-id_objetivo") && root.querySelector("[data-plan-budget-field]")) {
+      // Otro objetivo puede ser de otro año: sus actividades son las del presupuesto de ese año.
+      var field = root.querySelector("[data-plan-budget-field]");
+      var current = root.querySelector("#cps-f-presupuesto");
+      if (current && current.value !== "__loading") field.setAttribute("data-value", current.value);
+      fillBudgetField(root);
       return;
     }
     if (event.target.matches("#cps-f-periodo_tipo")) {

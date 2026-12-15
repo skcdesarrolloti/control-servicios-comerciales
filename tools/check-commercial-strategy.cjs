@@ -257,6 +257,37 @@ async function openTab(page, tab, rows) {
     await root.locator('[data-plan-year-step="-1"]').click();
     await page.waitForFunction(current => document.querySelector('[data-plan-year-title]').textContent === String(current), year);
 
+    // Meta vinculada al presupuesto de Reportes (el de prueba): la meta y lo ejecutado salen de ahí y ya no se escriben.
+    await openTab(page, 'gestiones', 2);
+    await drill(page, 'Gestión Comercial');
+    await drill(page, 'Aumentar cierres de arriendo');
+    await list.locator('tr', { hasText: 'Estudios presentados' }).locator('[data-plan-action="edit"]').click();
+    await form.locator('#cps-f-presupuesto:not([disabled])').waitFor();
+    assert.deepEqual(await form.locator('#cps-f-presupuesto option').evaluateAll(nodes => nodes.map(node => node.value)), ['', 'Captaciones|valor', 'Precaptaciones|cantidad']);
+    await form.locator('#cps-f-presupuesto').selectOption('Captaciones|valor');
+    assert.equal(await form.locator('#cps-f-valor_meta').evaluate(node => node.readOnly), true, 'Con actividad, la meta la trae Reportes.');
+    await form.locator('[data-plan-form-submit]').click();
+    await form.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => /Guardado con las cifras del presupuesto/.test(document.querySelector('[data-plan-status]').textContent));
+    const linked = list.locator('tr', { hasText: 'Estudios presentados' });
+    await page.waitForFunction(() => /Meta \$\s?12\.000\.000/.test(Array.from(document.querySelectorAll('[data-plan-list] tr')).find(row => row.textContent.includes('Estudios presentados')).innerText));
+    assert.match(await linked.locator('.cps-budget__tag').innerText(), /Presupuesto: Captaciones \(valor\) · \d{4}/);
+    assert.equal(await linked.locator('[data-plan-action="goal"]').count(), 0, 'El avance de una meta vinculada no se escribe a mano.');
+    assert.match(await linked.locator('a[target="_blank"]').getAttribute('href'), /informe-anual\?anio=\d{4}&actividad=Captaciones$/);
+    assert.equal(await linked.locator('a[data-commercial-tab="reportes_comerciales"]').count(), 1);
+    assert.equal(await root.locator('[data-plan-budget-sync]').isVisible(), true);
+    await root.locator('[data-plan-budget-sync]').click();
+    await page.waitForFunction(() => /Cifras de Reportes al día: 1 meta vinculada/.test(document.querySelector('[data-plan-status]').textContent));
+    // Presupuesto personal de los responsables de una tarea de esa meta.
+    await drill(page, 'Estudios presentados');
+    await list.locator('tr', { hasText: 'Referidos de propietarios' }).locator('[data-plan-action="budget"]').click();
+    const people = root.locator('[data-plan-people-dialog]');
+    await people.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('[data-plan-people-body] table'));
+    assert.match(await people.locator('tbody tr').first().innerText(), /Funcionario de prueba\s+\$\s?12\.000\.000/);
+    await people.locator('header [data-plan-close]').click();
+    await root.locator('[data-plan-back]').click();
+
     assert.equal(errors.length, 0, errors.join('\n'));
 
     // Cargo sin plan_estrategico_editar: solo ve, y registra avances únicamente en sus tareas.

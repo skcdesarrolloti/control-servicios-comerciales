@@ -26,7 +26,9 @@ final class StrategicPlanView
 
   /**
    * Abre en el año en curso.
-   * @return array{can_edit:bool,user:string,year:int,options:array<string,mixed>,summary:array<string,int>}
+   * budget: qué enlaces del presupuesto ve el cargo (Presupuesto y resultado, Reportes gerenciales) y si ve el
+   * presupuesto de todos los responsables de una tarea o solo el suyo.
+   * @return array{can_edit:bool,user:string,year:int,options:array<string,mixed>,summary:array<string,int>,budget:array{informe:bool,gerenciales:bool,personas_todos:bool}}
    */
   public static function context(CommercialAccessPolicy $policy, Database $db, ?int $now = null): array
   {
@@ -38,10 +40,15 @@ final class StrategicPlanView
       'year' => $year,
       'options' => $repository->options(),
       'summary' => $repository->summary(Auth::user(), $now, $year),
+      'budget' => [
+        'informe' => $policy->canSubview('reportes_comerciales', 'presupuesto_resultado'),
+        'gerenciales' => CommercialDashboardView::canSeeManagementReports($policy),
+        'personas_todos' => $policy->canSubview('reportes_comerciales', 'presupuesto_resultado'),
+      ],
     ];
   }
 
-  /** @param array{can_edit?:bool,user?:string,year?:int,options?:array<string,mixed>,summary?:array<string,int>} $context */
+  /** @param array{can_edit?:bool,user?:string,year?:int,options?:array<string,mixed>,summary?:array<string,int>,budget?:array<string,bool>} $context */
   public static function render(array $context, string $baseUrl): string
   {
     $canEdit = !empty($context['can_edit']);
@@ -57,6 +64,13 @@ final class StrategicPlanView
     }
     $options = json_encode($context['options'] ?? [], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
     $start = $summary['mis_pendientes'] > 0 ? 'mis_tareas' : 'gestiones';
+    // Metas vinculadas al presupuesto de Reportes (StrategicPlanBudget): a dónde llevan sus enlaces.
+    $budget = $context['budget'] ?? [];
+    $budgetConfig = json_encode([
+      'informe' => !empty($budget['informe']) ? $baseUrl . '/index.php?' . http_build_query(['tab' => 'presupuesto_resultado']) : '',
+      'gerenciales' => !empty($budget['gerenciales']) ? CommercialDashboardView::MANAGEMENT_REPORTS_URL : '',
+      'personas_todos' => !empty($budget['personas_todos']),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
     $tabs = '';
     foreach (['mis_tareas' => ['person_check', 'Mis tareas'], 'gestiones' => ['account_tree', 'Gestiones']] as $key => [$icon, $label]) {
       $tabs .= '<button type="button" data-plan-tab="' . $key . '" aria-pressed="' . ($key === $start ? 'true' : 'false') . '"><span class="material-symbols-outlined" aria-hidden="true">' . $icon . '</span>' . $label . '</button>';
@@ -70,7 +84,7 @@ final class StrategicPlanView
     return '<link rel="stylesheet" href="' . self::e(PromotionView::assetUrl($baseUrl, self::ASSET_CSS)) . '" data-commercial-module-style="plan_estrategico">'
       . '<section class="ctl cps" data-commercial-tool="plan_estrategico" data-commercial-strategy data-commercial-module-script="' . self::e(PromotionView::assetUrl($baseUrl, self::ASSET_JS)) . '"'
       . ' data-plan-start="' . $start . '" data-plan-can-edit="' . ($canEdit ? '1' : '0') . '" data-plan-user="' . self::e($context['user'] ?? '') . '" data-plan-options="' . self::e($options) . '"'
-      . ' data-plan-year-current="' . $year . '">'
+      . ' data-plan-year-current="' . $year . '" data-plan-budget="' . self::e($budgetConfig) . '">'
       . '<header class="ctl-hero cps-hero"><div class="ctl-hero__text"><span class="ctl-eyebrow"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Plan anual</span><h1>Plan estratégico <span class="cps-hero__year" data-plan-year-title>' . $year . '</span></h1>'
       . '<p>Cada año tiene su plan: objetivos de cada gestión, sus metas medibles, las tareas que las cumplen y las campañas de cada tarea. Elige el año para ver su avance; registra los avances de tus tareas y los resultados de tus campañas.'
       . ($canEdit ? ' Para repetir un objetivo el año siguiente, cópialo con sus metas. Las gestiones se crean y editan aquí mismo; las unidades, tipos y actores, en <strong>Configuración › Plan estratégico</strong>.' : '') . '</p></div></header>'
@@ -92,6 +106,7 @@ final class StrategicPlanView
       . '<label class="ctl-field cps-search"><span class="ctl-label">Buscar</span><span class="ctl-input"><input type="search" data-plan-search placeholder="Nombre o descripción" autocomplete="off"></span></label>'
       . '<div class="cps-filters" data-plan-filters></div>'
       . '<div class="cps-toolbar__actions">'
+      . ($canEdit ? '<button type="button" class="ctl-ghost" data-plan-budget-sync hidden title="Vuelve a traer de Reportes el presupuesto y lo ejecutado de las metas vinculadas"><span class="material-symbols-outlined" aria-hidden="true">sync</span>Actualizar con Reportes</button>' : '')
       . '<button type="button" class="ctl-ghost" data-plan-glossary><span class="material-symbols-outlined" aria-hidden="true">menu_book</span>Glosario</button>'
       . ($canEdit ? '<button type="button" class="ctl-primary cps-new" data-plan-new><span class="material-symbols-outlined" aria-hidden="true">add</span><span data-plan-new-label>Nuevo</span></button>' : '')
       . '</div></div>'
@@ -134,6 +149,11 @@ final class StrategicPlanView
       . '</div><div class="cps-goal-preview" data-plan-goal-preview></div><p class="ctl-error" data-plan-goal-error hidden></p></div>'
       . '<footer><button type="button" class="ctl-ghost" data-plan-close>Cancelar</button><button type="submit" class="ctl-primary" data-plan-goal-submit><span class="material-symbols-outlined" aria-hidden="true">save</span>Guardar</button></footer>'
       . '</form></dialog>'
+      // Presupuesto personal de los responsables de una tarea (metas vinculadas a Reportes).
+      . '<dialog class="ctl-dialog cps-dialog" data-plan-people-dialog aria-labelledby="cps-people-title">'
+      . '<header><h2 id="cps-people-title"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span>Presupuesto de los responsables</h2>' . $close . '</header>'
+      . '<div class="ctl-dialog__body"><p class="cps-log-subject" data-plan-people-subject></p><div data-plan-people-body></div></div>'
+      . '</dialog>'
       // Copiar un objetivo con sus metas a otro año.
       . '<dialog class="ctl-dialog cps-dialog cps-dialog--confirm" data-plan-copy-dialog aria-labelledby="cps-copy-title"><form method="dialog" data-plan-copy-form novalidate>'
       . '<header><h2 id="cps-copy-title"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span>Copiar a otro año</h2>' . $close . '</header>'

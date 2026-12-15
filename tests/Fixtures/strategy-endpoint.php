@@ -37,7 +37,7 @@ register_shutdown_function(static function () use ($db): void {
 $router = new SCM\Http\Api\CommercialActionRouter(
   $controller,
   null,
-  static fn(): SCM\Http\Controller\StrategicPlanApiController => new SCM\Http\Controller\StrategicPlanApiController($db, $settings, $csrf, $config)
+  static fn(): SCM\Http\Controller\StrategicPlanApiController => new SCM\Http\Controller\StrategicPlanApiController($db, $settings, $csrf, $config, Tests\Fixtures\StrategicPlanDatabase::budgetReport(), new SCM\Commercial\Profile\BudgetReportCache(sys_get_temp_dir() . '/scm-plan-budget-' . getmypid()))
 );
 if (!$router->dispatch((string) ($argv[4] ?? ''), $input)) {
   echo json_encode(['success' => false, 'data' => ['message' => 'Acción desconocida.']]);
