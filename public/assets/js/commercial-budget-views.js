@@ -124,7 +124,26 @@
   }
 
   // Indicadores de cumplimiento del mes (tareas, inmuebles y avisos), como en el Reporte funcionario de Reportes.
-  var INDICATOR_ICONS = { tareas: "task_alt", inmuebles: "home_work", avisos_nuevos: "signpost", avisos_retoques: "format_paint" };
+  var STATE_TONES = {
+    ok: "bg-emerald-50 text-emerald-800 border-emerald-600/20",
+    warn: "bg-amber-50 text-amber-800 border-amber-500/30",
+    bad: "bg-error-container/40 text-error border-error/20",
+  };
+  function stateChip(item) {
+    return '<span class="px-2 py-0.5 rounded-full border text-[11px] ' + (STATE_TONES[item.tone] || STATE_TONES.ok) + '">' + esc(item.label) + " <strong>" + number(item.value) + "</strong></span>";
+  }
+
+  // Indicadores como filas de las tablas: «meta» es el total (se busca el 100 %) y «ejecutado» lo que cumple.
+  function indicatorFigures(f) {
+    return f ? { target: f.total, done: f.done, pct: f.pct } : null;
+  }
+
+  function indicatorName(i) {
+    return '<span class="font-semibold text-on-surface">' + esc(i.name) + "</span> " + badge("Cumplimiento", "code") +
+      (i.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó este indicador</span>' : "");
+  }
+
+  var INDICATOR_ICONS ={ tareas: "task_alt", inmuebles: "home_work", avisos_nuevos: "signpost", avisos_retoques: "format_paint" };
   function indicatorsHtml(data) {
     var list = data.indicators || [];
     if (!list.length) return "";
@@ -134,7 +153,9 @@
         : i.total > 0 ? esc(i.done_label) + ' <strong class="text-on-surface">' + number(i.done) + '</strong> de <strong class="text-on-surface">' + number(i.total) + "</strong>"
         : "Sin registros en el mes";
       return '<article class="' + CARD + ' p-4" data-bv-item data-bv-text="' + esc(fold(i.name)) + '"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">' + icon(INDICATOR_ICONS[i.key] || "fact_check", 22) + '</div><div class="min-w-0 flex-1"><span class="block text-[11px] font-medium text-secondary">' + esc(i.name) + '</span><strong class="block text-base font-bold ' + tone(i.pct).text + '">' + pctText(i.pct) + "</strong></div></div>" +
-        '<div class="mt-3">' + bar(i.pct) + '</div><p class="text-[11px] text-secondary mt-1.5">' + detail + "</p></article>";
+        '<div class="mt-3">' + bar(i.pct) + '</div><p class="text-[11px] text-secondary mt-1.5">' + detail + "</p>" +
+        (i.available && i.total > 0 ? '<div class="flex flex-wrap gap-1.5 mt-2">' + (i.breakdown || []).map(stateChip).join("") + "</div>" : "") +
+        "</article>";
     }).join("") + "</div></section>";
   }
 
@@ -154,6 +175,10 @@
   }
 
   // --- Ejecución anual: el mes, lo acumulado y el año completo en una tabla ------------------------------------------
+  function sectionRow(title, span) {
+    return '<tr><td colspan="' + span + '" class="py-2 px-3 bg-surface-container-low text-[11px] font-semibold uppercase tracking-wider text-secondary">' + esc(title) + "</td></tr>";
+  }
+
   function cells(figures, money, withBar) {
     var pct = figures ? figures.pct : null;
     return '<td class="py-2 px-3 text-right whitespace-nowrap">' + number(figures && figures.target, money) + '</td><td class="py-2 px-3 text-right whitespace-nowrap">' + number(figures && figures.done, money) + "</td>" +
@@ -172,8 +197,18 @@
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + name(a) + "</td>" +
         cells(a.month, money, false) + cells(a.accumulated, money, false) + cells(a.year, money, true) + "</tr>";
     }).join("");
+    var indicators = data.indicators || [];
+    if (indicators.length) {
+      rows += sectionRow("Indicadores de cumplimiento", 10) + indicators.map(function (i) {
+        var month = indicatorFigures({ total: i.total, done: i.done, pct: i.pct });
+        var acc = indicatorFigures(i.accumulated);
+        return '<tr data-bv-item data-bv-text="' + esc(fold(i.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + indicatorName(i) + "</td>" +
+          cells(month, false, false) + cells(acc, false, false) + cells(acc, false, true) + "</tr>";
+      }).join("");
+    }
     return '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div>" +
-      '<p class="text-[11px] text-secondary mt-2">Acumulado: de enero al mes de corte. Año completo: la meta de los 12 meses frente a lo ejecutado hasta ' + esc(month.toLowerCase()) + ". En las actividades de inventario (oferta) se toma el valor al cierre del mes, no la suma.</p>";
+      '<p class="text-[11px] text-secondary mt-2">Acumulado: de enero al mes de corte. Año completo: la meta de los 12 meses frente a lo ejecutado hasta ' + esc(month.toLowerCase()) + ". En las actividades de inventario (oferta) se toma el valor al cierre del mes, no la suma." +
+      (indicators.length ? " En los indicadores de cumplimiento la meta es el total al cierre de cada mes (se busca el 100 %) y lo ejecutado, lo que cumple; el acumulado y el año suman los cierres de enero al mes de corte." : "") + "</p>";
   }
 
   // --- Ejecución mensual: mes a mes por actividad -------------------------------------------------------------------
@@ -198,6 +233,23 @@
       tds += '<td class="py-1.5 px-2 text-center whitespace-nowrap border-l border-surface-container ' + tone(acc.pct).cell + '" title="' + esc("Ejecutado " + number(acc.done, money) + " de " + number(acc.target, money)) + '"><strong class="block text-[12px] text-on-surface">' + short(acc.done, money) + '</strong><span class="block text-[10px] text-secondary">de ' + short(acc.target, money) + '</span><span class="block text-[10px] font-semibold ' + tone(acc.pct).text + '">' + pctText(acc.pct) + "</span></td>";
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px] align-middle">' + name(a) + "</td>" + tds + "</tr>";
     }).join("");
+    var indicators = data.indicators || [];
+    if (indicators.length) {
+      rows += sectionRow("Indicadores de cumplimiento (al cierre de cada mes)", 14) + indicators.map(function (i) {
+        var tds = "";
+        for (var m = 1; m <= 12; m++) {
+          var f = (i.months || {})[m];
+          if (f && f.total > 0) {
+            tds += '<td class="py-1.5 px-2 text-center whitespace-nowrap ' + tone(f.pct).cell + '" title="' + esc(MONTHS[m - 1] + ": " + i.done_label.toLowerCase() + " " + number(f.done) + " de " + number(f.total) + " (" + pctText(f.pct) + ")") + '"><strong class="block text-[12px] text-on-surface">' + number(f.done) + '</strong><span class="block text-[10px] text-secondary">de ' + number(f.total) + '</span><span class="block text-[10px] font-semibold ' + tone(f.pct).text + '">' + pctText(f.pct) + "</span></td>";
+          } else {
+            tds += '<td class="py-1.5 px-2 text-center whitespace-nowrap text-secondary" title="' + esc(MONTHS[m - 1] + (m > data.month ? ": todavía no ha pasado" : ": sin registros en Reportes")) + '"><span class="block text-[12px]">—</span></td>';
+          }
+        }
+        var acc = i.accumulated || {};
+        tds += '<td class="py-1.5 px-2 text-center whitespace-nowrap border-l border-surface-container ' + tone(acc.pct).cell + '"><strong class="block text-[12px] text-on-surface">' + number(acc.done) + '</strong><span class="block text-[10px] text-secondary">de ' + number(acc.total) + '</span><span class="block text-[10px] font-semibold ' + tone(acc.pct).text + '">' + pctText(acc.pct) + "</span></td>";
+        return '<tr data-bv-item data-bv-text="' + esc(fold(i.name)) + '"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px] align-middle">' + indicatorName(i) + "</td>" + tds + "</tr>";
+      }).join("");
+    }
     return '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div>" +
       '<div class="flex flex-wrap items-center gap-3 text-[11px] text-secondary mt-2"><span>Cada mes: ejecutado, meta y cumplimiento.</span><span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-50 border border-emerald-600/30"></span>100 % o más</span><span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-50 border border-amber-500/30"></span>80 a 99 %</span><span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-error-container/40 border border-error/30"></span>menos de 80 %</span></div>';
   }

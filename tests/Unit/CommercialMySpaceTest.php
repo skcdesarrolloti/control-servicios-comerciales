@@ -146,8 +146,10 @@ final class CommercialMySpaceTest extends TestCase
         $calls[] = $request;
         $out[$index] = match ($request['route'] . ':' . ($request['tipo'] ?? '')) {
           'presupuestos/list:' => ['success' => true, 'presupuestos' => [['tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6]]],
-          'historial:tickets' => ['success' => true, 'data' => [['total' => 10, 'cumple' => 8, 'incumple' => 2]]],
-          'historial:avisos' => ['success' => true, 'data' => [['total_deseados' => 4, 'total_colocados' => 1, 'retoques' => ['total' => 0, 'ok' => 0]]]],
+          'historial:tickets' => ['success' => true, 'data' => [$request['fecha_ref'] === '2026-01-31'
+            ? ['fecha_snapshot' => '2026-01-31', 'total' => 10, 'cumple' => 4, 'incumple' => 6]
+            : ['fecha_snapshot' => '2026-02-27', 'total' => 10, 'cumple' => 8, 'incumple' => 2]]],
+          'historial:avisos' => ['success' => true, 'data' => [['fecha_snapshot' => '2026-02-27', 'total_deseados' => 4, 'total_colocados' => 1, 'total_pendientes' => 3, 'nuevos_estados' => ['total' => 3, 'a_tiempo' => 2, 'atrasado' => 1], 'retoques' => ['total' => 0, 'ok' => 0]]]],
           'historial:actualizaciones' => null,
           default => ['success' => true, 'items' => []],
         };
@@ -161,9 +163,16 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame(80.0, $byKey['tareas']['pct']);
     self::assertSame(25.0, $byKey['avisos_nuevos']['pct']);
     self::assertNull($byKey['avisos_retoques']['pct'], 'Sin registros no hay porcentaje.');
+    self::assertSame([['label' => 'Cumplen', 'value' => 8, 'tone' => 'ok'], ['label' => 'Incumplen', 'value' => 2, 'tone' => 'bad']], $byKey['tareas']['breakdown']);
+    self::assertSame(['Colocados', 'Pendientes a tiempo', 'Pendientes atrasados'], array_column($byKey['avisos_nuevos']['breakdown'], 'label'));
+    self::assertSame([1, 2, 1], array_column($byKey['avisos_nuevos']['breakdown'], 'value'));
+    self::assertSame(['total' => 20, 'done' => 12, 'pct' => 60.0], $byKey['tareas']['accumulated'], 'El acumulado suma los cierres de cada mes.');
+    self::assertSame(40.0, $byKey['tareas']['months'][1]['pct']);
+    self::assertNull($byKey['avisos_nuevos']['months'][1], 'Enero sin foto propia (Reportes dio la de febrero) no se cuenta dos veces.');
+    self::assertSame(['total' => 4, 'done' => 1, 'pct' => 25.0], $byKey['avisos_nuevos']['accumulated']);
     $history = array_values(array_filter($calls, static fn(array $call): bool => $call['route'] === 'historial'));
-    self::assertCount(2, $history, 'Avisos nuevos y de retoque salen de la misma lectura.');
-    self::assertSame('2026-02-28', $history[0]['fecha_ref'], 'Al cierre del mes de corte.');
+    self::assertCount(4, $history, 'Una lectura por tipo y por mes; avisos nuevos y de retoque comparten la suya.');
+    self::assertSame(['2026-01-31', '2026-02-28'], array_values(array_unique(array_column($history, 'fecha_ref'))), 'Al cierre de cada mes.');
     self::assertSame('Arriendo,Venta', $history[0]['temas'], 'Las tareas del cargo 6 son de Arriendo y Venta.');
     self::assertSame(['100'], array_values(array_unique(array_column($history, 'id_empleado'))));
 

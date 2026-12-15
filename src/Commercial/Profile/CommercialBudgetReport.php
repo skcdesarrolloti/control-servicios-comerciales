@@ -162,12 +162,11 @@ final class CommercialBudgetReport
         $owners[] = $key;
       }
     }
-    // Los indicadores de cumplimiento van en la misma tanda de lecturas.
+    // Los indicadores de cumplimiento van en la misma tanda de lecturas: una por tipo y por mes.
     $indicators = self::indicatorKeys($employeeId, $cargoIds);
-    $historyRequests = self::historyRequests($indicators, $employeeId, $year, $month, $cargoIds, $now);
     $historyIndex = [];
-    foreach ($historyRequests as $tipo => $request) {
-      $historyIndex[$tipo] = count($requests);
+    foreach (self::historyRequests($indicators, $employeeId, $year, $month, $cargoIds, $now) as $slot => $request) {
+      $historyIndex[$slot] = count($requests);
       $requests[] = $request;
       $owners[] = null;
     }
@@ -195,10 +194,10 @@ final class CommercialBudgetReport
       $activities[] = $activity;
     }
     $history = [];
-    foreach ($historyIndex as $tipo => $index) {
-      $history[$tipo] = $responses[$index] ?? null;
+    foreach ($historyIndex as $slot => $index) {
+      $history[$slot] = $responses[$index] ?? null;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history)];
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month)];
   }
 
   /** Indicadores que ve la persona según sus cargos y las exclusiones de Reportes. @param list<int> $cargoIds @return list<string> */
@@ -217,59 +216,139 @@ final class CommercialBudgetReport
   }
 
   /**
-   * Una lectura de `historial` por tipo, a la fecha de cierre del mes (hoy si el mes no ha terminado).
-   * @param list<string> $keys @param list<int> $cargoIds @return array<string,array<string,scalar>>
+   * Una lectura de `historial` por tipo y por mes, del 1 al de corte, a la fecha de cierre de cada mes (hoy si el
+   * mes no ha terminado). Reportes guarda una foto diaria, así que el cierre de cada mes es su cumplimiento.
+   * @param list<string> $keys @param list<int> $cargoIds @return array<string,array<string,scalar>> clave «tipo|mes»
    */
   private static function historyRequests(array $keys, string $employeeId, int $year, int $month, array $cargoIds, ?\DateTimeImmutable $now): array
   {
     $zone = new \DateTimeZone('America/Bogota');
     $now ??= new \DateTimeImmutable('now', $zone);
-    $end = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month), $zone))->modify('last day of this month');
-    $date = ($end > $now ? $now : $end)->format('Y-m-d');
     $requests = [];
     foreach ($keys as $key) {
       $tipo = self::INDICATORS[$key]['tipo'];
-      $request = ['route' => 'historial', 'tipo' => $tipo, 'fecha_ref' => $date, 'fallback_forward' => 1, 'id_empleado' => $employeeId];
-      // Temas de las tareas por cargo, como getTemasAyudaTicketsByCargo (dashboardUtils.js).
-      if ($tipo === 'tickets') {
-        $temas = in_array(6, $cargoIds, true) ? ['Arriendo', 'Venta'] : (in_array(1, $cargoIds, true) ? ['Captacion'] : []);
-        if (count($temas) === 1) {
-          $request['tema'] = $temas[0];
-        } elseif ($temas !== []) {
-          $request['temas'] = implode(',', $temas);
+      for ($m = 1; $m <= $month; $m++) {
+        $end = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $m), $zone))->modify('last day of this month');
+        $request = ['route' => 'historial', 'tipo' => $tipo, 'fecha_ref' => ($end > $now ? $now : $end)->format('Y-m-d'), 'fallback_forward' => 1, 'id_empleado' => $employeeId];
+        if ($tipo === 'tickets') {
+          $temas = self::ticketTopics($cargoIds);
+          if (count($temas) === 1) {
+            $request['tema'] = $temas[0];
+          } elseif ($temas !== []) {
+            $request['temas'] = implode(',', $temas);
+          }
         }
+        $requests[$tipo . '|' . $m] = $request;
       }
-      $requests[$tipo] = $request;
     }
     return $requests;
   }
 
+  /** Temas de las tareas por cargo, como getTemasAyudaTicketsByCargo (dashboardUtils.js). @param list<int> $cargoIds @return list<string> */
+  private static function ticketTopics(array $cargoIds): array
+  {
+    return in_array(6, $cargoIds, true) ? ['Arriendo', 'Venta'] : (in_array(1, $cargoIds, true) ? ['Captacion'] : []);
+  }
+
   /**
-   * @param list<string> $keys @param array<string,?array> $history
-   * @return list<array{key:string,name:string,done_label:string,total:int,done:int,pct:?float,available:bool}>
+   * Cifras de un mes: total, cumplidos y el desglose por estado, como las tarjetas del Reporte funcionario
+   * (renderSnapshotCardsByTipo en EjecucionMensual.jsx). Las tareas en Reportes solo cumplen o incumplen (no tienen
+   * alerta); los avisos nuevos pendientes se separan en a tiempo y atrasados cuando Reportes los trae.
+   * @param array<string,mixed> $row @return array{total:int,done:int,pct:?float,breakdown:list<array{label:string,value:int,tone:string}>}
    */
-  private static function indicators(array $keys, array $history): array
+  private static function indicatorFigures(string $key, array $row): array
+  {
+    $int = static fn(mixed $value): int => (int) (is_numeric($value) ? $value : 0);
+    $retoques = is_array($row['retoques'] ?? null) ? $row['retoques'] : [];
+    switch ($key) {
+      case 'tareas':
+        $total = $int($row['total'] ?? 0);
+        $done = $int($row['cumple'] ?? 0);
+        $breakdown = [['Cumplen', $done, 'ok'], ['Incumplen', $int($row['incumple'] ?? $total - $done), 'bad']];
+        break;
+      case 'inmuebles':
+        $total = $int($row['total'] ?? 0);
+        $done = $int($row['al_dia'] ?? 0);
+        $breakdown = [['Al día', $done, 'ok'], ['En alerta', $int($row['alerta'] ?? 0), 'warn'], ['Vencidos', $int($row['vencido'] ?? 0), 'bad']];
+        break;
+      case 'avisos_nuevos':
+        $total = $int($row['total_deseados'] ?? 0);
+        $done = $int($row['total_colocados'] ?? 0);
+        $pending = $int($row['total_pendientes'] ?? $row['nuevos'] ?? $total - $done);
+        $states = is_array($row['nuevos_estados'] ?? null) ? $row['nuevos_estados'] : [];
+        $breakdown = [['Colocados', $done, 'ok']];
+        if ($states !== [] && $int($states['total'] ?? -1) === $pending) {
+          $breakdown[] = ['Pendientes a tiempo', $int($states['a_tiempo'] ?? 0), 'warn'];
+          $breakdown[] = ['Pendientes atrasados', $int($states['atrasado'] ?? 0), 'bad'];
+        } else {
+          $breakdown[] = ['Pendientes', $pending, 'bad'];
+        }
+        break;
+      default:
+        $total = $int($retoques['total'] ?? 0);
+        $done = $int($retoques['ok'] ?? 0);
+        $breakdown = [['Al día', $done, 'ok'], ['En alerta', $int($retoques['alerta'] ?? 0), 'warn'], ['Vencidos', $int($retoques['vencido'] ?? 0), 'bad']];
+    }
+    return [
+      'total' => $total,
+      'done' => $done,
+      'pct' => $total > 0 ? round($done * 100 / $total, 1) : null,
+      'breakdown' => array_map(static fn(array $item): array => ['label' => $item[0], 'value' => $item[1], 'tone' => $item[2]], $breakdown),
+    ];
+  }
+
+  /**
+   * Cada indicador con su mes de corte (y desglose), cada mes del año y lo acumulado: la suma de los cumplidos de
+   * cada cierre de mes frente a la suma de sus totales. No tienen meta propia: la meta es el 100 % de lo que hay.
+   * Un mes anterior sin foto propia (Reportes devolvió la de un mes posterior) queda sin datos para no contarlo dos veces.
+   * @param list<string> $keys @param array<string,?array> $history clave «tipo|mes»
+   * @return list<array<string,mixed>>
+   */
+  private static function indicators(array $keys, array $history, int $year, int $month): array
   {
     $out = [];
     foreach ($keys as $key) {
       $indicator = self::INDICATORS[$key];
-      $response = $history[$indicator['tipo']] ?? null;
-      $available = is_array($response) && !empty($response['success']);
-      $row = $available && is_array($response['data'][0] ?? null) ? $response['data'][0] : [];
-      [$total, $done] = match ($key) {
-        'tareas' => [(int) ($row['total'] ?? 0), (int) ($row['cumple'] ?? 0)],
-        'inmuebles' => [(int) ($row['total'] ?? 0), (int) ($row['al_dia'] ?? 0)],
-        'avisos_nuevos' => [(int) ($row['total_deseados'] ?? 0), (int) ($row['total_colocados'] ?? 0)],
-        default => [(int) ($row['retoques']['total'] ?? 0), (int) ($row['retoques']['ok'] ?? 0)],
-      };
+      $months = [];
+      $sumTotal = 0;
+      $sumDone = 0;
+      $available = true;
+      $current = ['total' => 0, 'done' => 0, 'pct' => null, 'breakdown' => []];
+      for ($m = 1; $m <= $month; $m++) {
+        $response = $history[$indicator['tipo'] . '|' . $m] ?? null;
+        if (!is_array($response) || empty($response['success'])) {
+          if ($m === $month) {
+            $available = false;
+          }
+          $months[$m] = null;
+          continue;
+        }
+        $row = is_array($response['data'][0] ?? null) ? $response['data'][0] : [];
+        $snapshot = (string) ($row['fecha_snapshot'] ?? $response['fecha_snapshot_ref'] ?? '');
+        if ($m < $month && $snapshot !== '' && substr($snapshot, 0, 7) !== sprintf('%04d-%02d', $year, $m)) {
+          $months[$m] = null;
+          continue;
+        }
+        $figures = self::indicatorFigures($key, $row);
+        $months[$m] = ['total' => $figures['total'], 'done' => $figures['done'], 'pct' => $figures['pct']];
+        $sumTotal += $figures['total'];
+        $sumDone += $figures['done'];
+        if ($m === $month) {
+          $current = $figures;
+        }
+      }
+      $accumulated = ['total' => $sumTotal, 'done' => $sumDone, 'pct' => $sumTotal > 0 ? round($sumDone * 100 / $sumTotal, 1) : null];
       $out[] = [
         'key' => $key,
         'name' => $indicator['name'],
         'done_label' => $indicator['done_label'],
-        'total' => $total,
-        'done' => $done,
-        'pct' => $total > 0 ? round($done * 100 / $total, 1) : null,
+        'total' => $current['total'],
+        'done' => $current['done'],
+        'pct' => $current['pct'],
+        'breakdown' => $current['breakdown'],
         'available' => $available,
+        'months' => $months,
+        'accumulated' => $accumulated,
       ];
     }
     return $out;
