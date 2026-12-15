@@ -361,10 +361,14 @@
 }
 .ctl-dialog[open] { display:flex; flex-direction:column }
 .ctl-dialog::backdrop { background:rgba(6,29,73,.55); backdrop-filter:blur(4px) }
-.ctl-dialog > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 22px; background:var(--ctl-navy); color:#fff }
-.ctl-dialog > header h2 { display:flex; align-items:center; gap:10px; margin:0; font-size:16px; font-weight:700 }
-.ctl-dialog > header .ctl-icon { color:#cbd5e1 }
-.ctl-dialog > header .ctl-icon:hover { background:rgba(255,255,255,.12); color:#fff }
+.ctl-dialog > header,
+.ctl-dialog > form > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 22px; background:var(--ctl-navy); color:#fff }
+.ctl-dialog > header h2,
+.ctl-dialog > form > header h2 { display:flex; align-items:center; gap:10px; margin:0; font-size:16px; font-weight:700 }
+.ctl-dialog > header .ctl-icon,
+.ctl-dialog > form > header .ctl-icon { color:#cbd5e1 }
+.ctl-dialog > header .ctl-icon:hover,
+.ctl-dialog > form > header .ctl-icon:hover { background:rgba(255,255,255,.12); color:#fff }
 .ctl-dialog__body { padding:8px 24px 18px; overflow-y:auto; font-size:13.5px; line-height:1.6 }
 .ctl-dialog__body h3 { margin:18px 0 6px; font-size:14px; color:var(--ctl-blue) }
 .ctl-dialog__body p,
@@ -374,8 +378,11 @@
 .ctl-dialog__body td { padding:8px 10px; border:1px solid var(--ctl-line); text-align:left; vertical-align:top }
 .ctl-dialog__body th { width:38%; background:#f8fafc; font-weight:600 }
 .ctl-small { font-size:12px; color:var(--ctl-muted) }
-.ctl-dialog > footer { display:flex; justify-content:flex-end; gap:10px; padding:14px 22px; border-top:1px solid var(--ctl-line); background:#f8fafc }
-.ctl-dialog > footer .ctl-primary { width:auto; margin:0; padding:0 20px }
+/* Ventanas cuyo contenido va dentro de un <form> (Plan estratégico): mismo encabezado y pie. */
+.ctl-dialog > footer,
+.ctl-dialog > form > footer { display:flex; justify-content:flex-end; gap:10px; padding:14px 22px; border-top:1px solid var(--ctl-line); background:#f8fafc }
+.ctl-dialog > footer .ctl-primary,
+.ctl-dialog > form > footer .ctl-primary { width:auto; margin:0; padding:0 20px }
 /* Vista previa del PDF antes de descargarlo */
 .ctl-dialog--pdf { width:min(980px,calc(100vw - 32px)); height:min(92vh,1100px); max-height:none }
 .ctl-pdf-frame { flex:1; width:100%; min-height:0; border:0; background:#525659 }

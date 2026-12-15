@@ -470,8 +470,8 @@
     if (type === "gestiones") {
       // Es el catálogo de Configuración › Plan estratégico: si cambia el nombre, cambia en sus objetivos.
       return textInput("nombre", "Gestión (perspectiva)", item.nombre, { required: true, wide: true, max: 200, placeholder: "Financiera" }) +
-        textArea("definicion", "Definición", item.definicion, { rows: 3 }) +
-        textArea("alcance", "Alcance", item.alcance, { rows: 3 });
+        textArea("definicion", "Definición", item.definicion, { rows: 4 }) +
+        textArea("alcance", "Alcance", item.alcance, { rows: 7 });
     }
     if (type === "objetivos") {
       return textArea("nombre_objetivo", "Objetivo", item.nombre, { required: true, rows: 2, max: 2000 }) +
