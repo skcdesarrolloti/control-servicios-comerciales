@@ -314,6 +314,7 @@ final class CommercialActionRouter
       'commercial_ticket_resume_date' => 'resumeDateSet',
       'commercial_ticket_activate' => 'activate',
       'commercial_ticket_close' => 'close',
+      'commercial_ticket_mark_sold' => 'markSold',
       'commercial_reply_guide_save' => 'replyGuideSave',
       'commercial_reply_guide_delete' => 'replyGuideDelete',
       'commercial_timeline_edit' => 'timelineEdit',

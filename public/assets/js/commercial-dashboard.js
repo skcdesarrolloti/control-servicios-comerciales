@@ -34,6 +34,7 @@
     resume_date: "commercial_ticket_resume_date",
     activate: "commercial_ticket_activate",
     close: "commercial_ticket_close",
+    sold: "commercial_ticket_mark_sold",
     status: "commercial_ticket_status",
     reassign: "commercial_ticket_reassign",
     edit: "commercial_ticket_edit",
@@ -913,6 +914,7 @@
     commercial_ticket_resume_date: { title: "Guardando la fecha para retomar", detail: SAVING, icon: "pdf" },
     commercial_ticket_activate: { title: "Retomando la tarea", detail: SAVING, icon: "pdf" },
     commercial_ticket_close: { title: "Cerrando la tarea", detail: SAVING, icon: "pdf" },
+    commercial_ticket_mark_sold: { title: "Registrando la venta", detail: "Guardamos la venta, pasamos el inmueble a Vendido y cerramos la tarea. No cierres esta ventana.", icon: "pdf" },
     commercial_ticket_status: { title: "Cambiando el estado", detail: SAVING, icon: "pdf" },
     commercial_ticket_reassign: { title: "Trasladando la tarea", detail: SAVING, icon: "pdf" },
     commercial_ticket_edit: { title: "Guardando la tarea", detail: SAVING, icon: "pdf" },
@@ -2953,6 +2955,21 @@
         });
       }
     });
+    // Marcar inmueble vendido: al elegir el inmueble, el valor arranca en su precio publicado (se corrige al real).
+    caseModal.addEventListener("change", function (event) {
+      var property = event.target.closest("[data-commercial-sale-property]");
+      if (!property) return;
+      var value = property.form && property.form.querySelector("[data-commercial-sale-value]");
+      var chosen = property.options[property.selectedIndex];
+      var price = Number(chosen ? chosen.getAttribute("data-sale-price") || 0 : 0);
+      if (value && (value.value.trim() === "" || value.getAttribute("data-auto") === "1")) {
+        value.value = price > 0 ? price.toLocaleString("es-CO") : "";
+        value.setAttribute("data-auto", "1");
+      }
+    });
+    caseModal.addEventListener("input", function (event) {
+      if (event.target.matches("[data-commercial-sale-value]")) event.target.removeAttribute("data-auto");
+    });
     // Guía del estado elegido bajo cada lista de estado comercial.
     caseModal.addEventListener("change", function (event) {
       var select = event.target.closest("[data-commercial-status-select]");
@@ -2961,6 +2978,15 @@
       var closeStatus = chosen ? chosen.getAttribute("data-commercial-close-status") : "";
       if (closeStatus) {
         openCloseFromReply(select, closeStatus);
+        return;
+      }
+      // Tarea de venta: cerrar como Vendido se hace con Marcar inmueble vendido (registra la venta para las metas).
+      var soldButton = caseContent ? caseContent.querySelector('[data-commercial-open-workflow="sold"]') : null;
+      if (soldButton && select.value === "Vendido" && select.closest('[data-commercial-workflow-form="close"]')) {
+        select.value = "Finalizado";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        openWorkflow(soldButton);
+        notify("info", "Para cerrar como Vendido, registra la venta: así cuenta en las metas.");
         return;
       }
       var box = select.parentElement;

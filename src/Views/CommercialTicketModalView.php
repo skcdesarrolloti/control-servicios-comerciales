@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -34,6 +34,9 @@ final class CommercialTicketModalView
     $isPostponed = !$isClosed && (CommercialStatusCatalog::isPostponed($status, $generalStatus)
       || mb_strtolower($status, 'UTF-8') === 'postergado');
     $isPostponedOrClosed = $isClosed || $isPostponed;
+    // Marcar inmueble vendido: tareas de venta abiertas, con permiso de cerrar (el controlador manda sus inmuebles en 'sale').
+    $saleProperties = $detail['sale'] ?? null;
+    $canMarkSold = !$isClosed && $policy->canAct('cerrar') && $saleProperties !== null && \SCM\Commercial\CommercialPropertySaleService::appliesTo($ticket);
     $resumeTs = (int) ($ticket[\SCM\Commercial\CommercialTicketsRepository::RESUME_COLUMN] ?? 0);
     $subject = trim((string) ($ticket['asunto'] ?? '')) ?: 'Tarea comercial';
     $description = trim(wp_strip_all_tags((string) ($ticket['descripcion'] ?? ''), true));
@@ -405,6 +408,12 @@ final class CommercialTicketModalView
                   <span>Activar</span>
                 </button>
               <?php endif; ?>
+              <?php if ($canMarkSold): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-all cursor-pointer" data-commercial-open-workflow="sold" data-scm-tip="Marcar inmueble vendido" data-scm-tip-detail="Registra la venta para las metas, pasa el inmueble a Vendido y cierra la tarea.">
+                  <span class="material-symbols-outlined text-[16px] text-emerald-600">sell</span>
+                  <span>Marcar vendido</span>
+                </button>
+              <?php endif; ?>
               <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
                 <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-all cursor-pointer" data-commercial-open-workflow="close">
                   <span class="material-symbols-outlined text-[16px] text-rose-600">check_circle</span>
@@ -517,6 +526,9 @@ final class CommercialTicketModalView
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
           <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'])); ?>
+        <?php endif; ?>
+        <?php if ($canMarkSold): ?>
+          <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('reasignar')): ?>
           <?php echo self::employeeForm($pk, $employees, (string) ($ticket['id_empleado'] ?? '')); ?>
@@ -1100,6 +1112,49 @@ final class CommercialTicketModalView
     </form>
 <?php
     return (string) ob_get_clean();
+  }
+
+  /**
+   * Marcar inmueble vendido (CommercialPropertySaleService): el inmueble (de la tarea o cotizado), el valor exacto, la
+   * fecha y el cliente. La venta se le acredita al responsable de la tarea; la tarea queda cerrada como Vendido.
+   * @param list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}> $properties
+   */
+  private static function saleForm(int $pk, array $properties, string $requester, string $assignee): string
+  {
+    $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
+    $today = new \DateTimeImmutable('today', $zone);
+    $field = 'w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-2.5 outline-none bg-white text-on-surface';
+    $label = static fn(string $for, string $text, bool $required = true): string => '<label class="block text-xs font-semibold text-on-surface" for="' . $for . '">' . esc_html($text) . ($required ? ' <em class="text-rose-600">*</em>' : '') . '</label>';
+    $available = array_values(array_filter($properties, static fn(array $row): bool => $row['disponible']));
+    $html = '<form class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card space-y-3.5 commercial-workflow-form" data-commercial-workflow-form="sold" hidden>'
+      . '<div class="flex items-center justify-between pb-2 border-b border-surface-container"><div class="flex items-start gap-3"><span class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[19px]" aria-hidden="true">sell</span></span>'
+      . '<div><h3 class="text-sm font-bold text-[#061D49]">Marcar inmueble vendido</h3><p class="text-xs text-secondary">Registra la venta para las metas de Reportes, pasa el inmueble a Vendido (los portales lo retiran) y cierra la tarea. Al propietario no se le envía aviso.</p></div></div>'
+      . '<button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario"><span class="material-symbols-outlined text-[16px]">close</span></button></div>'
+      . '<input type="hidden" name="ticket_pk" value="' . esc_attr((string) $pk) . '">';
+    if ($available === []) {
+      return $html . '<div class="flex items-start gap-2 rounded-xl border border-surface-container bg-surface-container-low px-3 py-3 text-xs text-on-surface"><span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">info</span><span>'
+        . ($properties === [] ? 'La tarea no tiene inmueble vinculado ni cotizado. Cotiza el inmueble que se vendió y vuelve aquí.' : 'Los inmuebles de esta tarea ya están marcados como vendidos.')
+        . '</span></div><div class="flex justify-end pt-2 border-t border-surface-container"><button type="button" class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold cursor-pointer" data-commercial-close-workflow>Cerrar</button></div></form>';
+    }
+    $options = '<option value="">Elige el inmueble</option>';
+    foreach ($properties as $row) {
+      $options .= '<option value="' . esc_attr($row['codigo']) . '" data-sale-price="' . esc_attr((string) $row['precio_venta']) . '"' . ($row['disponible'] ? '' : ' disabled') . (count($available) === 1 && $row['disponible'] ? ' selected' : '') . '>'
+        . esc_html('#' . $row['codigo'] . ($row['titulo'] !== '' ? ' · ' . $row['titulo'] : '') . ($row['estado'] !== '' ? ' (' . $row['estado'] . ')' : '')) . '</option>';
+    }
+    $price = count($available) === 1 && $available[0]['precio_venta'] > 0 ? number_format($available[0]['precio_venta'], 0, ',', '.') : '';
+    return $html
+      . '<div class="space-y-1">' . $label('commercial-sale-code', 'Inmueble vendido') . '<select id="commercial-sale-code" name="codigo" required data-commercial-sale-property class="' . $field . ' font-medium">' . $options . '</select><p class="text-[11px] text-secondary">El de la tarea y los que se le cotizaron.</p></div>'
+      . '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
+      . '<div class="space-y-1">' . $label('commercial-sale-value', 'Valor exacto de la venta') . '<input type="text" inputmode="numeric" id="commercial-sale-value" name="valor" required autocomplete="off" value="' . esc_attr($price) . '" placeholder="$ 0" data-commercial-sale-value class="' . $field . '"><p class="text-[11px] text-secondary">Sale el precio publicado: corrígelo al valor real.</p></div>'
+      . '<div class="space-y-1">' . $label('commercial-sale-date', 'Fecha de la venta') . '<input type="date" id="commercial-sale-date" name="fecha" required value="' . $today->format('Y-m-d') . '" max="' . $today->format('Y-m-d') . '" min="' . $today->modify('-1 year')->format('Y-m-d') . '" class="' . $field . '"></div>'
+      . '</div>'
+      . '<div class="space-y-1">' . $label('commercial-sale-client', 'Cliente que compró') . '<input type="text" id="commercial-sale-client" name="cliente" required maxlength="160" value="' . esc_attr($requester === 'Sin solicitante' ? '' : $requester) . '" class="' . $field . '"></div>'
+      . '<div class="space-y-1">' . $label('commercial-sale-notes', 'Observación', false) . '<textarea id="commercial-sale-notes" name="observacion" rows="2" maxlength="2000" placeholder="Opcional: forma de pago, notaría, entrega…" class="' . $field . ' p-3"></textarea></div>'
+      . '<label class="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-on-surface cursor-pointer"><input type="checkbox" name="confirmar" value="1" required class="mt-0.5">'
+      . '<span>Confirmo que el inmueble se vendió. La venta se le acredita en las metas a <strong>' . esc_html($assignee) . '</strong>, responsable de la tarea.</span></label>'
+      . '<div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container"><span class="text-xs text-rose-600 mr-auto font-medium" data-commercial-form-message aria-live="polite"></span>'
+      . '<button type="button" class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold transition-colors cursor-pointer" data-commercial-close-workflow>Cancelar</button>'
+      . '<button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer">Marcar vendido y cerrar la tarea</button></div></form>';
   }
 
   /**

@@ -363,6 +363,14 @@ final class CommercialApiController
     }
     // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
     $detail['reasons'] = \SCM\Commercial\CommercialTaskReasons::read($this->settings);
+    // Marcar inmueble vendido: en tareas de venta abiertas, con el permiso de cerrar; el inmueble de la tarea y los cotizados.
+    if ($this->policy->canAct('cerrar') && \SCM\Commercial\CommercialPropertySaleService::appliesTo($detail['ticket'])) {
+      try {
+        $detail['sale'] = (new \SCM\Commercial\CommercialPropertySaleService($this->db, $this->settings))->candidates($detail['ticket']);
+      } catch (\Throwable $exception) {
+        error_log('[tareas:venta] ' . $exception->getMessage());
+      }
+    }
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
     if ($this->policy->canAct('tarea_editar_datos')) {
       try {
@@ -1017,10 +1025,10 @@ final class CommercialApiController
       JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
     }
     $reason = $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
-    // El motivo elegido queda en el historial y en su columna; el cliente recibe solo lo escrito.
+    // El motivo elegido es interno: queda en su columna y en una nota interna (el historial lo ve el cliente).
     $result = $this->workflow->postponeTicket(
       $ticketPk,
-      self::withReason($reason, $message),
+      $message,
       self::NO_LEGACY_EMAILS,
       $this->uploadedImages('evidencia'),
       $this->uploadedDocuments(),
@@ -1030,6 +1038,7 @@ final class CommercialApiController
     $this->tickets->changeStatus($ticketPk, 'Postergado');
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
     $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason);
+    $this->reasonNote($ticketPk, 'Motivo de la postergación', $reason);
     $label = self::longDate($resume);
     $notice = $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskPostponed($ticketPk, $task, wp_strip_all_tags($message, true), $label, \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
     $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, self::withReason($reason, $message));
@@ -1106,18 +1115,54 @@ final class CommercialApiController
     if ($message === '' || !in_array($status, CommercialStatusCatalog::CLOSED, true)) {
       JsonResponse::error('Selecciona un estado de cierre e indica el motivo.', 422);
     }
+    // En una tarea de venta, "Vendido" se registra con Marcar inmueble vendido: así la venta cuenta en las metas.
+    if ($status === \SCM\Commercial\CommercialPropertySaleService::SOLD && \SCM\Commercial\CommercialPropertySaleService::appliesTo($this->taskRow($ticketPk))) {
+      JsonResponse::error('Para cerrar como Vendido usa «Marcar inmueble vendido»: registra la venta para las metas.', 422);
+    }
     $reason = $this->taskReason('cierre', $input['motivo_cierre'] ?? '');
     $history = self::withReason($reason, $message);
-    $result = $this->workflow->closeTicket($ticketPk, $history, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
+    $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, $status);
     $this->tickets->setResumeDate($ticketPk, null);
     $this->tickets->setTaskReason($ticketPk, 'cierre', $reason);
+    $this->reasonNote($ticketPk, 'Motivo del cierre', $reason);
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
     $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_CLOSED, 'Cerrada como ' . $status, $history);
     JsonResponse::success(['message' => 'Tarea cerrada como ' . $status . '.' . $notice, 'refresh' => true]);
+  }
+
+  /**
+   * Marcar inmueble vendido desde una tarea de venta (CommercialPropertySaleService): con el permiso de cerrar y sobre
+   * una tarea que la persona puede ver. La venta se le acredita al responsable de la tarea.
+   * @param array<string,mixed> $input
+   */
+  public function markSold(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('cerrar', 'No tienes permiso para cerrar tareas.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    if ((string) ($input['confirmar'] ?? '') !== '1') {
+      JsonResponse::error('Confirma que el inmueble se vendió.', 422);
+    }
+    try {
+      $result = (new \SCM\Commercial\CommercialPropertySaleService($this->db, $this->settings))->markSold($this->taskRow($ticketPk), $input);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      JsonResponse::error($exception->getMessage(), 409);
+    }
+    JsonResponse::success(['message' => $result['message'], 'refresh' => true]);
+  }
+
+  /** @return array<string,mixed> La fila de la tarea, o vacía si no existe. */
+  private function taskRow(int $ticketPk): array
+  {
+    $row = $ticketPk > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$ticketPk]) : null;
+    return is_array($row) ? $row : [];
   }
 
   /** Motivo de la lista (CommercialTaskReasons) o error 422 si falta o no es de la lista. */
@@ -1130,10 +1175,30 @@ final class CommercialApiController
     }
   }
 
-  /** "Motivo: X." delante de lo escrito, para el historial y los avisos internos (el cliente recibe solo lo escrito). */
+  /** "Motivo: X." delante de lo escrito, para los avisos internos (el cliente recibe solo lo escrito). */
   private static function withReason(string $reason, string $message): string
   {
     return 'Motivo: ' . esc_html($reason) . '. ' . $message;
+  }
+
+  /**
+   * El motivo elegido como nota interna de la tarea (jet_cct_notas_ticket): el equipo lo ve en la cronología y el cliente
+   * no, porque el historial (jet_cct_historial_del_ticket) sí sale en su vista pública. Un fallo no deshace la acción.
+   */
+  private function reasonNote(int $ticketPk, string $label, string $reason): void
+  {
+    // Directa (no saveNote): no cuenta como un seguimiento más de la tarea.
+    try {
+      $now = time();
+      $stamp = date('Y-m-d H:i:s', $now);
+      $employeeId = trim(\SCM\Core\Auth::employeeId());
+      $this->db->insert($this->db->table('jet_cct_notas_ticket'), [
+        'cct_status' => 'publish', 'id_ticket' => $ticketPk, 'id_empleado' => $employeeId, 'fecha' => $now, 'nombre' => \SCM\Core\Auth::user(),
+        'observacion' => $label . ': ' . esc_html($reason) . '.', 'cct_author_id' => $employeeId, 'cct_created' => $stamp, 'cct_modified' => $stamp,
+      ]);
+    } catch (\Throwable $exception) {
+      error_log('[tareas:motivo] ' . $exception->getMessage());
+    }
   }
 
   /** @param array<string,mixed> $input */

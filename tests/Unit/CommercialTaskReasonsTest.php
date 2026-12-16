@@ -83,6 +83,11 @@ final class CommercialTaskReasonsTest extends TestCase
     self::assertStringContainsString("\$this->taskReason('cierre', \$input['motivo_cierre'] ?? '')", $controller);
     self::assertStringContainsString("setTaskReason(\$ticketPk, 'cierre', \$reason)", $controller);
     self::assertStringContainsString("setTaskReason(\$ticketPk, 'postergacion', \$reason)", $controller);
+    // El historial lo ve el cliente: el motivo va en una nota interna, nunca en postponeTicket/closeTicket.
+    self::assertStringContainsString("\$this->reasonNote(\$ticketPk, 'Motivo del cierre', \$reason)", $controller);
+    self::assertStringContainsString("\$this->reasonNote(\$ticketPk, 'Motivo de la postergación', \$reason)", $controller);
+    self::assertSame(0, preg_match('/(postponeTicket|closeTicket)\([^;]*withReason/s', $controller), 'El motivo no va al historial del cliente.');
+    self::assertSame(1, preg_match("/jet_cct_notas_ticket'\)/", $controller));
     $script = (string) file_get_contents($root . '/bin/add-task-reason-fields.php');
     foreach (CommercialTaskReasons::COLUMNS as [, $column]) {
       self::assertStringContainsString("'" . $column . "'", $script);

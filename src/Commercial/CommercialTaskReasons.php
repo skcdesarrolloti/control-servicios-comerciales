@@ -36,6 +36,8 @@ final class CommercialTaskReasons
   /** Motivo de cierre de una tarea que se cierra desde su estudio (no se elige: lo pone el sistema). */
   public const STUDY_REJECTED_CLOSURE = 'Estudio rechazado por la aseguradora';
   public const STUDY_DESISTED_CLOSURE = 'Estudio o negocio desistido';
+  /** Motivo de cierre de una tarea de venta cerrada con Marcar inmueble vendido (CommercialPropertySaleService). */
+  public const SALE_CLOSURE = 'Inmueble vendido';
 
   public const DEFAULTS = [
     'cierre' => [
