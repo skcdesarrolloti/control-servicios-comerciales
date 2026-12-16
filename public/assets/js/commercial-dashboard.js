@@ -2346,6 +2346,29 @@
     }
   }
 
+  // Submenús que se abren a la derecha (Inteligencia inmobiliaria): si no caben en la pantalla, se abren a la izquierda.
+  function placeFlyout(group) {
+    var flyout = group && group.querySelector("[data-commercial-flyout-flip]");
+    if (!flyout) return;
+    flyout.classList.add("left-full", "pl-1.5");
+    flyout.classList.remove("right-full", "pr-1.5");
+    window.requestAnimationFrame(function () {
+      var box = flyout.getBoundingClientRect();
+      if (box.width && box.right > window.innerWidth - 8) {
+        flyout.classList.remove("left-full", "pl-1.5");
+        flyout.classList.add("right-full", "pr-1.5");
+      }
+    });
+  }
+  root.addEventListener("mouseover", function (event) {
+    var group = event.target.closest && event.target.closest("[data-commercial-subgroup]");
+    if (group && !group.contains(event.relatedTarget)) placeFlyout(group);
+  });
+  root.addEventListener("focusin", function (event) {
+    var group = event.target.closest && event.target.closest("[data-commercial-subgroup]");
+    if (group) placeFlyout(group);
+  });
+
   root.addEventListener("click", function (event) {
     var tab = event.target.closest("[data-commercial-tab]");
     var filterLink = event.target.closest("[data-commercial-filter-link]");
@@ -2688,6 +2711,7 @@
         }
         flyout.classList.toggle("is-open", !isSubOpen);
         subGroup.classList.toggle("is-open", !isSubOpen);
+        if (!isSubOpen) placeFlyout(subGroup);
         return;
       }
     }

@@ -1529,7 +1529,7 @@ final class CommercialDashboardView
             <?php endif; ?>
             <?php $intelligenceSections = \SCM\Views\CommercialRentabilityView::sections($policy instanceof CommercialAccessPolicy ? $policy : null); ?>
             <?php if ($intelligenceSections !== []): ?>
-            <?php /* Inteligencia inmobiliaria es una sección: se despliega (hacia la izquierda, el menú está a la derecha) con sus pestañas. */ ?>
+            <?php /* Inteligencia inmobiliaria es una sección: se despliega hacia la derecha con sus pestañas (si no cabe en la pantalla, commercial-dashboard.js la abre a la izquierda). */ ?>
             <div class="relative group/sub" data-commercial-subgroup data-commercial-intelligence-menu>
               <button type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors cursor-pointer text-left" data-commercial-subflyout-trigger aria-haspopup="true">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">insights</span>
@@ -1537,9 +1537,9 @@ final class CommercialDashboardView
                   <span class="block font-semibold text-on-surface">Inteligencia inmobiliaria</span>
                   <span class="block text-[11px] text-secondary">Oportunidades de renta y mapa de cobertura</span>
                 </div>
-                <span class="material-symbols-outlined text-[16px] text-secondary transition-transform" aria-hidden="true">chevron_left</span>
+                <span class="material-symbols-outlined text-[16px] text-secondary transition-transform" aria-hidden="true">chevron_right</span>
               </button>
-              <div class="absolute right-full top-0 pr-1.5 hidden group-hover/sub:block z-50 pointer-events-auto" data-commercial-subflyout>
+              <div class="absolute left-full top-0 pl-1.5 hidden group-hover/sub:block z-50 pointer-events-auto" data-commercial-subflyout data-commercial-flyout-flip>
                 <div class="bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.18)] rounded-2xl p-1.5 min-w-[270px] border border-outline-variant/30 space-y-0.5">
                   <span class="block px-3 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-secondary">Inteligencia inmobiliaria</span>
                   <?php foreach ($intelligenceSections as $intelligenceKey): [$intelligenceLabel, $intelligenceIcon, $intelligenceHint] = \SCM\Views\CommercialRentabilityView::SECTIONS[$intelligenceKey]; ?>
