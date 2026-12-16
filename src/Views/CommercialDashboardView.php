@@ -865,6 +865,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-tools.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calculators.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calculators.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-utm.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-utm.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-map.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-entry.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-entry.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-media.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-media.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-video-scenes.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-video-scenes.js')); ?>"></script>
@@ -1526,14 +1527,33 @@ final class CommercialDashboardView
               </div>
             </a>
             <?php endif; ?>
-            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'calculadora_rentabilidad')): ?>
-            <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'calculadora_rentabilidad'])); ?>">
-              <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">percent</span>
-              <div>
-                <span class="block font-semibold text-on-surface">Inteligencia inmobiliaria</span>
-                <span class="block text-[11px] text-secondary">Renta frente al avalúo catastral</span>
+            <?php $intelligenceSections = \SCM\Views\CommercialRentabilityView::sections($policy instanceof CommercialAccessPolicy ? $policy : null); ?>
+            <?php if ($intelligenceSections !== []): ?>
+            <?php /* Inteligencia inmobiliaria es una sección: se despliega (hacia la izquierda, el menú está a la derecha) con sus pestañas. */ ?>
+            <div class="relative group/sub" data-commercial-subgroup data-commercial-intelligence-menu>
+              <button type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors cursor-pointer text-left" data-commercial-subflyout-trigger aria-haspopup="true">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">insights</span>
+                <div class="flex-1">
+                  <span class="block font-semibold text-on-surface">Inteligencia inmobiliaria</span>
+                  <span class="block text-[11px] text-secondary">Rentabilidad y mapa de barrios 3D</span>
+                </div>
+                <span class="material-symbols-outlined text-[16px] text-secondary transition-transform" aria-hidden="true">chevron_left</span>
+              </button>
+              <div class="absolute right-full top-0 pr-1.5 hidden group-hover/sub:block z-50 pointer-events-auto" data-commercial-subflyout>
+                <div class="bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.18)] rounded-2xl p-1.5 min-w-[270px] border border-outline-variant/30 space-y-0.5">
+                  <span class="block px-3 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-secondary">Inteligencia inmobiliaria</span>
+                  <?php foreach ($intelligenceSections as $intelligenceKey): [$intelligenceLabel, $intelligenceIcon, $intelligenceHint] = \SCM\Views\CommercialRentabilityView::SECTIONS[$intelligenceKey]; ?>
+                  <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $intelligenceKey])); ?>">
+                    <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html($intelligenceIcon); ?></span>
+                    <div>
+                      <span class="block font-semibold text-on-surface"><?php echo esc_html($intelligenceLabel); ?></span>
+                      <span class="block text-[11px] text-secondary"><?php echo esc_html($intelligenceHint); ?></span>
+                    </div>
+                  </a>
+                  <?php endforeach; ?>
+                </div>
               </div>
-            </a>
+            </div>
             <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', 'generador_utm')): ?>
             <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="herramientas" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'generador_utm'])); ?>">
@@ -1649,7 +1669,8 @@ final class CommercialDashboardView
       'actualizaciones' => 'published_with_changes', 'avisos' => 'signpost', 'abiertos' => 'inbox', 'postergados' => 'hourglass_empty',
       'cerrados' => 'task_alt', 'todas' => 'select_all',
     ];
-    $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'calculadora_rentabilidad' => 'percent', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
+    $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'calculadora_rentabilidad' => 'percent', 'mapa_barrios' => 'view_in_ar', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
+    $intelligenceHeading = false;
     $item = static fn(string $label, string $tab, array $params, string $icon): array => ['label' => $label, 'tab' => $tab, 'href' => $params === [] ? '' : self::url($baseUrl, $params), 'icon' => $icon];
     $heading = static fn(string $label): array => ['label' => $label, 'tab' => '', 'href' => '', 'icon' => ''];
     $can = static fn(string $view, string $sub): bool => !$policy instanceof CommercialAccessPolicy || $policy->canSubview($view, $sub);
@@ -1713,6 +1734,14 @@ final class CommercialDashboardView
       } elseif (isset(CommercialAccessPolicy::TAB_GROUPS[$view])) {
         foreach (CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
           if (!$can($view, $key)) {
+            continue;
+          }
+          // Inteligencia inmobiliaria: sus dos pestañas bajo su subtítulo, como en el menú de escritorio.
+          if ($view === 'herramientas' && isset(\SCM\Views\CommercialRentabilityView::SECTIONS[$key])) {
+            if (!$intelligenceHeading) $list[] = $heading('Inteligencia inmobiliaria');
+            $intelligenceHeading = true;
+            [$label, $icon] = \SCM\Views\CommercialRentabilityView::SECTIONS[$key];
+            $list[] = $item($label, $view, ['tab' => $key], $icon);
             continue;
           }
           $icon = $view === 'promocion' ? self::promotionMenu($key)[0] : ($view === 'notificaciones' ? (self::NOTIFICATION_MENU[$key][0] ?? 'send') : ($toolIcons[$key] ?? 'handyman'));
@@ -1932,7 +1961,7 @@ final class CommercialDashboardView
       <?php echo self::renderHighlightQuotaReminder(is_array($dashboard['highlight_quotas'] ?? null) ? $dashboard['highlight_quotas'] : [], $baseUrl, $policy); ?>
 
       <!-- Inmuebles sin avalúo catastral (Inteligencia inmobiliaria): se abre solo al entrar mientras haya alguno -->
-      <?php $homeMissingAppraisal = is_array($dashboard['missing_appraisal'] ?? null) ? $dashboard['missing_appraisal'] : []; if ($homeMissingAppraisal !== []) echo CommercialRentabilityView::popup($homeMissingAppraisal, $baseUrl, CommercialRentabilityView::propertySubtab($policy instanceof CommercialAccessPolicy ? $policy : null, !empty($homeMissingAppraisal['team']))); ?>
+      <?php $homeMissingAppraisal = is_array($dashboard['missing_appraisal'] ?? null) ? $dashboard['missing_appraisal'] : []; if ($homeMissingAppraisal !== []) echo CommercialRentabilityView::popup($homeMissingAppraisal, $baseUrl, !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar')); ?>
     </div>
 <?php
     return (string) ob_get_clean();

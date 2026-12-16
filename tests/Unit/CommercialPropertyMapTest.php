@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PDO;
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Tools\PropertyMapService;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Views\CommercialPropertyMapView;
+use SCM\Views\CommercialRentabilityView;
+use SCM\Views\CommercialToolsView;
+
+/** Herramientas › Inteligencia inmobiliaria › Mapa de barrios 3D. */
+final class CommercialPropertyMapTest extends TestCase
+{
+  /** Códigos de los polígonos en public/assets/data/cartagena-barrios.geojson. */
+  private const BOCAGRANDE = '1750';
+  private const CRESPO = '0050';
+  private const EL_BOSQUE = '3000';
+
+  private Database $db;
+  private Settings $settings;
+  private array $previous;
+
+  protected function setUp(): void
+  {
+    $this->previous = $_SESSION ?? [];
+    $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
+    $this->db = new Database($pdo);
+    $this->settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    foreach ([
+      // Arriendo público con coordenadas en Bocagrande (de la persona).
+      ['201', 'Apartamento', 'Arriendo', 'Bocagrande', '10.4001421', '-75.5568492', 'Publico', '5', '2500000', ''],
+      // Venta sin coordenadas: por el nombre «Bosque» (alias de El Bosque).
+      ['202', 'Casa', 'Venta', 'Bosque', '', '', 'Publicado', '8', '', '350000000'],
+      // Arrendado por contrato entregado, con las coordenadas al revés y coma decimal.
+      ['203', 'Apartamento', 'Arriendo', 'Crespo', '-75,5176391', '10,4464534', 'Arrendado', '8', '1800000', ''],
+      // Su último contrato ya se recibió: ni público ni arrendado, no sale.
+      ['204', 'Casa', 'Arriendo', 'Manga', '', '', 'Arrendado', '8', '', ''],
+      // Arriendo o venta publicado con contrato entregado: arrendado y también publicado.
+      ['205', 'Local', 'Arriendo/Venta', 'Manga', '', '', 'Publico', '5', '3000000', '500000000'],
+      // Solo venta con contrato entregado: se vende arrendado, sigue en venta.
+      ['206', 'Apartamento', 'Venta', 'Crespo', '10.4464534', '-75.5176391', 'Publico', '8', '', '420000000'],
+      // Turbaco: fuera de los barrios de Cartagena.
+      ['207', 'Casa', 'Arriendo', 'Turbaco', '10.33', '-75.41', 'Publico', '8', '1200000', ''],
+      // Sin coordenadas y con un barrio que no está en el mapa.
+      ['208', 'Casa', 'Arriendo', 'Barrio Inventado', '', '', 'Publico', '8', '900000', ''],
+      ['209', 'Casa', 'Arriendo', 'Manga', '10.41', '-75.53', 'En borrador', '8', '', ''],
+    ] as [$code, $type, $business, $barrio, $lat, $lng, $state, $employee, $rent, $sale]) {
+      $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => $type, 'tipo_negocio' => $business, 'barrio' => $barrio, 'latitud' => $lat, 'longitud' => $lng, 'estado' => $state, 'id_funcionario' => $employee, 'funcionario' => $employee === '5' ? 'Laura Consultora' : 'Pedro Consultor', 'precio_arriendo' => $rent, 'precio_venta' => $sale]);
+    }
+    foreach ([['203', 'Entregado', mktime(0, 0, 0, 6, 30, 2027)], ['204', 'Entregado', 0], ['204', 'Recibido', 0], ['205', 'Por recibir', 0], ['206', 'Entregado', 0]] as [$code, $state, $end]) {
+      $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['id_inmueble' => $code, 'estado' => $state, 'fin_contrato' => $end]);
+    }
+  }
+
+  protected function tearDown(): void
+  {
+    $_SESSION = $this->previous;
+  }
+
+  public function testCategoriesFollowTheContractsAndNeighborhoods(): void
+  {
+    $data = (new PropertyMapService($this->db))->data();
+    $rows = array_column($data['rows'], null, 'c');
+    self::assertSame(['201', '202', '203', '205', '206', '207', '208'], array_column($data['rows'], 'c'), 'El código va como texto.');
+    self::assertSame(['arriendo' => 3, 'arrendado' => 2, 'venta' => 2, 'arriendo_venta' => 0], $data['totals']);
+    self::assertSame(['arriendo', self::BOCAGRANDE, true, '$ 2.500.000 / mes'], [$rows['201']['k'], $rows['201']['n'], $rows['201']['m'], $rows['201']['p']]);
+    self::assertSame(['venta', self::EL_BOSQUE, null], [$rows['202']['k'], $rows['202']['n'], $rows['202']['y']], 'Sin coordenadas, por el nombre.');
+    self::assertSame(['arrendado', self::CRESPO, 10.446453, mktime(0, 0, 0, 6, 30, 2027), '', false], [$rows['203']['k'], $rows['203']['n'], $rows['203']['y'], $rows['203']['h'], $rows['203']['p'], $rows['203']['o']], 'Arrendado sin precio; coordenadas corregidas.');
+    self::assertSame(['arrendado', true], [$rows['205']['k'], $rows['205']['o']]);
+    self::assertSame('venta', $rows['206']['k']);
+    self::assertSame('', $rows['207']['n']);
+    self::assertSame([1, 1], [$data['fuera'], $data['sin_ubicacion']]);
+    self::assertFalse($rows['203']['m']);
+  }
+
+  public function testCoordinatesAndNames(): void
+  {
+    self::assertSame([10.4, -75.55], PropertyMapService::coordinates('10.4', '-75.55'));
+    self::assertSame([10.4, -75.55], PropertyMapService::coordinates('-75,55', '10,4'));
+    self::assertSame([null, null], PropertyMapService::coordinates('0', '0'));
+    self::assertSame([null, null], PropertyMapService::coordinates('', '-75.5'));
+    $service = new PropertyMapService($this->db);
+    self::assertSame(self::BOCAGRANDE, $service->byName('  BOCAGRANDE '));
+    self::assertSame(self::EL_BOSQUE, $service->byName('Bosque'));
+    self::assertSame('', $service->byName('Turbaco'));
+    self::assertSame('', $service->locate(10.33, -75.41));
+  }
+
+  public function testViewTabsAndPermissions(): void
+  {
+    self::assertArrayHasKey('mapa_barrios', CommercialAccessPolicy::SUBVIEWS['herramientas']);
+    self::assertSame(['tab' => 'herramientas', 'herramienta' => 'mapa_barrios'], array_intersect_key(CommercialAccessPolicy::normalizeToolTab(['tab' => 'mapa_barrios']), ['tab' => 1, 'herramienta' => 1]));
+    $consultant = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    self::assertSame(['calculadora_rentabilidad', 'mapa_barrios'], CommercialRentabilityView::sections($consultant));
+    $html = CommercialToolsView::render('mapa_barrios', null, 'https://panel.test', CommercialToolsView::context('mapa_barrios', $consultant, $this->db, $this->settings));
+    self::assertStringContainsString('data-commercial-tool="mapa_barrios" data-commercial-property-map', $html);
+    self::assertStringContainsString('data-property-map-data', $html);
+    self::assertStringContainsString('/assets/data/cartagena-barrios.geojson?v=', $html);
+    self::assertStringContainsString('data-property-map-count="arrendado">2<', $html);
+    // Las dos pestañas de la sección, la del mapa activa.
+    self::assertStringContainsString('data-intelligence-tabs', $html);
+    self::assertMatchesRegularExpression('/tab=mapa_barrios" data-commercial-tab="herramientas" class="[^"]*bg-inverse-surface[^"]*" aria-current="page"/', $html);
+    // Sin ubicación: se listan con su ficha.
+    self::assertStringContainsString('data-commercial-property-detail="208"', $html);
+    self::assertStringNotContainsString('<script>', $html);
+    self::assertStringNotContainsString('Calle', $html, 'El mapa no lleva direcciones.');
+
+    // Un cargo guardado antes del mapa lo recibe si tenía la rentabilidad, y no si no la tenía.
+    $this->settings->set('commercial_permissions', [
+      '9' => ['views' => ['herramientas'], 'subviews' => ['herramientas' => ['calculadora_rentabilidad']], 'actions' => []],
+      '7' => ['views' => ['herramientas'], 'subviews' => ['herramientas' => ['calculadora_mercado']], 'actions' => []],
+      '6' => ['views' => ['herramientas'], 'subviews' => ['herramientas' => ['calculadora_rentabilidad']], 'actions' => [], 'subviews_known' => ['herramientas.mapa_barrios']],
+    ], 1);
+    $this->settings->refresh();
+    self::assertTrue((new CommercialAccessPolicy($this->settings, $this->db, ['11']))->canSubview('herramientas', 'mapa_barrios'));
+    $_SESSION['scm_user_cargo'] = '7';
+    $other = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    self::assertFalse($other->canSubview('herramientas', 'mapa_barrios'));
+    self::assertSame([], CommercialRentabilityView::sections($other));
+    // Guardado después: se respeta que no lo marcaron.
+    $_SESSION['scm_user_cargo'] = '6';
+    $saved = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    self::assertFalse($saved->canSubview('herramientas', 'mapa_barrios'));
+    self::assertSame('', CommercialRentabilityView::tabs('calculadora_rentabilidad', CommercialRentabilityView::sections($saved), 'https://panel.test'), 'Con una sola pestaña no hay barra.');
+    self::assertSame('', CommercialToolsView::render('mapa_barrios', null, 'https://panel.test', CommercialToolsView::context('mapa_barrios', $saved, $this->db, $this->settings)), 'Sin la pestaña, no se envían los inmuebles.');
+  }
+
+  public function testAFailedQueryIsShownAsAnError(): void
+  {
+    $this->db->pdo()->exec('DROP TABLE wp_jet_cct_contratos_arrendamiento');
+    $html = CommercialPropertyMapView::render(CommercialPropertyMapView::context(new CommercialAccessPolicy($this->settings, $this->db, ['11']), $this->db), 'https://panel.test');
+    self::assertStringContainsString('data-property-map-error', $html);
+    self::assertStringNotContainsString('data-property-map-data', $html);
+  }
+}

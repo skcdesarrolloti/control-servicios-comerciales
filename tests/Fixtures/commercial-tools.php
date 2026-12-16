@@ -27,11 +27,12 @@ if (!$db->getVar('SELECT _ID FROM wp_jet_cct_tracker_logs LIMIT 1')) {
 }
 if ($settings->get(SCM\Commercial\Tools\UtmCatalog::SETTING, null) === null) {
   SCM\Commercial\Tools\UtmCatalog::save($settings, ['campanas'=>[['label'=>'Revista Esencia junio','value'=>'esencia-inmobiliaria-edicion-junio-2026']]] + SCM\Commercial\Tools\UtmCatalog::defaults(), 1);
-  $settings->set('commercial_permissions', ['8'=>['views'=>['herramientas'],'subviews'=>['herramientas'=>['simulador_ingreso_neto','ganancia_ocasional','calculadora_mercado','calculadora_aseo']],'actions'=>[]]]);
+  // ?cargo=7: Inteligencia inmobiliaria con «Actualizar inmueble» (el popup y la herramienta ofrecen Actualizar).
+  $settings->set('commercial_permissions', ['8'=>['views'=>['herramientas'],'subviews'=>['herramientas'=>['simulador_ingreso_neto','ganancia_ocasional','calculadora_mercado','calculadora_aseo']],'actions'=>[]],'7'=>['views'=>['herramientas','inmuebles'],'subviews'=>['herramientas'=>['calculadora_rentabilidad','mapa_barrios']],'actions'=>['inmueble_actualizar','ver_ticket']]]);
 }
 // Inteligencia inmobiliaria: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
 $inmuebleColumns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
-foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified'] as $column) {
+foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified', 'latitud', 'longitud'] as $column) {
   if (!in_array($column, $inmuebleColumns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');
 }
 // El avalúo va en la meta avaluo-catastral del post del inmueble, como en producción.
@@ -41,6 +42,8 @@ if (!$db->getVar("SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo = '960'")) {
     $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'direccion' => 'Calle ' . $code, 'estado' => 'Publico', 'tipo_negocio' => $business, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Manga', 'precio_arriendo' => $rent, 'precio_venta' => $sale, 'id_funcionario' => $employee, 'funcionario' => $employee === '101' ? 'Funcionario de prueba' : 'Otra Consultora', 'fecha_actualizacion' => (string) mktime(10, 0, 0, 11, 20, 2026)]);
     if ($cadastral !== '') $db->insert('wp_postmeta', ['post_id' => (int) $code, 'meta_key' => SCM\Commercial\Tools\RentabilityCalculator::APPRAISAL_META, 'meta_value' => $cadastral]);
   }
+  // Mapa de barrios: 961 con coordenadas en Bocagrande; los demás, por el nombre del barrio (Manga).
+  $db->update('wp_jet_cct_inmuebles', ['latitud' => '10.4001421', 'longitud' => '-75.5568492', 'barrio' => 'Bocagrande'], ['codigo' => '961']);
 }
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 SCM\Core\App::init($db, new SCM\Core\Auth($db), $csrf, $settings);

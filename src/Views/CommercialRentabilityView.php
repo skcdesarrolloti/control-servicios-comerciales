@@ -43,18 +43,36 @@ final class CommercialRentabilityView
       $listing = ['rows' => [], 'total' => 0, 'limited' => false, 'sin_calculo' => 0, 'config' => RentabilityCalculator::settingsFrom($settings)];
       $missing = ['rows' => [], 'total' => 0, 'people' => [], 'team' => false];
     }
-    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'subtab' => self::propertySubtab($policy, $missing['team'])];
+    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'can_update' => $policy->canAct('inmueble_actualizar'), 'sections' => self::sections($policy)];
   }
 
-  /** Subpestaña de Inmuebles donde se abre un inmueble sin avalúo ('' si el cargo no ve ninguna). */
-  public static function propertySubtab(?CommercialAccessPolicy $policy, bool $team): string
+  /** Pestañas de Inteligencia inmobiliaria => [título, ícono, descripción]. */
+  public const SECTIONS = [
+    'calculadora_rentabilidad' => ['Rentabilidad', 'percent', 'Renta de los inmuebles públicos frente a su avalúo catastral'],
+    'mapa_barrios' => ['Mapa de barrios 3D', 'view_in_ar', 'Inmuebles en arriendo, venta y arrendados por barrio de Cartagena'],
+  ];
+
+  /** Pestañas de Inteligencia inmobiliaria que ve el cargo. @return list<string> */
+  public static function sections(?CommercialAccessPolicy $policy): array
   {
-    if (!$policy instanceof CommercialAccessPolicy) return $team ? 'publicos' : 'mis_inmuebles';
-    if (!$policy->canView('inmuebles')) return '';
-    foreach ($team ? ['publicos', 'mis_inmuebles'] : ['mis_inmuebles', 'publicos'] as $subtab) {
-      if ($policy->canSubview('inmuebles', $subtab)) return $subtab;
+    return array_values(array_filter(array_keys(self::SECTIONS), static fn(string $key): bool => !$policy instanceof CommercialAccessPolicy || $policy->canSubview('herramientas', $key)));
+  }
+
+  /**
+   * Pestañas tipo píldora de la sección (Rentabilidad y Mapa de barrios), solo las que ve el cargo; con una sola no hay barra.
+   * @param list<string> $sections
+   */
+  public static function tabs(string $active, array $sections, string $baseUrl): string
+  {
+    if (count($sections) < 2) return '';
+    $html = '<nav class="mt-4 flex flex-wrap gap-2" aria-label="Secciones de Inteligencia inmobiliaria" data-intelligence-tabs>';
+    foreach ($sections as $key) {
+      if (!isset(self::SECTIONS[$key])) continue;
+      [$label, $icon] = self::SECTIONS[$key];
+      $current = $key === $active;
+      $html .= '<a href="' . self::e(rtrim($baseUrl, '/') . '/index.php?tab=' . $key) . '" data-commercial-tab="herramientas" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all ' . ($current ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high') . '"' . ($current ? ' aria-current="page"' : '') . '><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . self::e($icon) . '</span>' . self::e($label) . '</a>';
     }
-    return '';
+    return $html . '</nav>';
   }
 
   private static function e(mixed $value): string
@@ -118,6 +136,7 @@ final class CommercialRentabilityView
             <li>Los porcentajes se cambian en Configuración › Herramientas.</li>
           </ul>
         </details>
+        <?php echo self::tabs('calculadora_rentabilidad', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl); ?>
       </div>
 
       <form method="GET" action="<?php echo $e($index); ?>" data-commercial-filter-form class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs" aria-label="Filtros de rentabilidad">
@@ -205,7 +224,7 @@ final class CommercialRentabilityView
         </div>
       <?php endif; ?>
 
-      <?php if (empty($context['error'])) echo self::missingSection($missing, $baseUrl, (string) ($context['subtab'] ?? '')); ?>
+      <?php if (empty($context['error'])) echo self::missingSection($missing, !empty($context['can_update'])); ?>
     </section>
     <?php return (string) ob_get_clean();
   }
@@ -214,7 +233,7 @@ final class CommercialRentabilityView
    * Inmuebles públicos sin avalúo catastral (en la herramienta).
    * @param array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool} $missing
    */
-  private static function missingSection(array $missing, string $baseUrl, string $subtab): string
+  private static function missingSection(array $missing, bool $canUpdate): string
   {
     $e = static fn($value): string => self::e($value);
     ob_start(); ?>
@@ -223,25 +242,26 @@ final class CommercialRentabilityView
         <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">assignment_late</span></div>
         <div class="min-w-0">
           <div class="flex items-center gap-2.5 flex-wrap"><h2 class="text-lg font-bold text-on-surface">Inmuebles sin avalúo catastral</h2><span class="px-3 py-0.5 rounded-full text-xs font-semibold <?php echo $missing['total'] > 0 ? 'bg-error-container text-on-error-container' : 'bg-surface-container text-on-surface'; ?>"><?php echo $e(number_format((int) $missing['total'], 0, ',', '.')); ?></span></div>
-          <p class="text-sm text-secondary mt-1"><?php echo $missing['team'] ? 'Inmuebles públicos de todo el equipo' : 'Tus inmuebles públicos'; ?> que no tienen el avalúo catastral: sin él no se calcula su rentabilidad. Actualízalo en el inmueble.</p>
+          <p class="text-sm text-secondary mt-1"><?php echo $missing['team'] ? 'Inmuebles públicos de todo el equipo' : 'Tus inmuebles públicos'; ?> que no tienen el avalúo catastral: sin él no se calcula su rentabilidad. <?php echo $canUpdate ? 'Ponlo con «Actualizar» en cada inmueble.' : 'Pide que lo actualicen en el inmueble.'; ?></p>
         </div>
       </div>
-      <?php echo self::missingBody($missing, $baseUrl, $subtab); ?>
+      <?php echo self::missingBody($missing, $canUpdate); ?>
     </div>
     <?php return (string) ob_get_clean();
   }
 
   /**
-   * Resumen por consultor/a (todo el equipo) y tabla de inmuebles: lo mismo en la herramienta y en el popup.
+   * Resumen por consultor/a (todo el equipo) y tabla de inmuebles: lo mismo en la herramienta y en el popup. Cada fila
+   * abre la ficha del inmueble y, con «inmueble_actualizar», el formulario «Actualizar inmueble» en la ventana del panel,
+   * sin salir de aquí (commercial-dashboard.js vuelve a abrir el popup al cerrar el formulario).
    * @param array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool} $missing
    */
-  private static function missingBody(array $missing, string $baseUrl, string $subtab): string
+  private static function missingBody(array $missing, bool $canUpdate): string
   {
     $e = static fn($value): string => self::e($value);
     if ($missing['rows'] === []) {
       return '<div class="p-6 rounded-2xl bg-surface-container-low border border-surface-container text-center space-y-1"><span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">task_alt</span><p class="text-sm font-semibold text-on-surface">Todos los inmuebles públicos tienen su avalúo catastral.</p></div>';
     }
-    $link = static fn(string $code): string => rtrim($baseUrl, '/') . '/index.php?' . http_build_query(['tab' => 'inmuebles', 'property_subtab' => $subtab, 'busqueda' => $code]);
     ob_start(); ?>
     <?php if ($missing['team'] && $missing['people'] !== []): ?>
       <section class="rounded-2xl border border-surface-container overflow-hidden" data-rentability-people>
@@ -256,15 +276,22 @@ final class CommercialRentabilityView
     <div class="rounded-2xl border border-surface-container overflow-hidden">
       <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
         <table class="w-full text-xs">
-          <thead class="bg-surface-container-low text-secondary sticky top-0"><tr><th class="text-left px-4 py-2.5 font-semibold">Inmueble</th><th class="text-left px-3 py-2.5 font-semibold">Gestión</th><th class="text-left px-3 py-2.5 font-semibold">Actualización</th><?php if ($missing['team']): ?><th class="text-left px-3 py-2.5 font-semibold">Consultor/a</th><?php endif; ?><th class="px-4 py-2.5"><span class="sr-only">Abrir</span></th></tr></thead>
+          <thead class="bg-surface-container-low text-secondary sticky top-0"><tr><th class="text-left px-4 py-2.5 font-semibold">Inmueble</th><th class="text-left px-3 py-2.5 font-semibold">Gestión</th><th class="text-left px-3 py-2.5 font-semibold">Actualización</th><?php if ($missing['team']): ?><th class="text-left px-3 py-2.5 font-semibold">Consultor/a</th><?php endif; ?><th class="text-right px-4 py-2.5 font-semibold">Acciones</th></tr></thead>
           <tbody>
-            <?php foreach ($missing['rows'] as $row): ?>
-              <tr class="border-t border-surface-container" data-rentability-missing-row="<?php echo $e($row['codigo']); ?>">
-                <td class="px-4 py-2.5"><?php echo self::propertyButton((string) $row['codigo']); ?> <span class="text-secondary"><?php echo $e(trim($row['tipo'] . ($row['barrio'] !== '' ? ' · ' . $row['barrio'] : ''), ' ·')); ?></span><?php if ($row['direccion'] !== ''): ?><span class="block text-[11px] text-secondary"><?php echo $e($row['direccion']); ?></span><?php endif; ?></td>
+            <?php foreach ($missing['rows'] as $row): $code = (string) $row['codigo']; ?>
+              <tr class="border-t border-surface-container" data-rentability-missing-row="<?php echo $e($code); ?>">
+                <td class="px-4 py-2.5"><?php echo self::propertyButton($code); ?> <span class="text-secondary"><?php echo $e(trim($row['tipo'] . ($row['barrio'] !== '' ? ' · ' . $row['barrio'] : ''), ' ·')); ?></span><?php if ($row['direccion'] !== ''): ?><span class="block text-[11px] text-secondary"><?php echo $e($row['direccion']); ?></span><?php endif; ?></td>
                 <td class="px-3 py-2.5"><?php echo $e(RentabilityCalculator::GESTIONES[(string) $row['gestion']] ?? '—'); ?></td>
                 <td class="px-3 py-2.5" data-rentability-updated><?php echo self::updatedCell($row, false); ?></td>
                 <?php if ($missing['team']): ?><td class="px-3 py-2.5"><?php echo $e($row['funcionario'] !== '' ? $row['funcionario'] : 'Sin consultor/a'); ?></td><?php endif; ?>
-                <td class="px-4 py-2.5 text-right"><?php if ($subtab !== ''): ?><a href="<?php echo $e($link((string) $row['codigo'])); ?>" data-commercial-filter-link class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary" aria-label="Ver inmueble #<?php echo $e($row['codigo']); ?>" data-scm-tip="Ver inmueble" data-scm-tip-detail="Abre el inmueble en Inmuebles para actualizar su avalúo catastral."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span></a><?php endif; ?></td>
+                <td class="px-4 py-2.5">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <button type="button" class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary border border-outline-variant/40 cursor-pointer" data-commercial-property-detail="<?php echo $e($code); ?>" aria-label="Ficha del inmueble #<?php echo $e($code); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble sin salir de aquí."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span></button>
+                    <?php if ($canUpdate): ?>
+                      <button type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs cursor-pointer whitespace-nowrap" data-commercial-property-operation="actualizar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Actualizar inmueble" data-scm-tip-detail="Abre el formulario del inmueble aquí mismo para poner el avalúo catastral y lo demás al día."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">edit_note</span>Actualizar</button>
+                    <?php endif; ?>
+                  </div>
+                </td>
               </tr>
             <?php endforeach; ?>
           </tbody>
@@ -275,10 +302,11 @@ final class CommercialRentabilityView
   }
 
   /**
-   * Popup del Inicio (como el de pendientes de Precaptación): se abre solo al entrar si hay inmuebles sin avalúo.
+   * Popup del Inicio (como el de pendientes de Precaptación): se abre solo al entrar si hay inmuebles sin avalúo. Desde
+   * cada fila se ve la ficha y se actualiza el inmueble sin ir a Inmuebles.
    * @param array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool} $missing
    */
-  public static function popup(array $missing, string $baseUrl, string $subtab): string
+  public static function popup(array $missing, string $baseUrl, bool $canUpdate = false): string
   {
     if ($missing['total'] === 0) return '';
     $e = static fn($value): string => self::e($value);
@@ -292,12 +320,12 @@ final class CommercialRentabilityView
             <div>
               <p class="text-[11px] font-semibold uppercase tracking-wider text-secondary"><?php echo $missing['team'] ? 'Total global del equipo' : 'Mis inmuebles'; ?></p>
               <div class="flex items-center gap-2.5 flex-wrap"><h2 id="commercial-advisory-title-avaluo_catastral" class="text-xl font-bold text-on-surface">Inmuebles sin avalúo catastral</h2><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-error-container text-on-error-container"><?php echo $e(number_format((int) $missing['total'], 0, ',', '.')); ?></span></div>
-              <p class="text-sm text-secondary mt-1"><?php echo $missing['team'] ? 'Inmuebles públicos del equipo' : 'Tus inmuebles públicos'; ?> sin avalúo catastral. Actualízalo en cada inmueble para calcular su rentabilidad.</p>
+              <p class="text-sm text-secondary mt-1"><?php echo $missing['team'] ? 'Inmuebles públicos del equipo' : 'Tus inmuebles públicos'; ?> sin avalúo catastral, necesario para calcular su rentabilidad. <?php echo $canUpdate ? 'Mira la ficha o ponlo con «Actualizar» desde aquí mismo.' : 'Mira la ficha de cada uno desde aquí mismo.'; ?></p>
             </div>
           </div>
           <button type="button" class="w-9 h-9 rounded-full bg-surface-container-low text-secondary flex items-center justify-center shrink-0" data-commercial-close-advisory aria-label="Cerrar inmuebles sin avalúo"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span></button>
         </header>
-        <div class="p-6 space-y-4 overflow-y-auto min-h-0"><?php echo self::missingBody($missing, $baseUrl, $subtab); ?></div>
+        <div class="p-6 space-y-4 overflow-y-auto min-h-0"><?php echo self::missingBody($missing, $canUpdate); ?></div>
         <div class="p-4 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-3">
           <button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer" data-commercial-close-advisory>Más tarde</button>
           <a href="<?php echo $e($tool); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"><span>Abrir Inteligencia inmobiliaria</span><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span></a>

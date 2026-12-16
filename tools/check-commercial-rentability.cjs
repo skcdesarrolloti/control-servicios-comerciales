@@ -13,7 +13,21 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad');
     const tool = page.locator('[data-commercial-tool="calculadora_rentabilidad"]');
     await tool.waitFor();
-    assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"] a[href$="tab=calculadora_rentabilidad"]').innerText(), /Inteligencia inmobiliaria/);
+    // Menú Herramientas: Inteligencia inmobiliaria se despliega con sus dos secciones.
+    await page.locator('[data-commercial-dropdown-trigger="herramientas"]').click();
+    const intelligence = page.locator('[data-commercial-intelligence-menu]');
+    assert.match(await intelligence.locator('[data-commercial-subflyout-trigger]').innerText(), /Inteligencia inmobiliaria/);
+    await intelligence.locator('[data-commercial-subflyout-trigger]').click();
+    await intelligence.locator('a[href$="tab=mapa_barrios"]').waitFor();
+    assert.match(await intelligence.locator('a[href$="tab=calculadora_rentabilidad"]').innerText(), /Rentabilidad/);
+    assert.match(await intelligence.locator('a[href$="tab=mapa_barrios"]').innerText(), /Mapa de barrios 3D/);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 1000);
+    // Pestañas de la sección y, en «Sin avalúo», la ficha y Actualizar en la misma fila.
+    assert.equal(await tool.locator('[data-intelligence-tabs] a').count(), 2);
+    assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-detail="962"]').count(), 2);
+    // Este cargo no tiene «Actualizar inmueble»: solo la ficha.
+    assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-operation="actualizar"]').count(), 0);
     // Sin filtros: los públicos con datos (el ejemplo del libro en arriendo y en venta).
     assert.equal(await tool.locator('[data-rentability-row]').count(), 2);
     const rent = tool.locator('[data-rentability-row="960"]');
@@ -46,8 +60,53 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.locator('[data-rentability-missing]').waitFor();
     assert.equal(await page.locator('[data-rentability-missing-row]').count(), 2);
     assert.match(await page.locator('[data-rentability-people]').innerText(), /Otra Consultora/);
+    // Actualizar abre el formulario del inmueble en la ventana del panel, sin ir a Inmuebles (cargo 7, con el permiso; el
+    // administrador no carga los scripts en SQLite por la Configuración de permisos).
+    await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad&cargo=7');
+    await page.locator('[data-rentability-missing]').waitFor();
+    await page.locator('[data-rentability-missing-row="962"] [data-commercial-property-operation="actualizar"]').click();
+    await page.locator('#commercial-case-modal.open').waitFor();
+    await page.locator('#commercial-case-modal [data-commercial-property-entry], #commercial-case-modal .csg-error').first().waitFor({ timeout: 20000 });
+    console.log('Actualizar desde Inteligencia inmobiliaria: ' + (await page.locator('#commercial-case-modal [data-commercial-property-entry]').count() ? 'formulario abierto' : 'ventana abierta (el fixture no tiene el formulario: ' + (await page.locator('#commercial-case-modal .csg-error').innerText()) + ')'));
+    assert.match(page.url(), /tab=calculadora_rentabilidad/);
+    await page.locator('#commercial-case-modal [data-commercial-close-property-form]').first().click();
+    await page.waitForFunction(() => !document.querySelector('#commercial-case-modal.open'));
     assert.deepEqual(errors, []);
     console.log('Inteligencia inmobiliaria: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
+
+    // Mapa de barrios 3D: desde la pestaña de la sección, sin recargar.
+    await page.locator('[data-intelligence-tabs] a[href$="tab=mapa_barrios"]').click();
+    const map = page.locator('[data-commercial-property-map]');
+    await map.waitFor();
+    await map.locator('[data-property-map-group]').first().waitFor({ timeout: 20000 });
+    assert.match(await map.locator('[data-property-map-count="arriendo"]').innerText(), /^2$/);
+    // El mapa base y MapLibre vienen de internet: si no hay conexión se avisa y el resumen sigue.
+    await page.waitForFunction(() => document.querySelector('[data-property-map-loading]').classList.contains('hidden'), null, { timeout: 30000 });
+    const mapLoaded = await map.locator('.maplibregl-canvas').count() === 1 && !(await map.locator('[data-property-map-failed]').isVisible());
+    await page.waitForTimeout(mapLoaded ? 4000 : 0);
+    await page.screenshot({ path: 'output/commercial-property-map.png', fullPage: true });
+    // Manga: los de arriendo por nombre (aproximados) y su detalle con la ficha.
+    await map.locator('[data-property-map-search]').fill('Manga');
+    await map.locator('[data-property-map-search]').press('Enter');
+    await map.locator('[data-property-map-back]').waitFor();
+    assert.match(await map.locator('[data-property-map-panel]').innerText(), /Manga/);
+    assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
+    // Ocultar una categoría actualiza el detalle.
+    await map.locator('[data-property-map-category="arriendo"]').click();
+    assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'false');
+    assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 0);
+    await map.locator('[data-property-map-reset]').click();
+    await map.locator('[data-property-map-group]').first().waitFor();
+    assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'true');
+    if (mapLoaded) {
+      await map.locator('[data-property-map-pitch]').click();
+      assert.match(await map.locator('[data-property-map-pitch-label]').innerText(), /Ver en 3D/);
+      await map.locator('[data-property-map-pitch]').click();
+      await page.waitForTimeout(1500);
+      await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-canvas.png' });
+    }
+    assert.deepEqual(errors, []);
+    console.log('Mapa de barrios 3D: pestañas, resumen por barrio, búsqueda, categorías y ' + (mapLoaded ? 'mapa 3D cargado' : 'SIN mapa base (sin conexión)') + ': OK');
   } finally {
     await browser.close();
   }

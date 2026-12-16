@@ -173,18 +173,25 @@ final class CommercialRentabilityTest extends TestCase
     self::assertStringContainsString('data-rentability-missing-row="104"', $html);
     self::assertStringNotContainsString('data-rentability-missing-row="105"', $html);
     self::assertStringNotContainsString('data-rentability-people', $html);
-    self::assertStringContainsString('property_subtab=mis_inmuebles', $html);
+    // La fila abre la ficha y «Actualizar inmueble» aquí mismo (el consultor sin permiso de actualizar solo ve la ficha).
+    self::assertStringNotContainsString('property_subtab=', $html);
+    self::assertStringContainsString('data-commercial-property-detail="104" aria-label="Ficha del inmueble #104"', $html);
+    self::assertSame($consultant->canAct('inmueble_actualizar'), str_contains($html, 'data-commercial-property-operation="actualizar" data-property-code="104"'));
 
     $team = (new RentabilityCalculator($this->db))->missingAppraisal(null);
-    $popup = CommercialRentabilityView::popup($team, 'https://panel.test', 'publicos');
+    $popup = CommercialRentabilityView::popup($team, 'https://panel.test', true);
     self::assertStringContainsString('data-commercial-advisory-modal="avaluo_catastral" data-auto-open="1"', $popup);
     self::assertStringContainsString('Total global del equipo', $popup);
     self::assertStringContainsString('data-rentability-people', $popup);
     self::assertStringContainsString('Pedro Consultor', $popup);
     self::assertStringContainsString('tab=calculadora_rentabilidad', $popup);
-    self::assertSame('', CommercialRentabilityView::popup(['rows' => [], 'total' => 0, 'people' => [], 'team' => false], 'https://panel.test', 'publicos'), 'Sin pendientes no hay popup.');
-    // Sin la pestaña Inmuebles no hay enlace al inmueble.
-    self::assertStringNotContainsString('property_subtab=', CommercialRentabilityView::popup($team, 'https://panel.test', ''));
+    // Ver la ficha y actualizar desde el popup, sin ir a Inmuebles.
+    self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="105"', $popup);
+    self::assertStringContainsString('data-commercial-property-detail="105" aria-label="Ficha del inmueble #105"', $popup);
+    self::assertStringNotContainsString('arrow_forward</span></a></td>', $popup);
+    self::assertSame('', CommercialRentabilityView::popup(['rows' => [], 'total' => 0, 'people' => [], 'team' => false], 'https://panel.test'), 'Sin pendientes no hay popup.');
+    // Sin permiso de actualizar, solo la ficha.
+    self::assertStringNotContainsString('data-commercial-property-operation', CommercialRentabilityView::popup($team, 'https://panel.test', false));
   }
 
   public function testAFailedQueryIsShownAsAnError(): void

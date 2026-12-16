@@ -156,9 +156,10 @@ final class CommercialAccessPolicy
       'ganancia_ocasional' => 'Calculadora de ganancia ocasional',
       'calculadora_mercado' => 'Calculadora de mercado',
       'calculadora_aseo' => 'Calculadora de aseo',
-      'calculadora_rentabilidad' => 'Inteligencia inmobiliaria',
       'generador_utm' => 'Generador UTM',
       'plan_estrategico' => 'Plan estratégico',
+      'calculadora_rentabilidad' => 'Inteligencia inmobiliaria: rentabilidad',
+      'mapa_barrios' => 'Inteligencia inmobiliaria: mapa de barrios 3D',
     ],
     // Precaptación: el formulario, el listado del equipo y las de la persona son páginas propias (como Avisos en fachada).
     'precaptacion' => [
@@ -312,6 +313,8 @@ final class CommercialAccessPolicy
   private const INHERITED_SUBVIEWS = [
     'club_pph.registrar' => 'pph_registrar',
     'inmuebles.adelantados' => 'ingresar_inmueble',
+    // El mapa de barrios salió de Inteligencia inmobiliaria: lo recibe quien ya tenía la rentabilidad.
+    'herramientas.mapa_barrios' => 'subview:calculadora_rentabilidad',
   ];
 
   /** Claves anteriores de las herramientas: los permisos guardados y los enlaces viejos siguen funcionando. */
@@ -689,7 +692,9 @@ final class CommercialAccessPolicy
       $subviewsKnown = array_values(array_intersect(array_keys(self::INHERITED_SUBVIEWS), array_map('strval', (array) ($definition['subviews_known'] ?? []))));
       foreach (self::INHERITED_SUBVIEWS as $key => $action) {
         [$view, $subview] = explode('.', $key, 2);
-        if (!in_array($key, $subviewsKnown, true) && !in_array($subview, $out[$cargo]['subviews'][$view], true) && in_array($action, $out[$cargo]['actions'], true)) {
+        // 'subview:<clave>' hereda de otra subpestaña de la misma vista; si no, de la acción.
+        $source = str_starts_with($action, 'subview:') ? in_array(substr($action, 8), $out[$cargo]['subviews'][$view], true) : in_array($action, $out[$cargo]['actions'], true);
+        if (!in_array($key, $subviewsKnown, true) && !in_array($subview, $out[$cargo]['subviews'][$view], true) && $source) {
           array_unshift($out[$cargo]['subviews'][$view], $subview);
         }
       }

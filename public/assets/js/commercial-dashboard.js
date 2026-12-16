@@ -19,6 +19,9 @@
   var caseContent = caseModal && caseModal.querySelector("[data-commercial-case-content]");
   var advisoryModal = null;
   var advisoryQueueActive = false;
+  // Popup del Inicio desde el que se abrió «Actualizar inmueble»: se vuelve a mostrar al cerrar el formulario sin guardar
+  // (si se guardó, la página se recarga y el popup se abre solo con los datos al día).
+  var reopenAdvisoryKey = "";
   var currentCasePk = "";
   var lastFocused = null;
   var listRequest = null;
@@ -978,7 +981,7 @@
   function topTabFor(tab) {
     // El Plan estratégico es de Herramientas (permiso y endpoints), pero su botón va en el encabezado.
     if (tab === "plan_estrategico") return "plan_estrategico";
-    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
+    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "mapa_barrios", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube"].indexOf(tab) >= 0) return "reportes_comerciales";
@@ -1233,7 +1236,16 @@
       setGuidesModal(false);
       if (detailRequest) detailRequest.abort();
       if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
+      reopenAdvisory();
     }
+  }
+
+  function reopenAdvisory() {
+    var key = reopenAdvisoryKey;
+    reopenAdvisoryKey = "";
+    if (!key) return;
+    var modal = root.querySelector('[data-commercial-advisory-modal="' + key + '"]');
+    if (modal && !modal.classList.contains("open")) showAdvisoryModal(true, modal);
   }
 
   // Ingresar inmueble con cambios sin guardar: cerrar la ventana o volver a la tarea pide confirmación (lo escrito
@@ -2493,6 +2505,13 @@
     var operationBtn = event.target.closest("[data-commercial-property-operation]");
     if (operationBtn && caseModal) {
       event.preventDefault();
+      // Desde un popup del Inicio (inmuebles sin avalúo): el formulario se abre en la ventana de tareas, encima, y al
+      // cerrarlo vuelve el popup.
+      var fromAdvisory = operationBtn.closest("[data-commercial-advisory-modal]");
+      if (fromAdvisory) {
+        showAdvisoryModal(false, fromAdvisory, false);
+        reopenAdvisoryKey = fromAdvisory.getAttribute("data-commercial-advisory-modal") || "";
+      }
       openPropertyOperation(operationBtn.getAttribute("data-commercial-property-operation"), operationBtn.getAttribute("data-property-code"), operationBtn);
       return;
     }

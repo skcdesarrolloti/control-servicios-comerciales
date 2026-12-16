@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Views;
+
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Tools\PropertyMapService;
+use SCM\Core\Database;
+
+/**
+ * Herramientas › Inteligencia inmobiliaria › Mapa de barrios (?tab=mapa_barrios): los inmuebles públicos (arriendo, venta,
+ * arriendo o venta) y los arrendados por contrato en los barrios de Cartagena, en un mapa 3D con una columna por barrio
+ * (commercial-property-map.js, MapLibre GL con el mapa base de OpenFreeMap). Datos en PropertyMapService; estilo de
+ * Inmuebles (CommercialDashboardView::renderPropertiesPage) y las pestañas de la sección en CommercialRentabilityView::tabs.
+ */
+final class CommercialPropertyMapView
+{
+  private const INPUT = 'w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs focus:bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary transition-all';
+
+  /** @return array<string,mixed> */
+  public static function context(CommercialAccessPolicy $policy, Database $db): array
+  {
+    try {
+      $data = (new PropertyMapService($db))->data();
+      $failed = false;
+    } catch (\Throwable $error) {
+      error_log('[commercial-mapa-barrios] ' . $error->getMessage());
+      $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0];
+      $failed = true;
+    }
+    return ['data' => $data, 'error' => $failed, 'sections' => CommercialRentabilityView::sections($policy)];
+  }
+
+  private static function e(mixed $value): string
+  {
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+  }
+
+  /** @param array<string,mixed> $context */
+  public static function render(array $context, string $baseUrl): string
+  {
+    $data = is_array($context['data'] ?? null) ? $context['data'] : ['rows' => [], 'totals' => [], 'sin_ubicacion' => 0, 'fuera' => 0];
+    $e = static fn($value): string => self::e($value);
+    $total = count($data['rows']);
+    $unlocated = array_values(array_filter($data['rows'], static fn(array $row): bool => $row['y'] === null && $row['n'] === ''));
+    $payload = [
+      'rows' => $data['rows'],
+      'categories' => PropertyMapService::CATEGORIES,
+      'geojson' => rtrim($baseUrl, '/') . PropertyMapService::GEOJSON_URL . '?v=' . (is_file(PropertyMapService::path()) ? substr(hash_file('sha256', PropertyMapService::path()) ?: '', 0, 12) : '1'),
+    ];
+    ob_start(); ?>
+    <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
+      <div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm">
+        <div class="flex items-start gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">view_in_ar</span></div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"><?php echo $e(number_format($total, 0, ',', '.') . ($total === 1 ? ' inmueble' : ' inmuebles')); ?></span></div>
+            <p class="text-sm text-secondary mt-1">Mapa 3D de los barrios de Cartagena con los inmuebles de la empresa: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. La altura de cada columna es el número de inmuebles del barrio.</p>
+          </div>
+        </div>
+        <?php echo CommercialRentabilityView::tabs('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl); ?>
+      </div>
+
+      <?php if (!empty($context['error'])): ?>
+        <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">
+          <span class="material-symbols-outlined text-[40px] text-error" aria-hidden="true">error</span>
+          <p class="text-sm font-semibold text-on-surface">No se pudieron cargar los inmuebles del mapa.</p>
+          <p class="text-xs text-secondary">Vuelve a intentarlo en un momento; si sigue, avisa a soporte (el detalle quedó en el registro del servidor).</p>
+        </div>
+      <?php else: ?>
+        <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs space-y-4" aria-label="Filtros del mapa">
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Qué inmuebles se ven">
+            <?php foreach (PropertyMapService::CATEGORIES as $key => $category): ?>
+              <button type="button" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-surface-container text-on-surface border border-transparent transition-all cursor-pointer aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" aria-pressed="true" data-property-map-category="<?php echo $e($key); ?>" data-scm-tip="<?php echo $e($category['label']); ?>" data-scm-tip-detail="Mostrar u ocultar estos inmuebles en el mapa.">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/90" style="background: <?php echo $e($category['color']); ?>" aria-hidden="true"></span>
+                <span><?php echo $e($category['label']); ?></span>
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest/80 text-on-surface text-[11px] font-bold" data-property-map-count="<?php echo $e($key); ?>"><?php echo $e(number_format((int) ($data['totals'][$key] ?? 0), 0, ',', '.')); ?></span>
+              </button>
+            <?php endforeach; ?>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+            <label class="block text-xs font-bold text-on-surface">Barrio
+              <input type="search" list="property-map-neighborhoods" placeholder="Escribe un barrio para ir a él" class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-search autocomplete="off">
+              <datalist id="property-map-neighborhoods" data-property-map-options></datalist>
+            </label>
+            <label class="block text-xs font-bold text-on-surface">Inmuebles
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-owner>
+                <option value="">De toda la empresa</option>
+                <option value="mine">Solo los míos</option>
+              </select>
+            </label>
+            <div class="flex items-center gap-2">
+              <button type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer" data-property-map-pitch aria-pressed="true"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">3d_rotation</span><span data-property-map-pitch-label>Ver en 2D</span></button>
+              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30 aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" data-property-map-rotate aria-pressed="false" aria-label="Girar el mapa" data-scm-tip="Girar" data-scm-tip-detail="Da vueltas despacio alrededor de la ciudad. Vuelve a tocarlo para detenerlo."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">autorenew</span></button>
+              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" data-property-map-reset aria-label="Volver a la vista inicial" data-scm-tip="Restablecer" data-scm-tip-detail="Muestra toda Cartagena, todos los inmuebles y quita el barrio elegido."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
+          <div class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs overflow-hidden relative">
+            <div class="h-[460px] sm:h-[620px] w-full bg-surface-container-low" data-property-map-canvas role="region" aria-label="Mapa 3D de los barrios de Cartagena"></div>
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-container-lowest/85 text-center p-6" data-property-map-loading>
+              <span class="material-symbols-outlined text-[36px] text-primary animate-spin" aria-hidden="true">progress_activity</span>
+              <p class="text-sm font-semibold text-on-surface">Cargando el mapa de Cartagena…</p>
+            </div>
+            <div class="absolute inset-0 hidden flex-col items-center justify-center gap-2 bg-surface-container-lowest/95 text-center p-6" data-property-map-failed role="alert">
+              <span class="material-symbols-outlined text-[40px] text-error" aria-hidden="true">map</span>
+              <p class="text-sm font-semibold text-on-surface">No se pudo cargar el mapa.</p>
+              <p class="text-xs text-secondary max-w-sm">Revisa la conexión a internet y vuelve a abrir la pestaña. El resumen por barrio de la derecha sigue disponible.</p>
+            </div>
+          </div>
+          <aside class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs p-5 space-y-4 xl:max-h-[620px] xl:overflow-y-auto" data-property-map-panel aria-live="polite">
+            <p class="text-xs text-secondary">Cargando el resumen por barrio…</p>
+          </aside>
+        </div>
+
+        <?php if ($unlocated !== [] || (int) $data['fuera'] > 0): ?>
+          <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-2" data-property-map-unlocated>
+            <?php if ((int) $data['fuera'] > 0): ?><p><span class="font-semibold text-on-surface"><?php echo $e(number_format((int) $data['fuera'], 0, ',', '.')); ?></span> <?php echo (int) $data['fuera'] === 1 ? 'inmueble queda' : 'inmuebles quedan'; ?> fuera de los barrios de Cartagena (Turbaco, Serena del Mar, Arjona…): salen en el mapa con su punto y una columna por zona.</p><?php endif; ?>
+            <?php if ($unlocated !== []): ?>
+              <p><span class="font-semibold text-on-surface"><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa). Ponles la ubicación al actualizarlos:</p>
+              <div class="flex flex-wrap gap-1.5">
+                <?php foreach ($unlocated as $row): ?>
+                  <button type="button" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-[11px] font-semibold cursor-pointer" data-commercial-property-detail="<?php echo $e($row['c']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información del inmueble.">#<?php echo $e($row['c']); ?><?php echo $row['b'] !== '' ? ' · ' . $e($row['b']) : ''; ?></button>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+        <p class="text-[11px] text-secondary px-1">Barrios y corregimientos: Observatorio IDACCC con geometría de Cartagena Cómo Vamos (CC BY 4.0). Mapa base: OpenFreeMap © OpenStreetMap.</p>
+        <script type="application/json" data-property-map-data><?php echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?></script>
+      <?php endif; ?>
+    </section>
+    <?php return (string) ob_get_clean();
+  }
+}
