@@ -256,30 +256,51 @@
     return "$ " + Math.round(value).toLocaleString("es-CO");
   }
 
-  /** Valor por m² de arriendo (públicos y arrendados) y de venta; arriendo o venta cuenta en arriendo y en venta. */
+  /**
+   * Valor por m² y canon promedio de arriendo (públicos y arrendados) y valor por m² de venta; arriendo o venta cuenta en
+   * arriendo y en venta. El canon no aplica a la venta: en Venta solo sale el de los que están en arriendo o venta.
+   */
   var METER_GROUPS = [
-    { key: "arriendo", label: "Arriendo · públicos", field: "r2", cats: ["arriendo", "arriendo_venta"], color: "#1E3C76", unit: "/ m² al mes" },
-    { key: "arrendado", label: "Arriendo · arrendados", field: "r2", cats: ["arrendado"], color: "#D9674E", unit: "/ m² al mes" },
-    { key: "venta", label: "Venta", field: "v2", cats: ["venta", "arriendo_venta"], color: "#C9A227", unit: "/ m²" },
+    { key: "arriendo", label: "Arriendo · públicos", field: "r2", cats: ["arriendo", "arriendo_venta"], color: "#1E3C76", unit: "/ m² al mes", canonCats: ["arriendo", "arriendo_venta"], canonLabel: "Canon promedio" },
+    { key: "arrendado", label: "Arriendo · arrendados", field: "r2", cats: ["arrendado"], color: "#D9674E", unit: "/ m² al mes", canonCats: ["arrendado"], canonLabel: "Canon promedio (del contrato)" },
+    { key: "venta", label: "Venta", field: "v2", cats: ["venta", "arriendo_venta"], color: "#C9A227", unit: "/ m²", canonCats: ["arriendo_venta"], canonLabel: "Canon de los de arriendo o venta" },
   ];
 
-  function meterBlock(rows) {
-    var results = {};
-    var html = '<div class="space-y-2" data-property-map-meters><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">Precio por m²</h3>';
+  /** Acordeón del panel: se abre y se cierra, y queda como estaba al cambiar los filtros o el barrio. */
+  function accordion(state, id, attrs, head, body) {
+    return '<details class="group rounded-xl bg-surface-container-low" data-property-map-accordion="' + esc(id) + '" ' + attrs + (state.open[id] ? " open" : "") + ">"
+      + '<summary class="list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-2 px-3 py-2 cursor-pointer select-none rounded-xl hover:bg-surface-container">' + head
+      + '<span class="material-symbols-outlined text-[18px] text-secondary transition-transform group-open:rotate-180" aria-hidden="true">expand_more</span></summary>'
+      + '<div class="px-3 pb-2.5 pt-0.5 space-y-1.5">' + body + "</div></details>";
+  }
+
+  function statLine(label, stats, unit) {
+    if (!stats.n) return '<div class="flex items-baseline justify-between gap-2 text-[11px]"><span class="text-secondary">' + esc(label) + '</span><span class="text-secondary">Sin datos</span></div>';
+    return '<div class="text-[11px]"><div class="flex items-baseline justify-between gap-2"><span class="text-secondary">' + esc(label) + '</span><strong class="text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(unit) + "</span></strong></div>"
+      + '<p class="text-[10px] text-secondary">Promedio de ' + number(stats.n) + (stats.n === 1 ? " inmueble" : " inmuebles") + " · mediana " + esc(money(stats.median)) + (stats.out ? " · " + number(stats.out) + (stats.out === 1 ? " atípico fuera" : " atípicos fuera") : "") + "</p></div>";
+  }
+
+  function meterBlock(state, rows) {
+    var results = {}, canons = {};
+    var html = '<div class="space-y-2" data-property-map-meters><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">Precio por m² y canon</h3>';
     METER_GROUPS.forEach(function (group) {
       var values = rows.filter(function (row) { return group.cats.indexOf(row.k) >= 0 && row[group.field]; }).map(function (row) { return row[group.field]; });
       var stats = meterStats(values);
-      results[group.key] = stats;
-      html += '<div class="rounded-xl bg-surface-container-low px-3 py-2" data-property-map-meter="' + group.key + '"><div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 text-xs text-on-surface"><span class="w-2.5 h-2.5 rounded-full" style="background:' + group.color + '" aria-hidden="true"></span>' + esc(group.label) + '</span>'
-        + (stats.n ? '<span class="text-sm font-bold text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(group.unit) + '</span></span>' : '<span class="text-[11px] text-secondary">Sin datos</span>') + '</div>'
-        + (stats.n ? '<p class="text-[10px] text-secondary mt-0.5">Promedio de ' + number(stats.n) + (stats.n === 1 ? ' inmueble' : ' inmuebles') + ' · mediana ' + esc(money(stats.median)) + (stats.out ? ' · ' + number(stats.out) + (stats.out === 1 ? ' atípico fuera' : ' atípicos fuera') : '') + '</p>' : '') + '</div>';
+      var canon = meterStats(rows.filter(function (row) { return group.canonCats.indexOf(row.k) >= 0 && row.cn; }).map(function (row) { return row.cn; }));
+      results[group.key] = stats; canons[group.key] = canon;
+      var head = '<span class="flex items-center gap-2 text-xs text-on-surface min-w-0"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + group.color + '" aria-hidden="true"></span>' + esc(group.label) + "</span>"
+        + '<span class="ml-auto text-right">' + (stats.n ? '<span class="text-sm font-bold text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(group.unit) + "</span></span>" : '<span class="text-[11px] text-secondary">Sin datos</span>')
+        + (group.key !== "venta" && canon.n ? '<span class="block text-[10px] text-secondary whitespace-nowrap">canon ' + esc(money(canon.mean)) + " / mes</span>" : "") + "</span>";
+      var body = statLine("Valor por m²", stats, group.unit) + (group.key === "venta" && !canon.n ? "" : statLine(group.canonLabel, canon, "/ mes"));
+      html += accordion(state, "m-" + group.key, 'data-property-map-meter="' + group.key + '"', head, body);
     });
     var asked = results.arriendo, leased = results.arrendado;
     if (asked.n && leased.n) {
       var gap = Math.round((asked.mean / leased.mean - 1) * 100);
-      html += '<p class="text-[11px] text-secondary">Los públicos piden <strong class="text-on-surface">' + Math.abs(gap) + ' % ' + (gap >= 0 ? 'más' : 'menos') + '</strong> por m² que lo que pagan los arrendados.</p>';
+      html += '<p class="text-[11px] text-secondary">Los públicos piden <strong class="text-on-surface">' + Math.abs(gap) + " % " + (gap >= 0 ? "más" : "menos") + "</strong> por m² que lo que pagan los arrendados"
+        + (canons.arriendo.n && canons.arrendado.n ? "; en canon, " + Math.abs(Math.round((canons.arriendo.mean / canons.arrendado.mean - 1) * 100)) + " % " + (canons.arriendo.mean >= canons.arrendado.mean ? "más" : "menos") : "") + ".</p>";
     }
-    return html + '</div>';
+    return html + "</div>";
   }
 
   /** Cuántos inmuebles por valor (tipo de inmueble o destinación), con su barra y porcentaje; los más chicos en «Otros». */
@@ -301,8 +322,8 @@
     return html + '</div>';
   }
 
-  function insights(rows) {
-    return meterBlock(rows) + distributionBlock(rows, "t", "Por tipo de inmueble", "data-property-map-types-chart") + distributionBlock(rows, "d", "Por destinación", "data-property-map-destinations-chart");
+  function insights(state, rows) {
+    return meterBlock(state, rows) + distributionBlock(rows, "t", "Por tipo de inmueble", "data-property-map-types-chart") + distributionBlock(rows, "d", "Por destinación", "data-property-map-destinations-chart");
   }
 
   // --- Marcas de clase por barrio (Sturges) y estrategia --------------------------------------------------------
@@ -326,6 +347,8 @@
     sostener: { label: "Sostener", color: "#7D88A6", text: "Oferta y salida en equilibrio." },
     explorar: { label: "Explorar", color: "#9B7FD1", text: "Sin inmuebles en arriendo: zona por abrir." },
   };
+  /** Barrios con inmuebles en el mapa (sin «Analizar por»): de verde claro a verde oscuro según cuántos tienen. */
+  var GREEN = ["#B7E4C7", "#52B788", "#1B7F4B"];
   var CLASS_RAMP = ["#DCE6F7", "#9DB5E3", "#5B7FC4", "#1E3C76", "#0B2E67"];
 
   function sampleSize(population, config) {
@@ -461,7 +484,14 @@
   }
 
   function legendHtml(state, result) {
-    if (!result) return "";
+    var swatchOf = function (background) { return '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + background + ';flex:none"></span>'; };
+    var row = function (background, text) { return '<div style="display:flex;align-items:center;gap:6px;margin-top:3px">' + swatchOf(background) + "<span>" + text + "</span></div>"; };
+    if (!result) {
+      // Sin «Analizar por»: verde los barrios con inmuebles (más oscuro, más inmuebles).
+      return '<p style="font-weight:700;margin:0 0 6px">Barrios</p>'
+        + (state.presence === "sin" ? "" : row("linear-gradient(90deg," + GREEN.join(",") + ")", "Con inmuebles (más oscuro, más inmuebles)"))
+        + (state.presence === "con" ? "" : row(state.presence === "sin" ? "#EBA28F" : "#eef0f5", "Sin inmuebles"));
+    }
     var html = '<p style="font-weight:700;margin:0 0 6px">' + esc(result.strategy ? "Estrategia por barrio" : METRICS[result.metric].short + " · " + POPULATIONS[result.pop]) + "</p>";
     var swatch = function (color) { return '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + color + ';flex:none"></span>'; };
     var line = function (color, text) { return '<div style="display:flex;align-items:center;gap:6px;margin-top:3px">' + swatch(color) + "<span>" + text + "</span></div>"; };
@@ -482,7 +512,7 @@
     var legend = state.section.querySelector("[data-property-map-legend]");
     if (!legend) return;
     legend.innerHTML = legendHtml(state, result);
-    legend.classList.toggle("hidden", !result);
+    legend.classList.remove("hidden");
   }
 
   function barrioChip(state, key, extra) {
@@ -532,14 +562,15 @@
     var scales = {};
     ["pub", "arr"].forEach(function (pop) { Object.keys(METRICS).forEach(function (metric) { scales[pop + metric] = sturges(all, pop, metric); }); });
     ["pub", "arr"].forEach(function (pop) {
-      var side = stats[pop];
-      html += '<div class="rounded-xl bg-surface-container-low p-2.5 space-y-1" data-property-map-population-stats="' + pop + '"><div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-on-surface">' + esc(POPULATIONS[pop]) + '</span><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ' + (side.ok ? "bg-primary/10 text-primary" : "bg-error-container text-on-error-container") + '">' + (side.ok ? "Representativo" : "Faltan " + number(Math.max(0, stats.min - side.n))) + "</span></div>";
+      var side = stats[pop], body = "";
       Object.keys(METRICS).forEach(function (metric) {
         var value = metricValue(stats, pop, metric), scale = scales[pop + metric];
         var mark = side.ok && scale.classes.length && value !== null && (metric === "cantidad" || value > 0) ? scale.classes[classOf(scale.classes, value) - 1] : null;
-        html += '<div class="flex items-baseline justify-between gap-2 text-[11px]"><span class="text-secondary">' + esc(METRICS[metric].short) + '</span><span class="text-right"><strong class="text-on-surface">' + esc(formatMetric(metric, value)) + "</strong>" + (mark ? '<span class="block text-[10px] text-secondary">clase ' + mark.index + " · marca " + esc(formatMetric(metric, mark.mark)) + "</span>" : "") + "</span></div>";
+        body += '<div class="flex items-baseline justify-between gap-2 text-[11px]"><span class="text-secondary">' + esc(METRICS[metric].short) + '</span><span class="text-right"><strong class="text-on-surface">' + esc(formatMetric(metric, value)) + "</strong>" + (mark ? '<span class="block text-[10px] text-secondary">clase ' + mark.index + " · marca " + esc(formatMetric(metric, mark.mark)) + "</span>" : "") + "</span></div>";
       });
-      html += "</div>";
+      var head = '<span class="text-xs font-bold text-on-surface">' + esc(POPULATIONS[pop]) + ' <span class="font-normal text-secondary">· ' + number(side.n) + "</span></span>"
+        + '<span class="ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold ' + (side.ok ? "bg-primary/10 text-primary" : "bg-error-container text-on-error-container") + '">' + (side.ok ? "Representativo" : "Faltan " + number(Math.max(0, stats.min - side.n))) + "</span>";
+      html += accordion(state, "p-" + pop, 'data-property-map-population-stats="' + pop + '"', head, body);
     });
     var strategy = strategyOf(stats, scales.pubm2, config);
     html += '<p class="text-[11px] rounded-xl p-2" style="background:' + STRATEGIES[strategy].color + '22"><strong class="text-on-surface">Estrategia: ' + esc(STRATEGIES[strategy].label) + "</strong>" + (stats.ocupacion !== null ? " · ocupación " + Math.round(stats.ocupacion) + " %" : "") + ". " + esc(STRATEGIES[strategy].text) + (stats.okTotal ? "" : " Aún no alcanza su muestra mínima: tómalo como indicio.") + "</p>";
@@ -570,7 +601,7 @@
     var missing = absent(state, counts).length;
     var notice = missing ? '<button type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F7DED6] hover:bg-[#F2C4B8] text-left cursor-pointer" data-property-map-show-absent><span class="flex items-center gap-2 text-xs font-semibold text-on-surface"><span class="material-symbols-outlined text-[18px] text-error" aria-hidden="true">location_off</span>' + number(missing) + (missing === 1 ? " barrio sin presencia" : " barrios sin presencia") + '</span><span class="text-[11px] font-semibold text-primary">Ver cuáles</span></button>' : "";
     var rows = visibleRows(state);
-    var html = classes + notice + '<section class="space-y-4 pb-4 border-b border-surface-container" data-property-map-insights><div><h2 class="text-sm font-bold text-on-surface">Resumen</h2><p class="text-[11px] text-secondary mt-0.5">' + number(rows.length) + (rows.length === 1 ? ' inmueble' : ' inmuebles') + ' con los filtros elegidos.</p></div>' + insights(rows) + '</section>'
+    var html = classes + notice + '<section class="space-y-4 pb-4 border-b border-surface-container" data-property-map-insights><div><h2 class="text-sm font-bold text-on-surface">Resumen</h2><p class="text-[11px] text-secondary mt-0.5">' + number(rows.length) + (rows.length === 1 ? ' inmueble' : ' inmuebles') + ' con los filtros elegidos.</p></div>' + insights(state, rows) + '</section>'
       + '<div><h2 class="text-sm font-bold text-on-surface">Barrios con más inmuebles</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio o zona" : " barrios y zonas") + ' con inmuebles. Toca uno en la lista o en el mapa para ver su detalle.</p></div>';
     if (!keys.length) return html + '<div class="p-6 rounded-2xl bg-surface-container-low text-center space-y-1"><span class="material-symbols-outlined text-[32px] text-secondary" aria-hidden="true">location_off</span><p class="text-xs font-semibold text-on-surface">No hay inmuebles con estos filtros.</p></div>';
     html += '<ol class="space-y-1.5">';
@@ -606,7 +637,7 @@
       html += '<p class="text-[11px] text-secondary rounded-xl bg-surface-container-low p-3">En arriendo: <strong class="text-on-surface">' + number(leased) + "</strong> arrendados y <strong class=\"text-on-surface\">" + number(rentPublic) + "</strong> disponibles (" + Math.round(leased / (rentPublic + leased) * 100) + " % ocupado).</p>";
     }
     html += territoryHtml(state, key);
-    if (rows.length) html += '<section class="space-y-4" data-property-map-insights>' + insights(rows) + '</section>';
+    if (rows.length) html += '<section class="space-y-4" data-property-map-insights>' + insights(state, rows) + '</section>';
     Object.keys(state.categoryInfo).forEach(function (cat) {
       var list = rows.filter(function (row) { return row.k === cat; });
       if (!list.length) return;
@@ -765,6 +796,18 @@
     if (population) population.disabled = !state.metric || state.metric === "estrategia";
   }
 
+  /** Quita Barrios, Localidad y Presencia (los demás filtros siguen) y vuelve a pintar todo. */
+  function clearPlaceFilters(state) {
+    var section = state.section, barrios = section.querySelector("[data-property-map-barrios]");
+    if (barrios) {
+      Array.prototype.forEach.call(barrios.options, function (option) { option.selected = false; });
+      if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(barrios);
+    }
+    section.querySelectorAll("[data-property-map-localidad], [data-property-map-presence]").forEach(function (single) { single.value = ""; });
+    readFilters(state);
+    refreshAll(state);
+  }
+
   function select(state, key, fly) {
     if (state.map && state.mapReady && state.selected && state.groups[state.selected] && state.groups[state.selected].polygon) {
       state.map.setFeatureState({ source: "barrios", id: state.selected }, { selected: false });
@@ -874,7 +917,7 @@
       var counts = aggregate(state), labels = firstSymbolLayer(map);
       map.addSource("barrios", { type: "geojson", data: barriosData(state, state.geo, counts), promoteId: "codigo" });
       map.addLayer({ id: "barrios-relleno", type: "fill", source: "barrios", paint: {
-        "fill-color": ["case", ["==", ["get", "sin"], 1], "#EBA28F", ["!=", ["get", "fc"], ""], ["get", "fc"], ["interpolate", ["linear"], ["get", "nivel"], 0, "#eef0f5", 0.05, "#dfe3ec", 0.35, "#b8c0d3", 1, "#7d88a6"]],
+        "fill-color": ["case", ["==", ["get", "sin"], 1], "#EBA28F", ["!=", ["get", "fc"], ""], ["get", "fc"], [">", ["get", "total"], 0], ["interpolate", ["linear"], ["get", "nivel"], 0, GREEN[0], 0.35, GREEN[1], 1, GREEN[2]], "#eef0f5"],
         "fill-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.75, ["boolean", ["feature-state", "hover"], false], 0.6, ["get", "op"]],
       } }, labels);
       map.addLayer({ id: "barrios-borde", type: "line", source: "barrios", paint: {
@@ -942,8 +985,9 @@
           return;
         }
         var picked = hits[0].layer.id === "columnas" ? hits[0].properties.g : hits[0].properties.codigo;
-        // Los barrios fuera de los filtros (Barrios, Localidad) no se abren.
-        if (inScope(state, picked)) select(state, picked, true);
+        // Otro barrio fuera de los elegidos: se quitan los filtros de lugar (Barrios, Localidad, Presencia) y se abre.
+        if (!inScope(state, picked)) clearPlaceFilters(state);
+        select(state, picked, true);
       });
       if (state.selected) select(state, state.selected, true);
     });
@@ -1050,7 +1094,7 @@
     try { payload = JSON.parse(script ? script.textContent : "{}") || {}; } catch (error) { payload = {}; }
     var state = {
       section: section, canvas: section.querySelector("[data-property-map-canvas]"), panel: section.querySelector("[data-property-map-panel]"),
-      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false,
+      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false, open: {},
       map: null, mapReady: false, rotating: false, byCode: {}, placing: "", placeMarker: null, placePopup: null,
     };
     Object.keys(state.categoryInfo).forEach(function (key) { state.categories[key] = true; });
@@ -1114,6 +1158,11 @@
         if (state.map && state.mapReady) state.map.flyTo({ center: START.center, zoom: START.zoom, pitch: START.pitch, bearing: START.bearing, duration: 1400 });
       }
     });
+    // Los acordeones del panel recuerdan si se dejaron abiertos (el panel se vuelve a pintar con cada filtro).
+    section.addEventListener("toggle", function (event) {
+      var node = event.target;
+      if (node && node.matches && node.matches("[data-property-map-accordion]")) state.open[node.getAttribute("data-property-map-accordion")] = node.open;
+    }, true);
     // Filtros: Barrios y Tipo en burbujas (scm-multiselect.js), Localidad, Consultor/a y Presencia.
     section.addEventListener("change", function (event) {
       if (!event.target.closest("[data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-localidad], [data-property-map-presence], [data-property-map-metric], [data-property-map-population]")) return;
@@ -1135,7 +1184,7 @@
       state.geo = geo;
       var built = buildGroups(geo, state.rows);
       state.groups = built.groups; state.order = built.order;
-      renderCounts(state); renderOptions(state); renderPanel(state);
+      renderCounts(state); renderOptions(state); renderPanel(state); renderLegend(state, state.result);
       return loadLibrary().then(function (maplibregl) {
         if (document.contains(section)) buildMap(state, maplibregl);
       }).catch(function () {

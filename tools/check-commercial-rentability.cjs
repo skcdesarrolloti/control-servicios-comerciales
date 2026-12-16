@@ -129,8 +129,20 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
     // Estadística del barrio: viviendas DANE 2018 de MIDAS, muestra mínima y estrategia.
     assert.match(await map.locator('[data-property-map-panel] [data-property-map-territory]').innerText(), /5\.152 viviendas[\s\S]*Muestra mínima: 17[\s\S]*Estrategia:/);
-    // El barrio trae su propio resumen.
+    // Arriendo · públicos y arrendados son acordeones (cerrados de entrada) con sus marcas de clase.
+    const publicStats = map.locator('[data-property-map-panel] details[data-property-map-population-stats="pub"]');
+    assert.equal(await publicStats.evaluate((node) => node.open), false);
+    await publicStats.locator('summary').click();
+    assert.match(await publicStats.innerText(), /Valor por m²[\s\S]*Canon promedio/);
+    // El barrio trae su propio resumen: precio por m² y canon, también en acordeón.
     assert.equal(await map.locator('[data-property-map-panel] [data-property-map-insights] [data-property-map-meter]').count(), 3);
+    const rentMeter = map.locator('[data-property-map-panel] details[data-property-map-meter="arriendo"]');
+    await rentMeter.locator('summary').click();
+    assert.match(await rentMeter.innerText(), /Valor por m²[\s\S]*Canon promedio/);
+    // Al volver a pintar el panel (otro filtro) siguen abiertos.
+    await map.locator('[data-property-map-category="venta"]').click();
+    assert.equal(await publicStats.evaluate((node) => node.open), true);
+    await map.locator('[data-property-map-category="venta"]').click();
     // Ocultar una categoría actualiza el detalle.
     await map.locator('[data-property-map-category="arriendo"]').click();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'false');
@@ -142,6 +154,27 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await map.locator('[data-property-map-group]').first().waitFor();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await map.locator('[data-property-map-barrios] + .scm-ms .scm-ms-chips li').count(), 0);
+    // Tocar en el mapa otro barrio fuera de los elegidos quita el filtro de Barrios y abre ese barrio.
+    if (mapLoaded) {
+      await barrios.click();
+      await barrios.fill('Manga');
+      await barrios.press('Enter');
+      await map.locator('[data-property-map-back]').waitFor();
+      await page.waitForTimeout(1800);
+      const box = await map.locator('[data-property-map-canvas] canvas').boundingBox();
+      const spots = [[0.08, 0.5], [0.92, 0.5], [0.5, 0.08], [0.5, 0.92], [0.12, 0.12], [0.88, 0.88]];
+      let cleared = false;
+      for (const [fx, fy] of spots) {
+        await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+        await page.waitForTimeout(400);
+        if (await map.locator('[data-property-map-barrios] + .scm-ms .scm-ms-chips li').count() === 0) { cleared = true; break; }
+      }
+      assert.ok(cleared, 'al tocar otro barrio en el mapa se quita el filtro de Barrios');
+      assert.doesNotMatch(await map.locator('[data-property-map-panel] h2').first().innerText(), /^Manga$/);
+      assert.match(await map.locator('[data-property-map-legend]').innerText(), /Con inmuebles/);
+      await map.locator('[data-property-map-reset]').click();
+      await map.locator('[data-property-map-group]').first().waitFor();
+    }
     // Analizar por: marcas de clase (Sturges) con su leyenda en el mapa; la Población se habilita.
     await map.locator('[data-property-map-metric]').selectOption('m2');
     assert.equal(await map.locator('[data-property-map-population]').isDisabled(), false);
