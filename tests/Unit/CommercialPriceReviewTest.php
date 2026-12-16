@@ -38,7 +38,7 @@ final class CommercialPriceReviewTest extends TestCase
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->exec('CREATE TABLE wp_jet_cct_barrios(_ID INTEGER PRIMARY KEY, barrio TEXT, ruta_asignada TEXT)');
     $pdo->exec("INSERT INTO wp_jet_cct_barrios(barrio, ruta_asignada) VALUES ('Manga','8'),('Crespo','8'),('Bocagrande','1')");
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, codigo TEXT, barrio TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, destinacion TEXT, estrato TEXT, estado TEXT, precio_venta TEXT, precio_arriendo TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, habitaciones TEXT, edad TEXT, parqueadero TEXT, deposito TEXT, vigilancia TEXT, pertenece_copropiedad TEXT, id_funcionario TEXT, funcionario TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, codigo TEXT, barrio TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, destinacion TEXT, estrato TEXT, estado TEXT, precio_venta TEXT, precio_arriendo TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, habitaciones TEXT, edad TEXT, parqueadero TEXT, deposito TEXT, vigilancia TEXT, pertenece_copropiedad TEXT, amoblado TEXT, id_funcionario TEXT, funcionario TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT DEFAULT "Si")');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
     $this->db = new Database($pdo);
@@ -249,6 +249,34 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertStringContainsString('data-review-sample="7001"', $html);
     self::assertMatchesRegularExpression('#Enviado el \d\d/\d\d</span>\s*<button[^>]*data-review-sample="7001"#', $html, 'La muestra queda marcada como enviada.');
     self::assertStringContainsString('style="display:none" data-price-review-meeting', $html, 'La fecha de la reunión no se ve hasta elegir Citar.');
+  }
+
+  public function testFurnishedPropertiesAreComparedOnlyWithFurnishedOnesAndViceVersa(): void
+  {
+    // Casas en arriendo en Bocagrande: sin amoblar a ~$20.000/m² y amobladas a ~$35.000/m² (serializado como en JetEngine).
+    foreach (['8001' => [2000000, 'a:1:{i:0;s:2:"No";}'], '8002' => [2100000, 'No'], '8003' => [1900000, ''], '8011' => [3500000, 'a:1:{i:0;s:2:"Si";}'], '8012' => [3600000, 'Si'], '8013' => [3400000, 'a:1:{i:0;s:2:"Si";}']] as $code => [$price, $furnished]) {
+      $this->property((string) $code, ['barrio' => 'Bocagrande', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => (string) $price, 'area_construida' => '100', 'estado' => 'Publico', 'amoblado' => $furnished]);
+    }
+    $base = ['tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'barrio' => 'Bocagrande', 'precio_arriendo' => '3500000', 'area_construida' => '100'];
+    $furnished = $this->service()->evaluate($base + ['amoblado' => 'a:1:{i:0;s:2:"Si";}'], '8100');
+    self::assertSame(['8011', '8012', '8013'], $this->codes($furnished), 'Amoblado solo con amoblados.');
+    self::assertFalse($furnished['atypical'], 'A $35.000/m² está en el precio de los amoblados.');
+    self::assertSame('Bocagrande · amoblados', $furnished['modes'][0]['scope']);
+    $plain = $this->service()->evaluate($base + ['amoblado' => 'No'], '8100');
+    self::assertSame(['8001', '8002', '8003'], $this->codes($plain), 'Sin amoblar (o sin dato) solo con los que no lo están.');
+    self::assertTrue($plain['atypical'], 'El mismo canon sin amoblar es +75 % frente a los sin amoblar.');
+    // En el formulario cuenta lo que se marca.
+    $form = $this->service()->evaluateForm(0, $base + ['amoblado' => ['Si']]);
+    self::assertFalse($form['atypical']);
+    self::assertContains(['label' => 'Amoblado', 'value' => 'Sí'], $form['features']);
+  }
+
+  /** @param array<string,mixed> $check @return list<string> */
+  private function codes(array $check): array
+  {
+    $codes = array_map('strval', array_column($check['modes'][0]['items'], 'codigo'));
+    sort($codes);
+    return $codes;
   }
 
   public function testListingIsScopedToTheConsultantOrThePublisher(): void

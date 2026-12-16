@@ -98,6 +98,13 @@ final class MarketStatsService
         array_push($args, $value, '%"' . $value . '"%');
       }
     }
+    // Amoblado (revisión del precio por m²): Si = solo amoblados; No = los que no lo son (también sin dato), porque no se
+    // comparan unos con otros.
+    $furnished = (string) ($filters['amoblado'] ?? '');
+    if (in_array($furnished, ['Si', 'No'], true)) {
+      $yes = "(TRIM(COALESCE(`amoblado`, '')) = 'Si' OR COALESCE(`amoblado`, '') LIKE '%\"Si\"%')";
+      $where[] = $furnished === 'Si' ? $yes : 'NOT ' . $yes;
+    }
     $states = array_values(array_filter(array_map('strval', (array) ($filters['estados'] ?? self::DEFAULT_STATES)), static fn(string $v): bool => trim($v) !== ''));
     if ($states !== []) {
       $where[] = 'TRIM(estado) IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
@@ -163,6 +170,12 @@ final class MarketStatsService
 
   /** ¿Pertenece a propiedad horizontal? JetEngine lo guarda como lista serializada (a:1:{i:0;s:2:"Si";}) o como texto. */
   public static function isRph(mixed $value): bool
+  {
+    return self::isYes($value);
+  }
+
+  /** Casilla Sí/No de JetEngine: lista serializada (a:1:{i:0;s:2:"Si";}), lista del formulario o texto "Si". */
+  public static function isYes(mixed $value): bool
   {
     if (is_array($value)) return in_array('Si', array_map('strval', $value), true);
     $value = trim((string) $value);

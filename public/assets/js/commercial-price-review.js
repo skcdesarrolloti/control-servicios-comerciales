@@ -58,6 +58,9 @@
     ["tipo_oferta", "tipo_inmueble", "barrio"].forEach(function (name) { var field = form.querySelector('[name="' + name + '"]'); if (field) values[name] = field.value; });
     var regime = form.querySelector('[name="pertenece_regimen[]"]') || form.querySelector('[name="pertenece_regimen"]');
     if (regime) values.pertenece_regimen = Array.prototype.filter.call(regime.options || [], function (option) { return option.selected; }).map(function (option) { return option.value; });
+    // Amoblado: se compara solo con inmuebles iguales (amoblados con amoblados).
+    var furnished = form.querySelector('[name="amoblado[]"]') || form.querySelector('[name="amoblado"]');
+    if (furnished) values.amoblado = furnished.multiple ? Array.prototype.filter.call(furnished.options, function (option) { return option.selected; }).map(function (option) { return option.value; }) : furnished.value;
     return values;
   }
 
@@ -104,7 +107,7 @@
   function watchedField(target) {
     if (!target || !target.name) return false;
     var name = target.name.replace(/\[\]$/, "");
-    return name === "pertenece_regimen" || FIELDS.indexOf(name) >= 0 || EXTRA.indexOf(name) >= 0;
+    return name === "pertenece_regimen" || name === "amoblado" || FIELDS.indexOf(name) >= 0 || EXTRA.indexOf(name) >= 0;
   }
 
   ["input", "change"].forEach(function (type) {
