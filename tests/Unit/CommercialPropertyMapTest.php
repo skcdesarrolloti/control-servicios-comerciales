@@ -34,6 +34,7 @@ final class CommercialPropertyMapTest extends TestCase
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER, valor_canon TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, activo TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
     $this->db = new Database($pdo);
     $this->settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
@@ -64,6 +65,10 @@ final class CommercialPropertyMapTest extends TestCase
     $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Vivienda', 'area_construida' => '140'], ['codigo' => '202']);
     $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Vivienda', 'area_construida' => '100'], ['codigo' => '203']);
     $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Comercio'], ['codigo' => '205']);
+    // Nombres actuales: el inmueble 206 guarda el nombre de antes de un traslado; Pedro ya no está activo.
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '5', 'nombre' => 'Laura Consultora Pérez', 'activo' => 'Si']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '8', 'nombre' => 'Pedro Consultor', 'activo' => 'No']);
+    $this->db->update('wp_jet_cct_inmuebles', ['funcionario' => 'Nombre De Antes'], ['codigo' => '206']);
     foreach ([['203', 'Entregado', mktime(0, 0, 0, 6, 30, 2027)], ['204', 'Entregado', 0], ['204', 'Recibido', 0], ['205', 'Por recibir', 0], ['206', 'Entregado', 0]] as [$code, $state, $end]) {
       $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['id_inmueble' => $code, 'estado' => $state, 'fin_contrato' => $end, 'valor_canon' => $code === '203' ? '2.000.000' : '']);
     }
@@ -88,6 +93,10 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertSame('', $rows['207']['n']);
     self::assertSame([1, 1], [$data['fuera'], $data['sin_ubicacion']]);
     self::assertFalse($rows['203']['m']);
+    // Una persona por id_funcionario con su nombre actual, aunque el inmueble guarde otro.
+    self::assertSame(['8', 'Pedro Consultor'], [$rows['206']['e'], $rows['206']['f']]);
+    self::assertSame('Laura Consultora Pérez', $rows['201']['f']);
+    self::assertSame([['id' => '5', 'nombre' => 'Laura Consultora Pérez', 'activo' => true], ['id' => '8', 'nombre' => 'Pedro Consultor', 'activo' => false]], $data['people']);
     // Valor por m²: el arriendo público con su canon; lo arrendado con el canon del contrato ($ 2.000.000, no el del
     // inmueble); la venta con su precio. Sin área, null. Nunca se envía el canon del contrato.
     self::assertSame([50000, null, 'Vivienda'], [$rows['201']['r2'], $rows['201']['v2'], $rows['201']['d']]);
@@ -136,7 +145,9 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('<select multiple', $html);
     self::assertStringContainsString('data-property-map-barrios', $html);
     self::assertStringContainsString('<option value="Casa" data-detail="3 inmuebles">Casa</option>', $html);
-    self::assertStringContainsString('<option value="f:Laura Consultora">Laura Consultora</option>', $html);
+    self::assertStringContainsString('<option value="e:5">Laura Consultora Pérez</option>', $html);
+    self::assertStringContainsString('<option value="e:8">Pedro Consultor (inactivo)</option>', $html);
+    self::assertStringNotContainsString('Nombre De Antes', $html);
     self::assertStringContainsString('<option value="sin">Barrios sin presencia</option>', $html);
     self::assertStringContainsString('data-property-map-pitch aria-pressed="false"', $html);
     self::assertMatchesRegularExpression('/data-intelligence-section="mapa_barrios".*<h1[^>]*>Mapa de cobertura<\/h1><span[^>]*>7 inmuebles</', $html);

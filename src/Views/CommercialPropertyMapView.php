@@ -26,7 +26,7 @@ final class CommercialPropertyMapView
       $failed = false;
     } catch (\Throwable $error) {
       error_log('[commercial-mapa-barrios] ' . $error->getMessage());
-      $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0];
+      $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
       $failed = true;
     }
     return ['data' => $data, 'error' => $failed];
@@ -40,7 +40,7 @@ final class CommercialPropertyMapView
   /** @param array<string,mixed> $context */
   public static function render(array $context, string $baseUrl): string
   {
-    $data = is_array($context['data'] ?? null) ? $context['data'] : ['rows' => [], 'totals' => [], 'sin_ubicacion' => 0, 'fuera' => 0];
+    $data = is_array($context['data'] ?? null) ? $context['data'] : ['rows' => [], 'totals' => [], 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
     $e = static fn($value): string => self::e($value);
     $total = count($data['rows']);
     $unlocated = array_values(array_filter($data['rows'], static fn(array $row): bool => $row['y'] === null && $row['n'] === ''));
@@ -49,16 +49,14 @@ final class CommercialPropertyMapView
       'categories' => PropertyMapService::CATEGORIES,
       'geojson' => rtrim($baseUrl, '/') . PropertyMapService::GEOJSON_URL . '?v=' . (is_file(PropertyMapService::path()) ? substr(hash_file('sha256', PropertyMapService::path()) ?: '', 0, 12) : '1'),
     ];
-    // Opciones de los filtros: tipos de inmueble con su conteo y consultores/as, de los mismos inmuebles del mapa.
+    // Opciones de los filtros: tipos de inmueble con su conteo y una persona por id_funcionario, con su nombre actual
+    // (el nombre guardado en el inmueble queda viejo al trasladarlo).
     $types = [];
-    $people = [];
     foreach ($data['rows'] as $row) {
       if ($row['t'] !== '') $types[$row['t']] = ($types[$row['t']] ?? 0) + 1;
-      if ($row['f'] !== '') $people[$row['f']] = true;
     }
     arsort($types);
-    $people = array_keys($people);
-    sort($people, SORT_NATURAL | SORT_FLAG_CASE);
+    $people = is_array($data['people'] ?? null) ? $data['people'] : [];
     ob_start(); ?>
     <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
       <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
@@ -98,7 +96,7 @@ final class CommercialPropertyMapView
               <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-owner>
                 <option value="">Toda la empresa</option>
                 <option value="mine">Solo los míos</option>
-                <?php foreach ($people as $person): ?><option value="<?php echo $e('f:' . $person); ?>"><?php echo $e($person); ?></option><?php endforeach; ?>
+                <?php foreach ($people as $person): ?><option value="<?php echo $e('e:' . $person['id']); ?>"><?php echo $e($person['nombre'] . ($person['activo'] ? '' : ' (inactivo)')); ?></option><?php endforeach; ?>
               </select>
             </label>
             <label class="block text-xs font-bold text-on-surface">Presencia

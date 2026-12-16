@@ -179,7 +179,8 @@
   function rowMatches(state, row, anyCategory) {
     if (!anyCategory && !state.categories[row.k]) return false;
     if (state.owner === "mine" && !row.m) return false;
-    if (state.owner.indexOf("f:") === 0 && row.f !== state.owner.slice(2)) return false;
+    // Una persona por su id_funcionario (el nombre del inmueble puede ser el de antes de un traslado).
+    if (state.owner.indexOf("e:") === 0 && row.e !== state.owner.slice(2)) return false;
     return !state.typeCount || !!state.types[row.t];
   }
 

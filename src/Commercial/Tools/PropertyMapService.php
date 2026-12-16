@@ -63,9 +63,9 @@ final class PropertyMapService
   /**
    * Inmuebles del mapa con su categoría y su barrio, y los conteos de la leyenda. Claves cortas para que el JSON de la
    * página pese poco: c código, t tipo, k categoría, b barrio escrito, n código del polígono ('' fuera de los barrios),
-   * y/x latitud y longitud (null sin coordenadas), f consultor/a, m es de la persona, p precio, h contrato hasta, o
+   * y/x latitud y longitud (null sin coordenadas), e id_funcionario y f su nombre actual, m es de la persona, p precio, h contrato hasta, o
    * también publicado, d destinación, r2 y v2 valor por m² de arriendo y de venta (null sin área o sin precio).
-   * @return array{rows:list<array<string,mixed>>,totals:array<string,int>,sin_ubicacion:int,fuera:int}
+   * @return array{rows:list<array<string,mixed>>,totals:array<string,int>,sin_ubicacion:int,fuera:int,people:list<array{id:string,nombre:string,activo:bool}>}
    */
   public function data(): array
   {
@@ -74,6 +74,8 @@ final class PropertyMapService
     $rows = [];
     foreach ($this->publicRows() as $row) $rows[trim((string) ($row['codigo'] ?? ''))] = $row;
     foreach ($this->rowsByCode(array_values(array_diff(array_keys($leases), array_keys($rows)))) as $row) $rows[trim((string) ($row['codigo'] ?? ''))] = $row;
+    // El nombre guardado en el inmueble queda viejo al trasladarlo: la persona es su id_funcionario, con su nombre actual.
+    $staff = $this->staff(array_map(static fn(array $row): string => trim((string) ($row['id_funcionario'] ?? '')), array_values($rows)));
     $out = [];
     $totals = array_fill_keys(array_keys(self::CATEGORIES), 0);
     $unlocated = 0;
@@ -118,7 +120,8 @@ final class PropertyMapService
         'n' => $neighborhood,
         'y' => $lat,
         'x' => $lng,
-        'f' => trim((string) ($row['funcionario'] ?? '')),
+        'e' => trim((string) ($row['id_funcionario'] ?? '')),
+        'f' => $staff[trim((string) ($row['id_funcionario'] ?? ''))]['nombre'] ?? trim((string) ($row['funcionario'] ?? '')),
         'm' => $mine !== '' && trim((string) ($row['id_funcionario'] ?? '')) === $mine,
         'p' => $price,
         'h' => $leased ? $leases[$code]['fin'] : 0,
@@ -129,7 +132,15 @@ final class PropertyMapService
       ];
     }
     usort($out, static fn(array $a, array $b): int => (int) $a['c'] <=> (int) $b['c']);
-    return ['rows' => $out, 'totals' => $totals, 'sin_ubicacion' => $unlocated, 'fuera' => $outside];
+    // Una opción por persona (su id_funcionario) para el filtro Consultor/a, con su nombre actual.
+    $people = [];
+    foreach ($out as $item) {
+      if ($item['e'] === '' || isset($people[$item['e']])) continue;
+      $people[$item['e']] = ['id' => $item['e'], 'nombre' => $item['f'] !== '' ? $item['f'] : 'Funcionario ' . $item['e'], 'activo' => $staff[$item['e']]['activo'] ?? true];
+    }
+    $people = array_values($people);
+    usort($people, static fn(array $a, array $b): int => strnatcasecmp($a['nombre'], $b['nombre']));
+    return ['rows' => $out, 'totals' => $totals, 'sin_ubicacion' => $unlocated, 'fuera' => $outside, 'people' => $people];
   }
 
   /** Latitud y longitud válidas en la región (con coma decimal o invertidas, se corrigen); null si no hay. @return array{0:?float,1:?float} */
@@ -245,6 +256,29 @@ final class PropertyMapService
       $code = trim((string) $row['codigo']);
       if ($code === '' || !in_array((string) $row['estado'], self::ACTIVE_LEASE_STATES, true)) continue;
       $out[$code] = ['fin' => is_numeric($row['fin'] ?? null) ? (int) $row['fin'] : 0, 'canon' => MarketStatsService::number($row['canon'] ?? '')];
+    }
+    return $out;
+  }
+
+  /**
+   * Nombre actual y si está activo de cada id_empleado (wp_jet_cct_funcionarios). Si no se puede leer, queda el nombre
+   * guardado en el inmueble.
+   * @param list<string> $ids
+   * @return array<string,array{nombre:string,activo:bool}>
+   */
+  private function staff(array $ids): array
+  {
+    $ids = array_values(array_unique(array_filter($ids, static fn(string $id): bool => $id !== '')));
+    $out = [];
+    try {
+      foreach (array_chunk($ids, 500) as $chunk) {
+        $sql = "SELECT TRIM(CAST(`id_empleado` AS CHAR)) AS id, TRIM(COALESCE(`nombre`, '')) AS nombre, TRIM(COALESCE(`activo`, '')) AS activo FROM `" . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(CAST(`id_empleado` AS CHAR)) IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')';
+        foreach ($this->db->getResults($sql, $chunk) as $row) {
+          if ((string) $row['nombre'] !== '') $out[(string) $row['id']] = ['nombre' => (string) $row['nombre'], 'activo' => (string) $row['activo'] !== 'No'];
+        }
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-mapa-barrios] funcionarios: ' . $error->getMessage());
     }
     return $out;
   }
