@@ -2687,6 +2687,30 @@ final class CommercialApiController
     JsonResponse::ok($res + ['message' => 'Ubicación del inmueble #' . $res['codigo'] . ' guardada' . ($res['nombre_barrio'] !== '' ? ' en ' . $res['nombre_barrio'] : '') . '.']);
   }
 
+  /**
+   * Mapa de cobertura › Barrio: el barrio de un inmueble elegido del catálogo (con su ruta, coordenadas y código postal).
+   * Los mismos permisos que Ubicar.
+   * @param array<string,mixed> $input
+   */
+  public function propertyNeighborhoodAssign(array $input): never
+  {
+    $this->verify($input);
+    if (!\SCM\Commercial\Tools\PropertyLocationService::allowed($this->policy)) {
+      JsonResponse::error('No tienes permiso para cambiar el barrio de los inmuebles.', 403);
+    }
+    try {
+      $res = (new \SCM\Commercial\Tools\PropertyLocationService($this->db))->assignNeighborhood((string) ($input['codigo'] ?? ''), (int) ($input['barrio_id'] ?? 0), trim(Auth::employeeId()), $this->policy->canSeeAll('inmuebles'));
+    } catch (\InvalidArgumentException | \DomainException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    } catch (\Throwable $error) {
+      error_log('[commercial-mapa-barrios] No se pudo guardar el barrio: ' . $error->getMessage());
+      JsonResponse::error('No se pudo guardar el barrio.', 500);
+    }
+    $message = 'Inmueble #' . $res['codigo'] . ' en ' . $res['barrio_catalogo'] . ($res['ruta'] !== '' ? ' (ruta ' . $res['ruta'] . ')' : '') . '.';
+    if ($res['latitud'] === null) $message .= ' Ese barrio no tiene coordenadas en el catálogo: márcalo con Ubicar.';
+    JsonResponse::ok($res + ['message' => $message]);
+  }
+
   /** @param array<string,mixed> $input @return array<string,mixed> */
   private function propertyFilters(array $input, bool $isNonAdmin): array
   {

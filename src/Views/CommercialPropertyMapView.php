@@ -29,8 +29,17 @@ final class CommercialPropertyMapView
       $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
       $failed = true;
     }
-    // Ubicar (Mapa de cobertura): con «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
-    return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => \SCM\Commercial\Tools\PropertyLocationService::allowed($policy), 'locate_all' => $policy->canSeeAll('inmuebles')];
+    // Ubicar y Barrio (Mapa de cobertura): con «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
+    $canLocate = \SCM\Commercial\Tools\PropertyLocationService::allowed($policy);
+    $catalog = [];
+    if ($canLocate && $data['sin_ubicacion'] > 0) {
+      try {
+        $catalog = (new \SCM\Commercial\Tools\PropertyLocationService($db))->catalog();
+      } catch (\Throwable $error) {
+        error_log('[commercial-mapa-barrios] catálogo de barrios: ' . $error->getMessage());
+      }
+    }
+    return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => $canLocate, 'locate_all' => $policy->canSeeAll('inmuebles'), 'barrios' => $catalog];
   }
 
   private static function e(mixed $value): string
@@ -160,15 +169,42 @@ final class CommercialPropertyMapView
           <div class="bg-surface-container-lowest p-6 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-3" data-property-map-unlocated>
             <?php if ((int) $data['fuera'] > 0): ?><p><span class="font-semibold text-on-surface"><?php echo $e(number_format((int) $data['fuera'], 0, ',', '.')); ?></span> <?php echo (int) $data['fuera'] === 1 ? 'inmueble queda' : 'inmuebles quedan'; ?> fuera de los barrios de Cartagena (Turbaco, Serena del Mar, Arjona…): salen en el mapa con su punto y una columna por zona.</p><?php endif; ?>
             <?php if ($unlocated !== []): ?>
-              <p data-property-map-unlocated-text><span class="font-semibold text-on-surface" data-property-map-unlocated-count><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa).<?php echo $canLocate ? ' Toca <strong class="text-on-surface">Ubicar</strong> y luego el punto del inmueble en el mapa.' : ''; ?></p>
+<?php $catalog = $canLocate && is_array($context['barrios'] ?? null) ? $context['barrios'] : []; ?>
+              <p data-property-map-unlocated-text><span class="font-semibold text-on-surface" data-property-map-unlocated-count><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa).<?php echo $canLocate ? ($catalog !== [] ? ' Toca <strong class="text-on-surface">Barrio</strong> para elegirlo del catálogo (toma su ruta, coordenadas y código postal) o <strong class="text-on-surface">Ubicar</strong> para marcar el punto exacto en el mapa.' : ' Toca <strong class="text-on-surface">Ubicar</strong> y luego el punto del inmueble en el mapa.') : ''; ?></p>
               <div class="flex flex-wrap gap-2">
                 <?php foreach ($unlocated as $row): $mayLocate = $canLocate && (!empty($context['locate_all']) || !empty($row['m'])); ?>
                   <span class="inline-flex items-center rounded-full bg-surface-container text-on-surface text-[11px] font-semibold overflow-hidden" data-property-map-unlocated-item="<?php echo $e($row['c']); ?>">
-                    <button type="button" class="px-2.5 py-1 hover:bg-surface-container-high cursor-pointer" data-commercial-property-detail="<?php echo $e($row['c']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información del inmueble.">#<?php echo $e($row['c']); ?><?php echo $row['b'] !== '' ? ' · ' . $e($row['b']) : ''; ?></button>
+                    <button type="button" class="px-2.5 py-1 hover:bg-surface-container-high cursor-pointer" data-commercial-property-detail="<?php echo $e($row['c']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información del inmueble.">#<?php echo $e($row['c']); ?><span data-property-map-unlocated-name><?php echo $row['b'] !== '' ? ' · ' . $e($row['b']) : ''; ?></span></button>
+                    <?php if ($mayLocate && $catalog !== []): ?><button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 bg-secondary-container text-on-surface hover:bg-surface-container-high border-l border-surface-container-high cursor-pointer" data-property-map-assign="<?php echo $e($row['c']); ?>" data-barrio="<?php echo $e($row['b']); ?>" data-scm-tip="Barrio" data-scm-tip-detail="Elige el barrio del catálogo: el inmueble toma su ruta, sus coordenadas y su código postal."><span class="material-symbols-outlined text-[14px]" aria-hidden="true">location_city</span>Barrio</button><?php endif; ?>
                     <?php if ($mayLocate): ?><button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 bg-primary text-white hover:bg-primary/90 cursor-pointer" data-property-map-locate="<?php echo $e($row['c']); ?>" data-scm-tip="Ubicar" data-scm-tip-detail="Toca el punto del inmueble en el mapa para guardar su ubicación."><span class="material-symbols-outlined text-[14px]" aria-hidden="true">add_location_alt</span>Ubicar</button><?php endif; ?>
                   </span>
                 <?php endforeach; ?>
               </div>
+              <?php if ($catalog !== []): ?>
+                <p class="hidden px-3 py-2 rounded-xl bg-primary/10 text-on-surface text-xs font-semibold" data-property-map-assign-status role="status" aria-live="polite"></p>
+                <div class="hidden rounded-2xl border border-surface-container bg-surface-container-low p-4 space-y-3 max-w-2xl" data-property-map-assign-panel role="dialog" aria-label="Barrio del inmueble">
+                  <div class="flex items-start gap-3">
+                    <span class="scm-head-icon w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">location_city</span></span>
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-on-surface">Barrio del inmueble <span data-property-map-assign-code></span></p>
+                      <p class="text-[11px] text-secondary">Del catálogo de barrios (Configuración › Ubicaciones). Se guardan en el inmueble y en la web su barrio, ciudad, ruta, latitud, longitud y código postal; la ubicación queda en el centro del barrio y la novedad en su historial.</p>
+                    </div>
+                  </div>
+                  <label class="block space-y-1"><span class="text-[11px] font-bold text-on-surface">Barrio</span>
+                    <select class="w-full rounded-xl bg-surface-container-lowest border border-outline-variant/40 px-3 py-2 text-xs text-on-surface" data-property-map-assign-select>
+                      <option value="">Elige el barrio…</option>
+                      <?php foreach ($catalog as $item): ?>
+                        <option value="<?php echo (int) $item['id']; ?>" data-name="<?php echo $e($item['barrio']); ?>" data-ciudad="<?php echo $e($item['ciudad']); ?>" data-ruta="<?php echo $e($item['ruta']); ?>" data-postal="<?php echo $e($item['postal']); ?>" data-ubicado="<?php echo $item['ubicado'] ? '1' : '0'; ?>"><?php echo $e($item['barrio']); ?><?php echo $item['ciudad'] !== '' ? ' · ' . $e($item['ciudad']) : ''; ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                  <p class="text-[11px] text-secondary" data-property-map-assign-meta></p>
+                  <div class="flex flex-wrap gap-2 justify-end">
+                    <button type="button" class="px-4 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer" data-property-map-assign-cancel>Cancelar</button>
+                    <button type="button" class="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/90 cursor-pointer disabled:opacity-50" data-property-map-assign-save><span class="material-symbols-outlined text-[16px]" aria-hidden="true">save</span>Guardar barrio</button>
+                  </div>
+                </div>
+              <?php endif; ?>
             <?php endif; ?>
           </div>
         <?php endif; ?>

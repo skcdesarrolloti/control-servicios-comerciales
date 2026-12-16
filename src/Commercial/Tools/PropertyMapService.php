@@ -151,8 +151,13 @@ final class PropertyMapService
   /** Latitud y longitud válidas en la región (con coma decimal o invertidas, se corrigen); null si no hay. @return array{0:?float,1:?float} */
   public static function coordinates(mixed $lat, mixed $lng): array
   {
+    // También en grados con su punto cardinal, como trae el catálogo de barrios algunos («9.239° N», «-74.425° O»).
     $parse = static function (mixed $value): ?float {
       $raw = str_replace(',', '.', trim((string) $value));
+      if (preg_match('/^(-?\d+(?:\.\d+)?)\s*°?\s*([NSEOW])$/iu', $raw, $match) === 1) {
+        $number = (float) $match[1];
+        return in_array(strtoupper($match[2]), ['S', 'O', 'W'], true) ? -abs($number) : abs($number);
+      }
       return $raw !== '' && is_numeric($raw) ? (float) $raw : null;
     };
     $y = $parse($lat);

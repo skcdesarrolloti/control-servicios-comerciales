@@ -32,12 +32,15 @@ final class CommercialPropertyMapTest extends TestCase
     $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT, cct_modified TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, ciudad TEXT, ruta TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT, cct_modified TEXT)');
     $pdo->exec('CREATE TABLE wp_postmeta(meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_historial_del_inmueble(_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER, valor_canon TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, activo TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
+    // Catálogo de barrios (Configuración › Ubicaciones): Mompox con las coordenadas en grados; Manga sin coordenadas.
+    $pdo->exec('CREATE TABLE wp_jet_cct_barrios(_ID INTEGER PRIMARY KEY AUTOINCREMENT, barrio TEXT, ciudad TEXT, departamento TEXT, pais TEXT, ruta_asignada TEXT, latitud TEXT, longitud TEXT, codigo_postal TEXT)');
+    $pdo->exec("INSERT INTO wp_jet_cct_barrios(barrio, ciudad, departamento, pais, ruta_asignada, latitud, longitud, codigo_postal) VALUES ('La Plazuela', 'Cartagena', 'Bolivar', 'Colombia', '9', '10.3890811', '-75.4781153', '130027'), ('Mompox', '', '', '', '', '9.239° N', '-74.425° O', '132560'), ('Manga', 'Cartagena', 'Bolivar', 'Colombia', '4', '', '', '130001')");
     $this->db = new Database($pdo);
     $this->settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
     foreach ([
@@ -145,6 +148,9 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertSame([10.4, -75.55], PropertyMapService::coordinates('-75,55', '10,4'));
     self::assertSame([null, null], PropertyMapService::coordinates('0', '0'));
     self::assertSame([null, null], PropertyMapService::coordinates('', '-75.5'));
+    // En grados con su punto cardinal (O = oeste), como algunos barrios del catálogo.
+    self::assertSame([9.239, -74.425], PropertyMapService::coordinates('9.239° N', '-74.425° O'));
+    self::assertSame([9.239, -74.425], PropertyMapService::coordinates('9.239 N', '74.425 W'));
     $service = new PropertyMapService($this->db);
     self::assertSame(self::BOCAGRANDE, $service->byName('  BOCAGRANDE '));
     self::assertSame(self::EL_BOSQUE, $service->byName('Bosque'));
@@ -240,6 +246,41 @@ final class CommercialPropertyMapTest extends TestCase
     $service->save('202', '4.6', '-74.08', '8', true);
   }
 
+  public function testChooseTheNeighborhoodFromTheCatalog(): void
+  {
+    $service = new \SCM\Commercial\Tools\PropertyLocationService($this->db);
+    $catalog = array_column($service->catalog(), null, 'barrio');
+    self::assertSame(['La Plazuela', 'Manga', 'Mompox'], array_keys($catalog));
+    self::assertSame(['Cartagena', '9', '130027', true], [$catalog['La Plazuela']['ciudad'], $catalog['La Plazuela']['ruta'], $catalog['La Plazuela']['postal'], $catalog['La Plazuela']['ubicado']]);
+    self::assertTrue($catalog['Mompox']['ubicado'], 'Las coordenadas en grados también sirven.');
+    self::assertFalse($catalog['Manga']['ubicado']);
+    // Pedro (8) le pone a su 208 el barrio La Plazuela: barrio, ciudad, ruta y coordenadas en el CCT; en el post también
+    // departamento, país y código postal; y la novedad en el historial.
+    $result = $service->assignNeighborhood('208', $catalog['La Plazuela']['id'], '8', false);
+    self::assertSame(['208', 10.389081, -75.478115, 'La Plazuela', '9'], [$result['codigo'], $result['latitud'], $result['longitud'], $result['barrio_catalogo'], $result['ruta']]);
+    self::assertSame(['La Plazuela', 'Cartagena', '9', '10.389081', '-75.478115'], array_values($this->db->getRow("SELECT barrio, ciudad, ruta, latitud, longitud FROM wp_jet_cct_inmuebles WHERE codigo = '208'") ?? []));
+    $meta = array_column($this->db->getResults('SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = 208'), 'meta_value', 'meta_key');
+    self::assertSame(['barrio' => 'La Plazuela', 'ciudad' => 'Cartagena', 'departamento' => 'Bolivar', 'pais' => 'Colombia', 'ruta' => '9', 'latitud' => '10.389081', 'longitud' => '-75.478115', 'codigo-postal' => '130027'], $meta);
+    $history = $this->db->getRow('SELECT * FROM wp_jet_cct_historial_del_inmueble');
+    self::assertSame(['Ubicación', '8', '208'], [$history['tipo_reporte'], $history['cct_author_id'], $history['id_inmueble']]);
+    self::assertStringContainsString('La Plazuela (antes Barrio Inventado) · Cartagena · ruta 9 · código postal 130027', (string) $history['observacion']);
+    $rows = array_column((new PropertyMapService($this->db))->data()['rows'], null, 'c');
+    self::assertSame(10.389081, $rows['208']['y'], 'Ya tiene ubicación en el mapa.');
+    // Un barrio sin coordenadas en el catálogo: toma el barrio y la ruta, no las coordenadas; el mapa lo ubica por el nombre.
+    $manga = $service->assignNeighborhood('208', $catalog['Manga']['id'], '8', false);
+    self::assertSame([null, (new PropertyMapService($this->db))->byName('Manga')], [$manga['latitud'], $manga['barrio']]);
+    self::assertSame(['Manga', '4', '10.389081'], array_values($this->db->getRow("SELECT barrio, ruta, latitud FROM wp_jet_cct_inmuebles WHERE codigo = '208'") ?? []));
+    // Solo los suyos sin Inmuebles de todo el equipo, y un barrio del catálogo.
+    try {
+      $service->assignNeighborhood('201', $catalog['Manga']['id'], '8', false);
+      self::fail('Cambió el barrio de un inmueble de otra persona.');
+    } catch (\DomainException $error) {
+      self::assertStringContainsString('tus inmuebles', $error->getMessage());
+    }
+    $this->expectException(\InvalidArgumentException::class);
+    $service->assignNeighborhood('208', 999, '8', true);
+  }
+
   public function testOnlyWhoCanUpdatePropertiesLocatesThem(): void
   {
     // El consultor sin «Actualizar inmueble» (opcional) ve la lista sin el botón; el administrador, con él.
@@ -248,10 +289,15 @@ final class CommercialPropertyMapTest extends TestCase
     $html = CommercialPropertyMapView::render(CommercialPropertyMapView::context($consultant, $this->db), 'https://panel.test');
     self::assertStringContainsString('data-property-map-unlocated-item="208"', $html);
     self::assertStringNotContainsString('data-property-map-locate', $html);
+    self::assertStringNotContainsString('data-property-map-assign', $html, 'Ni el catálogo de barrios.');
     $_SESSION['scm_user_cargo'] = '11';
     $admin = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     self::assertTrue(\SCM\Commercial\Tools\PropertyLocationService::allowed($admin));
-    self::assertStringContainsString('data-property-map-locate="208"', CommercialPropertyMapView::render(CommercialPropertyMapView::context($admin, $this->db), 'https://panel.test'));
+    $adminHtml = CommercialPropertyMapView::render(CommercialPropertyMapView::context($admin, $this->db), 'https://panel.test');
+    self::assertStringContainsString('data-property-map-locate="208"', $adminHtml);
+    // Y el botón Barrio con el catálogo (ciudad, ruta y código postal de cada uno).
+    self::assertStringContainsString('data-property-map-assign="208" data-barrio="Barrio Inventado"', $adminHtml);
+    self::assertMatchesRegularExpression('/<option value="\d+" data-name="La Plazuela" data-ciudad="Cartagena" data-ruta="9" data-postal="130027" data-ubicado="1">La Plazuela · Cartagena<\/option>/', $adminHtml);
   }
 
   public function testAFailedQueryIsShownAsAnError(): void

@@ -220,6 +220,17 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
       assert.match(await map.locator('[data-property-map-placing-text]').innerText(), /Ubicación del inmueble #964 guardada/);
       await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-located.png' });
     }
+    // Barrio del catálogo: ya elegido el que tiene (La Plazuela), con su ruta y código postal; al guardar sale de la lista.
+    await map.locator('[data-property-map-assign="965"]').click();
+    const assignPanel = map.locator('[data-property-map-assign-panel]');
+    await assignPanel.waitFor({ state: 'visible' });
+    assert.match(await assignPanel.locator('[data-property-map-assign-select] option:checked').innerText(), /La Plazuela/);
+    assert.match(await assignPanel.locator('[data-property-map-assign-meta]').innerText(), /Ruta 9[\s\S]*Código postal 130027/);
+    await assignPanel.screenshot({ path: 'output/commercial-property-map-assign.png' });
+    await assignPanel.locator('[data-property-map-assign-save]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-property-map-unlocated-item="965"]'));
+    assert.match(await map.locator('[data-property-map-assign-status]').innerText(), /Inmueble #965 en La Plazuela \(ruta 9\)/);
+    assert.ok(await assignPanel.isHidden());
     assert.deepEqual(errors, []);
     console.log('Mapa de cobertura: pestañas, resumen por barrio, búsqueda, categorías y ' + (mapLoaded ? 'mapa 3D cargado' : 'SIN mapa base (sin conexión)') + ': OK');
   } finally {
