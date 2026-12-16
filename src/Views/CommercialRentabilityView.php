@@ -151,7 +151,7 @@ final class CommercialRentabilityView
     $index = rtrim($baseUrl, '/') . '/index.php';
     $filtered = $filters['desde'] !== '' || $filters['hasta'] !== '' || $filters['gestion'] !== '';
     ob_start(); ?>
-    <section class="space-y-4" data-commercial-tool="calculadora_rentabilidad" data-commercial-rentability>
+    <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="calculadora_rentabilidad" data-commercial-rentability>
       <?php ob_start(); ?>
         <details class="mt-4 rounded-2xl bg-surface-container-low border border-surface-container p-4 text-xs text-secondary">
           <summary class="cursor-pointer font-semibold text-on-surface">Cómo se calcula</summary>
@@ -165,7 +165,7 @@ final class CommercialRentabilityView
       <?php $howTo = (string) ob_get_clean(); ?>
       <?php echo self::header('calculadora_rentabilidad', $baseUrl, $filtered ? (int) $listing['total'] : null, 'Cuánto rinde cada inmueble público frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.', $howTo, 'data-rentability-total', empty($context['error']) ? self::missingButton($missing) : ''); ?>
 
-      <form method="GET" action="<?php echo $e($index); ?>" data-commercial-filter-form class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs" aria-label="Filtros de rentabilidad">
+      <form method="GET" action="<?php echo $e($index); ?>" data-commercial-filter-form class="bg-surface-container-lowest p-6 rounded-2xl border border-surface-container shadow-xs" aria-label="Filtros de rentabilidad">
         <input type="hidden" name="tab" value="calculadora_rentabilidad">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] gap-3 items-end">
           <label class="block text-xs font-bold text-on-surface">Rentabilidad desde (%)

@@ -60,7 +60,7 @@ final class CommercialPropertyMapView
     arsort($types);
     $people = is_array($data['people'] ?? null) ? $data['people'] : [];
     ob_start(); ?>
-    <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
+    <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="mapa_barrios" data-commercial-property-map>
       <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
 
       <?php if (!empty($context['error'])): ?>
@@ -70,7 +70,7 @@ final class CommercialPropertyMapView
           <p class="text-xs text-secondary">Vuelve a intentarlo en un momento; si sigue, avisa a soporte (el detalle quedó en el registro del servidor).</p>
         </div>
       <?php else: ?>
-        <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs space-y-4" aria-label="Filtros del mapa">
+        <div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs space-y-5" aria-label="Filtros del mapa">
           <div class="flex flex-wrap gap-2" role="group" aria-label="Qué inmuebles se ven">
             <?php foreach (PropertyMapService::CATEGORIES as $key => $category): ?>
               <button type="button" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-surface-container text-on-surface border border-transparent transition-all cursor-pointer aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" aria-pressed="true" data-property-map-category="<?php echo $e($key); ?>" data-scm-tip="<?php echo $e($category['label']); ?>" data-scm-tip-detail="Mostrar u ocultar estos inmuebles en el mapa.">
@@ -80,7 +80,7 @@ final class CommercialPropertyMapView
               </button>
             <?php endforeach; ?>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 items-end">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-4 items-start">
             <label class="block text-xs font-bold text-on-surface">Barrios
               <select multiple class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-barrios data-placeholder="Todos los barrios: busca uno o varios" aria-label="Barrios"></select>
             </label>
@@ -108,7 +108,7 @@ final class CommercialPropertyMapView
                 <option value="sin">Barrios sin presencia</option>
               </select>
             </label>
-            <div class="flex items-center gap-2 xl:justify-end">
+            <div class="flex items-center gap-2 self-end xl:justify-end">
               <button type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer" data-property-map-pitch aria-pressed="false"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">3d_rotation</span><span data-property-map-pitch-label>Ver en 3D</span></button>
               <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30 aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" data-property-map-rotate aria-pressed="false" aria-label="Girar el mapa" data-scm-tip="Girar" data-scm-tip-detail="Pasa a 3D y da vueltas despacio alrededor de la ciudad. Vuelve a tocarlo para detenerlo."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">autorenew</span></button>
               <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" data-property-map-reset aria-label="Limpiar filtros" data-scm-tip="Limpiar filtros" data-scm-tip-detail="Quita todos los filtros y vuelve a mostrar toda Cartagena en 2D."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span></button>
@@ -116,7 +116,7 @@ final class CommercialPropertyMapView
           </div>
         </div>
 
-        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
+        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6">
           <div class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs overflow-hidden relative">
             <div class="h-[460px] sm:h-[620px] w-full bg-surface-container-low" data-property-map-canvas role="region" aria-label="Mapa de los barrios de Cartagena"></div>
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-container-lowest/85 text-center p-6" data-property-map-loading>
@@ -133,13 +133,13 @@ final class CommercialPropertyMapView
               <p class="text-xs text-secondary max-w-sm">Revisa la conexión a internet y vuelve a abrir la pestaña. El resumen por barrio de la derecha sigue disponible.</p>
             </div>
           </div>
-          <aside class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs p-5 space-y-4 xl:max-h-[620px] xl:overflow-y-auto" data-property-map-panel aria-live="polite">
+          <aside class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs p-6 space-y-4 xl:max-h-[620px] xl:overflow-y-auto" data-property-map-panel aria-live="polite">
             <p class="text-xs text-secondary">Cargando el resumen por barrio…</p>
           </aside>
         </div>
 
         <?php if ($unlocated !== [] || (int) $data['fuera'] > 0): ?>
-          <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-2" data-property-map-unlocated>
+          <div class="bg-surface-container-lowest p-6 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-3" data-property-map-unlocated>
             <?php if ((int) $data['fuera'] > 0): ?><p><span class="font-semibold text-on-surface"><?php echo $e(number_format((int) $data['fuera'], 0, ',', '.')); ?></span> <?php echo (int) $data['fuera'] === 1 ? 'inmueble queda' : 'inmuebles quedan'; ?> fuera de los barrios de Cartagena (Turbaco, Serena del Mar, Arjona…): salen en el mapa con su punto y una columna por zona.</p><?php endif; ?>
             <?php if ($unlocated !== []): ?>
               <p data-property-map-unlocated-text><span class="font-semibold text-on-surface" data-property-map-unlocated-count><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa).<?php echo $canLocate ? ' Toca <strong class="text-on-surface">Ubicar</strong> y luego el punto del inmueble en el mapa.' : ''; ?></p>
