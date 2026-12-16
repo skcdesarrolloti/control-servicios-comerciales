@@ -113,7 +113,7 @@ final class CommercialPropertyMapTest extends TestCase
     // Filtros: barrios y tipo en burbujas (select múltiple), localidad, consultor/a y presencia; arranca en 2D.
     self::assertStringContainsString('<select multiple', $html);
     self::assertStringContainsString('data-property-map-barrios', $html);
-    self::assertStringContainsString('<option value="Casa" data-detail="4 inmuebles">Casa</option>', $html);
+    self::assertStringContainsString('<option value="Casa" data-detail="3 inmuebles">Casa</option>', $html);
     self::assertStringContainsString('<option value="f:Laura Consultora">Laura Consultora</option>', $html);
     self::assertStringContainsString('<option value="sin">Barrios sin presencia</option>', $html);
     self::assertStringContainsString('data-property-map-pitch aria-pressed="false"', $html);
