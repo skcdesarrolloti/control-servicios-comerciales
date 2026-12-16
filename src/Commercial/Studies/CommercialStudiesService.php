@@ -244,6 +244,7 @@ final class CommercialStudiesService
       'aseguradoras' => $this->repository->insurers(),
       'studies' => $studies,
       'motivos' => $this->repository->desistReasons(),
+      'motivos_rechazo' => \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'rechazo_estudio'),
       'servicios' => $this->repository->utilities(),
       'cotizados' => count($this->repository->quotedCodes($ticketPk)),
       'can' => ['crear' => $this->canCreate(), 'responder' => $this->canRespond(), 'desistir' => $this->canDesist()],
@@ -467,6 +468,8 @@ final class CommercialStudiesService
       $update['razon_desistido'] = $reason . ($note !== '' ? ' · ' . $note : '');
       $detail = $update['razon_desistido'];
     } elseif ($state === self::REJECTED) {
+      // El motivo es interno (estadísticas): el cliente recibe solo la observación.
+      $update['motivo_rechazo'] = \SCM\Commercial\CommercialTaskReasons::pick($this->settings, 'rechazo_estudio', $input['motivo_rechazo'] ?? '');
       $detail = self::text($input, 'observacion', 2000) ?: 'Su consultor/a le indicará las alternativas.';
     } elseif ($state === self::WAITING) {
       $detail = 'Recibimos la información y la aseguradora continúa el estudio.';
@@ -512,6 +515,10 @@ final class CommercialStudiesService
       ]);
       if ($closeTask) {
         $this->moveTask($task, $state, $common, $actor, $now);
+        // Rechazado o desistido con la tarea cerrada: su motivo de cierre lo pone el sistema (el detalle queda en el estudio).
+        if (in_array($state, [self::REJECTED, self::DESISTED], true)) {
+          $this->repository->updateTicket($ticketPk, ['motivo_cierre' => $state === self::REJECTED ? \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE : \SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE]);
+        }
       } else {
         $this->moveTask($task, $state, $common, $actor, $now, 'El estudio #' . $id . ' quedó ' . mb_strtolower($state, 'UTF-8') . ' y la tarea sigue abierta para hacer otro estudio.', self::REOPEN_STATUS);
       }
@@ -742,6 +749,9 @@ final class CommercialStudiesService
       // 6. La tarea comercial: desistida, o de nuevo en estudio para el cambio de inmueble.
       if ($task !== null) {
         $this->moveTask($task, $changeProperty ? self::WAITING : self::DESISTED, $common, $actor, $now, $summary . ($changeProperty ? ' El estudio volvió a "Esperando respuesta" para elegir otro inmueble.' : ''));
+        if (!$changeProperty) {
+          $this->repository->updateTicket((int) $task['_ID'], ['motivo_cierre' => \SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE]);
+        }
       }
       // 7. Hojas de cierre del estudio: "Desistida", y el mandato lo refleja si es su hoja actual (o no tiene ninguna),
       //    como ClosingSheetDesist::desist y mirrorMandate del panel inmobiliario.
@@ -1169,6 +1179,7 @@ final class CommercialStudiesService
       'correo' => trim((string) ($row['correo_cliente'] ?? '')),
       'celular' => trim((string) ($row['celular_cliente'] ?? '')),
       'faltante' => trim((string) ($row['faltante'] ?? '')),
+      'motivo_rechazo' => trim((string) ($row['estado'] ?? '')) === self::REJECTED ? trim((string) ($row['motivo_rechazo'] ?? '')) : '',
       'tarea' => (int) ($row['id_ticket'] ?? 0),
       'inmueble' => $code,
       'inmueble_titulo' => $property !== null ? trim((string) ($property['tipo_inmueble'] ?? '')) . ' · ' . (trim((string) ($property['direccion_fisica'] ?? '')) ?: trim((string) ($property['direccion'] ?? '')) ?: 'Sin dirección') : '',

@@ -231,10 +231,24 @@ final class CommercialStudiesTest extends TestCase
     } catch (\InvalidArgumentException $exception) {
       self::assertStringContainsString('cierra la tarea', $exception->getMessage());
     }
+    // El rechazo pide su motivo, de la lista (Configuración › Motivos).
+    foreach (['', 'Inventado'] as $reason) {
+      try {
+        $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => $reason, 'observacion' => 'Ingresos insuficientes', 'cerrar_tarea' => '0']);
+        self::fail('Sin motivo de la lista no se registra el rechazo.');
+      } catch (\InvalidArgumentException $exception) {
+        self::assertSame('Elige el motivo del rechazo.', $exception->getMessage());
+      }
+    }
     // Abierta: el cliente puede hacer otro estudio (misma u otra aseguradora).
-    $result = $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'observacion' => 'Ingresos insuficientes', 'cerrar_tarea' => '0']);
+    $result = $this->service()->respond($id, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Ingresos insuficientes', 'observacion' => 'Puede volver a intentarlo con un codeudor', 'cerrar_tarea' => '0']);
     $task = $this->row('jet_cct_tickets', 700);
     self::assertSame(['Rechazado', 'Mostrando', 'En proceso'], [$this->row('jet_cct_estudios_aseguradoras', $id)['estado'], $task['estado_comercial'], $task['estado']]);
+    self::assertSame('Ingresos insuficientes', $this->row('jet_cct_estudios_aseguradoras', $id)['motivo_rechazo'], 'El motivo queda en su columna.');
+    self::assertSame('', (string) $task['motivo_cierre'], 'La tarea sigue abierta: sin motivo de cierre.');
+    self::assertStringNotContainsString('Ingresos insuficientes', (string) $this->db->getVar("SELECT GROUP_CONCAT(respuesta) FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700'"), 'El cliente no ve el motivo, solo la observación.');
+    $card = CommercialStudiesView::taskPanel($this->service()->formData(700));
+    self::assertStringContainsString('<dt>Motivo del rechazo</dt><dd>Ingresos insuficientes</dd>', $card);
     self::assertStringContainsString('sigue abierta', $result['message']);
     self::assertStringContainsString('sigue abierta para hacer otro estudio', (string) $this->db->getVar("SELECT respuesta FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700' ORDER BY _ID DESC LIMIT 1"));
 
@@ -250,7 +264,14 @@ final class CommercialStudiesTest extends TestCase
     $closed = $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Arrendatario desistio', 'observacion' => 'Consiguió otro', 'cerrar_tarea' => '1']);
     self::assertSame('Arrendatario desistio · Consiguió otro', $this->row('jet_cct_estudios_aseguradoras', $other)['razon_desistido']);
     self::assertSame(['Desistido', 'Cerrado'], [$this->row('jet_cct_tickets', 700)['estado_comercial'], $this->row('jet_cct_tickets', 700)['estado']]);
+    self::assertSame(\SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE, $this->row('jet_cct_tickets', 700)['motivo_cierre'], 'Cerrada desde el estudio: el motivo de cierre lo pone el sistema.');
     self::assertStringContainsString('La tarea quedó cerrada', $closed['message']);
+
+    // Rechazado y con la tarea cerrada.
+    $third = $this->create(['num_solicitud' => '1000', 'aseguradora' => 'Sura'])['id'];
+    $this->service()->respond($third, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Codeudor no aprobado', 'cerrar_tarea' => '1']);
+    self::assertSame(['Rechazado', \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE], [$this->row('jet_cct_tickets', 700)['estado_comercial'], $this->row('jet_cct_tickets', 700)['motivo_cierre']]);
+    self::assertSame('Codeudor no aprobado', $this->row('jet_cct_estudios_aseguradoras', $third)['motivo_rechazo']);
   }
 
   public function testCloseTaskQuestionOnlyForRejectedAndDesisted(): void
@@ -333,7 +354,7 @@ final class CommercialStudiesTest extends TestCase
     // Otra respuesta (rechazado): solo creador y "todos los estados".
     $other = $this->create(['num_solicitud' => '999'])['id'];
     $this->whatsapps = [];
-    $this->service()->respond($other, 700, ['estado' => 'Rechazado', 'observacion' => 'No cumple', 'cerrar_tarea' => '0']);
+    $this->service()->respond($other, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Información no verificable', 'observacion' => 'No cumple', 'cerrar_tarea' => '0']);
     $phones = array_column(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialCallsNotifier::TEMPLATE_STAFF_MOVED), 'phone');
     sort($phones);
     self::assertSame(['+573000000202'], $phones, 'El creador (303) es quien respondió; 707 solo recibe aprobados.');

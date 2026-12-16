@@ -103,7 +103,7 @@ final class CommercialTaskWorkflowTest extends TestCase
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
     self::assertSame(1, preg_match('/postponeTicket\([^;]*?uploadedDocuments\(\),\s*true\s*\)/s', $source));
     self::assertSame(1, preg_match('/activateTicket\([^;]*?uploadedDocuments\(\),\s*true\s*\)/s', $source));
-    self::assertStringContainsString("closeTicket(\$ticketPk, \$message, true, \$this->uploadedImages('evidencia'), \$this->uploadedDocuments())", $source, 'El cierre guarda sus imágenes y documentos.');
+    self::assertStringContainsString("closeTicket(\$ticketPk, \$history, true, \$this->uploadedImages('evidencia'), \$this->uploadedDocuments())", $source, 'El cierre guarda sus imágenes y documentos.');
   }
 
   public function testFollowUpNotifiesTheAssignedConsultantOnlyWhenSomeoneElseRegistersItPlusInternalCopies(): void
@@ -564,6 +564,16 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertMatchesRegularExpression('/name="fecha_retomar" required min="\d{4}-\d{2}-\d{2}" class=/', $postpone[0], 'Desde mañana, sin fecha máxima.');
     preg_match('/data-commercial-workflow-form="close".*?<\/form>/s', $html, $close);
     self::assertStringContainsString('data-commercial-status-help-text>' . CommercialStatusCatalog::descriptions()['Finalizado'], $close[0]);
+    // Cerrar y postergar piden el motivo de su lista (sin nada guardado, los de DEFAULTS); lo escrito es la observación.
+    self::assertStringContainsString('name="motivo_postergacion" required', $postpone[0]);
+    self::assertStringContainsString('<option value="Esperando documentos del cliente">', $postpone[0]);
+    self::assertStringContainsString('name="motivo_cierre" required', $close[0]);
+    self::assertStringContainsString('<option value="No hubo acuerdo económico">', $close[0]);
+    self::assertStringNotContainsString('motivo_cierre', $postpone[0]);
+    $custom = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
+    self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria">', $custom);
+    self::assertStringContainsString('<option value="Vacaciones">', $custom);
+    self::assertStringNotContainsString('No hubo acuerdo económico', $custom, 'Usa la lista configurada.');
     preg_match('/data-commercial-workflow-form="reassign".*?<\/form>/s', $html, $reassign);
     self::assertStringContainsString('name="observacion" rows="2" required', $reassign[0]);
   }

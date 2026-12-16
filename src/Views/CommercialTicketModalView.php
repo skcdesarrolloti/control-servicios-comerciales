@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -23,6 +23,7 @@ final class CommercialTicketModalView
     $timeline = $detail['timeline'];
     $analyses = is_array($detail['analyses'] ?? null) ? $detail['analyses'] : [];
     $guides = is_array($detail['reply_guides'] ?? null) ? $detail['reply_guides'] : [];
+    $reasons = ($detail['reasons'] ?? []) + \SCM\Commercial\CommercialTaskReasons::DEFAULTS;
     $pk = (int) ($ticket['_ID'] ?? 0);
     $logicalId = trim((string) ($ticket['id_ticket'] ?? '')) ?: (string) $pk;
     $status = trim((string) ($ticket['estado_comercial'] ?? '')) ?: 'Sin estado';
@@ -506,7 +507,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Indica el motivo o justificación de la postergación…', 'Postergar tarea', true, true, self::resumeField()); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $reasons['postergacion']) . self::resumeField()); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -515,7 +516,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
-          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true); ?>
+          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'])); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('reasignar')): ?>
           <?php echo self::employeeForm($pk, $employees, (string) ($ticket['id_empleado'] ?? '')); ?>
@@ -1005,7 +1006,8 @@ final class CommercialTicketModalView
     string $selected,
     string $submit,
     bool $danger = false,
-    bool $attachments = false
+    bool $attachments = false,
+    string $extra = ''
   ): string {
     ob_start();
 ?>
@@ -1030,8 +1032,9 @@ final class CommercialTicketModalView
         </select>
         <?php echo self::statusGuide($selected, $descriptions[$selected] ?? ''); ?>
       </div>
+      <?php echo $extra; ?>
       <div class="space-y-1">
-        <label class="block text-xs font-semibold text-on-surface">Motivo / Observaciones <em class="text-rose-600">*</em></label>
+        <label class="block text-xs font-semibold text-on-surface"><?php echo $extra !== '' ? 'Observaciones' : 'Motivo / Observaciones'; ?> <em class="text-rose-600">*</em></label>
         <textarea name="<?php echo esc_attr($field); ?>" rows="3" required placeholder="Describe el motivo de esta acción…" class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-3 placeholder-secondary/60 outline-none transition"></textarea>
       </div>
       <?php if ($attachments): ?>
@@ -1097,6 +1100,22 @@ final class CommercialTicketModalView
     </form>
 <?php
     return (string) ob_get_clean();
+  }
+
+  /**
+   * Motivo de cerrar o postergar, de su lista (CommercialTaskReasons, Configuración › Actividades comerciales › Motivos).
+   * Queda en su columna para las estadísticas; el cliente no lo recibe, solo lo escrito.
+   * @param list<string> $options
+   */
+  private static function reasonField(string $name, string $label, array $options): string
+  {
+    $html = '<div class="space-y-1"><label class="block text-xs font-semibold text-on-surface" for="commercial-' . esc_attr($name) . '">' . esc_html($label) . ' <em class="text-rose-600">*</em></label>'
+      . '<select id="commercial-' . esc_attr($name) . '" name="' . esc_attr($name) . '" required class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface">'
+      . '<option value="">Elige un motivo</option>';
+    foreach ($options as $option) {
+      $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
+    }
+    return $html . '</select><p class="text-[11px] text-secondary">Es interno: sirve para las estadísticas y el cliente no lo ve.</p></div>';
   }
 
   /** Fecha para retomar la tarea postergada: cualquiera desde mañana (lo valida también el servidor). */

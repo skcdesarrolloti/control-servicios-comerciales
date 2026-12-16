@@ -138,6 +138,7 @@ final class CommercialStudiesView
       'Registrado' => $study['fecha'] . ($study['asesor'] !== '' ? ' por ' . $study['asesor'] : ''),
       'Cliente' => $study['cliente'],
       'Caso de entrega' => $study['caso_entrega'] > 0 ? '#' . $study['caso_entrega'] : '',
+      'Motivo del rechazo' => (string) ($study['motivo_rechazo'] ?? ''),
     ], static fn($value): bool => (string) $value !== '');
     $html = '<article class="cqt-panel cst-card" data-cst-card="' . $id . '">'
       . '<header class="cst-card-head"><div><h2>Estudio #' . $id . ' · ' . self::e($study['aseguradora'] ?: 'Sin aseguradora') . '</h2>' . self::state($study['estado']) . '</div></header><dl class="cst-facts">';
@@ -215,6 +216,7 @@ final class CommercialStudiesView
       . '<div class="cst-grid">' . self::select('estado', 'Respuesta de la aseguradora', $options, '', 'Elige una opción', true, ' data-cst-response') . '</div>'
       . '<div data-cst-when="' . CommercialStudiesService::POSTPONED . '" hidden><label class="cqt-field"><span>Información o documentación faltante <em aria-hidden="true">*</em></span><textarea name="faltante" rows="3" maxlength="2000" placeholder="Todo lo que falta para obtener la respuesta del estudio">' . self::e($study['faltante']) . '</textarea></label></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . '" hidden><div class="cst-grid">' . self::select('motivo', 'Razón de desistir', self::pairs($data['motivos']), '', 'Elige una razón', false) . '</div></div>'
+      . '<div data-cst-when="' . CommercialStudiesService::REJECTED . '" hidden><div class="cst-grid">' . self::select('motivo_rechazo', 'Motivo del rechazo <em aria-hidden="true">*</em>', self::pairs($data['motivos_rechazo'] ?? []), '', 'Elige un motivo', false) . '</div><p class="cqt-hint">Es interno: sirve para las estadísticas y el cliente no lo ve.</p></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden><label class="cqt-field"><span>Observación para el cliente</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label></div>'
       . self::closeTaskChoice()
       . self::approveWizard($data, $services)

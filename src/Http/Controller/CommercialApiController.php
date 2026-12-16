@@ -361,6 +361,8 @@ final class CommercialApiController
     } catch (\Throwable $exception) {
       error_log('[tareas:respuestas-guia] ' . $exception->getMessage());
     }
+    // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
+    $detail['reasons'] = \SCM\Commercial\CommercialTaskReasons::read($this->settings);
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
     if ($this->policy->canAct('tarea_editar_datos')) {
       try {
@@ -1014,9 +1016,11 @@ final class CommercialApiController
     if ($resume === null) {
       JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
     }
+    $reason = $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
+    // El motivo elegido queda en el historial y en su columna; el cliente recibe solo lo escrito.
     $result = $this->workflow->postponeTicket(
       $ticketPk,
-      $message,
+      self::withReason($reason, $message),
       self::NO_LEGACY_EMAILS,
       $this->uploadedImages('evidencia'),
       $this->uploadedDocuments(),
@@ -1025,9 +1029,10 @@ final class CommercialApiController
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, 'Postergado');
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
+    $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason);
     $label = self::longDate($resume);
     $notice = $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskPostponed($ticketPk, $task, wp_strip_all_tags($message, true), $label, \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
-    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, $message);
+    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, self::withReason($reason, $message));
     JsonResponse::success(['message' => 'Tarea postergada hasta el ' . $label . '.' . $notice, 'refresh' => true]);
   }
 
@@ -1101,15 +1106,34 @@ final class CommercialApiController
     if ($message === '' || !in_array($status, CommercialStatusCatalog::CLOSED, true)) {
       JsonResponse::error('Selecciona un estado de cierre e indica el motivo.', 422);
     }
-    $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
+    $reason = $this->taskReason('cierre', $input['motivo_cierre'] ?? '');
+    $history = self::withReason($reason, $message);
+    $result = $this->workflow->closeTicket($ticketPk, $history, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, $status);
     $this->tickets->setResumeDate($ticketPk, null);
+    $this->tickets->setTaskReason($ticketPk, 'cierre', $reason);
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
-    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_CLOSED, 'Cerrada como ' . $status, $message);
+    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_CLOSED, 'Cerrada como ' . $status, $history);
     JsonResponse::success(['message' => 'Tarea cerrada como ' . $status . '.' . $notice, 'refresh' => true]);
+  }
+
+  /** Motivo de la lista (CommercialTaskReasons) o error 422 si falta o no es de la lista. */
+  private function taskReason(string $list, mixed $value): string
+  {
+    try {
+      return \SCM\Commercial\CommercialTaskReasons::pick($this->settings, $list, $value);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** "Motivo: X." delante de lo escrito, para el historial y los avisos internos (el cliente recibe solo lo escrito). */
+  private static function withReason(string $reason, string $message): string
+  {
+    return 'Motivo: ' . esc_html($reason) . '. ' . $message;
   }
 
   /** @param array<string,mixed> $input */

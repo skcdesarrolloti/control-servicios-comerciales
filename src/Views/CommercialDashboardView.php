@@ -576,7 +576,7 @@ final class CommercialDashboardView
                     $configItems = [
                       ['permissions', 'lock', 'Permisos del panel', 'Vistas, acciones y cargos visibles'],
                       ['notificaciones_internas', 'notifications_active', 'Notificaciones internas', 'Quién recibe copia de cada aviso'],
-                      ['actividades', 'event_note', 'Actividades comerciales', 'Calendario y tiempos de atención'],
+                      ['actividades', 'event_note', 'Actividades comerciales', 'Calendario, tiempos de atención y motivos'],
                       ['inmuebles', 'home_work', 'Inmuebles', 'Avisos, actualizaciones, destacados y ubicaciones'],
                       ['herramientas', 'construction', 'Herramientas', 'Calculadora de aseo, Generador UTM y Plan estratégico'],
                       ['promocion', 'campaign', 'Promoción', 'Medios, analítica web y Material POP'],

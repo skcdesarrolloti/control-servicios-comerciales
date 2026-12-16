@@ -455,6 +455,56 @@
         return { topics: topics };
       },
     },
+    // Motivos de cierre, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
+    // queda en su columna para las estadísticas.
+    motivos: {
+      title: "Motivos",
+      html: function (settings) {
+        var lists = settings.lists || {};
+        var titles = settings.titles || {};
+        function line(value) {
+          return '<li class="flex items-center gap-2" data-reason-row><input class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface" type="text" maxlength="80" value="' + esc(value || "") + '" placeholder="Nombre del motivo" aria-label="Motivo">' +
+            '<button type="button" class="w-8 h-8 shrink-0 rounded-lg text-secondary hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center" data-reason-remove title="Quitar motivo" data-scm-tip="Quitar motivo" data-scm-tip-detail="Lo quita de la lista. Las tareas que ya lo tienen lo conservan."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button></li>';
+        }
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("Lo que se elige al <strong>cerrar</strong> o <strong>postergar</strong> una tarea y al registrar un <strong>estudio rechazado</strong>. Queda en su propia columna para las estadísticas y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
+          Object.keys(titles).map(function (key) {
+            var title = titles[key] || [key, ""];
+            return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container" data-reason-list="' + esc(key) + '">' +
+              '<div class="flex flex-wrap items-start justify-between gap-2 mb-3"><div><h4 class="text-sm font-bold text-on-surface">' + esc(title[0]) + '</h4><p class="text-[11px] text-secondary">' + esc(title[1]) + "</p></div>" +
+              '<button type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface" data-reason-add><span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>Agregar motivo</button></div>' +
+              '<ul class="space-y-2 max-h-[30vh] overflow-y-auto pr-1">' + (lists[key] || []).map(line).join("") + "</ul>" +
+              "<template data-reason-template>" + line("") + "</template></section>";
+          }).join("") + "</form>";
+      },
+      bind: function (pane) {
+        pane.addEventListener("click", function (event) {
+          var add = event.target.closest("[data-reason-add]");
+          if (add) {
+            var box = add.closest("[data-reason-list]");
+            var list = box.querySelector("ul");
+            list.insertAdjacentHTML("beforeend", box.querySelector("[data-reason-template]").innerHTML);
+            list.lastElementChild.querySelector("input").focus();
+            return;
+          }
+          var remove = event.target.closest("[data-reason-remove]");
+          if (remove) {
+            var form = remove.closest("form");
+            remove.closest("[data-reason-row]").remove();
+            if (form) form.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        });
+      },
+      collect: function (form) {
+        var lists = {};
+        form.querySelectorAll("[data-reason-list]").forEach(function (box) {
+          var values = Array.prototype.map.call(box.querySelectorAll("[data-reason-row] input"), function (input) { return input.value.trim(); }).filter(Boolean);
+          if (!values.length) throw new Error("Agrega al menos un motivo en " + box.querySelector("h4").textContent + ".");
+          lists[box.getAttribute("data-reason-list")] = values;
+        });
+        return { lists: lists };
+      },
+    },
     // Sistema de puntos del Club PPH (antes mi-cuenta/configuracion-pph): primera fila de wp_jet_cct_puntos_pph.
     club_pph: {
       title: "Club PPH",
@@ -1712,7 +1762,7 @@
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
-    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
+    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },

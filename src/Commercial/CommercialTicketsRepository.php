@@ -231,6 +231,20 @@ final class CommercialTicketsRepository
   }
 
   /**
+   * Motivo elegido al cerrar o postergar (CommercialTaskReasons: 'cierre' o 'postergacion') en su columna. Si la columna
+   * todavía no existe en la base (bin/add-task-reason-fields.php), no hace nada: el motivo queda igual en el historial.
+   */
+  public function setTaskReason(int $ticketPk, string $list, string $reason): void
+  {
+    [$table, $column] = CommercialTaskReasons::COLUMNS[$list] ?? ['', ''];
+    $table = $table === 'jet_cct_tickets' ? $this->db->table($table) : '';
+    if ($ticketPk <= 0 || $table === '' || !$this->schema->columnExists($table, $column)) {
+      return;
+    }
+    $this->db->update($table, [$column => $reason] + TaskTouch::stamp(), ['_ID' => $ticketPk]);
+  }
+
+  /**
    * Tareas postergadas cuya fecha para retomar es anterior a $cutoff: vuelven solas a Nuevo (estado y estado_comercial, como una tarea
    * recién creada) para que no se acumulen en Postergados. No toca estado_administrativo. Borra la fecha y deja una nota
    * interna de constancia. Devuelve las tareas reactivadas (ya con el estado nuevo) para avisar a su responsable.
