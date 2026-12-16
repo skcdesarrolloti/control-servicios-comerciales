@@ -32,8 +32,8 @@ final class CommercialPropertyMapTest extends TestCase
     $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT)');
-    $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER, valor_canon TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
     $this->db = new Database($pdo);
     $this->settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
@@ -58,8 +58,14 @@ final class CommercialPropertyMapTest extends TestCase
     ] as [$code, $type, $business, $barrio, $lat, $lng, $state, $employee, $rent, $sale]) {
       $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => $type, 'tipo_negocio' => $business, 'barrio' => $barrio, 'latitud' => $lat, 'longitud' => $lng, 'estado' => $state, 'id_funcionario' => $employee, 'funcionario' => $employee === '5' ? 'Laura Consultora' : 'Pedro Consultor', 'precio_arriendo' => $rent, 'precio_venta' => $sale]);
     }
+    // Áreas y destinación para el valor por m²: 201 en propiedad horizontal (área privada), 202 casa (construida), 203
+    // apartamento sin área privada (construida); 205 sin área.
+    $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Vivienda', 'area_privada' => '50', 'area_construida' => '60', 'pertenece_copropiedad' => 'a:1:{i:0;s:2:"Si";}'], ['codigo' => '201']);
+    $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Vivienda', 'area_construida' => '140'], ['codigo' => '202']);
+    $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Vivienda', 'area_construida' => '100'], ['codigo' => '203']);
+    $this->db->update('wp_jet_cct_inmuebles', ['destinacion' => 'Comercio'], ['codigo' => '205']);
     foreach ([['203', 'Entregado', mktime(0, 0, 0, 6, 30, 2027)], ['204', 'Entregado', 0], ['204', 'Recibido', 0], ['205', 'Por recibir', 0], ['206', 'Entregado', 0]] as [$code, $state, $end]) {
-      $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['id_inmueble' => $code, 'estado' => $state, 'fin_contrato' => $end]);
+      $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['id_inmueble' => $code, 'estado' => $state, 'fin_contrato' => $end, 'valor_canon' => $code === '203' ? '2.000.000' : '']);
     }
   }
 
@@ -82,6 +88,13 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertSame('', $rows['207']['n']);
     self::assertSame([1, 1], [$data['fuera'], $data['sin_ubicacion']]);
     self::assertFalse($rows['203']['m']);
+    // Valor por m²: el arriendo público con su canon; lo arrendado con el canon del contrato ($ 2.000.000, no el del
+    // inmueble); la venta con su precio. Sin área, null. Nunca se envía el canon del contrato.
+    self::assertSame([50000, null, 'Vivienda'], [$rows['201']['r2'], $rows['201']['v2'], $rows['201']['d']]);
+    self::assertSame([null, 2500000], [$rows['202']['r2'], $rows['202']['v2']]);
+    self::assertSame([20000, null], [$rows['203']['r2'], $rows['203']['v2']]);
+    self::assertSame([null, null, 'Comercio'], [$rows['205']['r2'], $rows['205']['v2'], $rows['205']['d']]);
+    self::assertStringNotContainsString('2000000', (string) json_encode($data));
   }
 
   public function testCoordinatesAndNames(): void

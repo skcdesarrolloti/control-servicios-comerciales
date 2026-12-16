@@ -32,7 +32,7 @@ if ($settings->get(SCM\Commercial\Tools\UtmCatalog::SETTING, null) === null) {
 }
 // Inteligencia inmobiliaria: inmuebles públicos con y sin avalúo catastral (sin propietario: no entran al simulador).
 $inmuebleColumns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
-foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified', 'latitud', 'longitud'] as $column) {
+foreach (['tipo_inmueble', 'barrio', 'id_funcionario', 'funcionario', 'precio_venta', 'fecha_actualizacion', 'fecha_publicacion', 'cct_modified', 'latitud', 'longitud', 'destinacion', 'area_construida', 'area_privada', 'area_terreno', 'pertenece_copropiedad'] as $column) {
   if (!in_array($column, $inmuebleColumns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');
 }
 // El avalúo va en la meta avaluo-catastral del post del inmueble, como en producción.
@@ -44,6 +44,8 @@ if (!$db->getVar("SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo = '960'")) {
   }
   // Mapa de barrios: 961 con coordenadas en Bocagrande; los demás, por el nombre del barrio (Manga).
   $db->update('wp_jet_cct_inmuebles', ['latitud' => '10.4001421', 'longitud' => '-75.5568492', 'barrio' => 'Bocagrande'], ['codigo' => '961']);
+  // Valor por m² y destinación (960: $ 1.100.000 en 55 m² = $ 20.000 por m²).
+  foreach (['960' => ['Vivienda', '55'], '961' => ['Vivienda', '90'], '962' => ['Comercio', '100'], '963' => ['Vivienda', '120']] as $code => [$use, $area]) $db->update('wp_jet_cct_inmuebles', ['destinacion' => $use, 'area_construida' => $area], ['codigo' => (string) $code]);
 }
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 SCM\Core\App::init($db, new SCM\Core\Auth($db), $csrf, $settings);

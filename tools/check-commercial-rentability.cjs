@@ -106,6 +106,12 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await map.locator('[data-intelligence-back]').count(), 1);
     assert.equal(await map.locator('a[href$="tab=calculadora_rentabilidad"]').count(), 0);
     assert.match(await map.locator('[data-property-map-count="arriendo"]').innerText(), /^2$/);
+    // Resumen con los filtros: precio por m² (arriendo públicos, arrendados y venta) y cuántos por tipo y por destinación.
+    const insights = map.locator('[data-property-map-panel] [data-property-map-insights]');
+    assert.match(await insights.locator('[data-property-map-meter="arriendo"]').innerText(), /\$ 20\.000/);
+    assert.match(await insights.locator('[data-property-map-types-chart]').innerText(), /Apartamento/);
+    assert.match(await insights.locator('[data-property-map-destinations-chart]').innerText(), /Vivienda/);
+    assert.match(await insights.locator('[data-property-map-destinations-chart]').innerText(), /Comercio/);
     // El mapa base y MapLibre vienen de internet: si no hay conexión se avisa y el resumen sigue.
     await page.waitForFunction(() => document.querySelector('[data-property-map-loading]').classList.contains('hidden'), null, { timeout: 30000 });
     const mapLoaded = await map.locator('.maplibregl-canvas').count() === 1 && !(await map.locator('[data-property-map-failed]').isVisible());
@@ -121,6 +127,8 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await map.locator('[data-property-map-back]').waitFor();
     assert.match(await map.locator('[data-property-map-panel]').innerText(), /Manga/);
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
+    // El barrio trae su propio resumen.
+    assert.equal(await map.locator('[data-property-map-panel] [data-property-map-insights] [data-property-map-meter]').count(), 3);
     // Ocultar una categoría actualiza el detalle.
     await map.locator('[data-property-map-category="arriendo"]').click();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'false');

@@ -64,7 +64,7 @@ final class PropertyMapService
    * Inmuebles del mapa con su categoría y su barrio, y los conteos de la leyenda. Claves cortas para que el JSON de la
    * página pese poco: c código, t tipo, k categoría, b barrio escrito, n código del polígono ('' fuera de los barrios),
    * y/x latitud y longitud (null sin coordenadas), f consultor/a, m es de la persona, p precio, h contrato hasta, o
-   * también publicado.
+   * también publicado, d destinación, r2 y v2 valor por m² de arriendo y de venta (null sin área o sin precio).
    * @return array{rows:list<array<string,mixed>>,totals:array<string,int>,sin_ubicacion:int,fuera:int}
    */
   public function data(): array
@@ -104,6 +104,11 @@ final class PropertyMapService
         $category === 'arriendo' => $rent > 0 ? RentabilityCalculator::money($rent) . ' / mes' : '',
         default => trim(($rent > 0 ? RentabilityCalculator::money($rent) . ' / mes' : '') . ($rent > 0 && $sale > 0 ? ' · ' : '') . ($sale > 0 ? RentabilityCalculator::money($sale) : '')),
       };
+      // Valor por m² (área como la Calculadora de mercado: en propiedad horizontal, la privada). Lo arrendado, con el canon
+      // de su contrato; arriendo o venta cuenta en arriendo y en venta. Solo el valor por m², nunca el canon del contrato.
+      $area = MarketStatsService::area($row);
+      $rentPrice = $category === 'arrendado' ? (($leases[$code]['canon'] ?? 0.0) > 0 ? $leases[$code]['canon'] : $rent) : ($category === 'venta' ? 0.0 : $rent);
+      $salePrice = in_array($category, ['venta', 'arriendo_venta'], true) ? $sale : 0.0;
       $totals[$category]++;
       $out[] = [
         'c' => $code,
@@ -118,6 +123,9 @@ final class PropertyMapService
         'p' => $price,
         'h' => $leased ? $leases[$code]['fin'] : 0,
         'o' => $leased && $public,
+        'd' => trim((string) ($row['destinacion'] ?? '')),
+        'r2' => $area > 0 && $rentPrice > 0 ? (int) round($rentPrice / $area) : null,
+        'v2' => $area > 0 && $salePrice > 0 ? (int) round($salePrice / $area) : null,
       ];
     }
     usort($out, static fn(array $a, array $b): int => (int) $a['c'] <=> (int) $b['c']);
@@ -223,24 +231,25 @@ final class PropertyMapService
   }
 
   /**
-   * Inmuebles con el último contrato de arrendamiento entregado: código => fecha de terminación (timestamp, 0 si no hay).
-   * @return array<string,array{fin:int}>
+   * Inmuebles con el último contrato de arrendamiento entregado: código => fecha de terminación (timestamp, 0 si no hay) y
+   * canon del contrato (para su valor por m²).
+   * @return array<string,array{fin:int,canon:float}>
    */
   private function activeLeases(): array
   {
     $table = $this->db->table('jet_cct_contratos_arrendamiento');
-    $sql = 'SELECT TRIM(CAST(c.`id_inmueble` AS CHAR)) AS codigo, TRIM(c.`estado`) AS estado, c.`fin_contrato` AS fin FROM `' . $table . '` c'
+    $sql = 'SELECT TRIM(CAST(c.`id_inmueble` AS CHAR)) AS codigo, TRIM(c.`estado`) AS estado, c.`fin_contrato` AS fin, c.`valor_canon` AS canon FROM `' . $table . '` c'
       . ' WHERE c.`_ID` IN (SELECT MAX(`_ID`) FROM `' . $table . '` GROUP BY TRIM(CAST(`id_inmueble` AS CHAR)))';
     $out = [];
     foreach ($this->db->getResults($sql) as $row) {
       $code = trim((string) $row['codigo']);
       if ($code === '' || !in_array((string) $row['estado'], self::ACTIVE_LEASE_STATES, true)) continue;
-      $out[$code] = ['fin' => is_numeric($row['fin'] ?? null) ? (int) $row['fin'] : 0];
+      $out[$code] = ['fin' => is_numeric($row['fin'] ?? null) ? (int) $row['fin'] : 0, 'canon' => MarketStatsService::number($row['canon'] ?? '')];
     }
     return $out;
   }
 
-  private const COLUMNS = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'barrio', 'latitud', 'longitud', 'estado', 'id_funcionario', 'funcionario', 'precio_arriendo', 'precio_venta'];
+  private const COLUMNS = ['codigo', 'tipo_inmueble', 'tipo_negocio', 'destinacion', 'barrio', 'latitud', 'longitud', 'estado', 'id_funcionario', 'funcionario', 'precio_arriendo', 'precio_venta', 'area_construida', 'area_privada', 'area_terreno', 'pertenece_copropiedad'];
 
   /** @return list<array<string,mixed>> */
   private function publicRows(): array

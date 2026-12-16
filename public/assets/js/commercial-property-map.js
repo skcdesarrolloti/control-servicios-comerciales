@@ -230,6 +230,79 @@
     }).join("") + "</span>";
   }
 
+  // --- Resumen: valor por m² y distribución --------------------------------------------------------------------
+  /**
+   * Estadística de la Calculadora de mercado (PricePerMeter / commercial-calculators.js): con 4 o más valores se quitan
+   * los que salen de 1,5 veces el rango intercuartílico; promedio y mediana de los que quedan.
+   */
+  function meterStats(values) {
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var quantile = function (list, q) {
+      var pos = (list.length - 1) * q, base = Math.floor(pos), next = list[base + 1] !== undefined ? list[base + 1] : list[base];
+      return list[base] + (pos - base) * (next - list[base]);
+    };
+    var kept = sorted;
+    if (sorted.length >= 4) {
+      var p25 = quantile(sorted, 0.25), p75 = quantile(sorted, 0.75), iqr = p75 - p25;
+      kept = sorted.filter(function (value) { return value >= p25 - 1.5 * iqr && value <= p75 + 1.5 * iqr; });
+    }
+    if (!kept.length) return { n: 0, out: sorted.length, mean: 0, median: 0 };
+    return { n: kept.length, out: sorted.length - kept.length, mean: kept.reduce(function (sum, value) { return sum + value; }, 0) / kept.length, median: quantile(kept, 0.5) };
+  }
+
+  function money(value) {
+    return "$ " + Math.round(value).toLocaleString("es-CO");
+  }
+
+  /** Valor por m² de arriendo (públicos y arrendados) y de venta; arriendo o venta cuenta en arriendo y en venta. */
+  var METER_GROUPS = [
+    { key: "arriendo", label: "Arriendo · públicos", field: "r2", cats: ["arriendo", "arriendo_venta"], color: "#1E3C76", unit: "/ m² al mes" },
+    { key: "arrendado", label: "Arriendo · arrendados", field: "r2", cats: ["arrendado"], color: "#D9674E", unit: "/ m² al mes" },
+    { key: "venta", label: "Venta", field: "v2", cats: ["venta", "arriendo_venta"], color: "#C9A227", unit: "/ m²" },
+  ];
+
+  function meterBlock(rows) {
+    var results = {};
+    var html = '<div class="space-y-2" data-property-map-meters><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">Precio por m²</h3>';
+    METER_GROUPS.forEach(function (group) {
+      var values = rows.filter(function (row) { return group.cats.indexOf(row.k) >= 0 && row[group.field]; }).map(function (row) { return row[group.field]; });
+      var stats = meterStats(values);
+      results[group.key] = stats;
+      html += '<div class="rounded-xl bg-surface-container-low px-3 py-2" data-property-map-meter="' + group.key + '"><div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 text-xs text-on-surface"><span class="w-2.5 h-2.5 rounded-full" style="background:' + group.color + '" aria-hidden="true"></span>' + esc(group.label) + '</span>'
+        + (stats.n ? '<span class="text-sm font-bold text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(group.unit) + '</span></span>' : '<span class="text-[11px] text-secondary">Sin datos</span>') + '</div>'
+        + (stats.n ? '<p class="text-[10px] text-secondary mt-0.5">Promedio de ' + number(stats.n) + (stats.n === 1 ? ' inmueble' : ' inmuebles') + ' · mediana ' + esc(money(stats.median)) + (stats.out ? ' · ' + number(stats.out) + (stats.out === 1 ? ' atípico fuera' : ' atípicos fuera') : '') + '</p>' : '') + '</div>';
+    });
+    var asked = results.arriendo, leased = results.arrendado;
+    if (asked.n && leased.n) {
+      var gap = Math.round((asked.mean / leased.mean - 1) * 100);
+      html += '<p class="text-[11px] text-secondary">Los públicos piden <strong class="text-on-surface">' + Math.abs(gap) + ' % ' + (gap >= 0 ? 'más' : 'menos') + '</strong> por m² que lo que pagan los arrendados.</p>';
+    }
+    return html + '</div>';
+  }
+
+  /** Cuántos inmuebles por valor (tipo de inmueble o destinación), con su barra y porcentaje; los más chicos en «Otros». */
+  function distributionBlock(rows, field, title, attr) {
+    var counts = {}, total = rows.length;
+    rows.forEach(function (row) { var key = row[field] || "Sin dato"; counts[key] = (counts[key] || 0) + 1; });
+    var keys = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, "es"); });
+    if (keys.length > 7) {
+      var rest = keys.slice(6).reduce(function (sum, key) { return sum + counts[key]; }, 0);
+      keys = keys.slice(0, 6); counts["Otros"] = rest; keys.push("Otros");
+    }
+    var html = '<div class="space-y-1.5" ' + attr + '><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">' + esc(title) + '</h3>';
+    if (!total) return html + '<p class="text-[11px] text-secondary">Sin inmuebles.</p></div>';
+    keys.forEach(function (key) {
+      var percent = counts[key] / total * 100;
+      html += '<div><div class="flex items-center justify-between gap-2 text-xs"><span class="text-on-surface truncate">' + esc(key) + '</span><span class="text-on-surface whitespace-nowrap"><strong>' + number(counts[key]) + '</strong> <span class="text-[10px] text-secondary">' + Math.round(percent) + ' %</span></span></div>'
+        + '<span class="block h-1.5 rounded-full bg-surface-container mt-1" aria-hidden="true"><span class="block h-1.5 rounded-full bg-primary" style="width:' + percent.toFixed(1) + '%"></span></span></div>';
+    });
+    return html + '</div>';
+  }
+
+  function insights(rows) {
+    return meterBlock(rows) + distributionBlock(rows, "t", "Por tipo de inmueble", "data-property-map-types-chart") + distributionBlock(rows, "d", "Por destinación", "data-property-map-destinations-chart");
+  }
+
   function renderAbsent(state, counts) {
     var keys = absent(state, counts);
     var html = '<div><h2 class="text-sm font-bold text-on-surface">Barrios sin presencia</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio" : " barrios") + ' sin inmuebles con estos filtros, en rojo en el mapa. Toca uno para verlo.</p></div>';
@@ -252,7 +325,9 @@
     var keys = Object.keys(counts).sort(function (a, b) { return counts[b].total - counts[a].total; });
     var missing = absent(state, counts).length;
     var notice = missing ? '<button type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F7DED6] hover:bg-[#F2C4B8] text-left cursor-pointer" data-property-map-show-absent><span class="flex items-center gap-2 text-xs font-semibold text-on-surface"><span class="material-symbols-outlined text-[18px] text-error" aria-hidden="true">location_off</span>' + number(missing) + (missing === 1 ? " barrio sin presencia" : " barrios sin presencia") + '</span><span class="text-[11px] font-semibold text-primary">Ver cuáles</span></button>' : "";
-    var html = notice + '<div><h2 class="text-sm font-bold text-on-surface">Barrios con más inmuebles</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio o zona" : " barrios y zonas") + ' con inmuebles. Toca uno en la lista o en el mapa para ver su detalle.</p></div>';
+    var rows = visibleRows(state);
+    var html = notice + '<section class="space-y-4 pb-4 border-b border-surface-container" data-property-map-insights><div><h2 class="text-sm font-bold text-on-surface">Resumen</h2><p class="text-[11px] text-secondary mt-0.5">' + number(rows.length) + (rows.length === 1 ? ' inmueble' : ' inmuebles') + ' con los filtros elegidos.</p></div>' + insights(rows) + '</section>'
+      + '<div><h2 class="text-sm font-bold text-on-surface">Barrios con más inmuebles</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio o zona" : " barrios y zonas") + ' con inmuebles. Toca uno en la lista o en el mapa para ver su detalle.</p></div>';
     if (!keys.length) return html + '<div class="p-6 rounded-2xl bg-surface-container-low text-center space-y-1"><span class="material-symbols-outlined text-[32px] text-secondary" aria-hidden="true">location_off</span><p class="text-xs font-semibold text-on-surface">No hay inmuebles con estos filtros.</p></div>';
     html += '<ol class="space-y-1.5">';
     keys.slice(0, 40).forEach(function (key, index) {
@@ -286,6 +361,7 @@
     if (rentPublic + leased > 0 && state.categories.arriendo && state.categories.arrendado) {
       html += '<p class="text-[11px] text-secondary rounded-xl bg-surface-container-low p-3">En arriendo: <strong class="text-on-surface">' + number(leased) + "</strong> arrendados y <strong class=\"text-on-surface\">" + number(rentPublic) + "</strong> disponibles (" + Math.round(leased / (rentPublic + leased) * 100) + " % ocupado).</p>";
     }
+    if (rows.length) html += '<section class="space-y-4" data-property-map-insights>' + insights(rows) + '</section>';
     Object.keys(state.categoryInfo).forEach(function (cat) {
       var list = rows.filter(function (row) { return row.k === cat; });
       if (!list.length) return;
