@@ -28,25 +28,41 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-detail="962"]').count(), 2);
     // Este cargo no tiene «Actualizar inmueble»: solo la ficha.
     assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-operation="actualizar"]').count(), 0);
-    // Sin filtros: los públicos con datos (el ejemplo del libro en arriendo y en venta).
-    assert.equal(await tool.locator('[data-rentability-row]').count(), 2);
-    const rent = tool.locator('[data-rentability-row="960"]');
+    // Sin filtros no se lista nada: pide el rango. Sin avalúo va en un botón que abre el popup.
+    assert.equal(await tool.locator('[data-rentability-row]').count(), 0);
+    assert.equal(await tool.locator('[data-rentability-start]').count(), 1);
+    assert.equal(await tool.locator('[data-rentability-total]').count(), 0);
+    assert.equal(await page.locator('#commercial-advisory-modal-avaluo_catastral.open').count(), 0, 'En la herramienta el popup no se abre solo');
+    await tool.locator('[data-rentability-missing-open]').click();
+    await page.locator('#commercial-advisory-modal-avaluo_catastral.open').waitFor();
+    assert.ok(await page.locator('[data-rentability-missing-row="962"]').isVisible());
+    await page.locator('#commercial-advisory-modal-avaluo_catastral [data-commercial-close-advisory]').last().click();
+    await page.waitForFunction(() => !document.querySelector('#commercial-advisory-modal-avaluo_catastral.open'));
+    // Con la gestión: los públicos con datos (el ejemplo del libro en arriendo y en venta).
+    await tool.locator('select[name="gestion"]').selectOption('arriendo');
+    await tool.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-rentability-row]').length === 1);
+    const rent = page.locator('[data-rentability-row="960"]');
     assert.match(await rent.innerText(), /\$ 161\.500\.000/);
     assert.match(await rent.innerText(), /8,17 %/);
     assert.match(await rent.innerText(), /20\/11\/2026/);
     assert.equal(await rent.locator('[data-commercial-property-detail="960"]').count(), 1);
     assert.match(await rent.innerText(), /7,36 %/);
-    assert.match(await tool.locator('[data-rentability-row="961"]').innerText(), /39,32 %/);
+    await page.locator('[data-commercial-tool="calculadora_rentabilidad"] select[name="gestion"]').selectOption('venta');
+    await page.locator('[data-commercial-tool="calculadora_rentabilidad"] button[type="submit"]').click();
+    await page.waitForFunction(() => !!document.querySelector('[data-rentability-row="961"]'));
+    assert.match(await page.locator('[data-rentability-row="961"]').innerText(), /39,32 %/);
     // Sin avalúo: solo los de la persona (el cargo sin «rentabilidad_equipo»).
-    assert.equal(await tool.locator('[data-rentability-missing-row]').count(), 1);
-    assert.equal(await tool.locator('[data-rentability-missing-row="962"]').count(), 1);
+    assert.equal(await page.locator('[data-rentability-missing-row]').count(), 1);
+    assert.equal(await page.locator('[data-rentability-missing-row="962"]').count(), 1);
 
     // Filtrar por rango y gestión sin recargar la página.
-    await tool.locator('input[name="renta_desde"]').fill('7');
-    await tool.locator('input[name="renta_hasta"]').fill('7,5');
-    await tool.locator('select[name="gestion"]').selectOption('arriendo');
-    await tool.locator('button[type="submit"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-rentability-row]').length === 1 && document.querySelector('input[name="renta_desde"]').value === '7');
+    const tool2 = page.locator('[data-commercial-tool="calculadora_rentabilidad"]');
+    await tool2.locator('input[name="renta_desde"]').fill('7');
+    await tool2.locator('input[name="renta_hasta"]').fill('7,5');
+    await tool2.locator('select[name="gestion"]').selectOption('arriendo');
+    await tool2.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-rentability-row]').length === 1 && !!document.querySelector('[data-rentability-row="960"]') && document.querySelector('input[name="renta_desde"]').value === '7');
     assert.equal(await page.locator('[data-rentability-row="960"]').count(), 1);
     await page.locator('[data-commercial-tool="calculadora_rentabilidad"] input[name="renta_desde"]').fill('30');
     await page.locator('[data-commercial-tool="calculadora_rentabilidad"] input[name="renta_hasta"]').fill('');
@@ -57,13 +73,14 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
 
     // Administrador: los sin avalúo de todo el equipo, con el resumen por consultor/a.
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad&cargo=11');
-    await page.locator('[data-rentability-missing]').waitFor();
+    await page.locator('[data-rentability-missing-open]').waitFor();
     assert.equal(await page.locator('[data-rentability-missing-row]').count(), 2);
     assert.match(await page.locator('[data-rentability-people]').innerText(), /Otra Consultora/);
     // Actualizar abre el formulario del inmueble en la ventana del panel, sin ir a Inmuebles (cargo 7, con el permiso; el
     // administrador no carga los scripts en SQLite por la Configuración de permisos).
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad&cargo=7');
-    await page.locator('[data-rentability-missing]').waitFor();
+    await page.locator('[data-rentability-missing-open]').click();
+    await page.locator('#commercial-advisory-modal-avaluo_catastral.open').waitFor();
     await page.locator('[data-rentability-missing-row="962"] [data-commercial-property-operation="actualizar"]').click();
     await page.locator('#commercial-case-modal.open').waitFor();
     await page.locator('#commercial-case-modal [data-commercial-property-entry], #commercial-case-modal .csg-error').first().waitFor({ timeout: 20000 });
@@ -71,6 +88,9 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.match(page.url(), /tab=calculadora_rentabilidad/);
     await page.locator('#commercial-case-modal [data-commercial-close-property-form]').first().click();
     await page.waitForFunction(() => !document.querySelector('#commercial-case-modal.open'));
+    // Al cerrar sin guardar vuelve el popup.
+    await page.locator('#commercial-advisory-modal-avaluo_catastral.open').waitFor();
+    await page.locator('#commercial-advisory-modal-avaluo_catastral [data-commercial-close-advisory]').last().click();
     assert.deepEqual(errors, []);
     console.log('Inteligencia inmobiliaria: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
 

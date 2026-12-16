@@ -154,6 +154,15 @@ final class CommercialRentabilityTest extends TestCase
     $consultant = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     $html = CommercialToolsView::render('calculadora_rentabilidad', null, 'https://panel.test', CommercialToolsView::context('calculadora_rentabilidad', $consultant, $this->db, $this->settings, ['renta_desde' => '7', 'renta_hasta' => '8', 'gestion' => 'arriendo']));
     self::assertStringContainsString('data-commercial-tool="calculadora_rentabilidad"', $html);
+    // Sin avalúo: un botón que abre el mismo popup del Inicio, sin abrirse solo.
+    self::assertStringContainsString('data-commercial-open-advisory="avaluo_catastral"', $html);
+    self::assertStringContainsString('data-commercial-advisory-modal="avaluo_catastral" data-auto-open="0"', $html);
+    self::assertStringNotContainsString('Ver Oportunidades de renta', $html);
+    // Sin rango ni gestión no se lista nada.
+    $start = CommercialToolsView::render('calculadora_rentabilidad', null, 'https://panel.test', CommercialToolsView::context('calculadora_rentabilidad', $consultant, $this->db, $this->settings, []));
+    self::assertStringContainsString('data-rentability-start', $start);
+    self::assertStringNotContainsString('data-rentability-row=', $start);
+    self::assertStringNotContainsString('data-rentability-total', $start);
     // Encabezado: la sección y, debajo, la pestaña abierta con su descripción y el conteo.
     self::assertStringContainsString('<h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1>', $html);
     self::assertMatchesRegularExpression('/data-intelligence-section="calculadora_rentabilidad".*<h2[^>]*>Oportunidades de renta<\/h2><span[^>]*data-rentability-total>1 inmueble</', $html);

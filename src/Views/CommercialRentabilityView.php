@@ -34,7 +34,8 @@ final class CommercialRentabilityView
     $service = new RentabilityCalculator($db, $settings);
     $failed = false;
     try {
-      $listing = $service->listing($filters);
+      // Sin rango ni gestión no se lista nada: la tabla sale al filtrar.
+      $listing = self::isFiltered($filters) ? $service->listing($filters) : ['rows' => [], 'total' => 0, 'limited' => false, 'sin_calculo' => 0, 'config' => RentabilityCalculator::settingsFrom($settings)];
       $missing = $service->missingAppraisal(RentabilityCalculator::scopeFor($policy));
     } catch (\Throwable $error) {
       // Sin datos por un error no es lo mismo que "no hay": la vista lo dice en vez de mostrar listas vacías.
@@ -44,6 +45,12 @@ final class CommercialRentabilityView
       $missing = ['rows' => [], 'total' => 0, 'people' => [], 'team' => false];
     }
     return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'can_update' => $policy->canAct('inmueble_actualizar'), 'sections' => self::sections($policy)];
+  }
+
+  /** ¿Escribió un rango o eligió la gestión? Sin eso, Oportunidades de renta no lista nada. @param array<string,string> $filters */
+  public static function isFiltered(array $filters): bool
+  {
+    return ($filters['desde'] ?? '') !== '' || ($filters['hasta'] ?? '') !== '' || ($filters['gestion'] ?? '') !== '';
   }
 
   /** Pestañas de Inteligencia inmobiliaria => [título, ícono, descripción]. */
@@ -80,7 +87,7 @@ final class CommercialRentabilityView
    * pestañas) y, debajo, la pestaña abierta con su ícono, título, conteo, descripción y lo que traiga ($extra).
    * @param list<string> $sections
    */
-  public static function header(string $active, array $sections, string $baseUrl, int $count, string $description, string $extra = '', string $countAttr = ''): string
+  public static function header(string $active, array $sections, string $baseUrl, ?int $count, string $description, string $extra = '', string $countAttr = '', string $aside = ''): string
   {
     [$label, $icon] = self::SECTIONS[$active] ?? ['', 'insights'];
     return '<div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm" data-intelligence-header>'
@@ -89,9 +96,9 @@ final class CommercialRentabilityView
       . '<p class="text-sm text-secondary mt-1">Análisis del inventario de la empresa: cuánto rinde cada inmueble y dónde están, barrio por barrio.</p></div></div>'
       . self::tabs($active, $sections, $baseUrl)
       . '<div class="mt-5 pt-5 border-t border-surface-container" data-intelligence-section="' . self::e($active) . '">'
-      . '<div class="flex items-start gap-3"><div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">' . self::e($icon) . '</span></div>'
-      . '<div class="min-w-0"><div class="flex items-center gap-2.5 flex-wrap"><h2 class="text-lg font-bold text-on-surface">' . self::e($label) . '</h2><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"' . ($countAttr !== '' ? ' ' . $countAttr : '') . '>' . self::e(number_format($count, 0, ',', '.') . ($count === 1 ? ' inmueble' : ' inmuebles')) . '</span></div>'
-      . '<p class="text-sm text-secondary mt-1">' . $description . '</p></div></div>'
+      . '<div class="flex items-start justify-between gap-4 flex-wrap"><div class="flex items-start gap-3 min-w-0 flex-1"><div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">' . self::e($icon) . '</span></div>'
+      . '<div class="min-w-0"><div class="flex items-center gap-2.5 flex-wrap"><h2 class="text-lg font-bold text-on-surface">' . self::e($label) . '</h2>' . ($count === null ? '' : '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"' . ($countAttr !== '' ? ' ' . $countAttr : '') . '>' . self::e(number_format($count, 0, ',', '.') . ($count === 1 ? ' inmueble' : ' inmuebles')) . '</span>') . '</div>'
+      . '<p class="text-sm text-secondary mt-1">' . $description . '</p></div></div>' . ($aside !== '' ? '<div class="shrink-0">' . $aside . '</div>' : '') . '</div>'
       . $extra . '</div></div>';
   }
 
@@ -150,7 +157,7 @@ final class CommercialRentabilityView
           </ul>
         </details>
       <?php $howTo = (string) ob_get_clean(); ?>
-      <?php echo self::header('calculadora_rentabilidad', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, (int) $listing['total'], 'Cuánto rinde cada inmueble público frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.', $howTo, 'data-rentability-total'); ?>
+      <?php echo self::header('calculadora_rentabilidad', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $filtered ? (int) $listing['total'] : null, 'Cuánto rinde cada inmueble público frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.', $howTo, 'data-rentability-total', empty($context['error']) ? self::missingButton($missing) : ''); ?>
 
       <form method="GET" action="<?php echo $e($index); ?>" data-commercial-filter-form class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs" aria-label="Filtros de rentabilidad">
         <input type="hidden" name="tab" value="calculadora_rentabilidad">
@@ -180,10 +187,16 @@ final class CommercialRentabilityView
           <p class="text-sm font-semibold text-on-surface">No se pudieron calcular los inmuebles.</p>
           <p class="text-xs text-secondary">Vuelve a intentarlo en un momento; si sigue, avisa a soporte (el detalle quedó en el registro del servidor).</p>
         </div>
+      <?php elseif (!$filtered): ?>
+        <div class="bg-surface-container-lowest p-10 rounded-2xl border border-surface-container shadow-xs text-center space-y-2" data-rentability-start>
+          <span class="material-symbols-outlined text-[40px] text-primary" aria-hidden="true">tune</span>
+          <p class="text-sm font-semibold text-on-surface">Escribe el rango de rentabilidad o elige la gestión y toca Filtrar.</p>
+          <p class="text-xs text-secondary">Por ejemplo, desde 6 % hasta 9 % en arriendo: salen los inmuebles públicos que rinden eso, de mayor a menor.</p>
+        </div>
       <?php elseif ($listing['rows'] === []): ?>
         <div class="bg-surface-container-lowest p-10 rounded-2xl border border-surface-container shadow-xs text-center space-y-2" data-rentability-empty>
           <span class="material-symbols-outlined text-[40px] text-secondary" aria-hidden="true">percent</span>
-          <p class="text-sm font-semibold text-on-surface"><?php echo $filtered ? 'Ningún inmueble público cumple ese rango.' : 'No hay inmuebles públicos con datos para calcular.'; ?></p>
+          <p class="text-sm font-semibold text-on-surface">Ningún inmueble público cumple ese rango.</p>
           <p class="text-xs text-secondary">Se calculan los inmuebles públicos con avalúo catastral y canon o precio de venta.</p>
         </div>
       <?php else: ?>
@@ -237,30 +250,24 @@ final class CommercialRentabilityView
         </div>
       <?php endif; ?>
 
-      <?php if (empty($context['error'])) echo self::missingSection($missing, !empty($context['can_update'])); ?>
+      <?php if (empty($context['error'])) echo self::popup($missing, $baseUrl, !empty($context['can_update']), false); ?>
     </section>
     <?php return (string) ob_get_clean();
   }
 
   /**
-   * Inmuebles públicos sin avalúo catastral (en la herramienta).
+   * Botón de la pestaña que abre el popup de los inmuebles sin avalúo catastral (el mismo del Inicio, sin abrirse solo);
+   * sin pendientes, solo el aviso de que todos lo tienen.
    * @param array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool} $missing
    */
-  private static function missingSection(array $missing, bool $canUpdate): string
+  private static function missingButton(array $missing): string
   {
-    $e = static fn($value): string => self::e($value);
-    ob_start(); ?>
-    <div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm space-y-4" data-rentability-missing>
-      <div class="flex items-start gap-4">
-        <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">assignment_late</span></div>
-        <div class="min-w-0">
-          <div class="flex items-center gap-2.5 flex-wrap"><h2 class="text-lg font-bold text-on-surface">Inmuebles sin avalúo catastral</h2><span class="px-3 py-0.5 rounded-full text-xs font-semibold <?php echo $missing['total'] > 0 ? 'bg-error-container text-on-error-container' : 'bg-surface-container text-on-surface'; ?>"><?php echo $e(number_format((int) $missing['total'], 0, ',', '.')); ?></span></div>
-          <p class="text-sm text-secondary mt-1"><?php echo $missing['team'] ? 'Inmuebles públicos de todo el equipo' : 'Tus inmuebles públicos'; ?> que no tienen el avalúo catastral: sin él no se calcula cuánto rinden. <?php echo $canUpdate ? 'Ponlo con «Actualizar» en cada inmueble.' : 'Pide que lo actualicen en el inmueble.'; ?></p>
-        </div>
-      </div>
-      <?php echo self::missingBody($missing, $canUpdate); ?>
-    </div>
-    <?php return (string) ob_get_clean();
+    if ((int) $missing['total'] === 0) {
+      return '<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-low text-secondary text-xs font-semibold" data-rentability-missing-none><span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">task_alt</span>Todos con avalúo catastral</span>';
+    }
+    return '<button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 text-xs font-semibold transition-all cursor-pointer" data-commercial-open-advisory="avaluo_catastral" data-rentability-missing-open data-scm-tip="Sin avalúo catastral" data-scm-tip-detail="' . self::e($missing['team'] ? 'Inmuebles públicos del equipo' : 'Tus inmuebles públicos') . ' que no salen aquí porque les falta el avalúo. Ábrelos para ver su ficha o actualizarlos.">'
+      . '<span class="material-symbols-outlined text-[18px] text-error" aria-hidden="true">assignment_late</span>Sin avalúo catastral'
+      . '<span class="px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-[11px] font-bold">' . self::e(number_format((int) $missing['total'], 0, ',', '.')) . '</span></button>';
   }
 
   /**
@@ -319,13 +326,13 @@ final class CommercialRentabilityView
    * cada fila se ve la ficha y se actualiza el inmueble sin ir a Inmuebles.
    * @param array{rows:list<array<string,mixed>>,total:int,people:list<array{id:string,nombre:string,total:int}>,team:bool} $missing
    */
-  public static function popup(array $missing, string $baseUrl, bool $canUpdate = false): string
+  public static function popup(array $missing, string $baseUrl, bool $canUpdate = false, bool $autoOpen = true): string
   {
     if ($missing['total'] === 0) return '';
     $e = static fn($value): string => self::e($value);
     $tool = rtrim($baseUrl, '/') . '/index.php?tab=calculadora_rentabilidad';
     ob_start(); ?>
-    <div class="fixed inset-0 z-50 items-center justify-center p-4 sm:p-6 bg-[#061D49]/50 backdrop-blur-md commercial-modal commercial-advisory-modal" id="commercial-advisory-modal-avaluo_catastral" role="dialog" aria-modal="true" aria-labelledby="commercial-advisory-title-avaluo_catastral" aria-hidden="true" data-commercial-advisory-modal="avaluo_catastral" data-auto-open="1">
+    <div class="fixed inset-0 z-50 items-center justify-center p-4 sm:p-6 bg-[#061D49]/50 backdrop-blur-md commercial-modal commercial-advisory-modal" id="commercial-advisory-modal-avaluo_catastral" role="dialog" aria-modal="true" aria-labelledby="commercial-advisory-title-avaluo_catastral" aria-hidden="true" data-commercial-advisory-modal="avaluo_catastral" data-auto-open="<?php echo $autoOpen ? '1' : '0'; ?>">
       <div class="bg-surface-container-lowest w-full max-w-4xl max-h-[94vh] rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col relative" role="document">
         <header class="flex items-start justify-between gap-4 p-6 border-b border-surface-container bg-surface-container-lowest">
           <div class="flex items-start gap-4">
@@ -340,8 +347,8 @@ final class CommercialRentabilityView
         </header>
         <div class="p-6 space-y-4 overflow-y-auto min-h-0"><?php echo self::missingBody($missing, $canUpdate); ?></div>
         <div class="p-4 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-3">
-          <button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer" data-commercial-close-advisory>Más tarde</button>
-          <a href="<?php echo $e($tool); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"><span>Ver Oportunidades de renta</span><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span></a>
+          <button type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer" data-commercial-close-advisory><?php echo $autoOpen ? 'Más tarde' : 'Cerrar'; ?></button>
+          <?php if ($autoOpen): ?><a href="<?php echo $e($tool); ?>" data-commercial-filter-link class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"><span>Ver Oportunidades de renta</span><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span></a><?php endif; ?>
         </div>
       </div>
     </div>
