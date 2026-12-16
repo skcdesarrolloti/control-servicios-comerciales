@@ -45,7 +45,7 @@ final class CommercialToolsView
   /**
    * Datos que necesitan las calculadoras de mercado y aseo según el permiso del cargo, y para el Generador UTM las campañas
    * del catálogo y los medios activos de la lista única (nombre y slug); el Plan estratégico, sus opciones e indicadores.
-   * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>,property_map:array<string,mixed>}
+   * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>,property_map:array<string,mixed>,intelligence:list<string>}
    */
   /** @param array<string,mixed> $input Filtros de la petición (Inteligencia inmobiliaria). */
   public static function context(string $tool, CommercialAccessPolicy $policy, Database $db, ?Settings $settings = null, array $input = []): array
@@ -57,12 +57,13 @@ final class CommercialToolsView
       'cleaning_config' => $tool === 'calculadora_aseo' ? (new CleaningSettings($db))->read() : [],
       'utm_catalog' => $tool === 'generador_utm' && $settings instanceof Settings ? UtmCatalog::read($settings) : [],
       'utm_medios' => $tool === 'generador_utm' && $settings instanceof Settings ? (new MedioCatalog($db, $settings))->utmOptions() : [],
+      'intelligence' => $tool === 'inteligencia_inmobiliaria' ? CommercialRentabilityView::sections($policy) : [],
       'property_map' => $tool === 'mapa_barrios' && $policy->canSubview('herramientas', 'mapa_barrios') ? CommercialPropertyMapView::context($policy, $db) : [],
       'plan' => $tool === 'plan_estrategico' && $policy->canSubview('herramientas', 'plan_estrategico') ? StrategicPlanView::context($policy, $db) : [],
     ];
   }
 
-  /** @param array{market_admin?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>,rentability?:array<string,mixed>,property_map?:array<string,mixed>} $context */
+  /** @param array{market_admin?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>,rentability?:array<string,mixed>,property_map?:array<string,mixed>,intelligence?:list<string>} $context */
   public static function render(string $tool, ?CommercialOwnerPreapprovalService $service, string $baseUrl, array $context = []): string
   {
     if ($tool === 'ganancia_ocasional') return self::occasionalGain();
@@ -70,6 +71,8 @@ final class CommercialToolsView
     if ($tool === 'calculadora_aseo') return self::cleaning(!empty($context['cleaning_internal']), $context['cleaning_config'] ?? []);
     if ($tool === 'generador_utm') return self::utm($context['utm_catalog'] ?? [], $context['utm_medios'] ?? []);
     if ($tool === 'plan_estrategico') return StrategicPlanView::render($context['plan'] ?? [], $baseUrl);
+    // Inteligencia inmobiliaria: página de entrada con una tarjeta por herramienta (sin ninguna, no se dibuja).
+    if ($tool === 'inteligencia_inmobiliaria') return ($context['intelligence'] ?? []) === [] ? '' : CommercialRentabilityView::hub($context['intelligence'], $baseUrl);
     if ($tool === 'calculadora_rentabilidad') return CommercialRentabilityView::render($context['rentability'] ?? [], $baseUrl);
     // Sin la pestaña no hay contexto: no se dibuja nada ni se envían los inmuebles.
     if ($tool === 'mapa_barrios') return ($context['property_map'] ?? []) === [] ? '' : CommercialPropertyMapView::render($context['property_map'], $baseUrl);

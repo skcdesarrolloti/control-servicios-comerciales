@@ -13,18 +13,13 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php?tab=calculadora_rentabilidad');
     const tool = page.locator('[data-commercial-tool="calculadora_rentabilidad"]');
     await tool.waitFor();
-    // Menú Herramientas: Inteligencia inmobiliaria se despliega con sus dos secciones.
-    await page.locator('[data-commercial-dropdown-trigger="herramientas"]').click();
+    // Menú Herramientas: una sola entrada a Inteligencia inmobiliaria.
     const intelligence = page.locator('[data-commercial-intelligence-menu]');
-    assert.match(await intelligence.locator('[data-commercial-subflyout-trigger]').innerText(), /Inteligencia inmobiliaria/);
-    await intelligence.locator('[data-commercial-subflyout-trigger]').click();
-    await intelligence.locator('a[href$="tab=mapa_barrios"]').waitFor();
-    assert.match(await intelligence.locator('a[href$="tab=calculadora_rentabilidad"]').innerText(), /Oportunidades de renta/);
-    assert.match(await intelligence.locator('a[href$="tab=mapa_barrios"]').innerText(), /Mapa de cobertura/);
-    await page.keyboard.press('Escape');
-    await page.mouse.click(5, 1000);
-    // Pestañas de la sección y, en «Sin avalúo», la ficha y Actualizar en la misma fila.
-    assert.equal(await tool.locator('[data-intelligence-tabs] a').count(), 2);
+    assert.match(await intelligence.getAttribute('href'), /tab=inteligencia_inmobiliaria$/);
+    assert.match(await intelligence.textContent(), /Inteligencia inmobiliaria/);
+    // La herramienta no trae la pestaña de la otra: vuelve a Inteligencia inmobiliaria. En «Sin avalúo», ficha y Actualizar.
+    assert.equal(await tool.locator('[data-intelligence-back]').count(), 1);
+    assert.equal(await tool.locator('a[href$="tab=mapa_barrios"]').count(), 0);
     assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-detail="962"]').count(), 2);
     // Este cargo no tiene «Actualizar inmueble»: solo la ficha.
     assert.equal(await tool.locator('[data-rentability-missing-row="962"] [data-commercial-property-operation="actualizar"]').count(), 0);
@@ -95,12 +90,21 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     console.log('Inteligencia inmobiliaria: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
 
     // Encabezado: la sección arriba y la pestaña abierta con su título y descripción.
-    assert.match(await tool.locator('[data-intelligence-section="calculadora_rentabilidad"] h2').innerText(), /Oportunidades de renta/);
+    assert.match(await tool.locator('[data-intelligence-section="calculadora_rentabilidad"] h1').innerText(), /Oportunidades de renta/);
     // Mapa de cobertura: desde la pestaña de la sección, sin recargar.
-    await page.locator('[data-intelligence-tabs] a[href$="tab=mapa_barrios"]').click();
+    // Volver a Inteligencia inmobiliaria: su página de entrada con las dos tarjetas, y de ahí al mapa.
+    await tool.locator('[data-intelligence-back]').click();
+    const hub = page.locator('[data-intelligence-hub]');
+    await hub.waitFor();
+    assert.equal(await hub.locator('.csg-choice').count(), 2);
+    assert.match(page.url(), /tab=inteligencia_inmobiliaria/);
+    await page.screenshot({ path: 'output/intelligence-hub.png' });
+    await hub.locator('[data-intelligence-open="mapa_barrios"]').click();
     const map = page.locator('[data-commercial-property-map]');
     await map.waitFor();
     await map.locator('[data-property-map-group]').first().waitFor({ timeout: 20000 });
+    assert.equal(await map.locator('[data-intelligence-back]').count(), 1);
+    assert.equal(await map.locator('a[href$="tab=calculadora_rentabilidad"]').count(), 0);
     assert.match(await map.locator('[data-property-map-count="arriendo"]').innerText(), /^2$/);
     // El mapa base y MapLibre vienen de internet: si no hay conexión se avisa y el resumen sigue.
     await page.waitForFunction(() => document.querySelector('[data-property-map-loading]').classList.contains('hidden'), null, { timeout: 30000 });

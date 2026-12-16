@@ -981,7 +981,7 @@
   function topTabFor(tab) {
     // El Plan estratégico es de Herramientas (permiso y endpoints), pero su botón va en el encabezado.
     if (tab === "plan_estrategico") return "plan_estrategico";
-    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "mapa_barrios", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
+    if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "mapa_barrios", "inteligencia_inmobiliaria", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube"].indexOf(tab) >= 0) return "reportes_comerciales";
@@ -2346,29 +2346,6 @@
     }
   }
 
-  // Submenús que se abren a la derecha (Inteligencia inmobiliaria): si no caben en la pantalla, se abren a la izquierda.
-  function placeFlyout(group) {
-    var flyout = group && group.querySelector("[data-commercial-flyout-flip]");
-    if (!flyout) return;
-    flyout.classList.add("left-full", "pl-1.5");
-    flyout.classList.remove("right-full", "pr-1.5");
-    window.requestAnimationFrame(function () {
-      var box = flyout.getBoundingClientRect();
-      if (box.width && box.right > window.innerWidth - 8) {
-        flyout.classList.remove("left-full", "pl-1.5");
-        flyout.classList.add("right-full", "pr-1.5");
-      }
-    });
-  }
-  root.addEventListener("mouseover", function (event) {
-    var group = event.target.closest && event.target.closest("[data-commercial-subgroup]");
-    if (group && !group.contains(event.relatedTarget)) placeFlyout(group);
-  });
-  root.addEventListener("focusin", function (event) {
-    var group = event.target.closest && event.target.closest("[data-commercial-subgroup]");
-    if (group) placeFlyout(group);
-  });
-
   root.addEventListener("click", function (event) {
     var tab = event.target.closest("[data-commercial-tab]");
     var filterLink = event.target.closest("[data-commercial-filter-link]");
@@ -2711,7 +2688,6 @@
         }
         flyout.classList.toggle("is-open", !isSubOpen);
         subGroup.classList.toggle("is-open", !isSubOpen);
-        if (!isSubOpen) placeFlyout(subGroup);
         return;
       }
     }

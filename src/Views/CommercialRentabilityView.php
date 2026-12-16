@@ -44,7 +44,7 @@ final class CommercialRentabilityView
       $listing = ['rows' => [], 'total' => 0, 'limited' => false, 'sin_calculo' => 0, 'config' => RentabilityCalculator::settingsFrom($settings)];
       $missing = ['rows' => [], 'total' => 0, 'people' => [], 'team' => false];
     }
-    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'can_update' => $policy->canAct('inmueble_actualizar'), 'sections' => self::sections($policy)];
+    return ['filters' => $filters, 'listing' => $listing, 'missing' => $missing, 'error' => $failed, 'can_update' => $policy->canAct('inmueble_actualizar')];
   }
 
   /** ¿Escribió un rango o eligió la gestión? Sin eso, Oportunidades de renta no lista nada. @param array<string,string> $filters */
@@ -55,8 +55,8 @@ final class CommercialRentabilityView
 
   /** Pestañas de Inteligencia inmobiliaria => [título, ícono, descripción]. */
   public const SECTIONS = [
-    'calculadora_rentabilidad' => ['Oportunidades de renta', 'percent', 'Cuánto rinde cada inmueble público frente a su avalúo catastral'],
-    'mapa_barrios' => ['Mapa de cobertura', 'view_in_ar', 'Dónde están los inmuebles públicos y arrendados, barrio por barrio, en 3D'],
+    'calculadora_rentabilidad' => ['Oportunidades de renta', 'percent', 'Cuánto rinde cada inmueble público frente a su avalúo catastral', 'Rentabilidad frente al avalúo', 'Busca los inmuebles públicos por rango de renta (arriendo) o de diferencia del precio frente al avalúo (venta), de mayor a menor.', 'Buscar oportunidades'],
+    'mapa_barrios' => ['Mapa de cobertura', 'view_in_ar', 'Dónde están los inmuebles públicos y arrendados, barrio por barrio, en 3D', 'Presencia por barrio', 'Mira en el mapa de Cartagena dónde están los inmuebles en arriendo, venta y arrendados, y en qué barrios no hay presencia.', 'Ver el mapa'],
   ];
 
   /** Pestañas de Inteligencia inmobiliaria que ve el cargo. @return list<string> */
@@ -66,40 +66,46 @@ final class CommercialRentabilityView
   }
 
   /**
-   * Pestañas tipo píldora de la sección (Oportunidades de renta y Mapa de cobertura), solo las que ve el cargo; con una sola no hay barra.
+   * Página de entrada de Inteligencia inmobiliaria (?tab=inteligencia_inmobiliaria), con el diseño de Añadir aviso: una
+   * tarjeta por herramienta que el cargo puede abrir (Oportunidades de renta y Mapa de cobertura).
    * @param list<string> $sections
    */
-  public static function tabs(string $active, array $sections, string $baseUrl): string
+  public static function hub(array $sections, string $baseUrl): string
   {
-    if (count($sections) < 2) return '';
-    $html = '<nav class="mt-4 flex flex-wrap gap-2" aria-label="Secciones de Inteligencia inmobiliaria" data-intelligence-tabs>';
+    $cards = '';
     foreach ($sections as $key) {
       if (!isset(self::SECTIONS[$key])) continue;
-      [$label, $icon] = self::SECTIONS[$key];
-      $current = $key === $active;
-      $html .= '<a href="' . self::e(rtrim($baseUrl, '/') . '/index.php?tab=' . $key) . '" data-commercial-tab="herramientas" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all ' . ($current ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high') . '"' . ($current ? ' aria-current="page"' : '') . '><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . self::e($icon) . '</span>' . self::e($label) . '</a>';
+      [$label, $icon, , $tag, $text, $action] = self::SECTIONS[$key];
+      $cards .= '<a class="csg-choice" href="' . self::e(rtrim($baseUrl, '/') . '/index.php?tab=' . $key) . '" data-commercial-tab="herramientas" data-intelligence-open="' . self::e($key) . '">'
+        . '<span class="csg-choice-icon material-symbols-outlined" aria-hidden="true">' . self::e($icon) . '</span>'
+        . '<span class="csg-choice-tag">' . self::e($tag) . '</span><strong>' . self::e($label) . '</strong><span>' . self::e($text) . '</span>'
+        . '<span class="csg-choice-action">' . self::e($action) . ' <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span></a>';
     }
-    return $html . '</nav>';
+    return '<section class="csg" data-commercial-tool="inteligencia_inmobiliaria" data-intelligence-hub>'
+      . '<div class="csg-heading"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">insights</span></span><div><span class="csg-eyebrow">Herramientas</span><h1>Inteligencia inmobiliaria</h1><p>Análisis del inventario de la empresa: cuánto rinde cada inmueble y dónde están, barrio por barrio. Elige qué quieres ver.</p></div></div>'
+      . ($cards !== '' ? '<div class="csg-choices">' . $cards . '</div>' : '<p>Tu cargo no tiene ninguna herramienta de Inteligencia inmobiliaria.</p>')
+      . '</section>';
+  }
+
+  /** Botón para volver a la página de entrada de Inteligencia inmobiliaria desde una de sus herramientas. */
+  public static function backButton(string $baseUrl): string
+  {
+    return '<a href="' . self::e(rtrim($baseUrl, '/') . '/index.php?tab=inteligencia_inmobiliaria') . '" data-commercial-tab="herramientas" data-intelligence-back class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 text-xs font-semibold transition-all"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>Volver a Inteligencia inmobiliaria</a>';
   }
 
   /**
-   * Encabezado de Inteligencia inmobiliaria, igual en sus dos pestañas: la sección (título, descripción general y
-   * pestañas) y, debajo, la pestaña abierta con su ícono, título, conteo, descripción y lo que traiga ($extra).
-   * @param list<string> $sections
+   * Encabezado de cada herramienta de Inteligencia inmobiliaria: el botón Volver (a la página de entrada) y la tarjeta
+   * con su ícono, título, conteo, descripción, lo que traiga ($extra) y, a la derecha, $aside.
    */
-  public static function header(string $active, array $sections, string $baseUrl, ?int $count, string $description, string $extra = '', string $countAttr = '', string $aside = ''): string
+  public static function header(string $active, string $baseUrl, ?int $count, string $description, string $extra = '', string $countAttr = '', string $aside = ''): string
   {
     [$label, $icon] = self::SECTIONS[$active] ?? ['', 'insights'];
-    return '<div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm" data-intelligence-header>'
-      . '<div class="flex items-start gap-4"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">insights</span></div>'
-      . '<div class="min-w-0"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary">Herramientas</p><h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1>'
-      . '<p class="text-sm text-secondary mt-1">Análisis del inventario de la empresa: cuánto rinde cada inmueble y dónde están, barrio por barrio.</p></div></div>'
-      . self::tabs($active, $sections, $baseUrl)
-      . '<div class="mt-5 pt-5 border-t border-surface-container" data-intelligence-section="' . self::e($active) . '">'
-      . '<div class="flex items-start justify-between gap-4 flex-wrap"><div class="flex items-start gap-3 min-w-0 flex-1"><div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">' . self::e($icon) . '</span></div>'
-      . '<div class="min-w-0"><div class="flex items-center gap-2.5 flex-wrap"><h2 class="text-lg font-bold text-on-surface">' . self::e($label) . '</h2>' . ($count === null ? '' : '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"' . ($countAttr !== '' ? ' ' . $countAttr : '') . '>' . self::e(number_format($count, 0, ',', '.') . ($count === 1 ? ' inmueble' : ' inmuebles')) . '</span>') . '</div>'
+    return '<div>' . self::backButton($baseUrl) . '</div>'
+      . '<div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm" data-intelligence-header data-intelligence-section="' . self::e($active) . '">'
+      . '<div class="flex items-start justify-between gap-4 flex-wrap"><div class="flex items-start gap-4 min-w-0 flex-1"><div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">' . self::e($icon) . '</span></div>'
+      . '<div class="min-w-0"><p class="text-[11px] font-semibold uppercase tracking-wider text-secondary">Inteligencia inmobiliaria</p><div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl font-bold text-on-surface">' . self::e($label) . '</h1>' . ($count === null ? '' : '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"' . ($countAttr !== '' ? ' ' . $countAttr : '') . '>' . self::e(number_format($count, 0, ',', '.') . ($count === 1 ? ' inmueble' : ' inmuebles')) . '</span>') . '</div>'
       . '<p class="text-sm text-secondary mt-1">' . $description . '</p></div></div>' . ($aside !== '' ? '<div class="shrink-0">' . $aside . '</div>' : '') . '</div>'
-      . $extra . '</div></div>';
+      . $extra . '</div>';
   }
 
   private static function e(mixed $value): string
@@ -157,7 +163,7 @@ final class CommercialRentabilityView
           </ul>
         </details>
       <?php $howTo = (string) ob_get_clean(); ?>
-      <?php echo self::header('calculadora_rentabilidad', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $filtered ? (int) $listing['total'] : null, 'Cuánto rinde cada inmueble público frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.', $howTo, 'data-rentability-total', empty($context['error']) ? self::missingButton($missing) : ''); ?>
+      <?php echo self::header('calculadora_rentabilidad', $baseUrl, $filtered ? (int) $listing['total'] : null, 'Cuánto rinde cada inmueble público frente a su avalúo catastral. Escribe el rango en porcentaje y la gestión: en arriendo se compara la <strong class="text-on-surface">renta ajustada</strong>; en venta, la <strong class="text-on-surface">diferencia del precio frente al avalúo</strong>.', $howTo, 'data-rentability-total', empty($context['error']) ? self::missingButton($missing) : ''); ?>
 
       <form method="GET" action="<?php echo $e($index); ?>" data-commercial-filter-form class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs" aria-label="Filtros de rentabilidad">
         <input type="hidden" name="tab" value="calculadora_rentabilidad">

@@ -317,6 +317,12 @@ final class CommercialAccessPolicy
     'herramientas.mapa_barrios' => 'subview:calculadora_rentabilidad',
   ];
 
+  /**
+   * Páginas de entrada de Herramientas que agrupan herramientas (?tab=inteligencia_inmobiliaria): no tienen permiso propio,
+   * las ve quien tenga alguna de las suyas.
+   */
+  public const TOOL_HUBS = ['inteligencia_inmobiliaria' => ['calculadora_rentabilidad', 'mapa_barrios']];
+
   /** Claves anteriores de las herramientas: los permisos guardados y los enlaces viejos siguen funcionando. */
   private const LEGACY_TOOLS = ['preaprobado' => 'simulador_ingreso_neto'];
 
@@ -344,7 +350,7 @@ final class CommercialAccessPolicy
     $tab = trim((string) ($input['tab'] ?? ''));
     foreach (self::TAB_GROUPS as $group => $key) {
       $legacy = $group === 'herramientas' ? self::LEGACY_TOOLS : [];
-      if (isset(self::SUBVIEWS[$group][$tab]) || isset($legacy[$tab])) {
+      if (isset(self::SUBVIEWS[$group][$tab]) || isset($legacy[$tab]) || ($group === 'herramientas' && isset(self::TOOL_HUBS[$tab]))) {
         $input[$key] = $legacy[$tab] ?? $tab;
         $input['tab'] = $group;
         return $input;
@@ -481,6 +487,12 @@ final class CommercialAccessPolicy
 
   public function canSubview(string $view, string $subview): bool
   {
+    if ($view === 'herramientas' && isset(self::TOOL_HUBS[$subview])) {
+      foreach (self::TOOL_HUBS[$subview] as $tool) {
+        if ($this->canSubview($view, $tool)) return true;
+      }
+      return false;
+    }
     return $this->canView($view) && in_array($subview, $this->allowedSubviews($view), true);
   }
 

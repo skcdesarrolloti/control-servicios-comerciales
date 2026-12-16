@@ -164,8 +164,10 @@ final class CommercialRentabilityTest extends TestCase
     self::assertStringNotContainsString('data-rentability-row=', $start);
     self::assertStringNotContainsString('data-rentability-total', $start);
     // Encabezado: la sección y, debajo, la pestaña abierta con su descripción y el conteo.
-    self::assertStringContainsString('<h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1>', $html);
-    self::assertMatchesRegularExpression('/data-intelligence-section="calculadora_rentabilidad".*<h2[^>]*>Oportunidades de renta<\/h2><span[^>]*data-rentability-total>1 inmueble</', $html);
+    self::assertStringContainsString('data-intelligence-back', $html);
+    self::assertStringContainsString('tab=inteligencia_inmobiliaria', $html);
+    self::assertMatchesRegularExpression('/data-intelligence-section="calculadora_rentabilidad".*<h1[^>]*>Oportunidades de renta<\/h1><span[^>]*data-rentability-total>1 inmueble</', $html);
+    self::assertStringNotContainsString('tab=mapa_barrios', $html, 'No lleva la pestaña del mapa: se entra desde Inteligencia inmobiliaria.');
     self::assertStringContainsString('Cómo se calcula', $html);
     self::assertStringContainsString('data-rentability-row="101"', $html);
     self::assertStringNotContainsString('data-rentability-row="103"', $html);

@@ -29,7 +29,7 @@ final class CommercialPropertyMapView
       $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0];
       $failed = true;
     }
-    return ['data' => $data, 'error' => $failed, 'sections' => CommercialRentabilityView::sections($policy)];
+    return ['data' => $data, 'error' => $failed];
   }
 
   private static function e(mixed $value): string
@@ -61,7 +61,7 @@ final class CommercialPropertyMapView
     sort($people, SORT_NATURAL | SORT_FLAG_CASE);
     ob_start(); ?>
     <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
-      <?php echo CommercialRentabilityView::header('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
+      <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">

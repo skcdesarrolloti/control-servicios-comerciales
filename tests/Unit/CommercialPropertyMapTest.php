@@ -103,13 +103,22 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertSame(['tab' => 'herramientas', 'herramienta' => 'mapa_barrios'], array_intersect_key(CommercialAccessPolicy::normalizeToolTab(['tab' => 'mapa_barrios']), ['tab' => 1, 'herramienta' => 1]));
     $consultant = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     self::assertSame(['calculadora_rentabilidad', 'mapa_barrios'], CommercialRentabilityView::sections($consultant));
+    // Inteligencia inmobiliaria: una página de entrada (como Añadir aviso) con una tarjeta por herramienta.
+    self::assertSame('inteligencia_inmobiliaria', CommercialAccessPolicy::normalizeToolTab(['tab' => 'inteligencia_inmobiliaria'])['herramienta']);
+    self::assertSame('inteligencia_inmobiliaria', $consultant->resolveNavigation('herramientas', ['herramienta' => 'inteligencia_inmobiliaria'])['herramienta']);
+    $hub = CommercialToolsView::render('inteligencia_inmobiliaria', null, 'https://panel.test', CommercialToolsView::context('inteligencia_inmobiliaria', $consultant, $this->db, $this->settings));
+    self::assertStringContainsString('data-intelligence-hub', $hub);
+    self::assertSame(2, substr_count($hub, 'class="csg-choice"'));
+    self::assertStringContainsString('<strong>Oportunidades de renta</strong>', $hub);
+    self::assertStringContainsString('<strong>Mapa de cobertura</strong>', $hub);
     $html = CommercialToolsView::render('mapa_barrios', null, 'https://panel.test', CommercialToolsView::context('mapa_barrios', $consultant, $this->db, $this->settings));
     self::assertStringContainsString('data-commercial-tool="mapa_barrios" data-commercial-property-map', $html);
     self::assertStringContainsString('data-property-map-data', $html);
     self::assertStringContainsString('/assets/data/cartagena-barrios.geojson?v=', $html);
     self::assertStringContainsString('data-property-map-count="arrendado">2<', $html);
     // Las dos pestañas de la sección, la del mapa activa.
-    self::assertStringContainsString('data-intelligence-tabs', $html);
+    self::assertStringContainsString('data-intelligence-back', $html);
+    self::assertStringNotContainsString('tab=calculadora_rentabilidad', $html, 'No lleva la pestaña de Oportunidades de renta.');
     // Filtros: barrios y tipo en burbujas (select múltiple), localidad, consultor/a y presencia; arranca en 2D.
     self::assertStringContainsString('<select multiple', $html);
     self::assertStringContainsString('data-property-map-barrios', $html);
@@ -117,8 +126,7 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('<option value="f:Laura Consultora">Laura Consultora</option>', $html);
     self::assertStringContainsString('<option value="sin">Barrios sin presencia</option>', $html);
     self::assertStringContainsString('data-property-map-pitch aria-pressed="false"', $html);
-    self::assertMatchesRegularExpression('/data-intelligence-section="mapa_barrios".*<h2[^>]*>Mapa de cobertura<\/h2><span[^>]*>7 inmuebles</', $html);
-    self::assertMatchesRegularExpression('/tab=mapa_barrios" data-commercial-tab="herramientas" class="[^"]*bg-inverse-surface[^"]*" aria-current="page"/', $html);
+    self::assertMatchesRegularExpression('/data-intelligence-section="mapa_barrios".*<h1[^>]*>Mapa de cobertura<\/h1><span[^>]*>7 inmuebles</', $html);
     // Sin ubicación: se listan con su ficha.
     self::assertStringContainsString('data-commercial-property-detail="208"', $html);
     self::assertStringNotContainsString('<script>', $html);
@@ -136,11 +144,16 @@ final class CommercialPropertyMapTest extends TestCase
     $other = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     self::assertFalse($other->canSubview('herramientas', 'mapa_barrios'));
     self::assertSame([], CommercialRentabilityView::sections($other));
+    self::assertFalse($other->canSubview('herramientas', 'inteligencia_inmobiliaria'), 'Sin ninguna de sus herramientas no entra a Inteligencia inmobiliaria.');
     // Guardado después: se respeta que no lo marcaron.
     $_SESSION['scm_user_cargo'] = '6';
     $saved = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     self::assertFalse($saved->canSubview('herramientas', 'mapa_barrios'));
-    self::assertSame('', CommercialRentabilityView::tabs('calculadora_rentabilidad', CommercialRentabilityView::sections($saved), 'https://panel.test'), 'Con una sola pestaña no hay barra.');
+    // La página de entrada solo muestra la tarjeta de lo que ve el cargo; sin ninguna, no se puede abrir.
+    self::assertTrue($saved->canSubview('herramientas', 'inteligencia_inmobiliaria'));
+    $hub = CommercialToolsView::render('inteligencia_inmobiliaria', null, 'https://panel.test', CommercialToolsView::context('inteligencia_inmobiliaria', $saved, $this->db, $this->settings));
+    self::assertStringContainsString('data-intelligence-open="calculadora_rentabilidad"', $hub);
+    self::assertStringNotContainsString('data-intelligence-open="mapa_barrios"', $hub);
     self::assertSame('', CommercialToolsView::render('mapa_barrios', null, 'https://panel.test', CommercialToolsView::context('mapa_barrios', $saved, $this->db, $this->settings)), 'Sin la pestaña, no se envían los inmuebles.');
   }
 
