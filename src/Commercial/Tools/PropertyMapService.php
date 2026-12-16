@@ -50,6 +50,14 @@ final class PropertyMapService
     'castillo grande' => 'castillogrande',
     'boca grande' => 'bocagrande',
     'isla de baru' => 'baru',
+    // El catálogo los escribe de otra forma o son sectores de un barrio de MIDAS (por dónde caen sus coordenadas).
+    'villa fany' => 'villa fanny',
+    'veinte de julio' => 'veinte de julio sur',
+    'olaya' => 'olaya herrera comuna 5',
+    'once de noviembre' => 'olaya herrera comuna 5',
+    'villa olimpica' => 'olaya herrera comuna 5',
+    'la magdalena' => 'olaya herrera comuna 6',
+    'zarabanda' => 'olaya herrera comuna 6',
   ];
 
   /** @var list<array{codigo:string,nombre:string,localidad:string,bbox:array{0:float,1:float,2:float,3:float},rings:list<list<list<array{0:float,1:float}>>>}>|null */
