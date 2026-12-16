@@ -9,7 +9,7 @@ use SCM\Core\Auth;
 use SCM\Core\Database;
 
 /**
- * Herramientas › Inteligencia inmobiliaria › Mapa de barrios: los inmuebles de la empresa en los barrios de Cartagena.
+ * Herramientas › Inteligencia inmobiliaria › Mapa de cobertura: los inmuebles de la empresa en los barrios de Cartagena.
  *
  *  - Públicos (estado Público/Publicado) según su gestión: arriendo, venta o arriendo o venta.
  *  - Arrendados: los que tienen su último contrato de arrendamiento entregado (Entregado o Por recibir, en

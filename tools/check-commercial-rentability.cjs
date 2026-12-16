@@ -19,8 +19,8 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.match(await intelligence.locator('[data-commercial-subflyout-trigger]').innerText(), /Inteligencia inmobiliaria/);
     await intelligence.locator('[data-commercial-subflyout-trigger]').click();
     await intelligence.locator('a[href$="tab=mapa_barrios"]').waitFor();
-    assert.match(await intelligence.locator('a[href$="tab=calculadora_rentabilidad"]').innerText(), /Rentabilidad/);
-    assert.match(await intelligence.locator('a[href$="tab=mapa_barrios"]').innerText(), /Mapa de barrios 3D/);
+    assert.match(await intelligence.locator('a[href$="tab=calculadora_rentabilidad"]').innerText(), /Oportunidades de renta/);
+    assert.match(await intelligence.locator('a[href$="tab=mapa_barrios"]').innerText(), /Mapa de cobertura/);
     await page.keyboard.press('Escape');
     await page.mouse.click(5, 1000);
     // Pestañas de la sección y, en «Sin avalúo», la ficha y Actualizar en la misma fila.
@@ -74,7 +74,9 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.deepEqual(errors, []);
     console.log('Inteligencia inmobiliaria: menú, cálculo del libro, filtros, sin avalúo propio y del equipo: OK');
 
-    // Mapa de barrios 3D: desde la pestaña de la sección, sin recargar.
+    // Encabezado: la sección arriba y la pestaña abierta con su título y descripción.
+    assert.match(await tool.locator('[data-intelligence-section="calculadora_rentabilidad"] h2').innerText(), /Oportunidades de renta/);
+    // Mapa de cobertura: desde la pestaña de la sección, sin recargar.
     await page.locator('[data-intelligence-tabs] a[href$="tab=mapa_barrios"]').click();
     const map = page.locator('[data-commercial-property-map]');
     await map.waitFor();
@@ -106,7 +108,7 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
       await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-canvas.png' });
     }
     assert.deepEqual(errors, []);
-    console.log('Mapa de barrios 3D: pestañas, resumen por barrio, búsqueda, categorías y ' + (mapLoaded ? 'mapa 3D cargado' : 'SIN mapa base (sin conexión)') + ': OK');
+    console.log('Mapa de cobertura: pestañas, resumen por barrio, búsqueda, categorías y ' + (mapLoaded ? 'mapa 3D cargado' : 'SIN mapa base (sin conexión)') + ': OK');
   } finally {
     await browser.close();
   }

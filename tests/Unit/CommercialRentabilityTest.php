@@ -154,6 +154,10 @@ final class CommercialRentabilityTest extends TestCase
     $consultant = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
     $html = CommercialToolsView::render('calculadora_rentabilidad', null, 'https://panel.test', CommercialToolsView::context('calculadora_rentabilidad', $consultant, $this->db, $this->settings, ['renta_desde' => '7', 'renta_hasta' => '8', 'gestion' => 'arriendo']));
     self::assertStringContainsString('data-commercial-tool="calculadora_rentabilidad"', $html);
+    // Encabezado: la sección y, debajo, la pestaña abierta con su descripción y el conteo.
+    self::assertStringContainsString('<h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1>', $html);
+    self::assertMatchesRegularExpression('/data-intelligence-section="calculadora_rentabilidad".*<h2[^>]*>Oportunidades de renta<\/h2><span[^>]*data-rentability-total>1 inmueble</', $html);
+    self::assertStringContainsString('Cómo se calcula', $html);
     self::assertStringContainsString('data-rentability-row="101"', $html);
     self::assertStringNotContainsString('data-rentability-row="103"', $html);
     self::assertStringContainsString('value="7"', $html);
@@ -185,6 +189,9 @@ final class CommercialRentabilityTest extends TestCase
     self::assertStringContainsString('data-rentability-people', $popup);
     self::assertStringContainsString('Pedro Consultor', $popup);
     self::assertStringContainsString('tab=calculadora_rentabilidad', $popup);
+    // El popup nombra la pestaña a la que lleva.
+    self::assertStringContainsString('Oportunidades de renta · Total global del equipo', $popup);
+    self::assertStringContainsString('<span>Ver Oportunidades de renta</span>', $popup);
     // Ver la ficha y actualizar desde el popup, sin ir a Inmuebles.
     self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="105"', $popup);
     self::assertStringContainsString('data-commercial-property-detail="105" aria-label="Ficha del inmueble #105"', $popup);

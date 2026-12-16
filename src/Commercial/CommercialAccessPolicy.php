@@ -158,8 +158,8 @@ final class CommercialAccessPolicy
       'calculadora_aseo' => 'Calculadora de aseo',
       'generador_utm' => 'Generador UTM',
       'plan_estrategico' => 'Plan estratégico',
-      'calculadora_rentabilidad' => 'Inteligencia inmobiliaria: rentabilidad',
-      'mapa_barrios' => 'Inteligencia inmobiliaria: mapa de barrios 3D',
+      'calculadora_rentabilidad' => 'Inteligencia inmobiliaria: oportunidades de renta',
+      'mapa_barrios' => 'Inteligencia inmobiliaria: mapa de cobertura',
     ],
     // Precaptación: el formulario, el listado del equipo y las de la persona son páginas propias (como Avisos en fachada).
     'precaptacion' => [
@@ -313,7 +313,7 @@ final class CommercialAccessPolicy
   private const INHERITED_SUBVIEWS = [
     'club_pph.registrar' => 'pph_registrar',
     'inmuebles.adelantados' => 'ingresar_inmueble',
-    // El mapa de barrios salió de Inteligencia inmobiliaria: lo recibe quien ya tenía la rentabilidad.
+    // El Mapa de cobertura salió de Inteligencia inmobiliaria: lo recibe quien ya tenía Oportunidades de renta.
     'herramientas.mapa_barrios' => 'subview:calculadora_rentabilidad',
   ];
 

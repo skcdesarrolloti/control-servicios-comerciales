@@ -9,7 +9,7 @@ use SCM\Commercial\Tools\PropertyMapService;
 use SCM\Core\Database;
 
 /**
- * Herramientas › Inteligencia inmobiliaria › Mapa de barrios (?tab=mapa_barrios): los inmuebles públicos (arriendo, venta,
+ * Herramientas › Inteligencia inmobiliaria › Mapa de cobertura (?tab=mapa_barrios): los inmuebles públicos (arriendo, venta,
  * arriendo o venta) y los arrendados por contrato en los barrios de Cartagena, en un mapa 3D con una columna por barrio
  * (commercial-property-map.js, MapLibre GL con el mapa base de OpenFreeMap). Datos en PropertyMapService; estilo de
  * Inmuebles (CommercialDashboardView::renderPropertiesPage) y las pestañas de la sección en CommercialRentabilityView::tabs.
@@ -51,16 +51,7 @@ final class CommercialPropertyMapView
     ];
     ob_start(); ?>
     <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
-      <div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-sm">
-        <div class="flex items-start gap-4">
-          <div class="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[28px]" aria-hidden="true">view_in_ar</span></div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl font-bold text-on-surface">Inteligencia inmobiliaria</h1><span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"><?php echo $e(number_format($total, 0, ',', '.') . ($total === 1 ? ' inmueble' : ' inmuebles')); ?></span></div>
-            <p class="text-sm text-secondary mt-1">Mapa 3D de los barrios de Cartagena con los inmuebles de la empresa: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. La altura de cada columna es el número de inmuebles del barrio.</p>
-          </div>
-        </div>
-        <?php echo CommercialRentabilityView::tabs('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl); ?>
-      </div>
+      <?php echo CommercialRentabilityView::header('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. La altura de cada columna es el número de inmuebles del barrio.'); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">

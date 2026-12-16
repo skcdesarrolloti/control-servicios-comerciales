@@ -1,5 +1,5 @@
 /*
- * Herramientas › Inteligencia inmobiliaria › Mapa de barrios 3D (CommercialPropertyMapView, datos de PropertyMapService).
+ * Herramientas › Inteligencia inmobiliaria › Mapa de cobertura (CommercialPropertyMapView, datos de PropertyMapService).
  *
  * Mapa de Cartagena en 3D con MapLibre GL (código abierto, sin llave) sobre el mapa base de OpenFreeMap (OpenStreetMap):
  *  - cada barrio o corregimiento (public/assets/data/cartagena-barrios.geojson, Observatorio IDACCC, CC BY 4.0) se pinta

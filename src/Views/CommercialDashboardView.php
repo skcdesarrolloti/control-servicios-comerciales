@@ -1535,7 +1535,7 @@ final class CommercialDashboardView
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">insights</span>
                 <div class="flex-1">
                   <span class="block font-semibold text-on-surface">Inteligencia inmobiliaria</span>
-                  <span class="block text-[11px] text-secondary">Rentabilidad y mapa de barrios 3D</span>
+                  <span class="block text-[11px] text-secondary">Oportunidades de renta y mapa de cobertura</span>
                 </div>
                 <span class="material-symbols-outlined text-[16px] text-secondary transition-transform" aria-hidden="true">chevron_left</span>
               </button>

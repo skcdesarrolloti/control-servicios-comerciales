@@ -110,6 +110,7 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('data-property-map-count="arrendado">2<', $html);
     // Las dos pestañas de la sección, la del mapa activa.
     self::assertStringContainsString('data-intelligence-tabs', $html);
+    self::assertMatchesRegularExpression('/data-intelligence-section="mapa_barrios".*<h2[^>]*>Mapa de cobertura<\/h2><span[^>]*>7 inmuebles</', $html);
     self::assertMatchesRegularExpression('/tab=mapa_barrios" data-commercial-tab="herramientas" class="[^"]*bg-inverse-surface[^"]*" aria-current="page"/', $html);
     // Sin ubicación: se listan con su ficha.
     self::assertStringContainsString('data-commercial-property-detail="208"', $html);
