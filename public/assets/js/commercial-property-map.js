@@ -248,8 +248,11 @@
       var p25 = quantile(sorted, 0.25), p75 = quantile(sorted, 0.75), iqr = p75 - p25;
       kept = sorted.filter(function (value) { return value >= p25 - 1.5 * iqr && value <= p75 + 1.5 * iqr; });
     }
-    if (!kept.length) return { n: 0, out: sorted.length, mean: 0, median: 0 };
-    return { n: kept.length, out: sorted.length - kept.length, mean: kept.reduce(function (sum, value) { return sum + value; }, 0) / kept.length, median: quantile(kept, 0.5) };
+    if (!kept.length) return { n: 0, out: sorted.length, mean: 0, median: 0, sd: null, cv: null };
+    var avg = kept.reduce(function (sum, value) { return sum + value; }, 0) / kept.length;
+    // Desviación estándar de la muestra (n − 1) y coeficiente de variación (desviación ÷ promedio): con uno solo no hay.
+    var sd = kept.length > 1 ? Math.sqrt(kept.reduce(function (sum, value) { return sum + (value - avg) * (value - avg); }, 0) / (kept.length - 1)) : null;
+    return { n: kept.length, out: sorted.length - kept.length, mean: avg, median: quantile(kept, 0.5), sd: sd, cv: sd !== null && avg ? sd / avg * 100 : null };
   }
 
   function money(value) {
@@ -274,10 +277,44 @@
       + '<div class="px-3 pb-2.5 pt-0.5 space-y-1.5">' + body + "</div></details>";
   }
 
+  /**
+   * Qué tan cierta es la cifra por su coeficiente de variación: hasta 15 % los valores son parecidos y el promedio es
+   * confiable; hasta 30 %, aceptable; más, están muy dispersos y el promedio dice poco.
+   */
+  var PRECISION = [
+    { max: 15, label: "Precisa", css: "bg-primary/10 text-primary", text: "los valores son parecidos: el promedio es confiable" },
+    { max: 30, label: "Aceptable", css: "bg-surface-container-high text-on-surface", text: "hay diferencias: úsalo con cuidado" },
+    { max: Infinity, label: "Dispersa", css: "bg-error-container text-on-error-container", text: "valores muy distintos: el promedio dice poco" },
+  ];
+
+  function precisionOf(cv) {
+    if (cv === null || cv === undefined) return null;
+    for (var i = 0; i < PRECISION.length; i++) if (cv <= PRECISION[i].max) return PRECISION[i];
+    return null;
+  }
+
   function statLine(label, stats, unit) {
     if (!stats.n) return '<div class="flex items-baseline justify-between gap-2 text-[11px]"><span class="text-secondary">' + esc(label) + '</span><span class="text-secondary">Sin datos</span></div>';
-    return '<div class="text-[11px]"><div class="flex items-baseline justify-between gap-2"><span class="text-secondary">' + esc(label) + '</span><strong class="text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(unit) + "</span></strong></div>"
-      + '<p class="text-[10px] text-secondary">Promedio de ' + number(stats.n) + (stats.n === 1 ? " inmueble" : " inmuebles") + " · mediana " + esc(money(stats.median)) + (stats.out ? " · " + number(stats.out) + (stats.out === 1 ? " atípico fuera" : " atípicos fuera") : "") + "</p></div>";
+    var precision = precisionOf(stats.cv);
+    return '<div class="text-[11px]" data-property-map-stat><div class="flex items-baseline justify-between gap-2"><span class="text-secondary">' + esc(label) + '</span><strong class="text-on-surface whitespace-nowrap">' + esc(money(stats.mean)) + ' <span class="text-[10px] font-semibold text-secondary">' + esc(unit) + "</span></strong></div>"
+      + '<p class="text-[10px] text-secondary">Promedio de ' + number(stats.n) + (stats.n === 1 ? " inmueble" : " inmuebles") + " · mediana " + esc(money(stats.median)) + (stats.out ? " · " + number(stats.out) + (stats.out === 1 ? " atípico fuera" : " atípicos fuera") : "") + "</p>"
+      + (precision
+        ? '<p class="text-[10px] text-secondary flex items-center justify-between gap-2 flex-wrap"><span>Desviación ' + esc(money(stats.sd)) + " · coeficiente " + stats.cv.toLocaleString("es-CO", { maximumFractionDigits: 1 }) + ' %</span><span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold ' + precision.css + '" title="' + esc(precision.text) + '">' + precision.label + "</span></p>"
+        : '<p class="text-[10px] text-secondary">Desviación y coeficiente: hace falta más de un inmueble.</p>') + "</div>";
+  }
+
+  /** Valor por m² y canon de unas filas, por grupo (públicos, arrendados, venta), con desviación y coeficiente. */
+  function groupStatsHtml(rows) {
+    var html = "";
+    METER_GROUPS.forEach(function (group) {
+      var inGroup = rows.filter(function (row) { return group.cats.indexOf(row.k) >= 0 || group.canonCats.indexOf(row.k) >= 0; });
+      if (!inGroup.length) return;
+      var stats = meterStats(rows.filter(function (row) { return group.cats.indexOf(row.k) >= 0 && row[group.field]; }).map(function (row) { return row[group.field]; }));
+      var canon = meterStats(rows.filter(function (row) { return group.canonCats.indexOf(row.k) >= 0 && row.cn; }).map(function (row) { return row.cn; }));
+      html += '<div class="space-y-1"><p class="text-[11px] font-semibold text-on-surface flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:' + group.color + '" aria-hidden="true"></span>' + esc(group.label) + ' <span class="font-normal text-secondary">· ' + number(inGroup.length) + "</span></p>"
+        + statLine("Valor por m²", stats, group.unit) + (group.key === "venta" && !canon.n ? "" : statLine(group.canonLabel, canon, "/ mes")) + "</div>";
+    });
+    return html || '<p class="text-[11px] text-secondary">Sin datos de precio.</p>';
   }
 
   function meterBlock(state, rows) {
@@ -304,7 +341,7 @@
   }
 
   /** Cuántos inmuebles por valor (tipo de inmueble o destinación), con su barra y porcentaje; los más chicos en «Otros». */
-  function distributionBlock(rows, field, title, attr) {
+  function distributionBlock(state, rows, field, title, attr) {
     var counts = {}, total = rows.length;
     rows.forEach(function (row) { var key = row[field] || "Sin dato"; counts[key] = (counts[key] || 0) + 1; });
     var keys = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, "es"); });
@@ -312,18 +349,23 @@
       var rest = keys.slice(6).reduce(function (sum, key) { return sum + counts[key]; }, 0);
       keys = keys.slice(0, 6); counts["Otros"] = rest; keys.push("Otros");
     }
-    var html = '<div class="space-y-1.5" ' + attr + '><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">' + esc(title) + '</h3>';
+    var html = '<div class="space-y-1" ' + attr + '><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">' + esc(title) + '</h3>';
     if (!total) return html + '<p class="text-[11px] text-secondary">Sin inmuebles.</p></div>';
+    html += '<p class="text-[10px] text-secondary">Toca cada uno para ver su valor por m² y su canon, con la desviación y el coeficiente.</p>';
+    var shown = {}; keys.forEach(function (key) { shown[key] = true; });
     keys.forEach(function (key) {
-      var percent = counts[key] / total * 100;
-      html += '<div><div class="flex items-center justify-between gap-2 text-xs"><span class="text-on-surface truncate">' + esc(key) + '</span><span class="text-on-surface whitespace-nowrap"><strong>' + number(counts[key]) + '</strong> <span class="text-[10px] text-secondary">' + Math.round(percent) + ' %</span></span></div>'
-        + '<span class="block h-1.5 rounded-full bg-surface-container mt-1" aria-hidden="true"><span class="block h-1.5 rounded-full bg-primary" style="width:' + percent.toFixed(1) + '%"></span></span></div>';
+      var percent = counts[key] / total * 100, id = field + "-" + key;
+      var subset = rows.filter(function (row) { var value = row[field] || "Sin dato"; return key === "Otros" && !shown[value] ? true : value === key; });
+      html += '<details class="group" data-property-map-accordion="' + esc(id) + '" data-property-map-dist="' + esc(key) + '"' + (state.open[id] ? " open" : "") + ">"
+        + '<summary class="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none rounded-lg px-1.5 py-1 hover:bg-surface-container-low"><div class="flex items-center justify-between gap-2 text-xs"><span class="flex items-center gap-1 text-on-surface min-w-0"><span class="material-symbols-outlined text-[16px] text-secondary transition-transform group-open:rotate-90" aria-hidden="true">chevron_right</span><span class="truncate">' + esc(key) + '</span></span><span class="text-on-surface whitespace-nowrap"><strong>' + number(counts[key]) + '</strong> <span class="text-[10px] text-secondary">' + Math.round(percent) + " %</span></span></div>"
+        + '<span class="block h-1.5 rounded-full bg-surface-container mt-1" aria-hidden="true"><span class="block h-1.5 rounded-full bg-primary" style="width:' + percent.toFixed(1) + '%"></span></span></summary>'
+        + '<div class="mt-1.5 mb-2 ml-2.5 pl-2.5 border-l-2 border-surface-container space-y-2">' + groupStatsHtml(subset) + "</div></details>";
     });
     return html + '</div>';
   }
 
   function insights(state, rows) {
-    return meterBlock(state, rows) + distributionBlock(rows, "t", "Por tipo de inmueble", "data-property-map-types-chart") + distributionBlock(rows, "d", "Por destinación", "data-property-map-destinations-chart");
+    return meterBlock(state, rows) + distributionBlock(state, rows, "t", "Por tipo de inmueble", "data-property-map-types-chart") + distributionBlock(state, rows, "d", "Por destinación", "data-property-map-destinations-chart");
   }
 
   // --- Marcas de clase por barrio (Sturges) y estrategia --------------------------------------------------------
@@ -570,7 +612,7 @@
       });
       var head = '<span class="text-xs font-bold text-on-surface">' + esc(POPULATIONS[pop]) + ' <span class="font-normal text-secondary">· ' + number(side.n) + "</span></span>"
         + '<span class="ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold ' + (side.ok ? "bg-primary/10 text-primary" : "bg-error-container text-on-error-container") + '">' + (side.ok ? "Representativo" : "Faltan " + number(Math.max(0, stats.min - side.n))) + "</span>";
-      html += accordion(state, "p-" + pop, 'data-property-map-population-stats="' + pop + '"', head, body);
+      html += '<div class="rounded-xl bg-surface-container-low p-2.5 space-y-1" data-property-map-population-stats="' + pop + '"><div class="flex items-center justify-between gap-2">' + head + "</div>" + body + "</div>";
     });
     var strategy = strategyOf(stats, scales.pubm2, config);
     html += '<p class="text-[11px] rounded-xl p-2" style="background:' + STRATEGIES[strategy].color + '22"><strong class="text-on-surface">Estrategia: ' + esc(STRATEGIES[strategy].label) + "</strong>" + (stats.ocupacion !== null ? " · ocupación " + Math.round(stats.ocupacion) + " %" : "") + ". " + esc(STRATEGIES[strategy].text) + (stats.okTotal ? "" : " Aún no alcanza su muestra mínima: tómalo como indicio.") + "</p>";
@@ -641,17 +683,18 @@
     Object.keys(state.categoryInfo).forEach(function (cat) {
       var list = rows.filter(function (row) { return row.k === cat; });
       if (!list.length) return;
-      html += '<section class="space-y-1"><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:' + esc(state.categoryInfo[cat].color) + '" aria-hidden="true"></span>' + esc(state.categoryInfo[cat].label) + "</h3><ul class=\"divide-y divide-surface-container\">";
+      var items = '<ul class="divide-y divide-surface-container">';
       list.slice(0, 80).forEach(function (row) {
         var meta = [row.t, row.k === "arrendado" ? untilText(row.h) : row.p].filter(Boolean).join(" · ");
-        html += '<li class="py-1.5 flex items-start justify-between gap-2"><span class="min-w-0"><button type="button" class="font-bold text-primary hover:underline cursor-pointer text-xs" data-commercial-property-detail="' + esc(row.c) + '" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">#' + esc(row.c) + "</button>"
+        items += '<li class="py-1.5 flex items-start justify-between gap-2"><span class="min-w-0"><button type="button" class="font-bold text-primary hover:underline cursor-pointer text-xs" data-commercial-property-detail="' + esc(row.c) + '" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">#' + esc(row.c) + "</button>"
           + (meta ? ' <span class="text-[11px] text-secondary">' + esc(meta) + "</span>" : "")
           + (row.f ? '<span class="block text-[11px] text-secondary truncate">' + esc(row.f) + "</span>" : "") + "</span>"
           + (row.o ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-surface-container text-[10px] font-semibold text-on-surface" title="El contrato sigue entregado, pero el inmueble está publicado">También publicado</span>' : "")
           + (row.approx ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-surface-container text-[10px] font-semibold text-secondary" title="No tiene coordenadas: se muestra en el centro del barrio">Aprox.</span>' : "") + "</li>";
       });
-      if (list.length > 80) html += '<li class="py-1.5 text-[11px] text-secondary">Y ' + number(list.length - 80) + " más.</li>";
-      html += "</ul></section>";
+      if (list.length > 80) items += '<li class="py-1.5 text-[11px] text-secondary">Y ' + number(list.length - 80) + " más.</li>";
+      var head = '<span class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-secondary"><span class="w-2 h-2 rounded-full" style="background:' + esc(state.categoryInfo[cat].color) + '" aria-hidden="true"></span>' + esc(state.categoryInfo[cat].label) + '</span><span class="ml-auto px-2 py-0.5 rounded-full bg-inverse-surface text-on-secondary text-[11px] font-bold">' + number(list.length) + "</span>";
+      html += accordion(state, "l-" + cat, 'data-property-map-list="' + esc(cat) + '"', head, items + "</ul>");
     });
     return html;
   }

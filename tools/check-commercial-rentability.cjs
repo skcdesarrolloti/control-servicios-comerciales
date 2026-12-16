@@ -109,6 +109,8 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     // Resumen con los filtros: precio por m² (arriendo públicos, arrendados y venta) y cuántos por tipo y por destinación.
     const insights = map.locator('[data-property-map-panel] [data-property-map-insights]');
     assert.match(await insights.locator('[data-property-map-meter="arriendo"]').innerText(), /\$ 20\.000/);
+    // Con desviación y coeficiente de variación: 960 y 962 piden $ 20.000 por m² los dos, así que la cifra es precisa.
+    assert.match(await insights.locator('[data-property-map-meter="arriendo"]').evaluate((node) => node.textContent), /Desviación \$ 0 · coeficiente 0 %Precisa/);
     assert.match(await insights.locator('[data-property-map-types-chart]').innerText(), /Apartamento/);
     assert.match(await insights.locator('[data-property-map-destinations-chart]').innerText(), /Vivienda/);
     assert.match(await insights.locator('[data-property-map-destinations-chart]').innerText(), /Comercio/);
@@ -140,19 +142,26 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
     // Estadística del barrio: viviendas DANE 2018 de MIDAS, muestra mínima y estrategia.
     assert.match(await map.locator('[data-property-map-panel] [data-property-map-territory]').innerText(), /5\.152 viviendas[\s\S]*Muestra mínima: 17[\s\S]*Estrategia:/);
-    // Arriendo · públicos y arrendados son acordeones (cerrados de entrada) con sus marcas de clase.
-    const publicStats = map.locator('[data-property-map-panel] details[data-property-map-population-stats="pub"]');
-    assert.equal(await publicStats.evaluate((node) => node.open), false);
-    await publicStats.locator('summary').click();
-    assert.match(await publicStats.innerText(), /Valor por m²[\s\S]*Canon promedio/);
-    // El barrio trae su propio resumen: precio por m² y canon, también en acordeón.
+    // Estadística del barrio: Arriendo · públicos y arrendados a la vista, con sus marcas de clase.
+    assert.match(await map.locator('[data-property-map-panel] [data-property-map-population-stats="pub"]').innerText(), /Valor por m²[\s\S]*Canon promedio/);
+    // Los inmuebles de cada grupo van abajo en acordeones, cerrados de entrada.
+    const publicList = map.locator('[data-property-map-panel] details[data-property-map-list="arriendo"]');
+    assert.equal(await publicList.evaluate((node) => node.open), false);
+    await publicList.locator('summary').click();
+    assert.ok(await publicList.locator('[data-commercial-property-detail="960"]').isVisible());
+    // El barrio trae su propio resumen: precio por m² y canon en acordeón, con desviación y coeficiente.
     assert.equal(await map.locator('[data-property-map-panel] [data-property-map-insights] [data-property-map-meter]').count(), 3);
     const rentMeter = map.locator('[data-property-map-panel] details[data-property-map-meter="arriendo"]');
     await rentMeter.locator('summary').click();
     assert.match(await rentMeter.innerText(), /Valor por m²[\s\S]*Canon promedio/);
+    // Por tipo: cada uno se abre con su valor por m² y canon por grupo.
+    const apartment = map.locator('[data-property-map-panel] [data-property-map-types-chart] details[data-property-map-dist="Apartamento"]');
+    await apartment.locator('summary').click();
+    assert.match(await apartment.innerText(), /Arriendo · públicos[\s\S]*Valor por m²[\s\S]*Canon promedio/);
     // Al volver a pintar el panel (otro filtro) siguen abiertos.
     await map.locator('[data-property-map-category="venta"]').click();
-    assert.equal(await publicStats.evaluate((node) => node.open), true);
+    assert.equal(await publicList.evaluate((node) => node.open), true);
+    assert.equal(await apartment.evaluate((node) => node.open), true);
     await map.locator('[data-property-map-category="venta"]').click();
     // Ocultar una categoría actualiza el detalle.
     await map.locator('[data-property-map-category="arriendo"]').click();
