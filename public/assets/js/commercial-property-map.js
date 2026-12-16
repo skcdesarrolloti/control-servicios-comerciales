@@ -17,7 +17,9 @@
   var LIB_JS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
   var LIB_CSS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
   var STYLE = "https://tiles.openfreemap.org/styles/positron";
-  var START = { center: [-75.515, 10.392], zoom: 12.15, pitch: 60, bearing: -18 };
+  // Arranca en 2D (de frente); el botón «Ver en 3D» inclina el mapa y levanta las columnas.
+  var START = { center: [-75.515, 10.405], zoom: 11.9, pitch: 0, bearing: 0 };
+  var TILT = { pitch: 60, bearing: -18 };
   var COLUMN_RADIUS = 210; // metros
   var COLUMN_HEIGHT = 1800; // metros de la columna del barrio con más inmuebles
   var MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -173,9 +175,39 @@
     return { groups: groups, order: order };
   }
 
+  /** El inmueble cumple la categoría, el consultor/a y el tipo (sin mirar el barrio). */
+  function rowMatches(state, row, anyCategory) {
+    if (!anyCategory && !state.categories[row.k]) return false;
+    if (state.owner === "mine" && !row.m) return false;
+    if (state.owner.indexOf("f:") === 0 && row.f !== state.owner.slice(2)) return false;
+    return !state.typeCount || !!state.types[row.t];
+  }
+
+  function scoped(state) {
+    return state.barrioCount > 0 || state.localidad !== "";
+  }
+
+  /** El barrio o zona entra en los barrios y la localidad elegidos. */
+  function inScope(state, key) {
+    var group = state.groups[key];
+    if (!group) return false;
+    if (state.barrioCount && !state.barrios[key]) return false;
+    return !state.localidad || group.area === state.localidad;
+  }
+
   function visibleRows(state) {
     return state.rows.filter(function (row) {
-      return state.categories[row.k] && (!state.mine || row.m);
+      return rowMatches(state, row) && (row.g ? inScope(state, row.g) : !scoped(state));
+    });
+  }
+
+  /** Barrios (con polígono) de los elegidos sin ningún inmueble con estos filtros, por localidad y nombre. */
+  function absent(state, counts) {
+    return state.order.filter(function (key) {
+      return state.groups[key].polygon && inScope(state, key) && !counts[key];
+    }).sort(function (a, b) {
+      var ga = state.groups[a], gb = state.groups[b];
+      return (ga.area || "~").localeCompare(gb.area || "~", "es") || ga.name.localeCompare(gb.name, "es");
     });
   }
 
@@ -198,9 +230,29 @@
     }).join("") + "</span>";
   }
 
+  function renderAbsent(state, counts) {
+    var keys = absent(state, counts);
+    var html = '<div><h2 class="text-sm font-bold text-on-surface">Barrios sin presencia</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio" : " barrios") + ' sin inmuebles con estos filtros, en rojo en el mapa. Toca uno para verlo.</p></div>';
+    if (!keys.length) return html + '<div class="p-6 rounded-2xl bg-surface-container-low text-center space-y-1"><span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">task_alt</span><p class="text-xs font-semibold text-on-surface">Hay inmuebles en todos los barrios elegidos.</p></div>';
+    var area = null;
+    keys.forEach(function (key) {
+      var group = state.groups[key], label = group.area || "Sin localidad";
+      if (label !== area) {
+        html += (area === null ? "" : "</ul>") + '<h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary pt-1">' + esc(label) + '</h3><ul class="flex flex-wrap gap-1.5">';
+        area = label;
+      }
+      html += '<li><button type="button" class="px-2.5 py-1 rounded-full bg-[#F7DED6] hover:bg-[#F2C4B8] text-on-surface text-[11px] font-semibold cursor-pointer" data-property-map-group="' + esc(key) + '">' + esc(group.name) + "</button></li>";
+    });
+    return html + "</ul>";
+  }
+
   function renderSummary(state) {
-    var counts = aggregate(state), keys = Object.keys(counts).sort(function (a, b) { return counts[b].total - counts[a].total; });
-    var html = '<div><h2 class="text-sm font-bold text-on-surface">Barrios con más inmuebles</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio o zona" : " barrios y zonas") + ' con inmuebles. Toca uno en la lista o en el mapa para ver su detalle.</p></div>';
+    var counts = aggregate(state);
+    if (state.presence === "sin") return renderAbsent(state, counts);
+    var keys = Object.keys(counts).sort(function (a, b) { return counts[b].total - counts[a].total; });
+    var missing = absent(state, counts).length;
+    var notice = missing ? '<button type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F7DED6] hover:bg-[#F2C4B8] text-left cursor-pointer" data-property-map-show-absent><span class="flex items-center gap-2 text-xs font-semibold text-on-surface"><span class="material-symbols-outlined text-[18px] text-error" aria-hidden="true">location_off</span>' + number(missing) + (missing === 1 ? " barrio sin presencia" : " barrios sin presencia") + '</span><span class="text-[11px] font-semibold text-primary">Ver cuáles</span></button>' : "";
+    var html = notice + '<div><h2 class="text-sm font-bold text-on-surface">Barrios con más inmuebles</h2><p class="text-[11px] text-secondary mt-0.5">' + number(keys.length) + (keys.length === 1 ? " barrio o zona" : " barrios y zonas") + ' con inmuebles. Toca uno en la lista o en el mapa para ver su detalle.</p></div>';
     if (!keys.length) return html + '<div class="p-6 rounded-2xl bg-surface-container-low text-center space-y-1"><span class="material-symbols-outlined text-[32px] text-secondary" aria-hidden="true">location_off</span><p class="text-xs font-semibold text-on-surface">No hay inmuebles con estos filtros.</p></div>';
     html += '<ol class="space-y-1.5">';
     keys.slice(0, 40).forEach(function (key, index) {
@@ -209,7 +261,7 @@
         + '<span class="flex items-center justify-between gap-2"><span class="text-xs font-semibold text-on-surface truncate"><span class="text-secondary">' + (index + 1) + '.</span> ' + esc(group.name) + (group.polygon ? "" : ' <span class="text-[10px] font-normal text-secondary">(fuera de Cartagena)</span>') + '</span><span class="px-2 py-0.5 rounded-full bg-inverse-surface text-on-secondary text-[11px] font-bold">' + number(c.total) + "</span></span>"
         + stackBar(state, c.by, c.total) + "</button></li>";
     });
-    return html + "</ol>" + (keys.length > 40 ? '<p class="text-[11px] text-secondary">Y ' + number(keys.length - 40) + " más: búscalos por nombre o tócalos en el mapa.</p>" : "");
+    return html + "</ol>" + (keys.length > 40 ? '<p class="text-[11px] text-secondary">Y ' + number(keys.length - 40) + " más: elígelos en Barrios o tócalos en el mapa.</p>" : "");
   }
 
   function untilText(time) {
@@ -224,12 +276,13 @@
     var rows = visibleRows(state).filter(function (row) { return row.g === key; });
     var by = {}; rows.forEach(function (row) { by[row.k] = (by[row.k] || 0) + 1; });
     var rentPublic = by.arriendo || 0, leased = by.arrendado || 0;
-    var html = '<button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer" data-property-map-back><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>Todos los barrios</button>'
+    var html = '<button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer" data-property-map-back><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>Volver al resumen</button>'
       + '<div><div class="flex items-center gap-2 flex-wrap"><h2 class="text-base font-bold text-on-surface">' + esc(group.name) + '</h2><span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-surface text-[11px] font-bold">' + number(rows.length) + (rows.length === 1 ? " inmueble" : " inmuebles") + "</span></div>"
       + (group.area ? '<p class="text-[11px] text-secondary mt-0.5">' + esc(group.area) + "</p>" : "") + "</div>";
     html += '<ul class="space-y-1.5">' + Object.keys(state.categoryInfo).map(function (cat) {
       return '<li class="flex items-center justify-between gap-2 text-xs"><span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-full" style="background:' + esc(state.categoryInfo[cat].color) + '" aria-hidden="true"></span>' + esc(state.categoryInfo[cat].label) + '</span><span class="font-bold text-on-surface">' + number(by[cat] || 0) + "</span></li>";
     }).join("") + "</ul>" + stackBar(state, by, rows.length);
+    if (!rows.length) html += '<p class="text-[11px] text-on-surface rounded-xl bg-[#F7DED6] p-3">Sin presencia: no hay inmuebles con estos filtros en este barrio.</p>';
     if (rentPublic + leased > 0 && state.categories.arriendo && state.categories.arrendado) {
       html += '<p class="text-[11px] text-secondary rounded-xl bg-surface-container-low p-3">En arriendo: <strong class="text-on-surface">' + number(leased) + "</strong> arrendados y <strong class=\"text-on-surface\">" + number(rentPublic) + "</strong> disponibles (" + Math.round(leased / (rentPublic + leased) * 100) + " % ocupado).</p>";
     }
@@ -257,18 +310,57 @@
 
   function renderCounts(state) {
     var totals = {};
-    state.rows.forEach(function (row) { if (!state.mine || row.m) totals[row.k] = (totals[row.k] || 0) + 1; });
+    // Cada píldora cuenta lo de su categoría con los demás filtros, aunque esté apagada.
+    state.rows.forEach(function (row) {
+      if (rowMatches(state, row, true) && (row.g ? inScope(state, row.g) : !scoped(state))) totals[row.k] = (totals[row.k] || 0) + 1;
+    });
     state.section.querySelectorAll("[data-property-map-count]").forEach(function (node) {
       node.textContent = number(totals[node.getAttribute("data-property-map-count")] || 0);
     });
   }
 
+  /** Opciones de Barrios (todos los barrios y zonas, con cuántos inmuebles tienen) y de Localidad: salen del mapa. */
   function renderOptions(state) {
-    var counts = aggregate(state), options = state.section.querySelector("[data-property-map-options]");
-    if (!options) return;
-    options.innerHTML = state.order.filter(function (key) { return counts[key]; }).map(function (key) {
-      return '<option value="' + esc(state.groups[key].name) + '">' + esc(number(counts[key].total) + " inmuebles") + "</option>";
-    }).join("");
+    var totals = {};
+    state.rows.forEach(function (row) { if (row.g) totals[row.g] = (totals[row.g] || 0) + 1; });
+    var barrios = state.section.querySelector("[data-property-map-barrios]");
+    if (barrios) {
+      barrios.innerHTML = state.order.slice().sort(function (a, b) { return state.groups[a].name.localeCompare(state.groups[b].name, "es"); }).map(function (key) {
+        var group = state.groups[key], total = totals[key] || 0;
+        return '<option value="' + esc(key) + '" data-detail="' + esc((total ? number(total) + (total === 1 ? " inmueble" : " inmuebles") : "Sin inmuebles") + (group.area ? " · " + group.area : "")) + '">' + esc(group.name) + "</option>";
+      }).join("");
+      if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(barrios);
+    }
+    var localidad = state.section.querySelector("[data-property-map-localidad]");
+    if (localidad) {
+      var areas = {};
+      state.order.forEach(function (key) { if (state.groups[key].area) areas[state.groups[key].area] = true; });
+      // Primero las localidades; al final los corregimientos y lo que queda fuera de Cartagena.
+      var last = function (area) { return /^Localidad/.test(area) ? 0 : (area === "Corregimiento" ? 1 : 2); };
+      Object.keys(areas).sort(function (a, b) { return last(a) - last(b) || a.localeCompare(b, "es"); }).forEach(function (area) {
+        var option = document.createElement("option"); option.value = area; option.textContent = area; localidad.appendChild(option);
+      });
+    }
+  }
+
+  function readMulti(select) {
+    var out = {}, count = 0;
+    if (select) Array.prototype.forEach.call(select.selectedOptions, function (option) { out[option.value] = true; count++; });
+    return { set: out, count: count };
+  }
+
+  /** Lleva el mapa a los barrios elegidos (o a la localidad). */
+  function fitScope(state) {
+    if (!state.map || !state.mapReady || !scoped(state)) return;
+    var box = [Infinity, Infinity, -Infinity, -Infinity];
+    state.order.forEach(function (key) {
+      var b = state.groups[key].bbox;
+      if (!b || !inScope(state, key)) return;
+      box = [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])];
+    });
+    if (box[0] === Infinity) return;
+    stopRotation(state);
+    state.map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 60, maxZoom: 15.2, pitch: state.threeD ? TILT.pitch : 0, bearing: state.map.getBearing(), duration: 1200 });
   }
 
   // --- Mapa ------------------------------------------------------------------------------------------------------
@@ -278,8 +370,11 @@
     return {
       type: "FeatureCollection",
       features: (geo.features || []).map(function (feature) {
-        var key = feature.properties.codigo, c = counts[key];
-        return { type: "Feature", geometry: feature.geometry, properties: { codigo: key, nombre: feature.properties.nombre, total: c ? c.total : 0, nivel: c ? c.total / max : 0 } };
+        var key = feature.properties.codigo, c = counts[key], inside = inScope(state, key), total = c ? c.total : 0;
+        // Opacidad base: fuera de lo elegido casi no se ve; sin presencia, en rojo claro si se piden.
+        var none = inside && !total && state.presence === "sin";
+        var op = !inside ? 0.04 : (none ? 0.7 : (!total ? (state.presence === "con" ? 0.04 : 0.22) : 0.5));
+        return { type: "Feature", geometry: feature.geometry, properties: { codigo: key, nombre: feature.properties.nombre, total: total, nivel: c ? total / max : 0, sin: none ? 1 : 0, op: op, lo: inside ? 0.45 : 0.12 } };
       }),
     };
   }
@@ -318,13 +413,26 @@
     state.map.getSource("barrios").setData(barriosData(state, state.geo, counts));
     state.map.getSource("columnas").setData(columnsData(state, counts));
     state.map.getSource("inmuebles").setData(pointsData(state));
+    // Barrios sin presencia: solo los barrios en rojo, sin columnas ni puntos.
+    var absentMode = state.presence === "sin";
+    state.map.setLayoutProperty("inmuebles", "visibility", absentMode ? "none" : "visible");
+    state.map.setLayoutProperty("columnas", "visibility", absentMode || !state.threeD ? "none" : "visible");
   }
 
   function refreshAll(state) {
     renderCounts(state);
-    renderOptions(state);
     renderPanel(state);
     refreshMap(state);
+  }
+
+  function readFilters(state) {
+    var section = state.section, value = function (selector) { var node = section.querySelector(selector); return node ? node.value : ""; };
+    var barrios = readMulti(section.querySelector("[data-property-map-barrios]")), types = readMulti(section.querySelector("[data-property-map-types]"));
+    state.barrios = barrios.set; state.barrioCount = barrios.count;
+    state.types = types.set; state.typeCount = types.count;
+    state.owner = value("[data-property-map-owner]");
+    state.localidad = value("[data-property-map-localidad]");
+    state.presence = value("[data-property-map-presence]");
   }
 
   function select(state, key, fly) {
@@ -338,7 +446,7 @@
     if (group && group.polygon) state.map.setFeatureState({ source: "barrios", id: state.selected }, { selected: true });
     if (group && fly && group.bbox) {
       stopRotation(state);
-      state.map.fitBounds([[group.bbox[0], group.bbox[1]], [group.bbox[2], group.bbox[3]]], { padding: 70, maxZoom: 15.2, pitch: state.threeD ? 60 : 0, bearing: state.map.getBearing(), duration: 1400 });
+      state.map.fitBounds([[group.bbox[0], group.bbox[1]], [group.bbox[2], group.bbox[3]]], { padding: 70, maxZoom: 15.2, pitch: state.threeD ? TILT.pitch : 0, bearing: state.map.getBearing(), duration: 1400 });
     }
   }
 
@@ -349,7 +457,7 @@
       var value = c ? c.by[cat] || 0 : 0;
       return value ? '<span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:9999px;background:' + esc(state.categoryInfo[cat].color) + '"></span>' + esc(state.categoryInfo[cat].label) + ": <b>" + number(value) + "</b></span>" : "";
     }).join("");
-    return '<div style="font:12px/1.45 inherit;color:#0b2e67"><b style="font-size:13px">' + esc(group.name) + "</b><br>" + (c ? lines : "Sin inmuebles") + "</div>";
+    return '<div style="font:12px/1.45 inherit;color:#0b2e67"><b style="font-size:13px">' + esc(group.name) + "</b><br>" + (c ? lines : "Sin presencia con estos filtros") + "</div>";
   }
 
   function pointPopup(state, code) {
@@ -376,6 +484,7 @@
 
   function startRotation(state) {
     if (!state.map || !state.mapReady) return;
+    if (!state.threeD) setPitch(state, true);
     state.rotating = true;
     var button = state.section.querySelector("[data-property-map-rotate]");
     if (button) button.setAttribute("aria-pressed", "true");
@@ -394,8 +503,8 @@
     if (label) label.textContent = threeD ? "Ver en 2D" : "Ver en 3D";
     if (!state.map || !state.mapReady) return;
     if (!threeD) stopRotation(state);
-    state.map.setLayoutProperty("columnas", "visibility", threeD ? "visible" : "none");
-    state.map.easeTo({ pitch: threeD ? START.pitch : 0, bearing: threeD ? state.map.getBearing() : 0, duration: 900 });
+    state.map.setLayoutProperty("columnas", "visibility", threeD && state.presence !== "sin" ? "visible" : "none");
+    state.map.easeTo({ pitch: threeD ? TILT.pitch : 0, bearing: threeD ? (state.map.getBearing() || TILT.bearing) : 0, duration: 900 });
   }
 
   function firstSymbolLayer(map) {
@@ -435,13 +544,13 @@
       var counts = aggregate(state), labels = firstSymbolLayer(map);
       map.addSource("barrios", { type: "geojson", data: barriosData(state, state.geo, counts), promoteId: "codigo" });
       map.addLayer({ id: "barrios-relleno", type: "fill", source: "barrios", paint: {
-        "fill-color": ["interpolate", ["linear"], ["get", "nivel"], 0, "#eef0f5", 0.05, "#dfe3ec", 0.35, "#b8c0d3", 1, "#7d88a6"],
-        "fill-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.7, ["boolean", ["feature-state", "hover"], false], 0.6, ["==", ["get", "total"], 0], 0.25, 0.5],
+        "fill-color": ["case", ["==", ["get", "sin"], 1], "#EBA28F", ["interpolate", ["linear"], ["get", "nivel"], 0, "#eef0f5", 0.05, "#dfe3ec", 0.35, "#b8c0d3", 1, "#7d88a6"]],
+        "fill-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 0.75, ["boolean", ["feature-state", "hover"], false], 0.6, ["get", "op"]],
       } }, labels);
       map.addLayer({ id: "barrios-borde", type: "line", source: "barrios", paint: {
         "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#0b2e67", "#4b5d8c"],
         "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 3, 0.7],
-        "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 1, 0.45],
+        "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 1, ["get", "lo"]],
       } }, labels);
       // Edificios del mapa base (OpenMapTiles) en 3D al acercarse.
       if (map.getSource("openmaptiles")) {
@@ -453,7 +562,7 @@
         } }, labels);
       }
       map.addSource("columnas", { type: "geojson", data: columnsData(state, counts) });
-      map.addLayer({ id: "columnas", type: "fill-extrusion", source: "columnas", paint: {
+      map.addLayer({ id: "columnas", type: "fill-extrusion", source: "columnas", layout: { visibility: state.threeD ? "visible" : "none" }, paint: {
         // Al acercarse, las columnas bajan y se aclaran para dejar ver cada inmueble y los edificios.
         "fill-extrusion-color": ["get", "color"],
         "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 12, ["get", "base"], 14, ["*", ["get", "base"], 0.3], 15.5, ["*", ["get", "base"], 0.08]],
@@ -500,9 +609,10 @@
           select(state, hits[0].properties.g, false);
           return;
         }
-        select(state, hits[0].layer.id === "columnas" ? hits[0].properties.g : hits[0].properties.codigo, true);
+        var picked = hits[0].layer.id === "columnas" ? hits[0].properties.g : hits[0].properties.codigo;
+        // Los barrios fuera de los filtros (Barrios, Localidad) no se abren.
+        if (inScope(state, picked)) select(state, picked, true);
       });
-      if (!state.threeD) setPitch(state, false);
       if (state.selected) select(state, state.selected, true);
     });
   }
@@ -516,7 +626,7 @@
     try { payload = JSON.parse(script ? script.textContent : "{}") || {}; } catch (error) { payload = {}; }
     var state = {
       section: section, canvas: section.querySelector("[data-property-map-canvas]"), panel: section.querySelector("[data-property-map-panel]"),
-      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, mine: false, selected: "", threeD: true,
+      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false,
       map: null, mapReady: false, rotating: false, byCode: {},
     };
     Object.keys(state.categoryInfo).forEach(function (key) { state.categories[key] = true; });
@@ -542,34 +652,44 @@
       if (event.target.closest("[data-property-map-back]")) { select(state, "", false); return; }
       if (event.target.closest("[data-property-map-pitch]")) { setPitch(state, !state.threeD); return; }
       if (event.target.closest("[data-property-map-rotate]")) { state.rotating ? stopRotation(state) : startRotation(state); return; }
+      if (event.target.closest("[data-property-map-show-absent]")) {
+        var presenceSelect = section.querySelector("[data-property-map-presence]");
+        if (presenceSelect) presenceSelect.value = "sin";
+        state.presence = "sin";
+        refreshAll(state);
+        return;
+      }
       if (event.target.closest("[data-property-map-reset]")) {
         stopRotation(state);
         Object.keys(state.categories).forEach(function (key) { state.categories[key] = true; });
         section.querySelectorAll("[data-property-map-category]").forEach(function (node) { node.setAttribute("aria-pressed", "true"); });
-        state.mine = false;
-        var owner = section.querySelector("[data-property-map-owner]"); if (owner) owner.value = "";
-        var search = section.querySelector("[data-property-map-search]"); if (search) search.value = "";
+        section.querySelectorAll("[data-property-map-barrios], [data-property-map-types]").forEach(function (multi) {
+          Array.prototype.forEach.call(multi.options, function (option) { option.selected = false; });
+          if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(multi);
+        });
+        section.querySelectorAll("[data-property-map-owner], [data-property-map-localidad], [data-property-map-presence]").forEach(function (single) { single.value = ""; });
+        readFilters(state);
         select(state, "", false);
         refreshAll(state);
-        setPitch(state, true);
+        setPitch(state, false);
         if (state.map && state.mapReady) state.map.flyTo({ center: START.center, zoom: START.zoom, pitch: START.pitch, bearing: START.bearing, duration: 1400 });
       }
     });
-    var ownerSelect = section.querySelector("[data-property-map-owner]");
-    if (ownerSelect) ownerSelect.addEventListener("change", function () { state.mine = ownerSelect.value === "mine"; refreshAll(state); });
-    var searchInput = section.querySelector("[data-property-map-search]");
-    if (searchInput) {
-      var go = function () {
-        var wanted = fold(searchInput.value);
-        if (!wanted) return;
-        var counts = aggregate(state), match = "";
-        state.order.forEach(function (key) { if (!match && fold(state.groups[key].name) === wanted) match = key; });
-        if (!match) state.order.forEach(function (key) { if (!match && counts[key] && fold(state.groups[key].name).indexOf(wanted) >= 0) match = key; });
-        if (match) select(state, match, true);
-      };
-      searchInput.addEventListener("change", go);
-      searchInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { event.preventDefault(); go(); } });
-    }
+    // Filtros: Barrios y Tipo en burbujas (scm-multiselect.js), Localidad, Consultor/a y Presencia.
+    section.addEventListener("change", function (event) {
+      if (!event.target.closest("[data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-localidad], [data-property-map-presence]")) return;
+      readFilters(state);
+      if (event.target.matches("[data-property-map-barrios]")) {
+        var keys = Object.keys(state.barrios);
+        state.selected = keys.length === 1 ? keys[0] : "";
+      } else if (state.selected && !inScope(state, state.selected)) {
+        state.selected = "";
+      }
+      refreshAll(state);
+      if (state.selected) select(state, state.selected, true);
+      else if (event.target.matches("[data-property-map-barrios], [data-property-map-localidad]")) fitScope(state);
+    });
+
 
     loadGeo(payload.geojson).then(function (geo) {
       if (!document.contains(section)) return;

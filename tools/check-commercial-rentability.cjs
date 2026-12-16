@@ -107,9 +107,13 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const mapLoaded = await map.locator('.maplibregl-canvas').count() === 1 && !(await map.locator('[data-property-map-failed]').isVisible());
     await page.waitForTimeout(mapLoaded ? 4000 : 0);
     await page.screenshot({ path: 'output/commercial-property-map.png', fullPage: true });
-    // Manga: los de arriendo por nombre (aproximados) y su detalle con la ficha.
-    await map.locator('[data-property-map-search]').fill('Manga');
-    await map.locator('[data-property-map-search]').press('Enter');
+    // En 2D por defecto.
+    assert.match(await map.locator('[data-property-map-pitch-label]').innerText(), /Ver en 3D/);
+    // Barrios en burbujas: elegir Manga abre su detalle con la ficha.
+    const barrios = map.locator('[data-property-map-barrios] + .scm-ms .scm-ms-input');
+    await barrios.click();
+    await barrios.fill('Manga');
+    await barrios.press('Enter');
     await map.locator('[data-property-map-back]').waitFor();
     assert.match(await map.locator('[data-property-map-panel]').innerText(), /Manga/);
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
@@ -117,13 +121,31 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await map.locator('[data-property-map-category="arriendo"]').click();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'false');
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 0);
+    // Ocultando también la venta y lo arrendado, Manga queda sin presencia.
+    for (const cat of ['venta', 'arrendado', 'arriendo_venta']) await map.locator('[data-property-map-category="' + cat + '"]').click();
+    assert.match(await map.locator('[data-property-map-panel]').innerText(), /Sin presencia/);
     await map.locator('[data-property-map-reset]').click();
     await map.locator('[data-property-map-group]').first().waitFor();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await map.locator('[data-property-map-barrios] + .scm-ms .scm-ms-chips li').count(), 0);
+    // Barrios sin presencia: desde el aviso del resumen y en el filtro Presencia.
+    await map.locator('[data-property-map-show-absent]').click();
+    assert.equal(await map.locator('[data-property-map-presence]').inputValue(), 'sin');
+    assert.match(await map.locator('[data-property-map-panel] h2').innerText(), /Barrios sin presencia/);
+    assert.ok(await map.locator('[data-property-map-panel] [data-property-map-group]').count() > 100);
+    // Consultor/a y tipo de inmueble.
+    await map.locator('[data-property-map-presence]').selectOption('');
+    await map.locator('[data-property-map-owner]').selectOption('mine');
+    assert.match(await map.locator('[data-property-map-count="arriendo"]').innerText(), /^2$/);
+    assert.match(await map.locator('[data-property-map-count="venta"]').innerText(), /^0$/);
+    await map.locator('[data-property-map-reset]').click();
     if (mapLoaded) {
       await map.locator('[data-property-map-pitch]').click();
-      assert.match(await map.locator('[data-property-map-pitch-label]').innerText(), /Ver en 3D/);
-      await map.locator('[data-property-map-pitch]').click();
+      assert.match(await map.locator('[data-property-map-pitch-label]').innerText(), /Ver en 2D/);
+      await page.waitForTimeout(1500);
+      await map.locator("[data-property-map-canvas]").screenshot({ path: "output/commercial-property-map-canvas-3d.png" });
+      await map.locator("[data-property-map-pitch]").click();
+      assert.match(await map.locator("[data-property-map-pitch-label]").innerText(), /Ver en 3D/);
       await page.waitForTimeout(1500);
       await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-canvas.png' });
     }

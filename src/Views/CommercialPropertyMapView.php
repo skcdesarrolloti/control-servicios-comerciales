@@ -49,9 +49,19 @@ final class CommercialPropertyMapView
       'categories' => PropertyMapService::CATEGORIES,
       'geojson' => rtrim($baseUrl, '/') . PropertyMapService::GEOJSON_URL . '?v=' . (is_file(PropertyMapService::path()) ? substr(hash_file('sha256', PropertyMapService::path()) ?: '', 0, 12) : '1'),
     ];
+    // Opciones de los filtros: tipos de inmueble con su conteo y consultores/as, de los mismos inmuebles del mapa.
+    $types = [];
+    $people = [];
+    foreach ($data['rows'] as $row) {
+      if ($row['t'] !== '') $types[$row['t']] = ($types[$row['t']] ?? 0) + 1;
+      if ($row['f'] !== '') $people[$row['f']] = true;
+    }
+    arsort($types);
+    $people = array_keys($people);
+    sort($people, SORT_NATURAL | SORT_FLAG_CASE);
     ob_start(); ?>
     <section class="space-y-4" data-commercial-tool="mapa_barrios" data-commercial-property-map>
-      <?php echo CommercialRentabilityView::header('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. La altura de cada columna es el número de inmuebles del barrio.'); ?>
+      <?php echo CommercialRentabilityView::header('mapa_barrios', is_array($context['sections'] ?? null) ? $context['sections'] : [], $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">
@@ -70,28 +80,45 @@ final class CommercialPropertyMapView
               </button>
             <?php endforeach; ?>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <label class="block text-xs font-bold text-on-surface">Barrio
-              <input type="search" list="property-map-neighborhoods" placeholder="Escribe un barrio para ir a él" class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-search autocomplete="off">
-              <datalist id="property-map-neighborhoods" data-property-map-options></datalist>
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 items-end">
+            <label class="block text-xs font-bold text-on-surface">Barrios
+              <select multiple class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-barrios data-placeholder="Todos los barrios: busca uno o varios" aria-label="Barrios"></select>
             </label>
-            <label class="block text-xs font-bold text-on-surface">Inmuebles
-              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-owner>
-                <option value="">De toda la empresa</option>
-                <option value="mine">Solo los míos</option>
+            <label class="block text-xs font-bold text-on-surface">Tipo de inmueble
+              <select multiple class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-types data-placeholder="Todos los tipos" aria-label="Tipo de inmueble">
+                <?php foreach ($types as $type => $count): ?><option value="<?php echo $e($type); ?>" data-detail="<?php echo $e(number_format($count, 0, ',', '.') . ($count === 1 ? ' inmueble' : ' inmuebles')); ?>"><?php echo $e($type); ?></option><?php endforeach; ?>
               </select>
             </label>
-            <div class="flex items-center gap-2">
-              <button type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer" data-property-map-pitch aria-pressed="true"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">3d_rotation</span><span data-property-map-pitch-label>Ver en 2D</span></button>
-              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30 aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" data-property-map-rotate aria-pressed="false" aria-label="Girar el mapa" data-scm-tip="Girar" data-scm-tip-detail="Da vueltas despacio alrededor de la ciudad. Vuelve a tocarlo para detenerlo."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">autorenew</span></button>
-              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" data-property-map-reset aria-label="Volver a la vista inicial" data-scm-tip="Restablecer" data-scm-tip-detail="Muestra toda Cartagena, todos los inmuebles y quita el barrio elegido."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span></button>
+            <label class="block text-xs font-bold text-on-surface">Localidad
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-localidad>
+                <option value="">Todas las localidades</option>
+              </select>
+            </label>
+            <label class="block text-xs font-bold text-on-surface">Consultor/a
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-owner>
+                <option value="">Toda la empresa</option>
+                <option value="mine">Solo los míos</option>
+                <?php foreach ($people as $person): ?><option value="<?php echo $e('f:' . $person); ?>"><?php echo $e($person); ?></option><?php endforeach; ?>
+              </select>
+            </label>
+            <label class="block text-xs font-bold text-on-surface">Presencia
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-presence>
+                <option value="">Todos los barrios</option>
+                <option value="con">Barrios con inmuebles</option>
+                <option value="sin">Barrios sin presencia</option>
+              </select>
+            </label>
+            <div class="flex items-center gap-2 xl:justify-end">
+              <button type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer" data-property-map-pitch aria-pressed="false"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">3d_rotation</span><span data-property-map-pitch-label>Ver en 3D</span></button>
+              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30 aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" data-property-map-rotate aria-pressed="false" aria-label="Girar el mapa" data-scm-tip="Girar" data-scm-tip-detail="Pasa a 3D y da vueltas despacio alrededor de la ciudad. Vuelve a tocarlo para detenerlo."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">autorenew</span></button>
+              <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30" data-property-map-reset aria-label="Limpiar filtros" data-scm-tip="Limpiar filtros" data-scm-tip-detail="Quita todos los filtros y vuelve a mostrar toda Cartagena en 2D."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span></button>
             </div>
           </div>
         </div>
 
         <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
           <div class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs overflow-hidden relative">
-            <div class="h-[460px] sm:h-[620px] w-full bg-surface-container-low" data-property-map-canvas role="region" aria-label="Mapa 3D de los barrios de Cartagena"></div>
+            <div class="h-[460px] sm:h-[620px] w-full bg-surface-container-low" data-property-map-canvas role="region" aria-label="Mapa de los barrios de Cartagena"></div>
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-container-lowest/85 text-center p-6" data-property-map-loading>
               <span class="material-symbols-outlined text-[36px] text-primary animate-spin" aria-hidden="true">progress_activity</span>
               <p class="text-sm font-semibold text-on-surface">Cargando el mapa de Cartagena…</p>

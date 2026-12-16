@@ -110,6 +110,13 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('data-property-map-count="arrendado">2<', $html);
     // Las dos pestañas de la sección, la del mapa activa.
     self::assertStringContainsString('data-intelligence-tabs', $html);
+    // Filtros: barrios y tipo en burbujas (select múltiple), localidad, consultor/a y presencia; arranca en 2D.
+    self::assertStringContainsString('<select multiple', $html);
+    self::assertStringContainsString('data-property-map-barrios', $html);
+    self::assertStringContainsString('<option value="Casa" data-detail="4 inmuebles">Casa</option>', $html);
+    self::assertStringContainsString('<option value="f:Laura Consultora">Laura Consultora</option>', $html);
+    self::assertStringContainsString('<option value="sin">Barrios sin presencia</option>', $html);
+    self::assertStringContainsString('data-property-map-pitch aria-pressed="false"', $html);
     self::assertMatchesRegularExpression('/data-intelligence-section="mapa_barrios".*<h2[^>]*>Mapa de cobertura<\/h2><span[^>]*>7 inmuebles</', $html);
     self::assertMatchesRegularExpression('/tab=mapa_barrios" data-commercial-tab="herramientas" class="[^"]*bg-inverse-surface[^"]*" aria-current="page"/', $html);
     // Sin ubicación: se listan con su ficha.
