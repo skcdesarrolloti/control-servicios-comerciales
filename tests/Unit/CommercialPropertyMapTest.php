@@ -17,10 +17,10 @@ use SCM\Views\CommercialToolsView;
 /** Herramientas › Inteligencia inmobiliaria › Mapa de barrios 3D. */
 final class CommercialPropertyMapTest extends TestCase
 {
-  /** Códigos de los polígonos en public/assets/data/cartagena-barrios.geojson. */
-  private const BOCAGRANDE = '1750';
-  private const CRESPO = '0050';
-  private const EL_BOSQUE = '3000';
+  /** Códigos de los territorios MIDAS 2025 en public/assets/data/cartagena-barrios.geojson. */
+  private const BOCAGRANDE = 'b14';
+  private const CRESPO = 'b11';
+  private const EL_BOSQUE = 'b1';
 
   private Database $db;
   private Settings $settings;
@@ -100,12 +100,43 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertSame('Laura Consultora Pérez', $rows['201']['f']);
     self::assertSame([['id' => '5', 'nombre' => 'Laura Consultora Pérez', 'activo' => true], ['id' => '8', 'nombre' => 'Pedro Consultor', 'activo' => false]], $data['people']);
     // Valor por m²: el arriendo público con su canon; lo arrendado con el canon del contrato ($ 2.000.000, no el del
-    // inmueble); la venta con su precio. Sin área, null. Nunca se envía el canon del contrato.
+    // inmueble); la venta con su precio. Sin área, null.
     self::assertSame([50000, null, 'Vivienda'], [$rows['201']['r2'], $rows['201']['v2'], $rows['201']['d']]);
     self::assertSame([null, 2500000], [$rows['202']['r2'], $rows['202']['v2']]);
     self::assertSame([20000, null], [$rows['203']['r2'], $rows['203']['v2']]);
+    self::assertSame([2500000, null, 2000000], [$rows['201']['cn'], $rows['202']['cn'], $rows['203']['cn']], 'Canon: el publicado o el del contrato.');
     self::assertSame([null, null, 'Comercio'], [$rows['205']['r2'], $rows['205']['v2'], $rows['205']['d']]);
-    self::assertStringNotContainsString('2000000', (string) json_encode($data));
+  }
+
+  public function testTerritoriesAndSampleSize(): void
+  {
+    // Territorios de MIDAS con las viviendas DANE 2018 sumadas por manzana, como la infografía por barrio de MIDAS.
+    $geo = json_decode((string) file_get_contents(PropertyMapService::path()), true);
+    $popa = array_values(array_filter($geo['features'], static fn(array $f): bool => $f['properties']['nombre'] === 'Pie de la Popa'))[0]['properties'];
+    self::assertSame(['Barrio', 2085, 'Localidad Histórica y del Caribe Norte'], [$popa['tipo'], $popa['viviendas'], $popa['localidad']]);
+    self::assertContains('Serena del Mar', array_map(static fn(array $f): string => $f['properties']['nombre'], $geo['features']));
+    // Muestra mínima (población finita, p = q = 0,5): Pie de la Popa pide 17 al 90 % y 20 %; 92 al 95 % y 10 %.
+    self::assertSame(17, \SCM\Commercial\Tools\RentabilityCalculator::sampleSize(2085, 1.6449, 20));
+    self::assertSame(92, \SCM\Commercial\Tools\RentabilityCalculator::sampleSize(2085, 1.96, 10));
+    self::assertSame(0, \SCM\Commercial\Tools\RentabilityCalculator::sampleSize(0, 1.96, 10));
+    // Configuración: 90 % y 20 % de entrada; se guardan con lo demás de Inteligencia inmobiliaria.
+    self::assertSame(['confianza' => 90, 'error' => 20.0, 'ocupacion_alta' => 60.0, 'ocupacion_baja' => 30.0, 'z' => 1.6449], \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($this->settings));
+    \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '80', 'descuento' => '10', 'confianza' => '95', 'error' => '15', 'ocupacion_alta' => '70', 'ocupacion_baja' => '25'], 1);
+    self::assertSame(['confianza' => 95, 'error' => 15.0, 'ocupacion_alta' => 70.0, 'ocupacion_baja' => 25.0, 'z' => 1.96], \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($this->settings));
+    self::assertSame(['inferencia' => 80.0, 'descuento' => 10.0], \SCM\Commercial\Tools\RentabilityCalculator::settingsFrom($this->settings));
+    // La vista los manda al mapa con el canon de cada inmueble en arriendo (del contrato en lo arrendado).
+    $html = CommercialPropertyMapView::render(CommercialPropertyMapView::context(new CommercialAccessPolicy($this->settings, $this->db, ['11']), $this->db, $this->settings), 'https://panel.test');
+    self::assertStringContainsString('"stats":{"confianza":95,"error":15', $html);
+    self::assertStringContainsString('data-property-map-metric', $html);
+    self::assertStringContainsString('<option value="estrategia">Estrategia por barrio</option>', $html);
+    try {
+      \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '80', 'descuento' => '10', 'ocupacion_alta' => '30', 'ocupacion_baja' => '40'], 1);
+      self::fail('Aceptó una ocupación baja mayor que la alta.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('ocupación baja', $error->getMessage());
+    }
+    $this->expectException(\InvalidArgumentException::class);
+    \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '80', 'descuento' => '10', 'confianza' => '70'], 1);
   }
 
   public function testCoordinatesAndNames(): void

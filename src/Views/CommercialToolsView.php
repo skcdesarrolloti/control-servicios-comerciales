@@ -58,7 +58,7 @@ final class CommercialToolsView
       'utm_catalog' => $tool === 'generador_utm' && $settings instanceof Settings ? UtmCatalog::read($settings) : [],
       'utm_medios' => $tool === 'generador_utm' && $settings instanceof Settings ? (new MedioCatalog($db, $settings))->utmOptions() : [],
       'intelligence' => $tool === 'inteligencia_inmobiliaria' ? CommercialRentabilityView::sections($policy) : [],
-      'property_map' => $tool === 'mapa_barrios' && $policy->canSubview('herramientas', 'mapa_barrios') ? CommercialPropertyMapView::context($policy, $db) : [],
+      'property_map' => $tool === 'mapa_barrios' && $policy->canSubview('herramientas', 'mapa_barrios') ? CommercialPropertyMapView::context($policy, $db, $settings) : [],
       'plan' => $tool === 'plan_estrategico' && $policy->canSubview('herramientas', 'plan_estrategico') ? StrategicPlanView::context($policy, $db) : [],
     ];
   }

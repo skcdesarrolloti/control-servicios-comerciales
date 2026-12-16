@@ -31,6 +31,13 @@ final class RentabilityCalculator
   public const SETTING = 'commercial_rentabilidad';
   /** Porcentaje del valor comercial que representa el avalúo catastral y descuento del canon (factor de ajuste). */
   public const DEFAULTS = ['inferencia' => 80.0, 'descuento' => 10.0];
+  /**
+   * Mapa de cobertura (Configuración › Herramientas › Inteligencia inmobiliaria): confianza y margen de error de la muestra
+   * mínima por barrio (población finita: las viviendas DANE 2018 del barrio) y los umbrales de ocupación de la estrategia.
+   */
+  public const MAP_DEFAULTS = ['confianza' => 90, 'error' => 20.0, 'ocupacion_alta' => 60.0, 'ocupacion_baja' => 30.0];
+  /** Nivel de confianza (%) => valor Z de la distribución normal. */
+  public const CONFIDENCE_Z = [80 => 1.2816, 85 => 1.4395, 90 => 1.6449, 95 => 1.96, 99 => 2.5758];
   /** Gestión del filtro => texto visible. */
   public const GESTIONES = ['arriendo' => 'Arriendo', 'venta' => 'Venta', 'arriendo_venta' => 'Arriendo o venta'];
   /** Ver los inmuebles sin avalúo de todo el equipo y el resumen por consultor/a. */
@@ -57,6 +64,35 @@ final class RentabilityCalculator
     return ['inferencia' => max(1.0, min(100.0, $inference)), 'descuento' => max(0.0, min(99.0, $discount))];
   }
 
+  /** @return array{confianza:int,error:float,ocupacion_alta:float,ocupacion_baja:float,z:float} */
+  public static function mapSettings(?Settings $settings): array
+  {
+    try {
+      $raw = $settings ? $settings->get(self::SETTING, []) : [];
+    } catch (\Throwable) {
+      $raw = [];
+    }
+    $raw = is_array($raw) ? $raw : [];
+    $confidence = (int) ($raw['confianza'] ?? self::MAP_DEFAULTS['confianza']);
+    $confidence = isset(self::CONFIDENCE_Z[$confidence]) ? $confidence : self::MAP_DEFAULTS['confianza'];
+    $number = static fn(string $key, float $min, float $max): float => is_numeric($raw[$key] ?? null) ? max($min, min($max, (float) $raw[$key])) : self::MAP_DEFAULTS[$key];
+    $high = $number('ocupacion_alta', 1, 100);
+    $low = min($number('ocupacion_baja', 0, 99), $high - 1);
+    return ['confianza' => $confidence, 'error' => $number('error', 1, 50), 'ocupacion_alta' => $high, 'ocupacion_baja' => max(0.0, $low), 'z' => self::CONFIDENCE_Z[$confidence]];
+  }
+
+  /**
+   * Muestra mínima para que el dato de un barrio sea representativo: tamaño de muestra para población finita
+   * n = N·Z²·p·q ÷ (e²·(N − 1) + Z²·p·q), con p = q = 0,5 (la mayor variabilidad) y N las viviendas DANE del barrio.
+   */
+  public static function sampleSize(int $population, float $z, float $errorPercent): int
+  {
+    if ($population <= 0) return 0;
+    $e = $errorPercent / 100;
+    $pq = 0.25;
+    return (int) ceil($population * $z * $z * $pq / ($e * $e * ($population - 1) + $z * $z * $pq));
+  }
+
   /** @param array<string,mixed> $data */
   public static function saveSettings(Settings $settings, array $data, int $userId): string
   {
@@ -64,7 +100,15 @@ final class RentabilityCalculator
     $discount = str_replace(',', '.', trim((string) ($data['descuento'] ?? '')));
     if (!is_numeric($inference) || (float) $inference < 1 || (float) $inference > 100) throw new \InvalidArgumentException('El avalúo catastral frente al valor comercial va de 1 % a 100 %.');
     if (!is_numeric($discount) || (float) $discount < 0 || (float) $discount > 99) throw new \InvalidArgumentException('El factor de ajuste va de 0 % a 99 %.');
-    $settings->set(self::SETTING, ['inferencia' => round((float) $inference, 2), 'descuento' => round((float) $discount, 2)], $userId);
+    // Las del Mapa de cobertura: si no vienen, quedan las que había.
+    $map = self::mapSettings($settings);
+    $confidence = (int) ($data['confianza'] ?? $map['confianza']);
+    if (!isset(self::CONFIDENCE_Z[$confidence])) throw new \InvalidArgumentException('La confianza puede ser 80 %, 85 %, 90 %, 95 % o 99 %.');
+    $read = static fn(string $key): string => str_replace(',', '.', trim((string) ($data[$key] ?? $map[$key])));
+    [$error, $high, $low] = [$read('error'), $read('ocupacion_alta'), $read('ocupacion_baja')];
+    if (!is_numeric($error) || (float) $error < 1 || (float) $error > 50) throw new \InvalidArgumentException('El margen de error va de 1 % a 50 %.');
+    if (!is_numeric($high) || !is_numeric($low) || (float) $high > 100 || (float) $low < 0 || (float) $low >= (float) $high) throw new \InvalidArgumentException('La ocupación baja tiene que ser menor que la alta (de 0 % a 100 %).');
+    $settings->set(self::SETTING, ['inferencia' => round((float) $inference, 2), 'descuento' => round((float) $discount, 2), 'confianza' => $confidence, 'error' => round((float) $error, 2), 'ocupacion_alta' => round((float) $high, 2), 'ocupacion_baja' => round((float) $low, 2)], $userId);
     $settings->refresh();
     return 'Inteligencia inmobiliaria guardada.';
   }

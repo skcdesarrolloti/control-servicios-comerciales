@@ -813,10 +813,19 @@
           tableHtml(["Valor", ""], [
             '<tr><td class="py-2 px-2 font-medium text-on-surface">Avalúo catastral frente al valor comercial (%)<span class="block text-[11px] text-secondary font-normal">80 = el avalúo es el 80 % del valor comercial.</span></td><td class="py-2 px-2 text-right">' + numberField("inferencia", settings.inferencia, 1, 100, 0.01) + "</td></tr>",
             '<tr><td class="py-2 px-2 font-medium text-on-surface">Factor de ajuste del canon (%)<span class="block text-[11px] text-secondary font-normal">Descuento sobre el canon para la renta ajustada.</span></td><td class="py-2 px-2 text-right">' + numberField("descuento", settings.descuento, 0, 99, 0.01) + "</td></tr>",
+          ]) +
+          '<h4 class="text-sm font-bold text-on-surface mt-5">Mapa de cobertura</h4>' +
+          intro("Muestra mínima de cada barrio para que su dato sea representativo: n = N·Z²·p·q ÷ (e²·(N − 1) + Z²·p·q), con N las viviendas del barrio (DANE 2018, como MIDAS). Los barrios que no la alcanzan quedan fuera de las marcas de clase. La ocupación (arrendados ÷ arriendo total) define la estrategia de cada barrio.") +
+          tableHtml(["Valor", ""], [
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Nivel de confianza<span class="block text-[11px] text-secondary font-normal">Qué tan seguro quieres estar del dato del barrio.</span></td><td class="py-2 px-2 text-right"><select name="confianza" class="px-2 py-1 rounded-lg border border-outline-variant/40 text-sm">' + [80, 85, 90, 95, 99].map(function (value) { return '<option value="' + value + '"' + (Number(settings.confianza) === value ? " selected" : "") + ">" + value + " %</option>"; }).join("") + "</select></td></tr>",
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Margen de error (%)<span class="block text-[11px] text-secondary font-normal">Con 20 %, Pie de la Popa (2.085 viviendas) pide 17 inmuebles al 90 %.</span></td><td class="py-2 px-2 text-right">' + numberField("error", settings.error, 1, 50, 0.5) + "</td></tr>",
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Ocupación alta (%)<span class="block text-[11px] text-secondary font-normal">Desde aquí el barrio es «Captar más»: se arrienda mucho.</span></td><td class="py-2 px-2 text-right">' + numberField("ocupacion_alta", settings.ocupacion_alta, 1, 100, 1) + "</td></tr>",
+            '<tr><td class="py-2 px-2 font-medium text-on-surface">Ocupación baja (%)<span class="block text-[11px] text-secondary font-normal">Por debajo, con oferta publicada, es «Impulsar promoción».</span></td><td class="py-2 px-2 text-right">' + numberField("ocupacion_baja", settings.ocupacion_baja, 0, 99, 1) + "</td></tr>",
           ]) + "</form>";
       },
       collect: function (form) {
-        return { inferencia: form.querySelector('[name="inferencia"]').value, descuento: form.querySelector('[name="descuento"]').value };
+        var value = function (name) { return form.querySelector('[name="' + name + '"]').value; };
+        return { inferencia: value("inferencia"), descuento: value("descuento"), confianza: value("confianza"), error: value("error"), ocupacion_alta: value("ocupacion_alta"), ocupacion_baja: value("ocupacion_baja") };
       },
     },
     // Campañas compartidas del Generador UTM (Herramientas). En dashboard-marketing cada navegador guardaba sus opciones.

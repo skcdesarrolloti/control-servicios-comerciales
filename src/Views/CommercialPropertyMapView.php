@@ -19,7 +19,7 @@ final class CommercialPropertyMapView
   private const INPUT = 'w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs focus:bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary transition-all';
 
   /** @return array<string,mixed> */
-  public static function context(CommercialAccessPolicy $policy, Database $db): array
+  public static function context(CommercialAccessPolicy $policy, Database $db, ?\SCM\Core\Settings $settings = null): array
   {
     try {
       $data = (new PropertyMapService($db))->data();
@@ -30,7 +30,7 @@ final class CommercialPropertyMapView
       $failed = true;
     }
     // Ubicar (Mapa de cobertura): con «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
-    return ['data' => $data, 'error' => $failed, 'can_locate' => \SCM\Commercial\Tools\PropertyLocationService::allowed($policy), 'locate_all' => $policy->canSeeAll('inmuebles')];
+    return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => \SCM\Commercial\Tools\PropertyLocationService::allowed($policy), 'locate_all' => $policy->canSeeAll('inmuebles')];
   }
 
   private static function e(mixed $value): string
@@ -49,6 +49,8 @@ final class CommercialPropertyMapView
     $payload = [
       'rows' => $data['rows'],
       'categories' => PropertyMapService::CATEGORIES,
+      // Muestra mínima por barrio (confianza y error) y umbrales de ocupación de la estrategia (Configuración).
+      'stats' => is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null),
       'geojson' => rtrim($baseUrl, '/') . PropertyMapService::GEOJSON_URL . '?v=' . (is_file(PropertyMapService::path()) ? substr(hash_file('sha256', PropertyMapService::path()) ?: '', 0, 12) : '1'),
     ];
     // Opciones de los filtros: tipos de inmueble con su conteo y una persona por id_funcionario, con su nombre actual
@@ -80,7 +82,7 @@ final class CommercialPropertyMapView
               </button>
             <?php endforeach; ?>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-4 items-start">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-4 items-start">
             <label class="block text-xs font-bold text-on-surface">Barrios
               <select multiple class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-barrios data-placeholder="Todos los barrios: busca uno o varios" aria-label="Barrios"></select>
             </label>
@@ -108,6 +110,21 @@ final class CommercialPropertyMapView
                 <option value="sin">Barrios sin presencia</option>
               </select>
             </label>
+            <label class="block text-xs font-bold text-on-surface">Analizar por
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-metric data-scm-tip="Analizar por" data-scm-tip-detail="Pinta cada barrio según su clase (regla de Sturges, con su marca de clase) o su estrategia.">
+                <option value="">Inmuebles (columnas)</option>
+                <option value="cantidad">Cantidad de inmuebles</option>
+                <option value="m2">Valor por m² promedio</option>
+                <option value="canon">Canon promedio</option>
+                <option value="estrategia">Estrategia por barrio</option>
+              </select>
+            </label>
+            <label class="block text-xs font-bold text-on-surface">Población
+              <select class="mt-1.5 <?php echo self::INPUT; ?> disabled:opacity-50" data-property-map-population disabled>
+                <option value="pub">Arriendo · públicos</option>
+                <option value="arr">Arriendo · arrendados</option>
+              </select>
+            </label>
             <div class="flex items-center gap-2 self-end xl:justify-end">
               <button type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer" data-property-map-pitch aria-pressed="false"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">3d_rotation</span><span data-property-map-pitch-label>Ver en 3D</span></button>
               <button type="button" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-secondary text-xs font-semibold transition-all cursor-pointer border border-outline-variant/30 aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" data-property-map-rotate aria-pressed="false" aria-label="Girar el mapa" data-scm-tip="Girar" data-scm-tip-detail="Pasa a 3D y da vueltas despacio alrededor de la ciudad. Vuelve a tocarlo para detenerlo."><span class="material-symbols-outlined text-[16px]" aria-hidden="true">autorenew</span></button>
@@ -123,6 +140,7 @@ final class CommercialPropertyMapView
               <span class="material-symbols-outlined text-[36px] text-primary animate-spin" aria-hidden="true">progress_activity</span>
               <p class="text-sm font-semibold text-on-surface">Cargando el mapa de Cartagena…</p>
             </div>
+            <div class="absolute bottom-10 left-3 hidden max-w-[320px] px-3 py-2.5 rounded-2xl bg-surface-container-lowest/95 border border-surface-container shadow-lg text-[11px] text-on-surface z-10" data-property-map-legend aria-live="polite"></div>
             <div class="absolute top-3 left-3 right-16 hidden items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-inverse-surface text-on-secondary text-xs font-semibold shadow-lg z-10" data-property-map-placing role="status" aria-live="polite">
               <span class="flex items-center gap-2"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_location_alt</span><span data-property-map-placing-text></span></span>
               <button type="button" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer" data-property-map-place-cancel>Cancelar</button>
@@ -154,7 +172,7 @@ final class CommercialPropertyMapView
             <?php endif; ?>
           </div>
         <?php endif; ?>
-        <p class="text-[11px] text-secondary px-1">Barrios y corregimientos: Observatorio IDACCC con geometría de Cartagena Cómo Vamos (CC BY 4.0). Mapa base: OpenFreeMap © OpenStreetMap.</p>
+        <p class="text-[11px] text-secondary px-1">Barrios, centros poblados y desarrollos urbanísticos 2025: MIDAS, Alcaldía de Cartagena (Secretaría de Planeación). Viviendas, hogares y personas: DANE, Censo 2018, como la infografía por barrio de MIDAS. Mapa base: OpenFreeMap © OpenStreetMap.</p>
         <script type="application/json" data-property-map-data><?php echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?></script>
       <?php endif; ?>
     </section>

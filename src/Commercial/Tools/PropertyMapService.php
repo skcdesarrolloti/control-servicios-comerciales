@@ -18,8 +18,10 @@ use SCM\Core\Database;
  *
  * Cada inmueble va al barrio que contiene sus coordenadas (latitud y longitud del inmueble) y, si no las tiene, al barrio
  * con el mismo nombre (ALIASES para los nombres que el formulario escribe distinto). Los polígonos son los barrios y
- * corregimientos del Observatorio IDACCC (public/assets/data/cartagena-barrios.geojson, CC BY 4.0). El mapa en 3D lo
- * dibuja commercial-property-map.js; aquí no van direcciones ni datos del contrato salvo su fecha de terminación.
+ * territorios oficiales 2025 de MIDAS (Alcaldía de Cartagena: barrios, centros poblados y desarrollos urbanísticos) con
+ * sus viviendas, hogares y personas del Censo DANE 2018 (public/assets/data/cartagena-barrios.geojson, generado con
+ * tools/build-cartagena-territorios.cjs). El mapa lo dibuja commercial-property-map.js; aquí no van direcciones ni datos
+ * del contrato salvo su canon y su fecha de terminación.
  */
 final class PropertyMapService
 {
@@ -64,7 +66,8 @@ final class PropertyMapService
    * Inmuebles del mapa con su categoría y su barrio, y los conteos de la leyenda. Claves cortas para que el JSON de la
    * página pese poco: c código, t tipo, k categoría, b barrio escrito, n código del polígono ('' fuera de los barrios),
    * y/x latitud y longitud (null sin coordenadas), e id_funcionario y f su nombre actual, m es de la persona, p precio, h contrato hasta, o
-   * también publicado, d destinación, r2 y v2 valor por m² de arriendo y de venta (null sin área o sin precio).
+   * también publicado, d destinación, r2 y v2 valor por m² de arriendo y de venta (null sin área o sin precio), cn canon
+   * (del contrato en lo arrendado) para el canon promedio por barrio.
    * @return array{rows:list<array<string,mixed>>,totals:array<string,int>,sin_ubicacion:int,fuera:int,people:list<array{id:string,nombre:string,activo:bool}>}
    */
   public function data(): array
@@ -107,7 +110,7 @@ final class PropertyMapService
         default => trim(($rent > 0 ? RentabilityCalculator::money($rent) . ' / mes' : '') . ($rent > 0 && $sale > 0 ? ' · ' : '') . ($sale > 0 ? RentabilityCalculator::money($sale) : '')),
       };
       // Valor por m² (área como la Calculadora de mercado: en propiedad horizontal, la privada). Lo arrendado, con el canon
-      // de su contrato; arriendo o venta cuenta en arriendo y en venta. Solo el valor por m², nunca el canon del contrato.
+      // de su contrato; arriendo o venta cuenta en arriendo y en venta.
       $area = MarketStatsService::area($row);
       $rentPrice = $category === 'arrendado' ? (($leases[$code]['canon'] ?? 0.0) > 0 ? $leases[$code]['canon'] : $rent) : ($category === 'venta' ? 0.0 : $rent);
       $salePrice = in_array($category, ['venta', 'arriendo_venta'], true) ? $sale : 0.0;
@@ -129,6 +132,8 @@ final class PropertyMapService
         'd' => trim((string) ($row['destinacion'] ?? '')),
         'r2' => $area > 0 && $rentPrice > 0 ? (int) round($rentPrice / $area) : null,
         'v2' => $area > 0 && $salePrice > 0 ? (int) round($salePrice / $area) : null,
+        // Canon (arriendo público: el publicado; arrendado: el del contrato) para el canon promedio por barrio.
+        'cn' => $rentPrice > 0 ? (int) round($rentPrice) : null,
       ];
     }
     usort($out, static fn(array $a, array $b): int => (int) $a['c'] <=> (int) $b['c']);

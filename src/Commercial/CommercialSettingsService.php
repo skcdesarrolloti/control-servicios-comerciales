@@ -156,7 +156,7 @@ final class CommercialSettingsService
       'video' => $section === 'video' ? $this->promotionSection('video') : [],
       'aseo' => $this->cleaningSettings(),
       // Inteligencia inmobiliaria: avalúo catastral frente al valor comercial y factor de ajuste del canon.
-      'rentabilidad' => \SCM\Commercial\Tools\RentabilityCalculator::settingsFrom($this->settings),
+      'rentabilidad' => \SCM\Commercial\Tools\RentabilityCalculator::settingsFrom($this->settings) + \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($this->settings),
       // Solo las listas de medios, fuentes y campañas del Generador UTM.
       'utm' => UtmCatalog::read($this->settings),
       'medios' => $this->mediosSettings($section === 'medios'),

@@ -127,6 +127,8 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await map.locator('[data-property-map-back]').waitFor();
     assert.match(await map.locator('[data-property-map-panel]').innerText(), /Manga/);
     assert.equal(await map.locator('[data-property-map-panel] [data-commercial-property-detail="960"]').count(), 1);
+    // Estadística del barrio: viviendas DANE 2018 de MIDAS, muestra mínima y estrategia.
+    assert.match(await map.locator('[data-property-map-panel] [data-property-map-territory]').innerText(), /5\.152 viviendas[\s\S]*Muestra mínima: 17[\s\S]*Estrategia:/);
     // El barrio trae su propio resumen.
     assert.equal(await map.locator('[data-property-map-panel] [data-property-map-insights] [data-property-map-meter]').count(), 3);
     // Ocultar una categoría actualiza el detalle.
@@ -140,6 +142,17 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await map.locator('[data-property-map-group]').first().waitFor();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await map.locator('[data-property-map-barrios] + .scm-ms .scm-ms-chips li').count(), 0);
+    // Analizar por: marcas de clase (Sturges) con su leyenda en el mapa; la Población se habilita.
+    await map.locator('[data-property-map-metric]').selectOption('m2');
+    assert.equal(await map.locator('[data-property-map-population]').isDisabled(), false);
+    await map.locator('[data-property-map-classes]').waitFor();
+    assert.match(await map.locator('[data-property-map-classes]').innerText(), /Marcas de clase · Valor por m²[\s\S]*muestra mínima/);
+    assert.ok(await map.locator('[data-property-map-legend]').isVisible());
+    await map.locator('[data-property-map-metric]').selectOption('estrategia');
+    assert.equal(await map.locator('[data-property-map-population]').isDisabled(), true);
+    assert.match(await map.locator('[data-property-map-classes]').innerText(), /Estrategia por barrio[\s\S]*Revisar precios[\s\S]*Captar más[\s\S]*Explorar/);
+    await map.locator('[data-property-map-metric]').selectOption('');
+    assert.equal(await map.locator('[data-property-map-classes]').count(), 0);
     // Barrios sin presencia: desde el aviso del resumen y en el filtro Presencia.
     await map.locator('[data-property-map-show-absent]').click();
     assert.equal(await map.locator('[data-property-map-presence]').inputValue(), 'sin');
