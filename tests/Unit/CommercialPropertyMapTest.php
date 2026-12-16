@@ -130,6 +130,11 @@ final class CommercialPropertyMapTest extends TestCase
     // La vista los manda al mapa con el canon de cada inmueble en arriendo (del contrato en lo arrendado).
     $html = CommercialPropertyMapView::render(CommercialPropertyMapView::context(new CommercialAccessPolicy($this->settings, $this->db, ['11']), $this->db, $this->settings), 'https://panel.test');
     self::assertStringContainsString('"stats":{"confianza":95,"error":15', $html);
+    // Guía del mapa: botón en el encabezado y popup con un tema por pestaña, con los valores de Configuración.
+    self::assertStringContainsString('data-property-map-guide-open', $html);
+    self::assertSame(6, substr_count($html, 'data-property-map-guide-tab="'));
+    self::assertStringContainsString('con 95 % de confianza y 15 % de error', $html);
+    self::assertStringContainsString('La ocupación es de 70 % o más', $html);
     self::assertStringContainsString('data-property-map-metric', $html);
     self::assertStringContainsString('<option value="estrategia">Estrategia por barrio</option>', $html);
     try {

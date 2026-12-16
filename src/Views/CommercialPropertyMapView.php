@@ -47,6 +47,82 @@ final class CommercialPropertyMapView
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
   }
 
+  private static function guideButton(): string
+  {
+    return '<button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 text-xs font-semibold transition-all cursor-pointer" data-property-map-guide-open data-scm-tip="Guía del mapa" data-scm-tip-detail="Cómo leer los colores, usar los filtros, las marcas de clase y la estrategia por barrio.">'
+      . '<span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">menu_book</span>Guía</button>';
+  }
+
+  /**
+   * Guía del Mapa de cobertura: popup con una pestaña por tema (lo básico, filtros, el panel, marcas de clase, estrategia
+   * y los inmuebles sin ubicación). Los valores de la muestra y de la estrategia salen de Configuración.
+   * @param array<string,mixed> $stats
+   */
+  private static function guide(array $stats, bool $canLocate): string
+  {
+    $e = static fn($value): string => self::e($value);
+    $percent = static fn($value): string => str_replace('.', ',', (string) (0 + (float) $value)) . ' %';
+    $dot = static fn(string $color): string => '<span class="inline-block w-2.5 h-2.5 rounded-full align-middle mr-1" style="background:' . $color . '" aria-hidden="true"></span>';
+    $swatch = static fn(string $color): string => '<span class="inline-block w-3 h-3 rounded align-middle mr-1" style="background:' . $color . '" aria-hidden="true"></span>';
+    $item = static fn(string $title, string $body): string => '<li class="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-1"><p class="text-xs font-bold text-on-surface">' . $title . '</p><p class="text-xs text-secondary leading-relaxed">' . $body . '</p></li>';
+    $categories = PropertyMapService::CATEGORIES;
+    $tabs = [
+      'basico' => ['Lo básico', 'map', [
+        $item('Los puntos son los inmuebles', $dot($categories['arriendo']['color']) . 'arriendo públicos, ' . $dot($categories['arrendado']['color']) . 'arrendados (con contrato vigente), ' . $dot($categories['venta']['color']) . 'venta y ' . $dot($categories['arriendo_venta']['color']) . 'arriendo o venta. Las píldoras de arriba prenden o apagan cada grupo y dicen cuántos hay. Un punto más claro es aproximado: el inmueble no tiene coordenadas y va en el centro de su barrio.'),
+        $item('El color de los barrios', $swatch('#52B788') . 'verde: tiene inmuebles (más oscuro, más inmuebles). ' . $swatch('#EBA28F') . 'rojo: sin presencia con los filtros elegidos. Los barrios fuera de los filtros casi no se ven. La leyenda del mapa (abajo a la izquierda) lo recuerda.'),
+        $item('Pasar el mouse y tocar', 'Al pasar por un barrio ves cuántos inmuebles tiene de cada grupo. Al tocarlo se abre su detalle a la derecha. Si tocas un barrio que no está entre los elegidos, se quitan los filtros de Barrios, Localidad y Presencia y se abre ese barrio. Al tocar un punto ves el inmueble y su botón <strong>Ver ficha</strong>.'),
+        $item('Botones del mapa', '<strong>Ver en 3D</strong> levanta una columna por barrio: su altura es el número de inmuebles y cada color, un grupo. <strong>Girar</strong> rota el mapa en 3D. <strong>Limpiar</strong> quita todos los filtros y vuelve a la vista de entrada. Con la rueda del mouse acercas, y con + y − de la esquina también.'),
+      ]],
+      'filtros' => ['Filtros', 'filter_alt', [
+        $item('Barrios y Tipo de inmueble', 'Escribe y elige uno o varios (salen como burbujas). Con un solo barrio se abre su detalle; con varios, el mapa se acerca a ellos.'),
+        $item('Localidad', 'Deja solo los barrios de una localidad (o los corregimientos y lo que queda fuera de Cartagena).'),
+        $item('Consultor/a', 'Los inmuebles de una persona, por su número de funcionario (aunque el inmueble tenga guardado un nombre viejo). Los que ya no trabajan dicen «(inactivo)».'),
+        $item('Presencia', '<strong>Con presencia</strong> deja solo los barrios con inmuebles; <strong>Barrios sin presencia</strong> muestra en rojo dónde no hay ninguno y los lista por localidad, para saber dónde captar.'),
+        $item('Analizar por y Población', 'Cambia el color de los barrios por su clase (cantidad, valor por m² o canon promedio) o por su estrategia. Población elige si se miran los <strong>arriendo públicos</strong> o los <strong>arrendados</strong>. Ver las pestañas Marcas de clase y Estrategia.'),
+      ]],
+      'panel' => ['El panel', 'view_sidebar', [
+        $item('Resumen', 'Lo de todos los inmuebles con los filtros: cuántos barrios no tienen presencia, <strong>Precio por m² y canon</strong> (toca cada grupo para abrirlo: promedio, mediana y cuántos inmuebles; los atípicos se dejan fuera), cuántos hay por tipo de inmueble y por destinación, y los barrios con más inmuebles.'),
+        $item('Detalle del barrio', 'Cuántos hay de cada grupo, la ocupación (arrendados frente a todo lo de arriendo) y la <strong>Estadística del barrio</strong>: viviendas del censo DANE 2018, la muestra mínima y dos acordeones, <strong>Arriendo · públicos</strong> y <strong>Arriendo · arrendados</strong>, con su cantidad, valor por m² y canon promedio, y en qué clase cae cada dato. Abajo, la lista de inmuebles con su ficha.'),
+        $item('Representativo o «Faltan N»', 'Un barrio es representativo cuando tiene al menos su muestra mínima de inmuebles. Si no, dice cuántos le faltan: sus promedios sirven como indicio, no como conclusión.'),
+      ]],
+      'clases' => ['Marcas de clase', 'bar_chart', [
+        $item('Para qué sirven', 'Agrupan los barrios en clases (de menor a mayor) para comparar: dónde hay más inmuebles, dónde el m² o el canon es más alto. Elige en <strong>Analizar por</strong> la medida y en <strong>Población</strong> públicos o arrendados.'),
+        $item('Muestra mínima', 'Solo entran los barrios con suficientes inmuebles frente a sus viviendas (DANE 2018), con ' . $e($stats['confianza'] ?? 90) . ' % de confianza y ' . $e($percent($stats['error'] ?? 20)) . ' de error. Por ejemplo, Pie de la Popa (2.085 viviendas) pide 17 al 90 % y 20 %. Los que no la alcanzan salen en gris.'),
+        $item('Regla de Sturges', 'El número de clases es k = 1 + 3,322 · log₁₀ n (n = barrios que entran). El rango se parte en clases del mismo ancho y la <strong>marca de clase</strong> es el punto medio de cada una: el valor que representa a sus barrios.'),
+        $item('Dónde se ve', 'En el mapa cada barrio toma el color de su clase (más oscuro, más alto) y la leyenda dice el rango y la marca. En el panel sale la tabla de frecuencias (f, %, acumulada) y los barrios de cada clase.'),
+      ]],
+      'estrategia' => ['Estrategia', 'flag', [
+        $item($swatch('#D9674E') . 'Revisar precios', 'El valor por m² publicado está una clase o más por encima del que pagan los arrendados: ajustar precios.'),
+        $item($swatch('#2E8B6A') . 'Captar más', 'La ocupación es de ' . $e($percent($stats['ocupacion_alta'] ?? 60)) . ' o más: se arrienda mucho y hay poca oferta.'),
+        $item($swatch('#C9A227') . 'Impulsar promoción', 'La ocupación es menor de ' . $e($percent($stats['ocupacion_baja'] ?? 30)) . ' y hay oferta publicada: reforzar la promoción.'),
+        $item($swatch('#7D88A6') . 'Sostener', 'Oferta y salida en equilibrio.'),
+        $item($swatch('#9B7FD1') . 'Explorar', 'No hay inmuebles en arriendo: zona por abrir.'),
+        $item('Cómo leerla', 'Elige <strong>Analizar por › Estrategia por barrio</strong>. Los barrios marcados con «·» aún no alcanzan su muestra: tómalos como indicio. La confianza, el error y los porcentajes de ocupación se cambian en Configuración › Herramientas › Inteligencia inmobiliaria.'),
+      ]],
+      'ubicacion' => ['Sin ubicación', 'add_location_alt', [
+        $item('Por qué salen abajo', 'Son inmuebles sin coordenadas cuyo barrio no coincide con ninguno de los barrios oficiales del mapa (otro municipio, una zona general o un sector con otro nombre). No salen en el mapa ni cuentan en ningún barrio.'),
+        $item('Barrio', 'Elige el barrio del catálogo (ya viene elegido el que tiene el inmueble). Se guardan su barrio, ciudad, ruta, latitud, longitud y código postal, en el inmueble y en la web; queda en el centro del barrio.'),
+        $item('Ubicar', 'Para el punto exacto: toca <strong>Ubicar</strong>, acerca el mapa y toca donde está el inmueble; luego <strong>Guardar aquí</strong> (u <strong>Otro punto</strong>).'),
+        $item('Quién puede', ($canLocate ? 'Tú puedes hacerlo. ' : '') . 'Hace falta «Actualizar inmueble»; quien no ve todo el equipo, solo con sus inmuebles. Cada cambio queda en el historial del inmueble.'),
+      ]],
+    ];
+    $nav = ''; $panes = ''; $first = true;
+    foreach ($tabs as $key => [$label, $icon, $items]) {
+      $nav .= '<button type="button" role="tab" aria-selected="' . ($first ? 'true' : 'false') . '" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ' . ($first ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high') . '" data-property-map-guide-tab="' . $key . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . $icon . '</span>' . $e($label) . '</button>';
+      $panes .= '<ul class="space-y-2"' . ($first ? '' : ' hidden') . ' data-property-map-guide-pane="' . $key . '">' . implode('', $items) . '</ul>';
+      $first = false;
+    }
+    return '<div class="fixed inset-0 z-[70] hidden items-center justify-center p-3 sm:p-6 bg-inverse-surface/55 backdrop-blur-sm" data-property-map-guide role="dialog" aria-modal="true" aria-labelledby="property-map-guide-title">'
+      . '<div class="bg-surface-container-lowest w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl border border-surface-container flex flex-col overflow-hidden" role="document">'
+      . '<header class="px-6 pt-5 pb-4 flex items-start justify-between gap-4 border-b border-surface-container"><div class="flex items-start gap-3"><span class="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu_book</span></span>'
+      . '<div><span class="block text-[11px] uppercase tracking-wider font-semibold text-secondary">Inteligencia inmobiliaria</span><h2 class="text-lg font-bold text-on-surface leading-tight" id="property-map-guide-title">Guía del Mapa de cobertura</h2><p class="text-xs text-secondary mt-0.5">Cómo leer el mapa y usarlo para decidir dónde captar, promocionar o ajustar precios.</p></div></div>'
+      . '<button type="button" class="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center shrink-0 transition-colors cursor-pointer" data-property-map-guide-close aria-label="Cerrar guía"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span></button></header>'
+      . '<nav class="px-6 pt-3 flex flex-wrap gap-2" role="tablist" aria-label="Temas de la guía">' . $nav . '</nav>'
+      . '<div class="flex-1 min-h-0 overflow-y-auto px-6 py-4">' . $panes . '</div>'
+      . '<footer class="px-6 py-3 border-t border-surface-container flex justify-end"><button type="button" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/90 cursor-pointer" data-property-map-guide-close>Entendido</button></footer>'
+      . '</div></div>';
+  }
+
   /** @param array<string,mixed> $context */
   public static function render(array $context, string $baseUrl): string
   {
@@ -72,7 +148,8 @@ final class CommercialPropertyMapView
     $people = is_array($data['people'] ?? null) ? $data['people'] : [];
     ob_start(); ?>
     <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="mapa_barrios" data-commercial-property-map>
-      <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.'); ?>
+      <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.', '', '', self::guideButton()); ?>
+      <?php echo self::guide(is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null), $canLocate); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">

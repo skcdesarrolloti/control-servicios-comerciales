@@ -117,6 +117,17 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     const mapLoaded = await map.locator('.maplibregl-canvas').count() === 1 && !(await map.locator('[data-property-map-failed]').isVisible());
     await page.waitForTimeout(mapLoaded ? 4000 : 0);
     await page.screenshot({ path: 'output/commercial-property-map.png', fullPage: true });
+    // Guía del mapa: se abre desde el encabezado, cambia de tema y se cierra con Escape.
+    await map.locator('[data-property-map-guide-open]').click();
+    const guide = map.locator('[data-property-map-guide]');
+    await guide.waitFor({ state: 'visible' });
+    assert.match(await guide.locator('[data-property-map-guide-pane="basico"]').innerText(), /Los puntos son los inmuebles/);
+    await guide.locator('[data-property-map-guide-tab="clases"]').click();
+    assert.ok(await guide.locator('[data-property-map-guide-pane="basico"]').isHidden());
+    assert.match(await guide.locator('[data-property-map-guide-pane="clases"]').innerText(), /Regla de Sturges[\s\S]*marca de clase/);
+    await page.screenshot({ path: 'output/commercial-property-map-guide.png' });
+    await page.keyboard.press('Escape');
+    await guide.waitFor({ state: 'hidden' });
     // En 2D por defecto.
     assert.match(await map.locator('[data-property-map-pitch-label]').innerText(), /Ver en 3D/);
     // Barrios en burbujas: elegir Manga abre su detalle con la ficha.

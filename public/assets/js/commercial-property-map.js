@@ -1081,6 +1081,28 @@
     if (!left) { var text = state.section.querySelector("[data-property-map-unlocated-text]"); if (text) text.textContent = "Todos los inmuebles tienen su ubicación."; }
   }
 
+  // --- Guía del mapa ---------------------------------------------------------------------------------------------
+  function toggleGuide(state, open) {
+    var guide = state.section.querySelector("[data-property-map-guide]");
+    if (!guide) return;
+    guide.classList.toggle("hidden", !open); guide.classList.toggle("flex", open);
+    document.documentElement.style.overflow = open ? "hidden" : "";
+    if (open) { var close = guide.querySelector("[data-property-map-guide-close]"); if (close) close.focus(); }
+    else { var button = state.section.querySelector("[data-property-map-guide-open]"); if (button) button.focus(); }
+  }
+
+  function guideShow(state, key) {
+    var guide = state.section.querySelector("[data-property-map-guide]");
+    if (!guide) return;
+    guide.querySelectorAll("[data-property-map-guide-tab]").forEach(function (tab) {
+      var on = tab.getAttribute("data-property-map-guide-tab") === key;
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      ["bg-inverse-surface", "text-on-secondary"].forEach(function (name) { tab.classList.toggle(name, on); });
+      ["bg-surface-container", "text-on-surface", "hover:bg-surface-container-high"].forEach(function (name) { tab.classList.toggle(name, !on); });
+    });
+    guide.querySelectorAll("[data-property-map-guide-pane]").forEach(function (pane) { pane.hidden = pane.getAttribute("data-property-map-guide-pane") !== key; });
+  }
+
   // --- Barrio del catálogo para un inmueble sin ubicación -----------------------------------------------------
   function assignPanel(state) {
     return state.section.querySelector("[data-property-map-assign-panel]");
@@ -1215,6 +1237,10 @@
         if (state.placePopup) { state.placePopup.remove(); state.placePopup = null; }
         return;
       }
+      if (event.target.closest("[data-property-map-guide-open]")) { toggleGuide(state, true); return; }
+      var guideTab = event.target.closest("[data-property-map-guide-tab]");
+      if (guideTab) { guideShow(state, guideTab.getAttribute("data-property-map-guide-tab")); return; }
+      if (event.target.closest("[data-property-map-guide-close]") || event.target.matches("[data-property-map-guide]")) { toggleGuide(state, false); return; }
       var assign = event.target.closest("[data-property-map-assign]");
       if (assign) { openAssign(state, assign); return; }
       if (event.target.closest("[data-property-map-assign-cancel]")) { closeAssign(state); return; }
@@ -1250,6 +1276,11 @@
         setPitch(state, false);
         if (state.map && state.mapReady) state.map.flyTo({ center: START.center, zoom: START.zoom, pitch: START.pitch, bearing: START.bearing, duration: 1400 });
       }
+    });
+    // Escape cierra la guía.
+    document.addEventListener("keydown", function (event) {
+      var guide = section.querySelector("[data-property-map-guide]");
+      if (event.key === "Escape" && guide && !guide.classList.contains("hidden")) toggleGuide(state, false);
     });
     // Los acordeones del panel recuerdan si se dejaron abiertos (el panel se vuelve a pintar con cada filtro).
     section.addEventListener("toggle", function (event) {
