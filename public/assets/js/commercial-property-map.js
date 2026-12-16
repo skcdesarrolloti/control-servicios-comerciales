@@ -490,7 +490,7 @@
       // Sin «Analizar por»: verde los barrios con inmuebles (más oscuro, más inmuebles).
       return '<p style="font-weight:700;margin:0 0 6px">Barrios</p>'
         + (state.presence === "sin" ? "" : row("linear-gradient(90deg," + GREEN.join(",") + ")", "Con inmuebles (más oscuro, más inmuebles)"))
-        + (state.presence === "con" ? "" : row(state.presence === "sin" ? "#EBA28F" : "#eef0f5", "Sin inmuebles"));
+        + (state.presence === "con" ? "" : row("#EBA28F", "Sin presencia"));
     }
     var html = '<p style="font-weight:700;margin:0 0 6px">' + esc(result.strategy ? "Estrategia por barrio" : METRICS[result.metric].short + " · " + POPULATIONS[result.pop]) + "</p>";
     var swatch = function (color) { return '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + color + ';flex:none"></span>'; };
@@ -724,8 +724,9 @@
       features: (geo.features || []).map(function (feature) {
         var key = feature.properties.codigo, c = counts[key], inside = inScope(state, key), total = c ? c.total : 0;
         // Opacidad base: fuera de lo elegido casi no se ve; sin presencia, en rojo claro si se piden.
-        var none = inside && !total && state.presence === "sin";
-        var op = !inside ? 0.04 : (none ? 0.7 : (!total ? (state.presence === "con" ? 0.04 : 0.22) : 0.5));
+        // Sin presencia en rojo: siempre al pedirlos, y también de entrada (sin «Analizar por», que pinta los suyos).
+        var none = inside && !total && (state.presence === "sin" || (state.presence !== "con" && !state.result));
+        var op = !inside ? 0.04 : (none ? (state.presence === "sin" ? 0.7 : 0.5) : (!total ? (state.presence === "con" ? 0.04 : 0.22) : 0.5));
         // Con «Analizar por», el color de su clase (o de su estrategia).
         var fc = !none && inside ? analysisColor(state.result, key) : "";
         if (fc) op = 0.72;

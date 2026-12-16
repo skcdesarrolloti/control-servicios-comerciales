@@ -171,7 +171,7 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
       }
       assert.ok(cleared, 'al tocar otro barrio en el mapa se quita el filtro de Barrios');
       assert.doesNotMatch(await map.locator('[data-property-map-panel] h2').first().innerText(), /^Manga$/);
-      assert.match(await map.locator('[data-property-map-legend]').innerText(), /Con inmuebles/);
+      assert.match(await map.locator('[data-property-map-legend]').innerText(), /Con inmuebles[\s\S]*Sin presencia/);
       await map.locator('[data-property-map-reset]').click();
       await map.locator('[data-property-map-group]').first().waitFor();
     }
