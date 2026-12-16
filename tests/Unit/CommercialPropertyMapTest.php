@@ -32,7 +32,9 @@ final class CommercialPropertyMapTest extends TestCase
     $_SESSION = ['scm_user_id' => 1, 'scm_employee_id' => '5', 'scm_user_cargo' => '9'];
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles(_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, latitud TEXT, longitud TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, precio_arriendo TEXT, precio_venta TEXT, destinacion TEXT, area_construida TEXT, area_privada TEXT, area_terreno TEXT, pertenece_copropiedad TEXT, cct_modified TEXT)');
+    $pdo->exec('CREATE TABLE wp_postmeta(meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_historial_del_inmueble(_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_contratos_arrendamiento(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, estado TEXT, fin_contrato INTEGER, valor_canon TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios(_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, activo TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
@@ -179,6 +181,46 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('data-intelligence-open="calculadora_rentabilidad"', $hub);
     self::assertStringNotContainsString('data-intelligence-open="mapa_barrios"', $hub);
     self::assertSame('', CommercialToolsView::render('mapa_barrios', null, 'https://panel.test', CommercialToolsView::context('mapa_barrios', $saved, $this->db, $this->settings)), 'Sin la pestaña, no se envían los inmuebles.');
+  }
+
+  public function testLocateAPropertyWithoutCoordinates(): void
+  {
+    $service = new \SCM\Commercial\Tools\PropertyLocationService($this->db);
+    // Pedro (8) ubica su inmueble 208 en Bocagrande: coordenadas en el CCT y en el post, y queda en el historial.
+    $result = $service->save('208', '10.4001421', '-75.5568492', '8', false);
+    self::assertSame(['208', self::BOCAGRANDE, 'Bocagrande'], [$result['codigo'], $result['barrio'], $result['nombre_barrio']]);
+    self::assertSame(['10.400142', '-75.556849'], array_values($this->db->getRow("SELECT latitud, longitud FROM wp_jet_cct_inmuebles WHERE codigo = '208'") ?? []));
+    self::assertSame('10.400142', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id = 208 AND meta_key = 'latitud'"));
+    $history = $this->db->getRow('SELECT * FROM wp_jet_cct_historial_del_inmueble');
+    self::assertSame(['Ubicación', '8', '208'], [$history['tipo_reporte'], $history['cct_author_id'], $history['id_inmueble']]);
+    self::assertStringContainsString('barrio Bocagrande', (string) $history['observacion']);
+    // Ya no está sin ubicación en el mapa.
+    $rows = array_column((new PropertyMapService($this->db))->data()['rows'], null, 'c');
+    self::assertSame(self::BOCAGRANDE, $rows['208']['n']);
+    // Sin Inmuebles de todo el equipo, solo los suyos; con todo el equipo, cualquiera.
+    try {
+      $service->save('201', '10.40', '-75.55', '8', false);
+      self::fail('Ubicó un inmueble de otra persona.');
+    } catch (\DomainException $error) {
+      self::assertStringContainsString('tus inmuebles', $error->getMessage());
+    }
+    self::assertSame('201', $service->save('201', '10.40', '-75.55', '8', true)['codigo']);
+    $this->expectException(\InvalidArgumentException::class);
+    $service->save('202', '4.6', '-74.08', '8', true);
+  }
+
+  public function testOnlyWhoCanUpdatePropertiesLocatesThem(): void
+  {
+    // El consultor sin «Actualizar inmueble» (opcional) ve la lista sin el botón; el administrador, con él.
+    $consultant = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    self::assertFalse(\SCM\Commercial\Tools\PropertyLocationService::allowed($consultant));
+    $html = CommercialPropertyMapView::render(CommercialPropertyMapView::context($consultant, $this->db), 'https://panel.test');
+    self::assertStringContainsString('data-property-map-unlocated-item="208"', $html);
+    self::assertStringNotContainsString('data-property-map-locate', $html);
+    $_SESSION['scm_user_cargo'] = '11';
+    $admin = new CommercialAccessPolicy($this->settings, $this->db, ['11']);
+    self::assertTrue(\SCM\Commercial\Tools\PropertyLocationService::allowed($admin));
+    self::assertStringContainsString('data-property-map-locate="208"', CommercialPropertyMapView::render(CommercialPropertyMapView::context($admin, $this->db), 'https://panel.test'));
   }
 
   public function testAFailedQueryIsShownAsAnError(): void

@@ -44,9 +44,13 @@ if (!$db->getVar("SELECT _ID FROM wp_jet_cct_inmuebles WHERE codigo = '960'")) {
   }
   // Mapa de barrios: 961 con coordenadas en Bocagrande; los demás, por el nombre del barrio (Manga).
   $db->update('wp_jet_cct_inmuebles', ['latitud' => '10.4001421', 'longitud' => '-75.5568492', 'barrio' => 'Bocagrande'], ['codigo' => '961']);
+  // Mapa de cobertura › Ubicar: un arrendado de la persona sin coordenadas y con un barrio que no está en el mapa.
+  $db->insert('wp_jet_cct_inmuebles', ['codigo' => '964', 'direccion' => 'Calle 964', 'estado' => 'Arrendado', 'tipo_negocio' => 'Arriendo', 'tipo_inmueble' => 'Casa', 'barrio' => 'Barrio Inventado', 'precio_arriendo' => '1500000', 'id_funcionario' => '101', 'funcionario' => 'Funcionario de prueba']);
+  $db->insert('wp_jet_cct_contratos_arrendamiento', ['contrato' => 'C-964', 'inmueble' => '964', 'id_inmueble' => '964', 'estado' => 'Entregado', 'valor_canon' => '1500000']);
   // Valor por m² y destinación (960: $ 1.100.000 en 55 m² = $ 20.000 por m²).
   foreach (['960' => ['Vivienda', '55'], '961' => ['Vivienda', '90'], '962' => ['Comercio', '100'], '963' => ['Vivienda', '120']] as $code => [$use, $area]) $db->update('wp_jet_cct_inmuebles', ['destinacion' => $use, 'area_construida' => $area], ['codigo' => (string) $code]);
 }
+$db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_historial_del_inmueble (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT)');
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 SCM\Core\App::init($db, new SCM\Core\Auth($db), $csrf, $settings);
 $policy = new SCM\Commercial\CommercialAccessPolicy($settings, $db, ['11']);

@@ -177,6 +177,15 @@ final class PropertyMapService
     return '';
   }
 
+  /** Nombre del barrio con ese código ('' si no está). */
+  public function name(string $code): string
+  {
+    foreach ($this->neighborhoods() as $neighborhood) {
+      if ($neighborhood['codigo'] === $code) return $neighborhood['nombre'];
+    }
+    return '';
+  }
+
   /** Código del barrio con ese nombre (sin tildes ni mayúsculas, o por su alias); '' si no hay. */
   public function byName(string $name): string
   {

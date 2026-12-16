@@ -29,7 +29,8 @@ final class CommercialPropertyMapView
       $data = ['rows' => [], 'totals' => array_fill_keys(array_keys(PropertyMapService::CATEGORIES), 0), 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
       $failed = true;
     }
-    return ['data' => $data, 'error' => $failed];
+    // Ubicar (Mapa de cobertura): con «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
+    return ['data' => $data, 'error' => $failed, 'can_locate' => \SCM\Commercial\Tools\PropertyLocationService::allowed($policy), 'locate_all' => $policy->canSeeAll('inmuebles')];
   }
 
   private static function e(mixed $value): string
@@ -43,6 +44,7 @@ final class CommercialPropertyMapView
     $data = is_array($context['data'] ?? null) ? $context['data'] : ['rows' => [], 'totals' => [], 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
     $e = static fn($value): string => self::e($value);
     $total = count($data['rows']);
+    $canLocate = !empty($context['can_locate']);
     $unlocated = array_values(array_filter($data['rows'], static fn(array $row): bool => $row['y'] === null && $row['n'] === ''));
     $payload = [
       'rows' => $data['rows'],
@@ -121,6 +123,10 @@ final class CommercialPropertyMapView
               <span class="material-symbols-outlined text-[36px] text-primary animate-spin" aria-hidden="true">progress_activity</span>
               <p class="text-sm font-semibold text-on-surface">Cargando el mapa de Cartagena…</p>
             </div>
+            <div class="absolute top-3 left-3 right-16 hidden items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-inverse-surface text-on-secondary text-xs font-semibold shadow-lg z-10" data-property-map-placing role="status" aria-live="polite">
+              <span class="flex items-center gap-2"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_location_alt</span><span data-property-map-placing-text></span></span>
+              <button type="button" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer" data-property-map-place-cancel>Cancelar</button>
+            </div>
             <div class="absolute inset-0 hidden flex-col items-center justify-center gap-2 bg-surface-container-lowest/95 text-center p-6" data-property-map-failed role="alert">
               <span class="material-symbols-outlined text-[40px] text-error" aria-hidden="true">map</span>
               <p class="text-sm font-semibold text-on-surface">No se pudo cargar el mapa.</p>
@@ -136,10 +142,13 @@ final class CommercialPropertyMapView
           <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-2" data-property-map-unlocated>
             <?php if ((int) $data['fuera'] > 0): ?><p><span class="font-semibold text-on-surface"><?php echo $e(number_format((int) $data['fuera'], 0, ',', '.')); ?></span> <?php echo (int) $data['fuera'] === 1 ? 'inmueble queda' : 'inmuebles quedan'; ?> fuera de los barrios de Cartagena (Turbaco, Serena del Mar, Arjona…): salen en el mapa con su punto y una columna por zona.</p><?php endif; ?>
             <?php if ($unlocated !== []): ?>
-              <p><span class="font-semibold text-on-surface"><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa). Ponles la ubicación al actualizarlos:</p>
-              <div class="flex flex-wrap gap-1.5">
-                <?php foreach ($unlocated as $row): ?>
-                  <button type="button" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-[11px] font-semibold cursor-pointer" data-commercial-property-detail="<?php echo $e($row['c']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información del inmueble.">#<?php echo $e($row['c']); ?><?php echo $row['b'] !== '' ? ' · ' . $e($row['b']) : ''; ?></button>
+              <p data-property-map-unlocated-text><span class="font-semibold text-on-surface" data-property-map-unlocated-count><?php echo $e(number_format(count($unlocated), 0, ',', '.')); ?></span> sin ubicación (no tienen coordenadas y su barrio no está en el mapa).<?php echo $canLocate ? ' Toca <strong class="text-on-surface">Ubicar</strong> y luego el punto del inmueble en el mapa.' : ''; ?></p>
+              <div class="flex flex-wrap gap-2">
+                <?php foreach ($unlocated as $row): $mayLocate = $canLocate && (!empty($context['locate_all']) || !empty($row['m'])); ?>
+                  <span class="inline-flex items-center rounded-full bg-surface-container text-on-surface text-[11px] font-semibold overflow-hidden" data-property-map-unlocated-item="<?php echo $e($row['c']); ?>">
+                    <button type="button" class="px-2.5 py-1 hover:bg-surface-container-high cursor-pointer" data-commercial-property-detail="<?php echo $e($row['c']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información del inmueble.">#<?php echo $e($row['c']); ?><?php echo $row['b'] !== '' ? ' · ' . $e($row['b']) : ''; ?></button>
+                    <?php if ($mayLocate): ?><button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 bg-primary text-white hover:bg-primary/90 cursor-pointer" data-property-map-locate="<?php echo $e($row['c']); ?>" data-scm-tip="Ubicar" data-scm-tip-detail="Toca el punto del inmueble en el mapa para guardar su ubicación."><span class="material-symbols-outlined text-[14px]" aria-hidden="true">add_location_alt</span>Ubicar</button><?php endif; ?>
+                  </span>
                 <?php endforeach; ?>
               </div>
             <?php endif; ?>

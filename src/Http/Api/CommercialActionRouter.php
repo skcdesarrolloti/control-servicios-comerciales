@@ -400,6 +400,7 @@ final class CommercialActionRouter
       'commercial_property_history_pdf' => 'propertyHistoryPdf',
       'commercial_property_transfer_options' => 'propertyTransferOptions',
       'commercial_property_transfer' => 'propertyTransfer',
+      'commercial_property_location_save' => 'propertyLocationSave',
     ][$action] ?? null;
   }
 }

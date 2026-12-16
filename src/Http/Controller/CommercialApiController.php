@@ -2665,6 +2665,28 @@ final class CommercialApiController
     JsonResponse::ok($res);
   }
 
+  /**
+   * Inteligencia inmobiliaria › Mapa de cobertura › Ubicar: guarda las coordenadas de un inmueble sin ubicación. Pide la
+   * pestaña del mapa, Inmuebles y «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
+   * @param array<string,mixed> $input
+   */
+  public function propertyLocationSave(array $input): never
+  {
+    $this->verify($input);
+    if (!\SCM\Commercial\Tools\PropertyLocationService::allowed($this->policy)) {
+      JsonResponse::error('No tienes permiso para ubicar inmuebles.', 403);
+    }
+    try {
+      $res = (new \SCM\Commercial\Tools\PropertyLocationService($this->db))->save((string) ($input['codigo'] ?? ''), $input['latitud'] ?? '', $input['longitud'] ?? '', trim(Auth::employeeId()), $this->policy->canSeeAll('inmuebles'));
+    } catch (\InvalidArgumentException | \DomainException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    } catch (\Throwable $error) {
+      error_log('[commercial-mapa-barrios] No se pudo ubicar el inmueble: ' . $error->getMessage());
+      JsonResponse::error('No se pudo guardar la ubicación.', 500);
+    }
+    JsonResponse::ok($res + ['message' => 'Ubicación del inmueble #' . $res['codigo'] . ' guardada' . ($res['nombre_barrio'] !== '' ? ' en ' . $res['nombre_barrio'] : '') . '.']);
+  }
+
   /** @param array<string,mixed> $input @return array<string,mixed> */
   private function propertyFilters(array $input, bool $isNonAdmin): array
   {

@@ -662,6 +662,7 @@
         hovered = ""; hoverTip.remove(); map.getCanvas().style.cursor = "";
       };
       map.on("mousemove", function (event) {
+        if (state.placing) { clearHover(); map.getCanvas().style.cursor = "crosshair"; return; }
         var hits = map.queryRenderedFeatures(event.point, { layers: ["inmuebles", "columnas", "barrios-relleno"] });
         if (!hits.length) { clearHover(); return; }
         map.getCanvas().style.cursor = "pointer";
@@ -677,6 +678,7 @@
       });
       map.getCanvas().addEventListener("mouseleave", clearHover);
       map.on("click", function (event) {
+        if (state.placing) { placeAt(state, event.lngLat, maplibregl); return; }
         var hits = map.queryRenderedFeatures(event.point, { layers: ["inmuebles", "columnas", "barrios-relleno"] });
         if (!hits.length) return;
         stopRotation(state);
@@ -694,6 +696,98 @@
     });
   }
 
+  // --- Ubicar un inmueble sin coordenadas ---------------------------------------------------------------------
+  function runtime() {
+    var app = document.getElementById("scm-app");
+    try { return JSON.parse((app && app.getAttribute("data-scm-runtime")) || "{}") || {}; } catch (error) { return {}; }
+  }
+
+  /** Barrio (código) que contiene el punto, con los polígonos del mapa. */
+  function locateClient(state, lng, lat) {
+    var found = "";
+    (state.geo.features || []).some(function (feature) {
+      return polygonsOf(feature.geometry).some(function (polygon) {
+        if (!inRing(lng, lat, polygon[0])) return false;
+        for (var i = 1; i < polygon.length; i++) if (inRing(lng, lat, polygon[i])) return false;
+        found = feature.properties.codigo;
+        return true;
+      });
+    });
+    return found;
+  }
+
+  function placingBanner(state, text, done) {
+    var banner = state.section.querySelector("[data-property-map-placing]"), label = state.section.querySelector("[data-property-map-placing-text]");
+    if (!banner) return;
+    banner.classList.toggle("hidden", !text); banner.classList.toggle("flex", !!text);
+    if (label) label.textContent = text || "";
+    var cancel = banner.querySelector("[data-property-map-place-cancel]");
+    if (cancel) cancel.hidden = !!done;
+    if (done) window.setTimeout(function () { if (!state.placing) placingBanner(state, ""); }, 3500);
+  }
+
+  function stopPlacing(state, message) {
+    state.placing = "";
+    if (state.placeMarker) { state.placeMarker.remove(); state.placeMarker = null; }
+    if (state.placePopup) { state.placePopup.remove(); state.placePopup = null; }
+    if (state.map) state.map.getCanvas().style.cursor = "";
+    placingBanner(state, message || "", !!message);
+  }
+
+  function startPlacing(state, code) {
+    if (!state.map || !state.mapReady) return;
+    stopRotation(state);
+    if (state.threeD) setPitch(state, false);
+    stopPlacing(state);
+    state.placing = code;
+    state.map.getCanvas().style.cursor = "crosshair";
+    placingBanner(state, "Toca en el mapa dónde está el inmueble #" + code + ". Acerca el mapa para ser preciso.");
+    state.canvas.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function placeAt(state, lngLat, maplibregl) {
+    var code = state.placing, key = locateClient(state, lngLat.lng, lngLat.lat), group = state.groups[key];
+    if (state.placeMarker) state.placeMarker.remove();
+    if (state.placePopup) state.placePopup.remove();
+    state.placeMarker = new maplibregl.Marker({ color: "#735c00" }).setLngLat(lngLat).addTo(state.map);
+    state.placePopup = new maplibregl.Popup({ offset: 30, closeButton: false, closeOnClick: false, maxWidth: "260px" }).setLngLat(lngLat)
+      .setHTML('<div style="font:12px/1.45 inherit;color:#0b2e67"><b>¿Guardar aquí el inmueble #' + esc(code) + '?</b><br>' + (group ? "Barrio " + esc(group.name) : "Fuera de los barrios de Cartagena")
+        + '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold cursor-pointer" data-property-map-place-save data-lat="' + lngLat.lat + '" data-lng="' + lngLat.lng + '">Guardar aquí</button>'
+        + '<button type="button" class="px-3 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-property-map-place-again>Otro punto</button></div></div>')
+      .addTo(state.map);
+  }
+
+  function savePlace(state, button) {
+    var code = state.placing, config = runtime(), form = new FormData();
+    if (!code || button.disabled) return;
+    button.disabled = true; button.textContent = "Guardando…";
+    form.set("action", "commercial_property_location_save"); form.set("nonce", config.nonce || "");
+    form.set("codigo", code); form.set("latitud", button.getAttribute("data-lat")); form.set("longitud", button.getAttribute("data-lng"));
+    fetch(config.ajaxUrl || "api.php", { method: "POST", body: form, credentials: "same-origin" }).then(function (response) { return response.json(); }).then(function (json) {
+      if (!json || !json.success) throw new Error((json && json.data && json.data.message) || "No se pudo guardar la ubicación.");
+      var data = json.data, row = state.byCode[code];
+      if (row) {
+        row.y = row.lat = data.latitud; row.x = row.lng = data.longitud; row.n = data.barrio || ""; row.approx = false;
+        if (row.n && state.groups[row.n]) row.g = row.n;
+        else {
+          var zone = "zona:" + (fold(row.b) || "sin-barrio");
+          if (!state.groups[zone]) { state.groups[zone] = { key: zone, name: row.b || "Sin barrio", area: "Fuera de los barrios de Cartagena", polygon: false, anchor: [row.x, row.y], bbox: [row.x, row.y, row.x, row.y] }; state.order.push(zone); }
+          row.g = zone;
+        }
+      }
+      var item = state.section.querySelector('[data-property-map-unlocated-item="' + code + '"]');
+      if (item) item.remove();
+      var left = state.section.querySelectorAll("[data-property-map-unlocated-item]").length, count = state.section.querySelector("[data-property-map-unlocated-count]");
+      if (count) count.textContent = number(left);
+      if (!left) { var text = state.section.querySelector("[data-property-map-unlocated-text]"); if (text) text.textContent = "Todos los inmuebles tienen su ubicación."; }
+      stopPlacing(state, data.message || "Ubicación guardada.");
+      refreshAll(state);
+    }).catch(function (error) {
+      button.disabled = false; button.textContent = "Guardar aquí";
+      placingBanner(state, error.message);
+    });
+  }
+
   // --- Arranque --------------------------------------------------------------------------------------------------
   function init(section) {
     if (section.hasAttribute("data-property-map-ready")) return;
@@ -704,7 +798,7 @@
     var state = {
       section: section, canvas: section.querySelector("[data-property-map-canvas]"), panel: section.querySelector("[data-property-map-panel]"),
       rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false,
-      map: null, mapReady: false, rotating: false, byCode: {},
+      map: null, mapReady: false, rotating: false, byCode: {}, placing: "", placeMarker: null, placePopup: null,
     };
     Object.keys(state.categoryInfo).forEach(function (key) { state.categories[key] = true; });
     state.rows.forEach(function (row) { state.byCode[row.c] = row; });
@@ -724,6 +818,20 @@
         refreshAll(state);
         return;
       }
+      var locate = event.target.closest("[data-property-map-locate]");
+      if (locate) {
+        if (!state.mapReady) { placingBanner(state, "El mapa todavía no ha cargado."); return; }
+        startPlacing(state, locate.getAttribute("data-property-map-locate"));
+        return;
+      }
+      if (event.target.closest("[data-property-map-place-cancel]")) { stopPlacing(state); return; }
+      if (event.target.closest("[data-property-map-place-again]")) {
+        if (state.placeMarker) { state.placeMarker.remove(); state.placeMarker = null; }
+        if (state.placePopup) { state.placePopup.remove(); state.placePopup = null; }
+        return;
+      }
+      var placeSave = event.target.closest("[data-property-map-place-save]");
+      if (placeSave) { savePlace(state, placeSave); return; }
       var group = event.target.closest("[data-property-map-group]");
       if (group) { select(state, group.getAttribute("data-property-map-group"), true); return; }
       if (event.target.closest("[data-property-map-back]")) { select(state, "", false); return; }

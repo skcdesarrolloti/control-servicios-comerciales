@@ -161,6 +161,19 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
       await page.waitForTimeout(1500);
       await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-canvas.png' });
     }
+    // Ubicar un inmueble sin ubicación: Ubicar, tocar el mapa y Guardar aquí; sale de la lista.
+    assert.equal(await map.locator('[data-property-map-unlocated-item="964"] [data-property-map-locate="964"]').count(), 1);
+    if (mapLoaded) {
+      await map.locator('[data-property-map-locate="964"]').click();
+      await map.locator('[data-property-map-placing]').waitFor({ state: 'visible' });
+      assert.match(await map.locator('[data-property-map-placing-text]').innerText(), /#964/);
+      const box = await map.locator('[data-property-map-canvas]').boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.locator('[data-property-map-place-save]').click();
+      await page.waitForFunction(() => !document.querySelector('[data-property-map-unlocated-item="964"]'));
+      assert.match(await map.locator('[data-property-map-placing-text]').innerText(), /Ubicación del inmueble #964 guardada/);
+      await map.locator('[data-property-map-canvas]').screenshot({ path: 'output/commercial-property-map-located.png' });
+    }
     assert.deepEqual(errors, []);
     console.log('Mapa de cobertura: pestañas, resumen por barrio, búsqueda, categorías y ' + (mapLoaded ? 'mapa 3D cargado' : 'SIN mapa base (sin conexión)') + ': OK');
   } finally {
