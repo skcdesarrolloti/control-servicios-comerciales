@@ -74,6 +74,12 @@ final class CommercialPropertyEntryService
 
   /** Precios y avalúo: se escriben con separador de miles y se guardan solo con dígitos. */
   public const MONEY = ['precio_arriendo', 'precio_venta', 'precio_administracion', 'avaluo_catastral'];
+
+  /** Avalúo catastral ya sin separadores de miles: solo dígitos (con decimales opcionales) y mayor que 0. */
+  public static function validAppraisal(string $value): bool
+  {
+    return preg_match('/^\d+(\.\d+)?$/D', $value) === 1 && (float) $value > 0;
+  }
   /** Metas del post con la fecha (timestamp) del último cambio del precio (arriendo o venta) y del avalúo catastral. */
   public const PRICE_CHANGED_META = 'fecha-cambio-precio';
   public const APPRAISAL_CHANGED_META = 'fecha-cambio-avaluo';
@@ -618,6 +624,8 @@ final class CommercialPropertyEntryService
         $data[$name] = trim(strip_tags((string) $value));
         // Los precios llegan con separador de miles (18.000.000): se guardan solo con dígitos.
         if (in_array($name, self::MONEY, true)) $data[$name] = str_replace(',', '.', str_replace(['$', ' ', '.'], '', $data[$name]));
+        // El avalúo catastral es obligatorio con su valor real: ni 0, ni 0000, ni letras (al ingresar, editar, actualizar o publicar).
+        if ($name === 'avaluo_catastral' && !self::validAppraisal($data[$name])) throw new \InvalidArgumentException('Escribe el avalúo catastral del inmueble: solo números y mayor que 0 (no se acepta 0, 0000 ni letras).');
         if (mb_strlen($data[$name]) > ($field['type'] === 'textarea' ? 20000 : 1000)) throw new \InvalidArgumentException('El campo ' . $field['label'] . ' es demasiado largo.');
       }
     }

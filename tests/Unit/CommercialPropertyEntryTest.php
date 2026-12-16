@@ -94,6 +94,15 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertStringNotContainsString('name="precio_administracion" type="number"', $html);
   }
 
+  public function testTheCadastralAppraisalMustBeARealValue(): void
+  {
+    foreach (['0', '0000', '000 000', '$ 0', 'abc', '12a', '-5'] as $value) {
+      try { $this->service->validate(100, $this->input(['avaluo_catastral'=>$value])); self::fail('Aceptó el avalúo «' . $value . '».'); }
+      catch (\InvalidArgumentException $exception) { self::assertStringContainsString('avalúo catastral', $exception->getMessage()); }
+    }
+    self::assertSame('85000000', $this->service->validate(100, $this->input(['avaluo_catastral'=>'$ 85.000.000']))['avaluo_catastral']);
+  }
+
   public function testOriginIsTheTaskMediumAndCannotBeChanged(): void
   {
     $this->db->update('wp_jet_cct_tickets', ['medio'=>'WhatsApp'], ['_ID'=>100]);

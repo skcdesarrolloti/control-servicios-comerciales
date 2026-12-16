@@ -111,7 +111,15 @@
       if (count) count.textContent = selected.length + " seleccionadas";
     });
   }
+  // Avalúo catastral: el valor real, solo números y mayor que 0 (ni 0, ni 0000, ni letras). Igual que validAppraisal del servidor.
+  function appraisalValidity(node) {
+    var digits = String(node.value || "").replace(/[$\s.]/g, "").replace(",", ".");
+    var ok = /^\d+(\.\d+)?$/.test(digits) && Number(digits) > 0;
+    node.setCustomValidity(ok || !node.value.trim() ? "" : "Escribe el avalúo catastral: solo números y mayor que 0 (no se acepta 0, 0000 ni letras).");
+  }
+  document.addEventListener("input", function (event) { if (event.target.name === "avaluo_catastral") appraisalValidity(event.target); }, true);
   function invalidField(root, container) {
+    container.querySelectorAll('[name="avaluo_catastral"]').forEach(appraisalValidity);
     var invalid = Array.from(container.querySelectorAll("input,select,textarea")).find(function (node) { return node.willValidate && !node.validity.valid; });
     if (!invalid) return false;
     step(root, invalid.closest("[data-entry-panel]").dataset.entryPanel);
