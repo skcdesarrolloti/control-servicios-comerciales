@@ -423,6 +423,12 @@ final class CommercialStudiesTest extends TestCase
     $servicios = PublicStudyView::documents($data, 'public-study.css', '', '', 'servicios');
     self::assertMatchesRegularExpression('#<li class="is-current"><a [^>]*data-ps-doc="servicios"#', $servicios, 'Se abre en el documento pedido');
     self::assertMatchesRegularExpression('#<li class="is-current"><a [^>]*data-ps-doc="asegurable"#', PublicStudyView::documents($data, 'public-study.css', '', '', 'asegurable'));
+    // Con el visor de PDF (PDF.js): celular y tablet no muestran un PDF en un iframe; el iframe solo queda sin JavaScript.
+    $visor = PublicStudyView::documents($data, 'public-study.css', '', '', 'asegurable', 'docs.js', ['lib' => 'pdf.min.js', 'worker' => 'pdf.worker.min.js']);
+    self::assertStringContainsString('data-ps-visor data-pdfjs="pdf.min.js" data-pdfjs-worker="pdf.worker.min.js"', $visor);
+    self::assertMatchesRegularExpression('#<noscript><iframe[^>]+name="ps-visor"#', $visor, 'Sin JavaScript sigue el iframe');
+    self::assertStringContainsString('data-ps-kind="image"', $visor, 'cedula.png se muestra como imagen');
+    self::assertMatchesRegularExpression('#class="ps-docs-out"[^>]*>Abrir <span aria-hidden="true">↗</span></a>#', $visor, 'Botón Abrir de un toque');
     self::assertSame(0, PublicStudyAccess::verifyDocuments($id . '.' . str_repeat('a', 64)));
     self::assertSame(0, PublicStudyAccess::verifyDocuments(PublicStudyAccess::reference($id)), 'El enlace del cliente no abre los documentos.');
   }

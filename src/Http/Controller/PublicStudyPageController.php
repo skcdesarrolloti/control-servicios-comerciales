@@ -66,7 +66,7 @@ final class PublicStudyPageController
       $id = PublicStudyAccess::verifyDocuments(is_string($query['d']) ? $query['d'] : '');
       $documents = $id > 0 ? $this->service(new CommercialAccessPolicy($this->settings, $this->db, []))->documentsData($id) : null;
       $show = is_string($query['ver'] ?? null) ? $query['ver'] : '';
-      $this->send($documents === null ? 403 : 200, PublicStudyView::documents($documents, $this->css(), $this->logo(), self::INVALID, $show, $this->asset('js/public-study-docs.js')));
+      $this->send($documents === null ? 403 : 200, PublicStudyView::documents($documents, $this->css(), $this->logo(), self::INVALID, $show, $this->asset('js/public-study-docs.js'), $this->pdfjs()));
       return;
     }
     $id = PublicStudyAccess::verify(is_string($query['e'] ?? null) ? $query['e'] : '');
@@ -130,13 +130,24 @@ final class PublicStudyPageController
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
     header('X-Robots-Tag: noindex, nofollow');
-    header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+    // connect-src y worker-src: el visor de PDF (PDF.js) lee el documento del mismo panel y lo procesa en segundo plano.
+    header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
     echo $html;
   }
 
   private function asset(string $path): string
   {
     return rtrim((string) SCM_BASE_URL, '/') . '/assets/' . $path . '?v=' . substr((string) @hash_file('sha256', SCM_PUBLIC_PATH . '/assets/' . $path), 0, 12);
+  }
+
+  /**
+   * PDF.js (pdfjs-dist 4.10.38, compilación legacy para celulares y tablets viejos) en assets/vendor/pdfjs.
+   * @return array{lib:string,worker:string}
+   */
+  private function pdfjs(): array
+  {
+    $base = rtrim((string) SCM_BASE_URL, '/') . '/assets/vendor/pdfjs/';
+    return ['lib' => $base . 'pdf.min.js?v=4.10.38', 'worker' => $base . 'pdf.worker.min.js?v=4.10.38'];
   }
 
   private function css(): string

@@ -37,7 +37,8 @@ final class PublicStudyView
    * Documentos de la aprobación (estudio.php?d=): lo abre el equipo de entregas desde el caso de entrega.
    * @param array<string,mixed>|null $data CommercialStudiesService::documentsData()
    */
-  public static function documents(?array $data, string $css, string $logo, string $error, string $show = '', string $script = ''): string
+  /** @param array{lib?:string,worker?:string} $pdfjs visor de PDF (PDF.js) para celular y tablet, que no muestran PDF en un iframe */
+  public static function documents(?array $data, string $css, string $logo, string $error, string $show = '', string $script = '', array $pdfjs = []): string
   {
     $title = $data !== null ? 'Documentos del estudio #' . (int) $data['id'] : 'Documentos no disponibles';
     $html = self::head($title, $css, $logo);
@@ -51,16 +52,19 @@ final class PublicStudyView
       'Caso de entrega' => $data['caso_entrega'] > 0 ? '#' . $data['caso_entrega'] : '',
     ], static fn($value): bool => trim((string) $value) !== '');
     $html .= '<section class="ps-card"><p class="ps-eyebrow">Estudio de aseguradora #' . (int) $data['id'] . '</p><h1>Documentos de la aprobación</h1>' . self::facts($facts) . '</section>'
-      . '<section class="ps-card ps-internal">' . self::documentViewer($data['documentos'], $show, $script) . '</section>';
+      . '<section class="ps-card ps-internal">' . self::documentViewer($data['documentos'], $show, $script, $pdfjs) . '</section>';
     return $html . self::foot();
   }
 
   /**
-   * Lista y visor en la misma página: cada documento se abre en el visor (iframe con nombre, sin JS) para no salir del caso.
-   * `$show` elige el que se ve al abrir (por ejemplo `asegurable` desde «Ver asegurable» del panel inmobiliario).
+   * Lista y visor en la misma página, para no salir del caso. Con JavaScript el visor dibuja el PDF con PDF.js (los
+   * celulares y tablets no muestran un PDF dentro de un iframe) y las imágenes directo; sin JavaScript queda el iframe.
+   * Cada documento tiene además un botón «Abrir» grande (un toque) para verlo en otra pestaña.
+   * `$show` elige el que se ve al abrir (por ejemplo `asegurable` desde «Documentos para entrega» del panel inmobiliario).
    * @param list<array{tipo:string,titulo:string,nombre:string,url:string,fecha:int,por:string}> $documents
+   * @param array{lib?:string,worker?:string} $pdfjs
    */
-  private static function documentViewer(array $documents, string $show, string $script): string
+  private static function documentViewer(array $documents, string $show, string $script, array $pdfjs = []): string
   {
     if ($documents === []) {
       return self::documentLinks($documents);
@@ -77,11 +81,34 @@ final class PublicStudyView
     }
     $html = '<h2>Documentos</h2><div class="ps-viewer"><ul class="ps-docs">';
     foreach ($documents as $document) {
-      $html .= '<li' . ($document === $current ? ' class="is-current"' : '') . '><a href="' . self::e($document['url']) . '" target="ps-visor" data-ps-doc="' . self::e($document['tipo']) . '"><strong>' . self::e($document['titulo']) . '</strong><span>' . self::e($document['nombre']) . '</span>'
+      $html .= '<li' . ($document === $current ? ' class="is-current"' : '') . '><a href="' . self::e($document['url']) . '" target="ps-visor" data-ps-doc="' . self::e($document['tipo']) . '" data-ps-kind="' . self::kind($document) . '"><strong>' . self::e($document['titulo']) . '</strong><span>' . self::e($document['nombre']) . '</span>'
         . ($document['fecha'] > 0 ? '<small>' . self::e(date('d/m/Y', $document['fecha']) . ($document['por'] !== '' ? ' · ' . $document['por'] : '')) . '</small>' : '') . '</a>'
-        . '<a class="ps-docs-out" href="' . self::e($document['url']) . '" target="_blank" rel="noopener noreferrer" title="Abrir en otra pestaña" aria-label="Abrir ' . self::e($document['nombre']) . ' en otra pestaña">↗</a></li>';
+        . '<a class="ps-docs-out" href="' . self::e($document['url']) . '" target="_blank" rel="noopener noreferrer" aria-label="Abrir ' . self::e($document['nombre']) . ' en otra pestaña">Abrir <span aria-hidden="true">↗</span></a></li>';
     }
-    return $html . '</ul><iframe class="ps-viewer-frame" name="ps-visor" title="Documento" src="' . self::e($current['url']) . '"></iframe></div>' . ($script !== '' ? '<script src="' . self::e($script) . '" defer></script>' : '');
+    $iframe = '<iframe class="ps-viewer-frame" name="ps-visor" title="Documento" src="' . self::e($current['url']) . '"></iframe>';
+    if ($script === '' || empty($pdfjs['lib']) || empty($pdfjs['worker'])) {
+      return $html . '</ul>' . $iframe . '</div>' . ($script !== '' ? '<script src="' . self::e($script) . '" defer></script>' : '');
+    }
+    // El iframe solo queda sin JavaScript: en celular cargar el PDF en un iframe lo descarga o muestra una carita triste.
+    return $html . '</ul><div class="ps-viewer-frame ps-visor" data-ps-visor data-pdfjs="' . self::e((string) $pdfjs['lib']) . '" data-pdfjs-worker="' . self::e((string) $pdfjs['worker']) . '" role="region" aria-label="Vista previa del documento" aria-live="polite" tabindex="0">'
+      . '<noscript>' . $iframe . '</noscript></div></div><script src="' . self::e($script) . '" defer></script>';
+  }
+
+  /** pdf, image u other, por la extensión del nombre o del archivo guardado. @param array{nombre:string,url:string} $document */
+  private static function kind(array $document): string
+  {
+    $query = [];
+    parse_str((string) parse_url($document['url'], PHP_URL_QUERY), $query);
+    foreach ([$document['nombre'], (string) ($query['n'] ?? ''), (string) parse_url($document['url'], PHP_URL_PATH)] as $name) {
+      $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+      if ($extension === 'pdf') {
+        return 'pdf';
+      }
+      if (in_array($extension, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+        return 'image';
+      }
+    }
+    return 'other';
   }
 
   /** @param list<array{tipo:string,titulo:string,nombre:string,url:string,fecha:int,por:string}> $documents */

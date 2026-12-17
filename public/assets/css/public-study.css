@@ -73,10 +73,20 @@ a:focus-visible { outline:3px solid var(--ps-orange); outline-offset:2px; }
 .ps-docs span { font-size:14px; overflow-wrap:anywhere; }
 .ps-docs small { font-size:12px; color:#5b6780; }
 .ps-viewer { display:grid; grid-template-columns:minmax(220px,300px) 1fr; gap:14px; align-items:start; }
-.ps-viewer .ps-docs li { position:relative; }
-.ps-viewer .ps-docs li > a:first-child { padding-right:40px; }
+/* Tarjeta (abre en el visor) y, aparte, el botón «Abrir» de tamaño táctil (un toque): ya no queda encima de la tarjeta. */
+.ps-viewer .ps-docs li { display:flex; align-items:stretch; gap:6px; }
+.ps-viewer .ps-docs li > a:first-child { flex:1 1 auto; min-width:0; }
 .ps-viewer .ps-docs li.is-current > a:first-child { border-color:#1e3c76; background:#eef1f8; }
-.ps-viewer .ps-docs a.ps-docs-out { position:absolute; top:10px; right:10px; width:26px; height:26px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:transparent; color:#1e3c76; text-decoration:none; font-size:15px; }
+.ps-viewer .ps-docs a.ps-docs-out { flex:0 0 auto; flex-direction:row; align-items:center; justify-content:center; gap:4px; min-width:64px; min-height:44px; padding:0 12px; font-size:13px; font-weight:600; color:#1e3c76; touch-action:manipulation; }
 .ps-viewer .ps-docs a.ps-docs-out:hover,.ps-viewer .ps-docs a.ps-docs-out:focus-visible { background:#dfe3ee; }
+.ps-viewer .ps-docs a { touch-action:manipulation; -webkit-tap-highlight-color:rgba(30,60,118,.12); }
+/* Visor con PDF.js: las páginas se dibujan una debajo de otra y se desplazan dentro del recuadro. */
+.ps-visor { overflow:auto; -webkit-overflow-scrolling:touch; padding:12px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:12px; }
+.ps-visor-page { display:block; max-width:100%; height:auto; background:#fff; box-shadow:0 2px 10px rgba(6,29,73,.12); border-radius:4px; }
+.ps-visor-img { display:block; max-width:100%; height:auto; border-radius:8px; background:#fff; }
+.ps-visor-msg { margin:auto; text-align:center; color:#5b6780; font-size:14px; padding:24px 12px; }
+.ps-visor-msg p { margin:0 0 12px; }
+.ps-visor-open { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 18px; border-radius:10px; background:#1e3c76; color:#fff; font-weight:600; text-decoration:none; touch-action:manipulation; }
+.ps-visor-open:hover,.ps-visor-open:focus-visible { background:#061d49; }
 .ps-viewer-frame { width:100%; height:75vh; min-height:420px; border:1px solid #dfe3ee; border-radius:12px; background:#f6f7fb; }
 @media (max-width:760px) { .ps-viewer { grid-template-columns:1fr; } .ps-viewer-frame { height:60vh; } }
