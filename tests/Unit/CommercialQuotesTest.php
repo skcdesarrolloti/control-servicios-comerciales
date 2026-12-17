@@ -178,6 +178,14 @@ final class CommercialQuotesTest extends TestCase
     self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="58738"', $html);
     self::assertStringContainsString('data-commercial-property-unpublish="58738"', $html);
     self::assertStringNotContainsString('mi-cuenta/', $html);
+    // Ficha abre la ficha completa del inmueble (la de Inmuebles), no el resumen aparte.
+    self::assertStringContainsString('data-commercial-property-detail="58738" data-property-origin="actualizaciones"', $html);
+    self::assertStringNotContainsString('data-commercial-property-info', $html);
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
+    self::assertStringContainsString("in_array(\$origin, ['actualizaciones', 'avisos'], true) && \$this->policy->canSeeAll(\$origin)", $source, 'Desde Actualizaciones, cualquier inmueble solo si ve todo el equipo.');
+    // Los filtros quedan en la dirección para que Actualizar y Despublicar no los pierdan.
+    $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js');
+    self::assertMatchesRegularExpression('/function loadPropertyUpdates\(\) \{.*?syncControlFiltersUrl\(form\);/s', $js);
     $limited = \SCM\Views\CommercialDashboardView::renderPropertyUpdateRows($rows, false, false, false);
     self::assertStringNotContainsString('data-commercial-property-operation', $limited, 'Sin permiso de actualizar no sale el botón.');
     self::assertStringNotContainsString('data-commercial-property-unpublish', $limited, 'Sin permiso de despublicar no sale el botón.');

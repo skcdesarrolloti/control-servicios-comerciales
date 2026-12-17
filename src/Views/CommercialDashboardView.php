@@ -3724,7 +3724,6 @@ final class CommercialDashboardView
     foreach ($rows as $row) {
       $status = (string) ($row['estado'] ?? 'OK');
       $tone = self::controlTone($status);
-      $detail = esc_attr((string) json_encode($row['detalle'] ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP));
 
       $badgeClass = 'bg-surface-container text-on-surface';
       if ($tone === 'danger') {
@@ -3746,7 +3745,10 @@ final class CommercialDashboardView
       if ($canUpdate && $code !== '') {
         $html .= '<button type="button" class="px-2.5 py-1 bg-inverse-surface hover:bg-secondary text-on-secondary rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" data-commercial-property-operation="actualizar" data-property-code="' . esc_attr($code) . '" data-scm-tip="Actualizar inmueble" data-scm-tip-detail="Pon al día el precio, las fotos y los datos del inmueble publicado.">Actualizar</button>';
       }
-      $html .= '<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" type="button" data-commercial-property-info="' . $detail . '">Ficha</button>';
+      if ($code !== '') {
+        // La ficha completa del inmueble, la misma de Inmuebles y de las tareas (commercial_property_detail).
+        $html .= '<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" type="button" data-commercial-property-detail="' . esc_attr($code) . '" data-property-origin="actualizaciones" data-scm-tip="Ficha del inmueble" data-scm-tip-detail="Abre la ficha completa del inmueble.">Ficha</button>';
+      }
       if ($canUnpublish && $code !== '') {
         $html .= '<button type="button" class="px-2.5 py-1 bg-error text-on-error rounded-lg font-label-sm font-semibold transition-colors cursor-pointer" data-commercial-property-unpublish="' . esc_attr($code) . '" data-scm-tip="Despublicar" data-scm-tip-detail="Quita el inmueble del portal con su estado y motivo.">Despublicar</button>';
       }

@@ -285,8 +285,11 @@
         body.set("codigo", code);
         submit.disabled = true;
         request("commercial_property_unpublish", body).then(function (result) {
+          var fromUpdates = !!button.closest("[data-commercial-property-rows]");
           close();
           notify("success", result.message || "Inmueble despublicado.");
+          // Desde Actualizaciones solo se recarga la lista, con los filtros que había.
+          if (fromUpdates) { loadPropertyUpdates(); return; }
           window.setTimeout(function () { window.location.reload(); }, 900);
         }).catch(function (err) { error.textContent = err.message || "No se pudo despublicar."; error.hidden = false; submit.disabled = false; });
       });
@@ -2138,7 +2141,7 @@
   function signDetailMarkup(row) {
     row = row || {};
     var maps = row.maps_url ? '<a class="commercial-control-btn commercial-control-btn--primary" target="_blank" rel="noopener" href="' + escapeHtml(row.maps_url) + '">Ver en Google Maps</a>' : "";
-    var property = row.codigo ? '<button type="button" class="commercial-control-btn" data-commercial-property-detail="' + escapeHtml(row.codigo) + '">Ficha del inmueble</button>' : "";
+    var property = row.codigo ? '<button type="button" class="commercial-control-btn" data-commercial-property-detail="' + escapeHtml(row.codigo) + '" data-property-origin="avisos">Ficha del inmueble</button>' : "";
     var stateClass = /venc|atras/i.test(row.estado || "") ? "danger" : (/alert/i.test(row.estado || "") ? "warning" : "success");
     function rowItem(label, value) {
       return "<div><span>" + escapeHtml(label) + "</span><strong>" + escapeHtml(value || "-") + "</strong></div>";
@@ -2164,12 +2167,29 @@
     );
   }
 
+  // Los filtros de Actualizaciones y Avisos quedan en la dirección: Actualizar, Despublicar y demás acciones recargan
+  // la pestaña (o la página) y así vuelven con los mismos filtros, que el servidor marca en el formulario.
+  function syncControlFiltersUrl(form) {
+    if (!form || !window.history || typeof window.history.replaceState !== "function") return;
+    var url;
+    try { url = new URL(window.location.href); } catch (_e) { return; }
+    Array.prototype.forEach.call(form.elements, function (field) {
+      if (!field.name || field.disabled || field.type === "submit" || field.type === "button") return;
+      var value = String(field.value || "").trim();
+      if (value) url.searchParams.set(field.name, value);
+      else url.searchParams.delete(field.name);
+    });
+    url.searchParams.delete("page");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  }
+
   function loadPropertyUpdates() {
     var form = root.querySelector("[data-commercial-property-control]");
     var rows = root.querySelector("[data-commercial-property-rows]");
     var total = root.querySelector("[data-commercial-property-total]");
     var stats = root.querySelector("[data-commercial-property-stats]");
     if (!form || !rows) return;
+    syncControlFiltersUrl(form);
     rows.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-secondary font-body-sm">Cargando inmuebles…</td></tr>';
     request("commercial_property_updates", new FormData(form))
       .then(function (response) {
@@ -2190,6 +2210,7 @@
     var rows = root.querySelector("[data-commercial-sign-rows]");
     var total = root.querySelector("[data-commercial-sign-total]");
     if (!form || !rows) return;
+    syncControlFiltersUrl(form);
     var data = new FormData(form);
     data.set("mode", form.getAttribute("data-mode") || "maintenance");
     rows.innerHTML = '<div class="py-8 text-center text-secondary font-body-sm">Cargando avisos…</div>';

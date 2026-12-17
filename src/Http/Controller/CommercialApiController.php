@@ -2191,7 +2191,11 @@ final class CommercialApiController
     $highlights = $this->policy->canView('inmuebles');
     $repo = new CommercialPropertiesRepository($this->db);
     $property = $repo->propertyDetail($identifier, $highlights);
-    $full = $general || (is_array($property) && ($this->canOpenPropertyFromStudy($property, (int) ($input['study_id'] ?? 0), (int) ($input['ticket_pk'] ?? 0)) || $this->canOpenPropertyFromContext($property, (int) ($input['ticket_pk'] ?? 0))));
+    // Actualizaciones y Avisos en fachada abren la misma ficha: quien ve todo el equipo en esa pestaña, cualquier
+    // inmueble; los demás, solo los suyos (canOpenPropertyFromContext).
+    $origin = (string) ($input['origen'] ?? '');
+    $fromControl = in_array($origin, ['actualizaciones', 'avisos'], true) && $this->policy->canSeeAll($origin);
+    $full = $general || $fromControl || (is_array($property) && ($this->canOpenPropertyFromStudy($property, (int) ($input['study_id'] ?? 0), (int) ($input['ticket_pk'] ?? 0)) || $this->canOpenPropertyFromContext($property, (int) ($input['ticket_pk'] ?? 0))));
     // También desde el buscador de la cotización ("Ver ficha"), con todos sus datos.
     $fromQuote = !$full && is_array($property) && $this->canOpenPropertyFromQuote($property, $input);
     if (!$full && !$fromQuote) {
