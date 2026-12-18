@@ -5340,6 +5340,11 @@ final class CommercialDashboardView
     $barrio = trim((string) ($property['barrio'] ?? ''));
     $ciudad = trim((string) ($property['ciudad'] ?? ''));
     $direccion = trim((string) ($property['direccion'] ?? ''));
+    if ($direccion === '') {
+      $direccion = trim((string) ($property['direccion_completa'] ?? ''));
+    }
+    // La dirección física es la nomenclatura real del inmueble (formulario de ingreso, campo aparte de la dirección).
+    $direccionFisica = trim((string) ($property['direccion_fisica'] ?? ''));
     $copropiedad = trim((string) ($property['copropiedad'] ?? ''));
 
     $coverUrl = trim((string) ($property['foto_portada_url'] ?? ''));
@@ -5638,6 +5643,10 @@ final class CommercialDashboardView
             <div>
               <span class="text-secondary block">Dirección:</span>
               <strong class="text-on-surface"><?php echo esc_html($direccion !== '' ? $direccion : '-'); ?></strong>
+            </div>
+            <div data-commercial-property-physical-address>
+              <span class="text-secondary block">Dirección física:</span>
+              <strong class="text-on-surface"><?php echo esc_html($direccionFisica !== '' ? $direccionFisica : '-'); ?></strong>
             </div>
             <?php if ($puntoRef !== ''): ?>
               <div>

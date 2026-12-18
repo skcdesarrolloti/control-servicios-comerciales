@@ -473,6 +473,17 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringContainsString('Uso del suelo:', $empty);
     self::assertStringNotContainsString('Ver PDF', $empty);
   }
+
+  public function testSheetShowsThePhysicalAddress(): void
+  {
+    $sheet = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'direccion' => 'Cerca al parque', 'direccion_fisica' => 'Calle 10 # 20-30 Apto 501'], false);
+    self::assertMatchesRegularExpression('#Dirección física:</span>\s*<strong[^>]*>Calle 10 \# 20-30 Apto 501</strong>#u', $sheet);
+    self::assertStringContainsString('Cerca al parque', $sheet);
+
+    $fallback = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'direccion_completa' => 'Carrera 5 # 8-12'], false);
+    self::assertMatchesRegularExpression('#Dirección:</span>\s*<strong[^>]*>Carrera 5 \# 8-12</strong>#u', $fallback, 'Sin dirección, toma la dirección completa.');
+    self::assertMatchesRegularExpression('#Dirección física:</span>\s*<strong[^>]*>-</strong>#u', $fallback);
+  }
   public function testSheetShowsTheMonthlyTotalAndKeepsTheVideoFolded(): void
   {
     $sheet = CommercialDashboardView::renderPropertyDetailModalContent(['codigo' => '84016', 'tipo_negocio' => 'Arriendo', 'precio_arriendo' => '950000', 'precio_admin' => '250000', 'video' => 'https://youtu.be/abc123'], false);
