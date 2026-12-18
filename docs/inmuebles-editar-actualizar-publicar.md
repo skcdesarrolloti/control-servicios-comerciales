@@ -86,6 +86,16 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 - [ ] Pasar la plantilla del correo al propietario a `EmailTemplate` con "consultor/a" (no "consultor"/"asesor") y "SKC SuCasa Inmobiliaria".
 - [ ] Pruebas: estado y metas, cierre de tarea Captado/Recaptado, historial, correos, permisos.
 
+### Inmuebles recibidos: «Por publicar» (2026-12-18)
+
+Cuando el panel inmobiliario registra el acta de recibo (o el recibo con la aseguradora) sin cesión, el inmueble que estaba
+Arrendado u Ocupado queda **Por publicar** (CCT `inmuebles.estado` y meta `estado`, con `por-publicar-origen` = Recibido)
+y sale en **Inmuebles › Pendientes por publicar**. Ahí el área comercial decide: **Publicar** (abre el formulario para
+revisar datos, fotos y video) o cambiar el estado (por ejemplo, No publicar). «Por publicar» es un estado de
+republicación (`CommercialPropertyEntryService::REPUBLISH_PENDING_STATES`): al publicarlo no se vuelve a preguntar el
+tipo de captación, no se cierra otra vez la tarea de captación ni se le da la bienvenida al propietario, y el historial
+dice que se publicó de nuevo después de recibirse. Uno vendido, desistido, vetado o No publicar no cambia al recibirse.
+
 ### Revisión del valor por m² antes de publicar (gerencia, 2026-12-14)
 
 Pedido de gerencia: quien publica ve la revisión del valor por m² y el inmueble no se publica si su variación pasa del máximo (15 % de entrada, Configuración › Inmuebles › Revisión de precio m²). Se calcula con la Calculadora de mercado (`MarketStatsService`):

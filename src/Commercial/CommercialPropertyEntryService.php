@@ -231,10 +231,17 @@ final class CommercialPropertyEntryService
     return $state === '' || self::isDraftState($state) || self::isRepublishState($state);
   }
 
-  /** Estado no público: publicarlo es volver a publicarlo (su tarea de captación ya se cerró la primera vez). */
+  /**
+   * Inmuebles que ya estuvieron publicados y esperan volver a promoción: «Por publicar» es el que deja el panel inmobiliario
+   * al recibir un inmueble (acta de recibo sin cesión). Sale en Inmuebles › Pendientes por publicar, donde se publica de
+   * nuevo o se le cambia el estado (por ejemplo, No publicar).
+   */
+  public const REPUBLISH_PENDING_STATES = ['Por publicar'];
+
+  /** Estado no público o por volver a publicar: publicarlo es volver a publicarlo (su tarea de captación ya se cerró la primera vez). */
   public static function isRepublishState(string $state): bool
   {
-    return in_array(trim($state), CommercialPropertiesRepository::STATUSES_NON_PUBLIC, true);
+    return in_array(trim($state), CommercialPropertiesRepository::STATUSES_NON_PUBLIC, true) || in_array(trim($state), self::REPUBLISH_PENDING_STATES, true);
   }
 
   /**

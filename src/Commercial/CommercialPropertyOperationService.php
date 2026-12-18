@@ -184,7 +184,7 @@ final class CommercialPropertyOperationService
   public function publish(int $code, bool $authorized = false): array
   {
     $pdo = $this->db->pdo();
-    $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = '';
+    $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = ''; $fromReceipt = false;
     // Revisión del valor por m² (fuera de la transacción: la revisión y sus avisos quedan aunque no se publique). Si se sale
     // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
     // $authorized: lo publica gerencia al autorizar el precio (CommercialPriceReview::resolve); solo vale con esa autorización.
@@ -210,7 +210,11 @@ final class CommercialPropertyOperationService
       // Volver a publicar (estaba arrendado, vendido…): la tarea de la captación ya se cerró la primera vez, así que no se
       // toca ni se le repite al cliente la bienvenida.
       $previous = (string) $context['state'];
-      $republish = CommercialPropertyEntryService::isRepublishState($previous);
+      // Recibido en el panel inmobiliario (acta de recibo): queda «Por publicar» con por-publicar-origen = Recibido. Es una
+      // republicación aunque su estado sea de borrador: no se cierra otra vez la captación ni se da la bienvenida.
+      $fromReceipt = $this->meta($code, 'por-publicar-origen') === 'Recibido';
+      $republish = CommercialPropertyEntryService::isRepublishState($previous) || $fromReceipt;
+      if ($fromReceipt) $this->setMeta($code, 'por-publicar-origen', '');
       $taskId = $republish ? 0 : $context['task_id'];
       $task = $taskId > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID`=?', [$taskId]) : null;
       // La tarea de la captación se cierra como en WordPress (Nueva → Captado, Recaptación → Recaptado).
@@ -218,7 +222,7 @@ final class CommercialPropertyOperationService
       $result = str_starts_with($captation, 'recapt') ? 'Recaptado' : ($captation === 'nueva' ? 'Captado' : '');
       if ($task && $result !== '') $this->update('jet_cct_tickets', ['estado'=>'Cerrado', 'estado_comercial'=>$result] + TaskTouch::stamp($now), ['_ID'=>$taskId]);
       $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_ticket'=>$task ? $taskId : '', 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
-        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>($republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.') . ($authorized ? ' Lo publicó gerencia al autorizar su precio por m².' : '')]);
+        'tipo_reporte'=>'Publicado', 'tipo_de_reporte_his'=>'Publicado', 'observacion'=>($fromReceipt ? 'El inmueble se publicó de nuevo: había sido recibido del arrendatario y estaba por publicar.' : ($republish ? 'El inmueble se publicó de nuevo (estaba ' . $previous . ').' : 'El inmueble ha sido publicado.')) . ($authorized ? ' Lo publicó gerencia al autorizar su precio por m².' : '')]);
       $owner = $this->owner($code, $context['cct']);
       // Hook crear-reporte-publicacion: la respuesta de la tarea que ve el cliente.
       if ($task) $this->insert('jet_cct_historial_del_ticket', $common + ['fecha'=>$now, 'id_ticket'=>$taskId, 'id_empleado'=>$actorId, 'nombre'=>$actorName, 'correo'=>(string) ($actor['correo'] ?? ''),
