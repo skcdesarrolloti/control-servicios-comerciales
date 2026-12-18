@@ -44,6 +44,8 @@ return [
   'esignatures_test' => $envBool('ESIGNATURES_TEST', false),
   // Panel inmobiliario: la hoja de cierre del mandato se hace en sus páginas (MandateClosingSheet).
   'services_url' => $env('INMOBILIARIO_URL', ''),
+  // Firma de los enlaces a sus casos (ServicesCaseLink); vacío = APP_SECRET, que debe ser igual en los dos paneles.
+  'services_app_secret' => $env('INMOBILIARIO_APP_SECRET', ''),
 
 
   'sla_risk_days' => (int) $env('SLA_RISK_DAYS', '8'),

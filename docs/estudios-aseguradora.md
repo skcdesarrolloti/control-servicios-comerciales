@@ -32,7 +32,7 @@ Reemplaza los formularios JetFormBuilder **Agregar estudio de aseguradora** y **
 | Desistido | Razón del glosario 1463 + observación | `Desistido` / `Cerrado` | |
 | Aprobado | Inmueble, llaves, fecha posible de entrega, documentos, `estado_contrato = Por entregar`, caso y contrato | `Aprobado` / `En proceso` | Ver **Aprobación** |
 
-Todas las respuestas avisan al cliente (correo y WhatsApp), a quien hizo el estudio y a los marcados en *Respuesta de un estudio (todos los estados)*. Solo el **Aprobado** avisa además al responsable de las entregas y a los marcados en *Estudio aprobado (solo aprobados)*. A los funcionarios les llega por correo (uno solo, con copias) y por WhatsApp (cada uno con su enlace a la tarea, plantilla `scm_tarea_comercial_movimiento_v1`); quien hizo el estudio y el responsable de las entregas, siempre por los dos, y los marcados, por los canales elegidos en Notificaciones internas. Quien registra la respuesta no recibe el WhatsApp de lo suyo. `estado_administrativo` de la tarea comercial nunca se toca.
+Todas las respuestas avisan al cliente (correo y WhatsApp), a quien hizo el estudio y a los marcados en *Respuesta de un estudio (todos los estados)*. Solo el **Aprobado** avisa además al responsable de las entregas y a los marcados en *Estudio aprobado (solo aprobados)*, con el enlace al **caso de entrega en el panel inmobiliario**, donde se atiende (ver **Aprobación**). A los funcionarios les llega por correo (uno solo, con copias) y por WhatsApp (cada uno con su enlace a la tarea, plantilla `scm_tarea_comercial_movimiento_v1`); quien hizo el estudio y el responsable de las entregas, siempre por los dos, y los marcados, por los canales elegidos en Notificaciones internas. Quien registra la respuesta no recibe el WhatsApp de lo suyo. `estado_administrativo` de la tarea comercial nunca se toca.
 
 ### Aprobación
 
@@ -44,6 +44,7 @@ En una transacción, lo mismo que hacía el formulario de WordPress:
 - **Inmueble** (CCT y post de WordPress): `En proceso de cierre`, con `id_estudio_aseguradora` e `id_contrato_arrendamiento`.
 - Historial del caso de entrega, de la tarea y del inmueble.
 - Correo al responsable de las entregas y a *Estudio aprobado: caso de entrega creado*. Correo al propietario avisando la revisión antes de la ocupación.
+- Los avisos de la aprobación abren el **caso de entrega en el panel inmobiliario** (`ServicesCaseLink`, base `INMOBILIARIO_URL`), no la tarea comercial: el correo (uno solo, con copias) con el botón **Ver caso de entrega** (`?scm_case=<caso>`, sin autologin) y **Ver estudio**; el WhatsApp del responsable y de los marcados con la plantilla de caso asignado del panel inmobiliario, `scm_caso_asignado_v1` (ya aprobada; seis variables: nombre, número del caso, `Revisión antes de la ocupación (estudio #57 aprobado): Apartamento en Manga (código 9001)`, `Entrega de inmuebles`, `No asignado` y el responsable), con el enlace individual firmado que inicia su sesión allá (`?scm_case=CASO.VENCE.funcionario.ID_EMPLEADO.FIRMA`, la misma firma que `PublicCaseAccess::staffReference` del inmobiliario). Se firma con `INMOBILIARIO_APP_SECRET` o, sin él, con `APP_SECRET`: debe ser igual al `APP_SECRET` del panel inmobiliario.
 
 ### Desistir el negocio
 

@@ -19,6 +19,7 @@ use SCM\Core\Settings;
 use SCM\Http\Api\CommercialActionRouter;
 use SCM\Support\HistoryLinkMap;
 use SCM\Support\PublicStudyAccess;
+use SCM\Support\ServicesCaseLink;
 use SCM\Support\StoredFileService;
 use SCM\Views\CommercialDashboardView;
 use SCM\Views\CommercialStudiesView;
@@ -328,6 +329,10 @@ final class CommercialStudiesTest extends TestCase
     self::assertNotEmpty(array_filter($subjects, static fn(string $subject): bool => str_contains($subject, 'caso de entrega #' . $result['caso_entrega'])));
     $staff = $this->emails[array_key_first(array_filter($subjects, static fn(string $subject): bool => str_contains($subject, 'caso de entrega')))]['to'];
     self::assertSame(['404@example.test', '303@example.test'], $staff);
+    $approvedHtml = $this->emails[array_key_first(array_filter($subjects, static fn(string $subject): bool => str_contains($subject, 'caso de entrega')))]['html'];
+    self::assertStringContainsString(ServicesCaseLink::DEFAULT_BASE . '/?scm_case=' . $result['caso_entrega'], $approvedHtml, 'El correo abre el caso de entrega en el panel inmobiliario.');
+    self::assertStringContainsString('Ver caso de entrega', $approvedHtml);
+    self::assertStringNotContainsString('abrir_tarea=', $approvedHtml, 'No lleva a la tarea comercial.');
     self::assertContains('ana@example.test', array_column($this->emails, 'to'), 'El propietario recibe la revisión antes de la ocupación.');
 
     $this->expectException(\InvalidArgumentException::class);
@@ -341,15 +346,30 @@ final class CommercialStudiesTest extends TestCase
     $id = $this->create()['id'];
     $this->login('303', '13');
     $this->whatsapps = [];
-    $this->approve($id);
+    $result = $this->approve($id);
 
     $staff = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialCallsNotifier::TEMPLATE_STAFF_MOVED));
     $phones = array_column($staff, 'phone');
     sort($phones);
-    self::assertSame(['+573000000101', '+573000000202', '+573000000404', '+573000000707'], $phones, 'Creador y "todos los estados" por la respuesta; responsable y "solo aprobados" por la aprobación; quien respondió, nada.');
+    self::assertSame(['+573000000101', '+573000000202'], $phones, 'Creador y "todos los estados" por la respuesta (tarea comercial); quien respondió, nada.');
     $texts = array_map(static fn(array $message): string => implode(' | ', array_column($message['components'][0]['parameters'], 'text')), $staff);
     self::assertCount(2, array_filter($texts, static fn(string $text): bool => str_contains($text, 'Estudio #' . $id . ' con El libertador: Aprobado')));
-    self::assertCount(2, array_filter($texts, static fn(string $text): bool => str_contains($text, 'Estudio #' . $id . ' aprobado: caso de entrega #') && str_contains($text, 'Llaves: Portería')));
+
+    // La aprobación: responsable y "solo aprobados" con el caso asignado del panel inmobiliario, que abre el caso de entrega.
+    $delivery = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialStudiesNotifier::TEMPLATE_CASE_ASSIGNED));
+    $phones = array_column($delivery, 'phone');
+    sort($phones);
+    self::assertSame(['+573000000404', '+573000000707'], $phones, 'Responsable y "solo aprobados" por la aprobación.');
+    foreach ($delivery as $message) {
+      $values = array_column($message['components'][0]['parameters'], 'text');
+      self::assertCount(6, $values, 'Las seis variables de scm_caso_asignado_v1.');
+      self::assertSame([(string) $result['caso_entrega'], 'Entrega de inmuebles', 'No asignado', 'Libia Entregas'], [$values[1], $values[3], $values[4], $values[5]]);
+      self::assertStringContainsString('Revisión antes de la ocupación (estudio #' . $id . ' aprobado)', $values[2]);
+      $reference = $message['components'][1]['parameters'][0]['text'];
+      self::assertMatchesRegularExpression('/^' . $result['caso_entrega'] . '\.\d{10}\.funcionario\.(404|707)\.[a-f0-9]{64}$/', $reference, 'Enlace individual firmado al caso, no a la tarea.');
+      [$case, $expires, , $employee, $signature] = explode('.', $reference);
+      self::assertSame(hash_hmac('sha256', 'public_case_login_v1|' . $case . '|' . $expires . '|funcionario|' . $employee, SCM_APP_SECRET), $signature, 'Misma firma que PublicCaseAccess::staffReference del panel inmobiliario.');
+    }
 
     // Otra respuesta (rechazado): solo creador y "todos los estados".
     $other = $this->create(['num_solicitud' => '999'])['id'];

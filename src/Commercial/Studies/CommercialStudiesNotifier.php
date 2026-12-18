@@ -13,6 +13,7 @@ use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
 use SCM\Support\PublicStudyAccess;
+use SCM\Support\ServicesCaseLink;
 use SCM\Support\SharedNotificationsBridge;
 use SCM\Support\StaffTaskLink;
 
@@ -22,7 +23,8 @@ use SCM\Support\StaffTaskLink;
  *   respuesta, con el enlace a su estudio (public/estudio.php);
  * - a quien hizo el estudio y a los funcionarios de Configuración › Notificaciones internas (estudio_creado,
  *   estudio_respondido, estudio_aprobado y estudio_negocio_desistido);
- * - al aprobar, al responsable de las entregas (su caso nuevo) y al propietario (revisión antes de la ocupación).
+ * - al aprobar, al responsable de las entregas (su caso nuevo) y al propietario (revisión antes de la ocupación). Ese
+ *   aviso abre el caso de entrega en el panel inmobiliario (ServicesCaseLink), no la tarea comercial: allá se atiende.
  * Con cada respuesta, quien hizo el estudio y los marcados en "Respuesta de un estudio" (todos los estados); solo al
  * aprobar, el responsable de las entregas y los marcados en "Estudio aprobado". Por WhatsApp, con la plantilla de
  * movimiento de tareas (CommercialCallsNotifier::TEMPLATE_STAFF_MOVED); quien registró la respuesta no recibe el suyo.
@@ -32,6 +34,8 @@ final class CommercialStudiesNotifier
 {
   public const TEMPLATE_CREATED = 'scm_estudio_aseguradora_enviado_v1';
   public const TEMPLATE_ANSWERED = 'scm_estudio_aseguradora_respuesta_v1';
+  /** Caso asignado del panel inmobiliario (ya aprobada en Meta): el caso de entrega se atiende allá. */
+  public const TEMPLATE_CASE_ASSIGNED = 'scm_caso_asignado_v1';
   public const EVENT_CREATED = 'estudio_creado';
   public const EVENT_ANSWERED = 'estudio_respondido';
   public const EVENT_APPROVED = 'estudio_aprobado';
@@ -159,12 +163,10 @@ final class CommercialStudiesNotifier
       . '<br><strong>Llaves:</strong> ' . $e(implode(' · ', array_filter([(string) ($study['ubicacion_llaves'] ?? ''), (string) ($study['persona_llaves'] ?? ''), (string) ($study['contacto_llaves'] ?? '')])))
       . ($deliveryDate > 0 ? '<br><strong>Fecha posible de entrega:</strong> ' . date('d/m/Y', $deliveryDate) : '')
       . '<br><strong>Consultor/a:</strong> ' . $e($actor['nombre']) . '</p>',
-      $id, (int) ($study['id_ticket'] ?? 0), 'estudios:' . $id . ':aprobado:' . $approval['ticket']);
+      $id, (int) ($study['id_ticket'] ?? 0), 'estudios:' . $id . ':aprobado:' . $approval['ticket'], $approval['ticket']);
     $responsiblePerson = ['id' => trim((string) ($responsible['id_empleado'] ?? '')), 'nombre' => trim((string) ($responsible['nombre'] ?? '')), 'celular' => trim((string) ($responsible['celular'] ?? ''))];
-    $keys = implode(' · ', array_filter([(string) ($study['ubicacion_llaves'] ?? ''), (string) ($study['persona_llaves'] ?? '')]));
-    $this->staffWhatsApp(array_merge([$responsiblePerson], $this->internal->recipients(self::EVENT_APPROVED, 'whatsapp')), $actor, (int) ($study['id_ticket'] ?? 0), trim((string) ($study['cliente'] ?? '')),
-      'Estudio #' . $id . ' aprobado: caso de entrega #' . $approval['ticket'] . ' a cargo de ' . (trim((string) ($responsible['nombre'] ?? '')) ?: 'el responsable de las entregas'),
-      'Inmueble: ' . $place . ($keys !== '' ? '. Llaves: ' . $keys : '') . ($deliveryDate > 0 ? '. Fecha posible de entrega: ' . date('d/m/Y', $deliveryDate) : ''),
+    $this->deliveryWhatsApp(array_merge([$responsiblePerson], $this->internal->recipients(self::EVENT_APPROVED, 'whatsapp')), $actor, $approval['ticket'],
+      'Revisión antes de la ocupación (estudio #' . $id . ' aprobado): ' . $place, trim((string) ($responsible['nombre'] ?? '')) ?: 'Responsable de las entregas',
       'estudios:' . $id . ':aprobado:' . $approval['ticket']);
 
     $email = trim((string) ($owner['correo'] ?? ''));
@@ -256,8 +258,11 @@ final class CommercialStudiesNotifier
     return $sent;
   }
 
-  /** @param list<string> $emails Se quitan repetidos y vacíos; cada uno recibe el enlace al estudio y a la tarea. */
-  private function toStaff(array $emails, string $subject, string $title, string $body, int $id, int $ticket, string $dedupe): void
+  /**
+   * @param list<string> $emails Se quitan repetidos y vacíos; cada uno recibe el enlace al estudio y a la tarea, o con
+   *   $deliveryCase al caso de entrega del panel inmobiliario, que es donde se atiende (sin autologin: lleva copias).
+   */
+  private function toStaff(array $emails, string $subject, string $title, string $body, int $id, int $ticket, string $dedupe, int $deliveryCase = 0): void
   {
     $to = [];
     foreach ($emails as $email) {
@@ -270,7 +275,9 @@ final class CommercialStudiesNotifier
       return;
     }
     $buttons = [['url' => PublicStudyAccess::url($id), 'label' => 'Ver estudio']];
-    if ($ticket > 0) {
+    if ($deliveryCase > 0) {
+      array_unshift($buttons, ['url' => ServicesCaseLink::panelUrl($deliveryCase), 'label' => 'Ver caso de entrega']);
+    } elseif ($ticket > 0) {
       $buttons[] = ['url' => CommercialCallsNotifier::panelUrl($ticket), 'label' => 'Ver tarea'];
     }
     $this->send(array_values($to), $subject, $title, $body, $buttons, $dedupe);
@@ -315,6 +322,32 @@ final class CommercialStudiesNotifier
         trim((string) strtok(trim((string) ($person['nombre'] ?? '')), ' ')) ?: 'equipo', trim((string) $actor['nombre']) ?: 'El equipo comercial',
         (string) $ticket, $client !== '' ? $client : 'Sin nombre', $movement, trim($detail) !== '' ? $detail : 'Sin detalle',
       ], StaffTaskLink::reference($ticket, $personId), $dedupe . ':funcionario:' . $personId . ':whatsapp');
+    }
+  }
+
+  /**
+   * WhatsApp del caso de entrega a funcionarios con `scm_caso_asignado_v1`, la plantilla de caso asignado del panel
+   * inmobiliario (control-servicios-inmobiliarios src/Support/PanelCaseNotifications.php, mismas seis variables): el
+   * botón abre el caso allá, donde se atiende, con el enlace individual que inicia la sesión de cada uno. Una vez por
+   * persona y nunca a quien registró la respuesta.
+   * @param list<array<string,mixed>> $people id, nombre y celular
+   * @param array{id:string,nombre:string,correo:string,celular:string} $actor
+   */
+  private function deliveryWhatsApp(array $people, array $actor, int $case, string $title, string $responsible, string $dedupe): void
+  {
+    if ($case <= 0) {
+      return;
+    }
+    $done = [trim((string) $actor['id']) => true];
+    foreach ($people as $person) {
+      $personId = trim((string) ($person['id'] ?? ''));
+      if ($personId === '' || isset($done[$personId]) || trim((string) ($person['celular'] ?? '')) === '') {
+        continue;
+      }
+      $done[$personId] = true;
+      $this->whatsappTo((string) $person['celular'], '57', self::TEMPLATE_CASE_ASSIGNED, [
+        trim((string) ($person['nombre'] ?? '')) ?: 'equipo', (string) $case, $title, CommercialStudiesRepository::DELIVERY_TOPIC, 'No asignado', $responsible,
+      ], ServicesCaseLink::staffReference($case, $personId), $dedupe . ':funcionario:' . $personId . ':whatsapp');
     }
   }
 

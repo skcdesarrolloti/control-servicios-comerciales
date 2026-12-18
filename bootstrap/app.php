@@ -127,6 +127,9 @@ $scmSettings = new \SCM\Core\Settings(
 require_once SCM_ROOT . '/src/Core/Helpers.php';
 
 define('SCM_BASE_URL', rtrim((string) $scmConfig['base_url'], '/'));
+// Panel inmobiliario: enlaces a sus casos (ServicesCaseLink), como el caso de entrega de un estudio aprobado.
+define('SCM_SERVICES_URL', rtrim((string) ($scmConfig['services_url'] ?? ''), '/'));
+define('SCM_SERVICES_SECRET', (string) ($scmConfig['services_app_secret'] ?? ''));
 define('SCM_UPLOAD_PATH', SCM_STORAGE_PATH . '/uploads');
 define('SCM_MANUAL_URL', (string) ($scmConfig['manual_url'] ?? ''));
 // MANUAL_TOKEN: el mismo valor en el .env del manual y del panel inmobiliario; firma el autologin del botón «Ver guía».
