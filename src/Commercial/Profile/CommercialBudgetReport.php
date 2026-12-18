@@ -360,7 +360,7 @@ final class CommercialBudgetReport
    * Cada indicador con su mes de corte (y desglose), cada mes del año y lo acumulado: la suma de los cumplidos de
    * cada cierre de mes frente a la suma de sus totales. No tienen meta propia: la meta es el 100 % de lo que hay.
    * Un mes anterior sin foto propia (Reportes devolvió la de un mes posterior) queda sin datos para no contarlo dos veces.
-   * Toda la empresa suma las fotos de cada funcionario (sin los que Reportes excluye de ese indicador).
+   * Toda la empresa suma las fotos de todos los funcionarios.
    * @param list<string> $keys @param array<string,?array> $history clave «tipo|mes»
    * @return list<array<string,mixed>>
    */
@@ -383,7 +383,7 @@ final class CommercialBudgetReport
           $months[$m] = null;
           continue;
         }
-        $row = $team ? self::teamRow((array) ($response['data'] ?? []), $indicator['reportes']) : (is_array($response['data'][0] ?? null) ? $response['data'][0] : []);
+        $row = $team ? self::teamRow((array) ($response['data'] ?? [])) : (is_array($response['data'][0] ?? null) ? $response['data'][0] : []);
         $snapshot = (string) ($team ? ($response['fecha_snapshot_ref'] ?? '') : ($row['fecha_snapshot'] ?? $response['fecha_snapshot_ref'] ?? ''));
         if ($m < $month && $snapshot !== '' && substr($snapshot, 0, 7) !== sprintf('%04d-%02d', $year, $m)) {
           $months[$m] = null;
@@ -416,10 +416,11 @@ final class CommercialBudgetReport
 
   /**
    * Suma de las fotos de todos los funcionarios de un indicador: cada cifra (y las de retoques y estados de los nuevos)
-   * se suma; no se cuentan los funcionarios a quienes Reportes no muestra ese indicador.
+   * se suma. Se cuentan todos: las exclusiones de Reportes (EXCLUDED_INDICATORS) solo deciden qué ve cada persona en su
+   * reporte; quienes tienen avisos de retoque (Jocabeth, Gloria, Kellys…) están excluidos y sin ellos el total era cero.
    * @param array<mixed> $rows @return array<string,mixed>
    */
-  private static function teamRow(array $rows, string $reportesName): array
+  private static function teamRow(array $rows): array
   {
     $sum = static function (array $into, array $row) use (&$sum): array {
       foreach ($row as $field => $value) {
@@ -433,10 +434,9 @@ final class CommercialBudgetReport
     };
     $total = [];
     foreach ($rows as $row) {
-      if (!is_array($row) || in_array($reportesName, self::EXCLUDED_INDICATORS[trim((string) ($row['id_empleado'] ?? ''))] ?? [], true)) {
-        continue;
+      if (is_array($row)) {
+        $total = $sum($total, $row);
       }
-      $total = $sum($total, $row);
     }
     return $total;
   }
@@ -702,15 +702,28 @@ final class CommercialBudgetReport
       }
       $valueType = strtolower(trim((string) ($row['tipo_valor'] ?? ''))) === 'valor' ? 'valor' : 'cantidad';
       $key = $type . '|' . $valueType;
-      $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0)] + self::area($row);
+      $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0), 'areas' => []];
       $groups[$key]['targets'][$month] += $value;
+      $area = self::area($row);
+      $groups[$key]['areas'][$area['order']] ??= ['name' => $area['name'], 'target' => 0.0];
+      $groups[$key]['areas'][$area['order']]['target'] += $value;
     }
+    // Reportes da la misma ejecución con o sin área (solo separa la meta): una actividad con metas en varias áreas
+    // (Captaciones en Arrendamientos y Ventas) es una sola fila, en el grupo de sus áreas, con la meta de cada una.
+    foreach ($groups as &$group) {
+      ksort($group['areas']);
+      $group['area_order'] = array_keys($group['areas']);
+      $group['areas'] = array_values($group['areas']);
+      $names = array_column($group['areas'], 'name');
+      $group['area'] = count($names) > 1 ? implode(', ', array_slice($names, 0, -1)) . ' y ' . end($names) : (string) $names[0];
+    }
+    unset($group);
     // Por área (en el orden de Reportes) y, dentro de cada una, por nombre.
     uasort($groups, static fn(array $a, array $b): int => [$a['area_order'], self::fold($a['type']), $a['value_type']] <=> [$b['area_order'], self::fold($b['type']), $b['value_type']]);
     return $groups;
   }
 
-  /** Área comercial de una meta: id, nombre y orden. @param array<string,mixed> $row @return array{area_id:int,area:string,area_order:int} */
+  /** Área comercial de una meta: nombre y orden. @param array<string,mixed> $row @return array{name:string,order:int} */
   private static function area(array $row): array
   {
     $id = (int) ($row['id_area'] ?? 0);
@@ -723,7 +736,7 @@ final class CommercialBudgetReport
       }
     }
     $order = array_search($id, self::COMMERCIAL_AREAS, true);
-    return ['area_id' => $id, 'area' => self::AREA_NAMES[$id] ?? ($name !== '' ? $name : 'Otras actividades'), 'area_order' => $order === false ? 99 : (int) $order];
+    return ['name' => self::AREA_NAMES[$id] ?? ($name !== '' ? $name : 'Otras actividades'), 'order' => $order === false ? 99 : (int) $order];
   }
 
   /** La oferta en cantidad es un inventario: se lee al cierre de cada mes, no se suma. */
@@ -831,7 +844,7 @@ final class CommercialBudgetReport
     return [
       'name' => $group['type'],
       'area' => $group['area'] ?? 'Otras actividades',
-      'area_id' => $group['area_id'] ?? 0,
+      'areas' => $group['areas'] ?? [],
       'is_money' => $group['value_type'] === 'valor',
       'stock' => $stock,
       'available' => $available,

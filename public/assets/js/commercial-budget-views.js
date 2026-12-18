@@ -118,9 +118,17 @@
       : '<button type="button" class="' + GHOST + ' mt-3 w-full justify-center"' + attrs + '>' + icon("manage_search", 15) + "Ver detalles</button>";
   }
 
+  // Una actividad con metas en varias áreas (Captaciones en Arrendamientos y Ventas) es una sola fila: Reportes da la
+  // misma ejecución con o sin área y solo separa la meta, que se muestra por área.
+  function areaTargets(activity) {
+    var areas = activity.areas || [];
+    if (areas.length < 2) return "";
+    return '<span class="block text-[10px] text-secondary mt-0.5">Meta del año: ' + areas.map(function (x) { return esc(x.name) + " " + number(x.target, activity.is_money); }).join(" · ") + "</span>";
+  }
+
   function name(activity) {
     return '<span class="font-semibold text-on-surface">' + esc(activity.name) + "</span>" + detailButton(activity, true) +
-      (activity.stock ? " " + badge("Inventario", "muted") : "") + (activity.is_money ? " " + badge("Valor", "code") : "") +
+      (activity.stock ? " " + badge("Inventario", "muted") : "") + (activity.is_money ? " " + badge("Valor", "code") : "") + areaTargets(activity) +
       (activity.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó toda la ejecución</span>' : "");
   }
 
@@ -420,7 +428,7 @@
     var now = new Date();
     var state = {
       year: now.getFullYear(), month: now.getMonth() + 1, maxYear: now.getFullYear(), maxMonth: now.getMonth() + 1,
-      employee: "", employees: [], me: "", tab: options.tab || "resumen", data: null, term: "",
+      employee: "", employees: [], me: "", tab: options.tab || "resumen", data: null, term: "", area: "",
     };
     var team = !!options.team;
     root.innerHTML = '<form class="' + CARD + ' p-4 flex flex-wrap items-end gap-3 mb-4" data-bv-form>' +
@@ -509,10 +517,42 @@
       return found ? found.nombre : "Funcionario " + state.employee;
     }
 
+    // Áreas con metas, en el orden en que llegan (el de Reportes).
+    function areaNames() {
+      var names = [];
+      (state.data.activities || []).forEach(function (a) {
+        (a.areas || []).forEach(function (x) { if (names.indexOf(x.name) === -1) names.push(x.name); });
+      });
+      return names;
+    }
+
+    // Los datos con el filtro de área: solo las actividades con meta en esa área (los indicadores son de todas).
+    function view() {
+      var all = state.data;
+      if (!state.area || areaNames().indexOf(state.area) === -1) { state.area = ""; return all; }
+      var copy = {};
+      Object.keys(all).forEach(function (k) { copy[k] = all[k]; });
+      copy.activities = (all.activities || []).filter(function (a) { return (a.areas || []).some(function (x) { return x.name === state.area; }); });
+      return copy;
+    }
+
+    function areaFilterHtml() {
+      var names = areaNames();
+      if (names.length < 2) return "";
+      var pill = function (value, label, count) {
+        var active = state.area === value;
+        return '<button type="button" data-bv-area="' + esc(value) + '" aria-pressed="' + (active ? "true" : "false") + '" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ' + (active ? "bg-inverse-surface text-on-secondary shadow-sm" : "bg-surface-container hover:bg-surface-container-high text-on-surface") + '">' + esc(label) + ' <span class="px-1.5 rounded-full text-[10px] ' + (active ? "bg-white/20" : "bg-surface-container-lowest") + '">' + number(count) + "</span></button>";
+      };
+      var all = state.data.activities || [];
+      return '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">' + icon("workspaces", 15) + " Área</span>" + pill("", "Todas", all.length) + names.map(function (n) {
+        return pill(n, n, all.filter(function (a) { return (a.areas || []).some(function (x) { return x.name === n; }); }).length);
+      }).join("") + "</div>";
+    }
+
     function draw() {
-      var data = state.data;
+      var data = view();
       var activities = data.activities || [];
-      if (!activities.length && !(data.indicators || []).length) {
+      if (!(state.data.activities || []).length && !(data.indicators || []).length) {
         result.innerHTML = emptyHtml("query_stats", team ? "Sin metas para " + scopeLabel().toLowerCase() + " en " + data.year : "No tienes presupuestos para " + data.year, "Cuando se asignen metas en Reportes aparecerán aquí con su ejecución.");
         return;
       }
@@ -537,6 +577,7 @@
           return '<button type="button" role="tab" data-bv-tab="' + t.key + '" aria-selected="' + (t.key === state.tab ? "true" : "false") + '" title="' + esc(t.hint) + '" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-surface-container hover:bg-surface-container-high text-on-surface aria-selected:bg-inverse-surface aria-selected:text-on-secondary aria-selected:shadow-sm">' + icon(t.icon, 15) + esc(t.label) + "</button>";
         }).join("") +
         '<input type="search" class="' + INPUT + ' sm:max-w-[240px] sm:ml-auto" placeholder="Buscar actividad…" aria-label="Buscar actividad" data-bv-search value="' + esc(state.term) + '"></div>' +
+        areaFilterHtml() +
         '<div role="tabpanel" data-bv-panel>' + RENDER[state.tab](data) + "</div>" +
         '<p class="text-xs text-secondary text-center py-6" data-bv-empty hidden>Ninguna actividad coincide con la búsqueda.</p>';
       applySearch();
@@ -602,11 +643,17 @@
         openDetail(opener.getAttribute("data-type"), opener.getAttribute("data-money") === "1");
         return;
       }
+      var areaPill = event.target.closest("[data-bv-area]");
+      if (areaPill && state.data) {
+        state.area = areaPill.getAttribute("data-bv-area");
+        draw();
+        return;
+      }
       var tab = event.target.closest("[data-bv-tab]");
       if (!tab || !state.data) return;
       state.tab = tab.getAttribute("data-bv-tab");
       result.querySelectorAll("[data-bv-tab]").forEach(function (button) { button.setAttribute("aria-selected", button === tab ? "true" : "false"); });
-      result.querySelector("[data-bv-panel]").innerHTML = RENDER[state.tab](state.data);
+      result.querySelector("[data-bv-panel]").innerHTML = RENDER[state.tab](view());
       applySearch();
     });
     result.addEventListener("input", function (event) {
