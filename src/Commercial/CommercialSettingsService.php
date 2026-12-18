@@ -803,6 +803,20 @@ final class CommercialSettingsService
     return $urls[0];
   }
 
+  /**
+   * Imagen del acta de hasta pronto: se sube al elegirla y queda en uso al pulsar Guardar (fila `acta_hasta_pronto`). La
+   * usa el panel inmobiliario en los correos del acta de recibo al arrendatario y al propietario.
+   */
+  public function storeFarewellUpload(PopFiles $files): string
+  {
+    $this->authorizePromotion('banner_revista', true);
+    $urls = $files->store('hasta_pronto_image', 1);
+    if ($urls === []) {
+      throw new \InvalidArgumentException('Elige la imagen del acta de hasta pronto.');
+    }
+    return $urls[0];
+  }
+
   /** La misma fila `banner` que usaba dashboard-marketing; `imagen` guarda la misma dirección, como allá. */
   private function saveBanner(string $url): void
   {
@@ -836,7 +850,7 @@ final class CommercialSettingsService
       $video = $this->videoService();
       return $video->closings() + ['portada' => $video->cover(), 'types' => $video->types()];
     }
-    return ['banner' => (string) $this->systemValue('banner'), 'link_revista' => (string) $this->systemValue('link_revista')];
+    return ['banner' => (string) $this->systemValue('banner'), 'link_revista' => (string) $this->systemValue('link_revista'), 'acta_hasta_pronto' => (string) $this->systemValue('acta_hasta_pronto')];
   }
 
   /** Puede guardar la sección de Promoción: administradores, o quien entra a su subpestaña y tiene su acción. */
@@ -859,7 +873,7 @@ final class CommercialSettingsService
   /** @param array<string,mixed> $data */
   private function saveBannerSection(array $data): string
   {
-    foreach (['banner_url' => 'La imagen del banner', 'link_revista' => 'El link de la revista'] as $key => $label) {
+    foreach (['banner_url' => 'La imagen del banner', 'link_revista' => 'El link de la revista', 'acta_hasta_pronto' => 'La imagen del acta de hasta pronto'] as $key => $label) {
       $url = trim((string) ($data[$key] ?? ''));
       if ($url !== '' && (filter_var($url, FILTER_VALIDATE_URL) === false || !str_starts_with(strtolower($url), 'https://'))) {
         throw new \InvalidArgumentException($label . ' debe ser una dirección https válida.');
@@ -869,7 +883,10 @@ final class CommercialSettingsService
       $this->saveBanner(trim((string) $data['banner_url']));
     }
     $this->saveSystemValue('link_revista', trim((string) ($data['link_revista'] ?? '')));
-    return 'Banner y link de la revista guardados.';
+    if (array_key_exists('acta_hasta_pronto', $data)) {
+      $this->saveSystemValue('acta_hasta_pronto', trim((string) $data['acta_hasta_pronto']));
+    }
+    return 'Banner, link de la revista y acta de hasta pronto guardados.';
   }
 
   private function authorize(): void

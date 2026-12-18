@@ -328,6 +328,7 @@ final class CommercialActionRouter
       'commercial_form_draft_delete' => 'formDraftDelete',
       'commercial_settings_save' => 'settingsSave',
       'commercial_settings_banner' => 'settingsBanner',
+      'commercial_settings_hasta_pronto' => 'settingsFarewell',
       'commercial_settings_video_closing' => 'settingsVideoClosing',
       'commercial_notifications_recipients' => 'notificationRecipients',
       'commercial_notifications_send' => 'sendNotifications',

@@ -248,15 +248,17 @@ final class CommercialMarketingClosureTest extends TestCase
     $this->db->insert($table, ['funcion' => 'banner', 'valor' => 'https://example.test/viejo.png', 'imagen' => 'https://example.test/viejo.png']);
     $service = new CommercialSettingsService($this->db, $this->settings, $this->policy(), []);
     self::assertContains('banner_revista', CommercialSettingsService::SECTIONS);
-    self::assertSame(['banner' => 'https://example.test/viejo.png', 'link_revista' => ''], $service->load('banner_revista')['banner_revista']);
+    self::assertSame(['banner' => 'https://example.test/viejo.png', 'link_revista' => '', 'acta_hasta_pronto' => ''], $service->load('banner_revista')['banner_revista']);
 
-    $saved = $service->save('banner_revista', ['banner_url' => 'https://example.test/nuevo.png', 'link_revista' => 'https://example.test/revista']);
-    self::assertSame('Banner y link de la revista guardados.', $saved);
+    $saved = $service->save('banner_revista', ['banner_url' => 'https://example.test/nuevo.png', 'link_revista' => 'https://example.test/revista', 'acta_hasta_pronto' => 'https://example.test/hasta-pronto.png']);
+    self::assertSame('Banner, link de la revista y acta de hasta pronto guardados.', $saved);
+    self::assertSame('https://example.test/hasta-pronto.png', $this->db->getVar("SELECT valor FROM {$table} WHERE funcion = 'acta_hasta_pronto'"), 'El acta de hasta pronto queda en su fila para el panel inmobiliario.');
+    self::assertSame('settingsFarewell', (new \ReflectionMethod(CommercialActionRouter::class, 'controllerMethod'))->invoke(null, 'commercial_settings_hasta_pronto'));
     self::assertSame(['https://example.test/nuevo.png', 'https://example.test/nuevo.png'], array_values($this->db->getRow("SELECT valor, imagen FROM {$table} WHERE funcion = 'banner'") ?? []));
     self::assertSame('https://example.test/revista', $this->db->getVar("SELECT valor FROM {$table} WHERE funcion = 'link_revista'"));
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM {$table} WHERE funcion = 'banner'"), 'Actualiza la fila, no crea otra.');
 
-    foreach ([['banner_url' => 'javascript:alert(1)'], ['banner_url' => 'http://example.test/a.png'], ['link_revista' => 'no es una url']] as $bad) {
+    foreach ([['banner_url' => 'javascript:alert(1)'], ['banner_url' => 'http://example.test/a.png'], ['link_revista' => 'no es una url'], ['acta_hasta_pronto' => 'http://example.test/a.png']] as $bad) {
       try {
         $service->save('banner_revista', $bad);
         self::fail('Debía rechazarse.');

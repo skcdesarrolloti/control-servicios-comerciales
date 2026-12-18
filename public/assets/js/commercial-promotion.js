@@ -791,6 +791,8 @@
       ["aclarado", "altura"].forEach(function (name) { payload.portada[name] = Number(form.querySelector('[name="' + name + '"]').value); });
     } else {
       payload = { banner_url: form.querySelector('[name="banner_url"]').value.trim(), link_revista: form.querySelector('[name="link_revista"]').value.trim() };
+      var farewell = form.querySelector('[data-promo-slot="acta_hasta_pronto"] [data-promo-url]');
+      if (farewell) payload.acta_hasta_pronto = farewell.value.trim();
     }
     if (error) error.hidden = true;
     submit.disabled = true;

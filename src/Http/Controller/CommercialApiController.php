@@ -313,6 +313,19 @@ final class CommercialApiController
     }
   }
 
+  /** Promoción › Banner y revista: la imagen del acta de hasta pronto llega en hasta_pronto_image. @param array<string,mixed> $input */
+  public function settingsFarewell(array $input): never
+  {
+    $this->verify($input);
+    try {
+      JsonResponse::success(['message' => 'Imagen subida.', 'url' => $this->settingsService()->storeFarewellUpload(new \SCM\Commercial\Promotion\Pop\PopFiles())]);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      JsonResponse::error($exception->getMessage(), 403);
+    }
+  }
+
   /** Configuración › Inmuebles › Videos de inmuebles: la imagen de cierre llega en closing_image. @param array<string,mixed> $input */
   public function settingsVideoClosing(array $input): never
   {

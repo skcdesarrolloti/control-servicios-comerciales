@@ -47,7 +47,7 @@ final class PromotionSettingsView
     return $html;
   }
 
-  /** @param array{banner:string,link_revista:string} $data */
+  /** @param array{banner:string,link_revista:string,acta_hasta_pronto?:string} $data */
   public static function banner(array $data, bool $canEdit): string
   {
     $e = [PromotionUi::class, 'e'];
@@ -63,6 +63,8 @@ final class PromotionSettingsView
       . '<label class="cpr-field"><span>Dirección de la imagen</span><input name="banner_url" value="' . $e($data['banner']) . '" placeholder="https://..." data-promo-url' . $disabled . '></label></div></section>'
       . '<section class="cpr-card space-y-3"><div class="cpr-card__head"><h2>Link de la revista</h2></div><p class="cpr-help">Edición de la revista que se enlaza desde los correos.</p>'
       . '<label class="cpr-field"><span>Enlace</span><input name="link_revista" value="' . $e($data['link_revista']) . '" placeholder="https://..."' . $disabled . '></label></section>'
+      . '<section class="cpr-card space-y-3"><div class="cpr-card__head"><h2>Acta de hasta pronto</h2></div><p class="cpr-help">Imagen de despedida que se envía al arrendatario y al propietario cuando se recibe el inmueble (acta de recibo del panel inmobiliario).</p>'
+      . self::slot('acta_hasta_pronto', 'Imagen del acta de hasta pronto', 'Sin imagen: los correos de recibo salen sin ella.', (string) ($data['acta_hasta_pronto'] ?? ''), $canEdit, 'image/jpeg,image/png,image/webp', 'commercial_settings_hasta_pronto', 'hasta_pronto_image') . '</section>'
       . self::footer($canEdit) . '</form>';
   }
 
