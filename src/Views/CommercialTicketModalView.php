@@ -95,6 +95,18 @@ final class CommercialTicketModalView
           <span class="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse"></span>
           <?php echo esc_html($status); ?>
         </span>
+        <?php if ($generalStatus !== ''): ?>
+          <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-surface-container text-on-surface border border-surface-container" title="Estado de la tarea" data-purpose="header-general-status">
+            <span class="material-symbols-outlined text-[14px] text-secondary/70">radio_button_checked</span>
+            <span>Estado: <?php echo esc_html($generalStatus); ?></span>
+          </span>
+        <?php endif; ?>
+        <?php if ($channel !== ''): ?>
+          <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20" title="Procedencia o medio por el que llegó la tarea" data-purpose="header-channel">
+            <span class="material-symbols-outlined text-[14px]">call_received</span>
+            <span>Medio: <?php echo esc_html($channel); ?></span>
+          </span>
+        <?php endif; ?>
         <?php if ($priority !== ''): ?>
           <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
             <span class="material-symbols-outlined text-[14px] text-amber-500">flag</span>
