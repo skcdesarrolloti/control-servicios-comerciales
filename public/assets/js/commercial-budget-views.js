@@ -124,6 +124,26 @@
       (activity.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó toda la ejecución</span>' : "");
   }
 
+  // Actividades agrupadas por área comercial (el servidor ya las entrega en el orden de las áreas).
+  function byArea(activities) {
+    var groups = [];
+    var index = {};
+    activities.forEach(function (a) {
+      var area = a.area || "Otras actividades";
+      if (!(area in index)) { index[area] = groups.length; groups.push({ area: area, items: [] }); }
+      groups[index[area]].items.push(a);
+    });
+    return groups;
+  }
+
+  // Filas de una tabla con un subtítulo por área. El subtítulo se oculta si la búsqueda no deja ninguna de sus filas.
+  function areaRows(activities, span, rowHtml) {
+    return byArea(activities).map(function (g) {
+      var text = fold(g.items.map(function (a) { return a.name; }).join(" "));
+      return '<tr data-bv-item data-bv-group data-bv-text="' + esc(text) + '"><td colspan="' + span + '" class="py-2 px-3 bg-primary/5 text-[11px] font-bold uppercase tracking-wider text-primary">' + icon("workspaces", 15) + " " + esc(g.area) + ' <span class="font-semibold text-secondary normal-case tracking-normal">· ' + g.items.length + (g.items.length === 1 ? " actividad" : " actividades") + "</span></td></tr>" + g.items.map(rowHtml).join("");
+    }).join("");
+  }
+
   // --- Resumen del mes: una tarjeta por actividad -----------------------------------------------------------------
   function figureHtml(label, figures, money) {
     var pct = figures.pct;
@@ -192,8 +212,13 @@
 
   function summaryHtml(data) {
     var month = data.month;
-    return indicatorsHtml(data) + pendingHtml(data) + (data.activities.length ? '<p class="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-2">Metas de ' + esc(MONTHS[month - 1].toLowerCase()) + "</p>" : "") +
-      '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">' + data.activities.map(function (a) {
+    return indicatorsHtml(data) + pendingHtml(data) + byArea(data.activities).map(function (g) {
+      return '<section class="mb-4" data-bv-item data-bv-group data-bv-text="' + esc(fold(g.items.map(function (a) { return a.name; }).join(" "))) + '"><p class="text-[11px] font-bold uppercase tracking-wider text-primary mb-2">' + icon("workspaces", 15) + " " + esc(g.area) + ' <span class="font-semibold text-secondary normal-case tracking-normal">· metas de ' + esc(MONTHS[month - 1].toLowerCase()) + "</span></p>" + summaryCards(g.items, month) + "</section>";
+    }).join("");
+  }
+
+  function summaryCards(activities, month) {
+    return '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">' + activities.map(function (a) {
       var money = !!a.is_money;
       var mediums = a.by_medium;
       return '<article class="' + CARD + ' p-5" data-bv-item data-bv-text="' + esc(fold(a.name)) + '"><div class="flex items-start justify-between gap-3 mb-3"><h4 class="text-sm font-bold text-on-surface">' + esc(a.name) + '</h4><div class="flex gap-1">' + (a.stock ? badge("Inventario", "muted") : "") + (money ? badge("Valor", "code") : badge("Cantidad", "muted")) + "</div></div>" +
@@ -223,11 +248,11 @@
       ["Meta", "Ejecutado", "%", "Meta", "Ejecutado", "%", "Meta", "Ejecutado", "Avance"].map(function (label, index) {
         return '<th class="' + TH + " text-right" + (index % 3 === 0 ? " border-l border-surface-container" : "") + '">' + label + "</th>";
       }).join("") + "</tr></thead>";
-    var rows = data.activities.map(function (a) {
+    var rows = areaRows(data.activities, 10, function (a) {
       var money = !!a.is_money;
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + name(a) + "</td>" +
         cells(a.month, money, false) + cells(a.accumulated, money, false) + cells(a.year, money, true) + "</tr>";
-    }).join("");
+    });
     var indicators = data.indicators || [];
     if (indicators.length) {
       rows += sectionRow("Indicadores de cumplimiento", 10) + indicators.map(function (i) {
@@ -247,7 +272,7 @@
     var head = '<thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr><th class="' + TH + ' text-left sticky left-0 bg-surface-container-low">Actividad</th>' +
       SHORT.map(function (label, index) { return '<th class="' + TH + " text-center" + (index + 1 === data.month ? " text-primary" : "") + '">' + label + "</th>"; }).join("") +
       '<th class="' + TH + ' text-center border-l border-surface-container">' + (data.month < 12 ? "A " + SHORT[data.month - 1].toLowerCase() : "Total") + "</th></tr></thead>";
-    var rows = data.activities.map(function (a) {
+    var rows = areaRows(data.activities, 14, function (a) {
       var money = !!a.is_money;
       var months = a.months || {};
       var targets = a.targets || {};
@@ -263,7 +288,7 @@
       var acc = a.accumulated || {};
       tds += '<td class="py-1.5 px-2 text-center whitespace-nowrap border-l border-surface-container ' + tone(acc.pct).cell + '" title="' + esc("Ejecutado " + number(acc.done, money) + " de " + number(acc.target, money)) + '"><strong class="block text-[12px] text-on-surface">' + short(acc.done, money) + '</strong><span class="block text-[10px] text-secondary">de ' + short(acc.target, money) + '</span><span class="block text-[10px] font-semibold ' + tone(acc.pct).text + '">' + pctText(acc.pct) + "</span></td>";
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px] align-middle">' + name(a) + "</td>" + tds + "</tr>";
-    }).join("");
+    });
     var indicators = data.indicators || [];
     if (indicators.length) {
       rows += sectionRow("Indicadores de cumplimiento (al cierre de cada mes)", 14) + indicators.map(function (i) {
@@ -290,7 +315,7 @@
     var head = '<thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr><th class="' + TH + ' text-left sticky left-0 bg-surface-container-low">Actividad</th>' +
       SHORT.map(function (label, index) { return '<th class="' + TH + " text-right" + (index + 1 === data.month ? " text-primary" : "") + '">' + label + "</th>"; }).join("") +
       '<th class="' + TH + ' text-right border-l border-surface-container">Año</th></tr></thead>';
-    var rows = data.activities.map(function (a) {
+    var rows = areaRows(data.activities, 14, function (a) {
       var money = !!a.is_money;
       var targets = a.targets || {};
       var tds = "";
@@ -300,7 +325,7 @@
       }
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + name(a) + "</td>" + tds +
         '<td class="py-2 px-3 text-right whitespace-nowrap font-bold border-l border-surface-container">' + number(a.year && a.year.target, money) + "</td></tr>";
-    }).join("");
+    });
     return '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div>" +
       '<p class="text-[11px] text-secondary mt-2">Metas cargadas en Reportes para ' + esc(data.year) + ". En las de inventario (oferta), el año es la meta del último mes.</p>";
   }

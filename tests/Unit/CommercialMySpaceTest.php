@@ -303,27 +303,42 @@ final class CommercialMySpaceTest extends TestCase
         $calls[] = $request;
         $out[$index] = match ($request['route']) {
           'presupuestos/list' => ['success' => true, 'presupuestos' => [
-            ['id_empleado' => '100', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6],
-            ['id_empleado' => '200', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 4],
+            ['id_empleado' => '100', 'id_area' => 3, 'area' => 'Captación y actualización', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6],
+            ['id_empleado' => '200', 'id_area' => 3, 'area' => 'Captación y actualización', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 4],
             ['id_empleado' => '300', 'tipo_presupuesto' => 'Numero de llamadas recibidas en Venta', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 9],
-            ['id_empleado' => '100', 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 50],
-            ['id_empleado' => '200', 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 30],
+            ['id_empleado' => '100', 'id_area' => 1, 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 50],
+            ['id_empleado' => '200', 'id_area' => 1, 'tipo_presupuesto' => 'Oferta inmobiliaria', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 30],
             ['id_empleado' => '400', 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 0],
           ]],
-          'ejecucion/mensual' => ['success' => true, 'items' => $request['tipo'] === 'Oferta inmobiliaria'
-            ? [['month' => 1, 'ejecutado' => 70], ['month' => 2, 'ejecutado' => 72]]
-            : [['month' => 1, 'ejecutado' => 3], ['month' => 2, 'ejecutado' => 5]]],
+          'ejecucion/mensual' => ['success' => true, 'items' => [['month' => 1, 'ejecutado' => 3], ['month' => 2, 'ejecutado' => 5]]],
+          // La oferta es el inventario al cierre del mes (lo publicado en el mes sería mucho menos).
+          'ejecucion/snapshot-mes' => ['success' => true, 'ejecutado' => 70 + (int) $request['mes']],
+          'historial' => ['success' => true, 'fecha_snapshot_ref' => $request['fecha_ref'], 'data' => [
+            ['id_empleado' => '100', 'total' => 8, 'cumple' => 6, 'al_dia' => 4, 'total_deseados' => 2, 'total_colocados' => 1, 'retoques' => ['total' => 3, 'ok' => 3]],
+            ['id_empleado' => '200', 'total' => 2, 'cumple' => 2, 'al_dia' => 1, 'total_deseados' => 2, 'total_colocados' => 1, 'retoques' => ['total' => 1, 'ok' => 0]],
+            // Reportes no le muestra estos indicadores al funcionario 4: no se suma.
+            ['id_empleado' => '4', 'total' => 50, 'cumple' => 0],
+          ]],
           default => null,
         };
       }
       return $out;
     };
     $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
-    $byName = array_column($report->buildTeam(2026, 2)['activities'], null, 'name');
-    self::assertSame(['Captaciones', 'Oferta inmobiliaria'], array_keys($byName), 'Sin actividades retiradas.');
+    $now = new \DateTimeImmutable('2026-12-15 10:00', new \DateTimeZone('America/Bogota'));
+    $team = $report->buildTeam(2026, 2, $now);
+    $byName = array_column($team['activities'], null, 'name');
+    self::assertSame(['Oferta inmobiliaria', 'Captaciones'], array_keys($byName), 'Sin actividades retiradas y por área (Arrendamientos antes que Captación).');
+    self::assertSame('Arrendamientos', $byName['Oferta inmobiliaria']['area']);
+    self::assertSame('Captación y actualización', $byName['Captaciones']['area']);
     self::assertSame(['target' => 10.0, 'done' => 5.0, 'pct' => 50.0], $byName['Captaciones']['month'], 'Las metas de todos sumadas.');
     self::assertSame(8.0, $byName['Captaciones']['accumulated']['done']);
-    self::assertSame(['target' => 80.0, 'done' => 72.0, 'pct' => 90.0], $byName['Oferta inmobiliaria']['month'], 'La oferta de la empresa se toma al cierre, no se suma.');
+    self::assertSame(['target' => 80.0, 'done' => 72.0, 'pct' => 90.0], $byName['Oferta inmobiliaria']['month'], 'La oferta de la empresa es el inventario al cierre, no lo publicado en el mes.');
+    $indicators = array_column($team['indicators'], null, 'key');
+    self::assertSame(['tareas', 'inmuebles', 'avisos_nuevos', 'avisos_retoques'], array_keys($indicators), 'Toda la empresa ve los cuatro indicadores.');
+    self::assertSame(['total' => 10, 'done' => 8, 'pct' => 80.0], array_intersect_key($indicators['tareas'], ['total' => 0, 'done' => 0, 'pct' => 0]), 'Suma de los funcionarios, sin los excluidos.');
+    self::assertSame(75.0, $indicators['avisos_retoques']['pct']);
+    self::assertSame(['total' => 20, 'done' => 16, 'pct' => 80.0], $indicators['tareas']['accumulated']);
     foreach ($calls as $call) {
       self::assertArrayNotHasKey('id_empleado', $call, 'Toda la empresa: sin funcionario.');
     }

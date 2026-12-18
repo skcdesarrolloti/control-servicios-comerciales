@@ -32,6 +32,8 @@ final class CommercialBudgetReport
    * ejecución no la calcula Reportes («Tipo no configurado»): salían en rojo «Reportes no entregó toda la ejecución».
    */
   private const COMMERCIAL_AREAS = [1, 2, 3, 4];
+  /** Nombre de cada área comercial si la fila de presupuesto no lo trae; las actividades se agrupan en este orden. */
+  private const AREA_NAMES = [1 => 'Arrendamientos', 2 => 'Ventas', 3 => 'Captación y actualización', 4 => 'Promoción y colocación'];
   /** Metas en % (p. ej. «Efectividad de precaptación» = publicados ÷ precaptaciones): no se suman como actividad. */
   private const PERCENT_TYPES = ['efectividad de precaptacion'];
   private const MEMBERS = 'Numero de Miembros Vinculados al Fondo PPH';
@@ -132,32 +134,53 @@ final class CommercialBudgetReport
 
   /**
    * Toda la empresa, como «Toda la empresa» del Dashboard de Reportes: las metas de todos los funcionarios sumadas por
-   * actividad y la ejecución general de cada actividad (ejecucion/mensual sin funcionario).
-   * @return array{year:int,month:int,activities:array<int,array<string,mixed>>}
+   * actividad y la ejecución general de cada actividad (ejecucion/mensual sin funcionario). La oferta, como en la
+   * persona, es el inventario al cierre de cada mes (ejecucion/snapshot-mes): ejecucion/mensual trae solo lo publicado
+   * en el mes. Los indicadores de cumplimiento suman las fotos de `historial` de todos los funcionarios.
+   * @return array{year:int,month:int,activities:array<int,array<string,mixed>>,indicators:list<array<string,mixed>>}
    */
-  public function buildTeam(int $year, int $month): array
+  public function buildTeam(int $year, int $month, ?\DateTimeImmutable $now = null): array
   {
     $groups = self::groupBudget($this->budgetRows($year));
     $requests = [];
-    $keys = [];
+    $owners = [];
     foreach ($groups as $key => $group) {
-      $requests[] = ['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']];
-      $keys[] = $key;
+      $stockRequests = self::isStock($group) ? self::executionRequests($group, '', $year, $month) : [];
+      foreach ($stockRequests ?: [['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']]] as $request) {
+        $requests[] = $request;
+        $owners[] = $key;
+      }
+    }
+    $indicators = array_keys(self::INDICATORS);
+    $historyIndex = [];
+    foreach (self::historyRequests($indicators, '', $year, $month, [], $now) as $slot => $request) {
+      $historyIndex[$slot] = count($requests);
+      $requests[] = $request;
+      $owners[] = null;
     }
     $pendingIndex = count($requests);
     $requests[] = self::pendingRequest($year, '');
+    $owners[] = null;
     $responses = ($this->fetch)($requests);
+    $execution = [];
+    foreach ($owners as $index => $key) {
+      if ($key !== null) {
+        $execution[$key][] = ['request' => $requests[$index], 'response' => $responses[$index] ?? null];
+      }
+    }
     $activities = [];
-    foreach ($keys as $index => $key) {
-      $group = $groups[$key];
-      $response = $responses[$index] ?? null;
-      $activity = self::activity($group, [['request' => $requests[$index], 'response' => $response]], $month);
+    foreach ($groups as $key => $group) {
+      $activity = self::activity($group, $execution[$key] ?? [], $month);
       if (self::byMedium($group)) {
-        $activity['by_medium'] = self::mediumBreakdown($response, $month);
+        $activity['by_medium'] = self::mediumBreakdown($execution[$key][0]['response'] ?? null, $month);
       }
       $activities[] = $activity;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, true)];
+    $history = [];
+    foreach ($historyIndex as $slot => $index) {
+      $history[$slot] = $responses[$index] ?? null;
+    }
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month, true), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, true)];
   }
 
   /**
@@ -261,7 +284,7 @@ final class CommercialBudgetReport
       $tipo = self::INDICATORS[$key]['tipo'];
       for ($m = 1; $m <= $month; $m++) {
         $end = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $m), $zone))->modify('last day of this month');
-        $request = ['route' => 'historial', 'tipo' => $tipo, 'fecha_ref' => ($end > $now ? $now : $end)->format('Y-m-d'), 'fallback_forward' => 1, 'id_empleado' => $employeeId];
+        $request = ['route' => 'historial', 'tipo' => $tipo, 'fecha_ref' => ($end > $now ? $now : $end)->format('Y-m-d'), 'fallback_forward' => 1] + ($employeeId !== '' ? ['id_empleado' => $employeeId] : []);
         if ($tipo === 'tickets') {
           $temas = self::ticketTopics($cargoIds);
           if (count($temas) === 1) {
@@ -337,10 +360,11 @@ final class CommercialBudgetReport
    * Cada indicador con su mes de corte (y desglose), cada mes del año y lo acumulado: la suma de los cumplidos de
    * cada cierre de mes frente a la suma de sus totales. No tienen meta propia: la meta es el 100 % de lo que hay.
    * Un mes anterior sin foto propia (Reportes devolvió la de un mes posterior) queda sin datos para no contarlo dos veces.
+   * Toda la empresa suma las fotos de cada funcionario (sin los que Reportes excluye de ese indicador).
    * @param list<string> $keys @param array<string,?array> $history clave «tipo|mes»
    * @return list<array<string,mixed>>
    */
-  private static function indicators(array $keys, array $history, int $year, int $month): array
+  private static function indicators(array $keys, array $history, int $year, int $month, bool $team = false): array
   {
     $out = [];
     foreach ($keys as $key) {
@@ -359,8 +383,8 @@ final class CommercialBudgetReport
           $months[$m] = null;
           continue;
         }
-        $row = is_array($response['data'][0] ?? null) ? $response['data'][0] : [];
-        $snapshot = (string) ($row['fecha_snapshot'] ?? $response['fecha_snapshot_ref'] ?? '');
+        $row = $team ? self::teamRow((array) ($response['data'] ?? []), $indicator['reportes']) : (is_array($response['data'][0] ?? null) ? $response['data'][0] : []);
+        $snapshot = (string) ($team ? ($response['fecha_snapshot_ref'] ?? '') : ($row['fecha_snapshot'] ?? $response['fecha_snapshot_ref'] ?? ''));
         if ($m < $month && $snapshot !== '' && substr($snapshot, 0, 7) !== sprintf('%04d-%02d', $year, $m)) {
           $months[$m] = null;
           continue;
@@ -388,6 +412,33 @@ final class CommercialBudgetReport
       ];
     }
     return $out;
+  }
+
+  /**
+   * Suma de las fotos de todos los funcionarios de un indicador: cada cifra (y las de retoques y estados de los nuevos)
+   * se suma; no se cuentan los funcionarios a quienes Reportes no muestra ese indicador.
+   * @param array<mixed> $rows @return array<string,mixed>
+   */
+  private static function teamRow(array $rows, string $reportesName): array
+  {
+    $sum = static function (array $into, array $row) use (&$sum): array {
+      foreach ($row as $field => $value) {
+        if (is_array($value)) {
+          $into[$field] = $sum(is_array($into[$field] ?? null) ? $into[$field] : [], $value);
+        } elseif (is_numeric($value) && !in_array($field, ['id_empleado', 'porcentaje_cumple'], true)) {
+          $into[$field] = ($into[$field] ?? 0) + (float) $value;
+        }
+      }
+      return $into;
+    };
+    $total = [];
+    foreach ($rows as $row) {
+      if (!is_array($row) || in_array($reportesName, self::EXCLUDED_INDICATORS[trim((string) ($row['id_empleado'] ?? ''))] ?? [], true)) {
+        continue;
+      }
+      $total = $sum($total, $row);
+    }
+    return $total;
   }
 
   /**
@@ -651,10 +702,28 @@ final class CommercialBudgetReport
       }
       $valueType = strtolower(trim((string) ($row['tipo_valor'] ?? ''))) === 'valor' ? 'valor' : 'cantidad';
       $key = $type . '|' . $valueType;
-      $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0)];
+      $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0)] + self::area($row);
       $groups[$key]['targets'][$month] += $value;
     }
+    // Por área (en el orden de Reportes) y, dentro de cada una, por nombre.
+    uasort($groups, static fn(array $a, array $b): int => [$a['area_order'], self::fold($a['type']), $a['value_type']] <=> [$b['area_order'], self::fold($b['type']), $b['value_type']]);
     return $groups;
+  }
+
+  /** Área comercial de una meta: id, nombre y orden. @param array<string,mixed> $row @return array{area_id:int,area:string,area_order:int} */
+  private static function area(array $row): array
+  {
+    $id = (int) ($row['id_area'] ?? 0);
+    $name = trim((string) ($row['area'] ?? ''));
+    if ($id <= 0 && $name !== '') {
+      foreach (self::AREA_NAMES as $areaId => $areaName) {
+        if (self::fold($areaName) === self::fold($name)) {
+          $id = $areaId;
+        }
+      }
+    }
+    $order = array_search($id, self::COMMERCIAL_AREAS, true);
+    return ['area_id' => $id, 'area' => self::AREA_NAMES[$id] ?? ($name !== '' ? $name : 'Otras actividades'), 'area_order' => $order === false ? 99 : (int) $order];
   }
 
   /** La oferta en cantidad es un inventario: se lee al cierre de cada mes, no se suma. */
@@ -675,7 +744,7 @@ final class CommercialBudgetReport
   /** @return array<int,array<string,scalar>> */
   private static function executionRequests(array $group, string $employeeId, int $year, int $month): array
   {
-    $base = ['year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type'], 'id_empleado' => $employeeId];
+    $base = ['year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']] + ($employeeId !== '' ? ['id_empleado' => $employeeId] : []);
     $requests = [];
     if (!self::isStock($group)) {
       $requests[] = $base + ['route' => 'ejecucion/funcionario-mensual'];
@@ -761,6 +830,8 @@ final class CommercialBudgetReport
 
     return [
       'name' => $group['type'],
+      'area' => $group['area'] ?? 'Otras actividades',
+      'area_id' => $group['area_id'] ?? 0,
       'is_money' => $group['value_type'] === 'valor',
       'stock' => $stock,
       'available' => $available,
