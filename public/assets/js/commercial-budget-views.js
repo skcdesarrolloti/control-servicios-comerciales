@@ -28,9 +28,10 @@
   var SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
   var TABS = [
     { key: "resumen", label: "Resumen del mes", icon: "dashboard", hint: "Tus cumplimientos del mes y cada actividad con su meta y lo que llevas en el mes (lo acumulado y el año están en Ejecución anual)" },
-    { key: "anual", label: "Ejecución anual", icon: "bar_chart", hint: "El mes, lo acumulado del año y el año completo por actividad" },
+    { key: "anual", label: "Ejecución anual", icon: "bar_chart", hint: "Lo acumulado de enero al mes de corte y el año completo por actividad" },
     { key: "mensual", label: "Ejecución mensual", icon: "calendar_view_month", hint: "Ejecutado y meta de cada actividad mes a mes" },
     { key: "presupuesto", label: "Presupuesto", icon: "request_quote", hint: "Las metas asignadas para cada mes del año" },
+    { key: "comparativa", label: "Comparativa anual", icon: "compare_arrows", hint: "Lo acumulado hasta el mes de corte frente a los mismos meses de años anteriores" },
   ];
 
   // Clases escritas completas para que Tailwind las incluya al compilar.
@@ -255,26 +256,25 @@
   function annualHtml(data) {
     var month = MONTHS[data.month - 1];
     var head = '<thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr><th rowspan="2" class="' + TH + ' text-left sticky left-0 bg-surface-container-low">Actividad</th>' +
-      '<th colspan="3" class="' + TH + ' text-center border-l border-surface-container">' + esc(month) + '</th><th colspan="3" class="' + TH + ' text-center border-l border-surface-container">Acumulado ene–' + esc(SHORT[data.month - 1].toLowerCase()) + '</th><th colspan="3" class="' + TH + ' text-center border-l border-surface-container">Año completo ' + esc(data.year) + "</th></tr><tr>" +
-      ["Meta", "Ejecutado", "%", "Meta", "Ejecutado", "%", "Meta", "Ejecutado", "Avance"].map(function (label, index) {
+      '<th colspan="3" class="' + TH + ' text-center border-l border-surface-container">Acumulado ene–' + esc(SHORT[data.month - 1].toLowerCase()) + '</th><th colspan="3" class="' + TH + ' text-center border-l border-surface-container">Año completo ' + esc(data.year) + "</th></tr><tr>" +
+      ["Meta", "Ejecutado", "%", "Meta", "Ejecutado", "Avance"].map(function (label, index) {
         return '<th class="' + TH + " text-right" + (index % 3 === 0 ? " border-l border-surface-container" : "") + '">' + label + "</th>";
       }).join("") + "</tr></thead>";
-    var rows = areaRows(data.activities, 10, function (a) {
+    var rows = areaRows(data.activities, 7, function (a) {
       var money = !!a.is_money;
       return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + name(a) + "</td>" +
-        cells(a.month, money, false) + cells(a.accumulated, money, false) + cells(a.year, money, true) + "</tr>";
+        cells(a.accumulated, money, false) + cells(a.year, money, true) + "</tr>";
     });
     var indicators = data.indicators || [];
     if (indicators.length) {
-      rows += sectionRow("Indicadores de cumplimiento", 10) + indicators.map(function (i) {
-        var month = indicatorFigures({ total: i.total, done: i.done, pct: i.pct });
+      rows += sectionRow("Indicadores de cumplimiento", 7) + indicators.map(function (i) {
         var acc = indicatorFigures(i.accumulated);
         return '<tr data-bv-item data-bv-text="' + esc(fold(i.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + indicatorName(i) + "</td>" +
-          cells(month, false, false) + cells(acc, false, false) + cells(acc, false, true) + "</tr>";
+          cells(acc, false, false) + cells(acc, false, true) + "</tr>";
       }).join("");
     }
     return '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div>" +
-      '<p class="text-[11px] text-secondary mt-2">Acumulado: de enero al mes de corte. Año completo: la meta de los 12 meses frente a lo ejecutado hasta ' + esc(month.toLowerCase()) + ". En las actividades de inventario (oferta) se toma el valor al cierre del mes, no la suma." +
+      '<p class="text-[11px] text-secondary mt-2">Acumulado: de enero al mes de corte (cámbialo en «Mes de corte»; lo del mes solo está en Resumen del mes). Año completo: la meta de los 12 meses frente a lo ejecutado hasta ' + esc(month.toLowerCase()) + ". En las actividades de inventario (oferta) se toma el valor al cierre del mes, no la suma." +
       (data.activities.some(function (a) { return a.part; }) ? " Las actividades con metas en Arrendamientos y Ventas salen en cada área y también juntas; un registro de «Arriendo/Venta» cuenta en las dos áreas." : "") +
       (indicators.length ? " En los indicadores de cumplimiento la meta es el total al cierre de cada mes (se busca el 100 %) y lo ejecutado, lo que cumple; el acumulado y el año suman los cierres de enero al mes de corte." : "") + "</p>";
   }
@@ -420,6 +420,66 @@
     return html;
   }
 
+  // --- Comparativa anual: lo acumulado hasta el mes de corte frente a los mismos meses de años anteriores ----------------
+  // Cada actividad se busca en cada año por área, nombre y si es valor; un año sin meta de esa actividad sale con «—».
+  // Una fila con toda la ejecución (la de una sola área o la de juntas) se compara con la de toda la ejecución del otro
+  // año, aunque ese año la meta estuviera en otra área (Captaciones 2025 solo en Arrendamientos ↔ juntas 2026); la
+  // parte de un área, solo con la parte de esa área.
+  function rowKey(a) { return (a.part ? a.area + "|" : "") + fold(a.name) + "|" + (a.is_money ? "1" : "0"); }
+
+  function variation(current, previous) {
+    if (current === null || current === undefined || previous === null || previous === undefined || !previous) return null;
+    return Math.round((current - previous) * 1000 / Math.abs(previous)) / 10;
+  }
+
+  function variationCell(value, points) {
+    if (value === null) return '<td class="py-2 px-3 text-right whitespace-nowrap text-secondary border-l border-surface-container">—</td>';
+    var text = (value > 0 ? "+" : "") + Number(value).toLocaleString("es-CO") + (points ? " pts" : " %");
+    return '<td class="py-2 px-3 text-right whitespace-nowrap font-semibold border-l border-surface-container ' + (value >= 0 ? "text-emerald-800" : "text-error") + '">' + icon(value >= 0 ? "trending_up" : "trending_down", 15) + " " + text + "</td>";
+  }
+
+  function compareCell(figures, money) {
+    if (!figures) return '<td class="py-2 px-3 text-right whitespace-nowrap text-secondary border-l border-surface-container" title="Sin meta de esta actividad ese año">—</td>';
+    return '<td class="py-2 px-3 text-right whitespace-nowrap border-l border-surface-container" title="' + esc("Ejecutado " + number(figures.done, money) + " · Meta " + number(figures.target, money)) + '"><strong class="block text-[12px] text-on-surface">' + short(figures.done, money) + '</strong><span class="block text-[10px] text-secondary">de ' + short(figures.target, money) + '</span><span class="block text-[10px] font-semibold ' + tone(figures.pct).text + '">' + pctText(figures.pct) + "</span></td>";
+  }
+
+  /** @param {Array<{year:number, rows:Array, indicators:Array}>} years del más antiguo al de corte */
+  function compareHtml(years, month, choice) {
+    var current = years[years.length - 1];
+    var previous = years.length > 1 ? years[years.length - 2] : null;
+    var maps = years.map(function (y) { var m = {}; y.rows.forEach(function (a) { m[rowKey(a)] = a; }); return m; });
+    var span = years.length + 2;
+    var pills = '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">Comparar con</span>' + [1, 2, 3].map(function (n) {
+      var active = n === choice;
+      return '<button type="button" data-bv-cmp-years="' + n + '" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ' + (active ? "bg-inverse-surface text-on-secondary shadow-sm" : "bg-surface-container hover:bg-surface-container-high text-on-surface") + '">' + (n === 1 ? "El año anterior" : "Los " + n + " años anteriores") + "</button>";
+    }).join("") + "</div>";
+    var head = '<thead class="bg-surface-container-low text-[11px] text-secondary uppercase tracking-wider"><tr><th class="' + TH + ' text-left sticky left-0 bg-surface-container-low">Actividad</th>' +
+      years.map(function (y) { return '<th class="' + TH + ' text-right border-l border-surface-container' + (y === current ? " text-primary" : "") + '">' + y.year + "</th>"; }).join("") +
+      '<th class="' + TH + ' text-right border-l border-surface-container">' + (previous ? "Variación vs " + previous.year : "Variación") + "</th></tr></thead>";
+    var body = areaRows(current.rows, span, function (a) {
+      var key = rowKey(a);
+      var money = !!a.is_money;
+      var prev = previous ? maps[years.length - 2][key] : null;
+      return '<tr data-bv-item data-bv-text="' + esc(fold(a.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + name(a) + "</td>" +
+        years.map(function (y, i) { var found = maps[i][key]; return compareCell(found ? found.accumulated : null, money); }).join("") +
+        variationCell(variation(a.accumulated && a.accumulated.done, prev && prev.accumulated ? prev.accumulated.done : null), false) + "</tr>";
+    });
+    var indicators = current.indicators || [];
+    if (indicators.length) {
+      body += sectionRow("Indicadores de cumplimiento", span) + indicators.map(function (i) {
+        var byYear = years.map(function (y) { return (y.indicators || []).filter(function (x) { return x.key === i.key; })[0] || null; });
+        var prev = previous ? byYear[years.length - 2] : null;
+        var cur = i.accumulated && i.accumulated.pct;
+        var prevPct = prev && prev.accumulated ? prev.accumulated.pct : null;
+        return '<tr data-bv-item data-bv-text="' + esc(fold(i.name)) + '" class="hover:bg-surface-container-low/60"><td class="py-2 px-3 sticky left-0 bg-surface-container-lowest min-w-[200px]">' + indicatorName(i) + "</td>" +
+          byYear.map(function (x) { return compareCell(x && x.accumulated && x.accumulated.total ? indicatorFigures(x.accumulated) : null, false); }).join("") +
+          variationCell(cur === null || cur === undefined || prevPct === null || prevPct === undefined ? null : Math.round((cur - prevPct) * 10) / 10, true) + "</tr>";
+      }).join("");
+    }
+    return pills + '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + body + "</tbody></table></div>" +
+      '<p class="text-[11px] text-secondary mt-2">Cada año: lo ejecutado de enero a ' + esc(MONTHS[month - 1].toLowerCase()) + ", su meta y el cumplimiento. La variación compara lo ejecutado con el año anterior (en los indicadores, la diferencia de cumplimiento en puntos). «—»: ese año no hubo meta de la actividad. En la oferta (inventario) es el valor al cierre del mes. Los indicadores de cumplimiento existen desde febrero de 2026, cuando Reportes empezó a guardar sus fotos diarias.</p>";
+  }
+
   var RENDER = { resumen: summaryHtml, anual: annualHtml, mensual: monthlyHtml, presupuesto: budgetHtml };
 
   // --- Montaje ------------------------------------------------------------------------------------------------------
@@ -432,7 +492,7 @@
     var now = new Date();
     var state = {
       year: now.getFullYear(), month: now.getMonth() + 1, maxYear: now.getFullYear(), maxMonth: now.getMonth() + 1,
-      employee: "", employees: [], me: "", tab: options.tab || "resumen", data: null, term: "", area: "",
+      employee: "", employees: [], me: "", tab: options.tab || "resumen", data: null, term: "", area: "", compareYears: 2, compare: {},
     };
     var team = !!options.team;
     root.innerHTML = '<form class="' + CARD + ' p-4 flex flex-wrap items-end gap-3 mb-4" data-bv-form>' +
@@ -532,10 +592,10 @@
 
     // Filas a mostrar: una actividad con metas en varias áreas (Captaciones en Arrendamientos y Ventas) sale una vez
     // en cada área, con su meta y su ejecución (by_area), y otra vez junta en «Arrendamientos y Ventas · juntas».
-    function rows() {
+    function rows(source) {
       var names = areaNames();
       var list = [];
-      (state.data.activities || []).forEach(function (a) {
+      ((source || state.data).activities || []).forEach(function (a) {
         var parts = a.by_area || [];
         if (parts.length < 2) { list.push({ rank: names.indexOf(a.area), item: a }); return; }
         parts.forEach(function (x) {
@@ -582,6 +642,50 @@
       }).join("") + "</div>";
     }
 
+    // Comparativa anual: los años anteriores se piden con la misma consulta (mismo mes de corte, área y funcionario) y
+    // se guardan mientras no cambie el filtro.
+    function compareKey(year) { return year + "|" + state.month + "|" + (team ? state.employee : ""); }
+
+    function compareYears() {
+      var list = [];
+      for (var y = state.year - state.compareYears; y < state.year; y++) if (y >= 2020) list.push(y);
+      return list;
+    }
+
+    function panelHtml() {
+      if (state.tab !== "comparativa") return RENDER[state.tab](view());
+      var missing = compareYears().filter(function (y) { return !state.compare[compareKey(y)]; });
+      if (missing.length) { loadCompare(missing); return '<p class="text-sm text-secondary py-10 text-center">Consultando los años anteriores en Reportes…</p>'; }
+      var years = compareYears().map(function (y) { var d = state.compare[compareKey(y)]; return { year: y, rows: areaFilter(rows(d)), indicators: d.indicators || [] }; });
+      var current = view();
+      years.push({ year: state.year, rows: current.activities, indicators: current.indicators || [] });
+      return compareHtml(years, state.month, state.compareYears);
+    }
+
+    function areaFilter(list) { return list.filter(function (a) { return !state.area || inArea(a, state.area); }); }
+
+    var comparing = null;
+    function loadCompare(years) {
+      if (comparing) return;
+      var loader = window.SCMLoader;
+      if (loader) loader.show({ title: "Consultando años anteriores", detail: "Reportes está calculando lo acumulado de " + years.join(", ") + " hasta " + MONTHS[state.month - 1].toLowerCase() + "." });
+      comparing = Promise.all(years.map(function (y) {
+        var fields = { year: y, month: state.month };
+        if (team) fields.empleado = state.employee;
+        return post(options.action, fields).then(function (data) { state.compare[compareKey(y)] = data; });
+      })).then(function () {
+        comparing = null;
+        if (loader) loader.hide();
+        var panel = result.querySelector("[data-bv-panel]");
+        if (panel && state.tab === "comparativa") { panel.innerHTML = panelHtml(); applySearch(); }
+      }).catch(function (error) {
+        comparing = null;
+        if (loader) loader.hide();
+        var panel = result.querySelector("[data-bv-panel]");
+        if (panel) panel.innerHTML = '<p class="text-sm text-error py-10 text-center">' + esc(error.message || "No se pudieron cargar los años anteriores.") + "</p>";
+      });
+    }
+
     function draw() {
       var data = view();
       var activities = state.area ? data.activities || [] : state.data.activities || [];
@@ -611,7 +715,7 @@
         }).join("") +
         '<input type="search" class="' + INPUT + ' sm:max-w-[240px] sm:ml-auto" placeholder="Buscar actividad…" aria-label="Buscar actividad" data-bv-search value="' + esc(state.term) + '"></div>' +
         areaFilterHtml() +
-        '<div role="tabpanel" data-bv-panel>' + RENDER[state.tab](data) + "</div>" +
+        '<div role="tabpanel" data-bv-panel>' + panelHtml() + "</div>" +
         '<p class="text-xs text-secondary text-center py-6" data-bv-empty hidden>Ninguna actividad coincide con la búsqueda.</p>';
       applySearch();
     }
@@ -669,12 +773,20 @@
       state.year = Number(form.year.value);
       state.month = Number(form.month.value);
       state.employee = form.empleado.value;
+      state.compare = {};
       load(true);
     });
     result.addEventListener("click", function (event) {
       var opener = event.target.closest("[data-bv-detail-open]");
       if (opener && options.detailAction) {
         openDetail(opener.getAttribute("data-type"), opener.getAttribute("data-money") === "1");
+        return;
+      }
+      var cmp = event.target.closest("[data-bv-cmp-years]");
+      if (cmp && state.data) {
+        state.compareYears = Number(cmp.getAttribute("data-bv-cmp-years")) || 2;
+        result.querySelector("[data-bv-panel]").innerHTML = panelHtml();
+        applySearch();
         return;
       }
       var areaPill = event.target.closest("[data-bv-area]");
@@ -687,7 +799,7 @@
       if (!tab || !state.data) return;
       state.tab = tab.getAttribute("data-bv-tab");
       result.querySelectorAll("[data-bv-tab]").forEach(function (button) { button.setAttribute("aria-selected", button === tab ? "true" : "false"); });
-      result.querySelector("[data-bv-panel]").innerHTML = RENDER[state.tab](view());
+      result.querySelector("[data-bv-panel]").innerHTML = panelHtml();
       applySearch();
     });
     result.addEventListener("input", function (event) {

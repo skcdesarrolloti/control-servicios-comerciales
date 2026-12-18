@@ -407,6 +407,23 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame([], array_filter($calls, static fn(array $call): bool => in_array($call['route'], ['historial', 'ejecucion/snapshot-mes'], true)));
   }
 
+  public function testIndicatorsIgnoreSnapshotsFromLaterMonths(): void
+  {
+    // Reportes guarda fotos desde el 13 de febrero de 2026: con fallback_forward, 2025 y enero devolvían esa foto.
+    $fetch = static fn(array $requests): array => array_map(static fn(array $request): ?array => match ($request['route']) {
+      'presupuestos/list' => ['success' => true, 'presupuestos' => []],
+      'historial' => ['success' => true, 'fecha_snapshot_ref' => max('2026-02-13', $request['fecha_ref']), 'data' => [['id_empleado' => '100', 'total' => 10, 'cumple' => 5]]],
+      default => null,
+    }, $requests);
+    $now = new \DateTimeImmutable('2026-12-15 10:00', new \DateTimeZone('America/Bogota'));
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $tareas = array_column($report->buildTeam(2026, 3, $now)['indicators'], null, 'key')['tareas'];
+    self::assertNull($tareas['months'][1], 'Enero no toma la foto de febrero.');
+    self::assertSame(['total' => 20, 'done' => 10, 'pct' => 50.0], $tareas['accumulated'], 'Solo febrero y marzo.');
+    $old = array_column($report->buildTeam(2025, 12, $now)['indicators'], null, 'key')['tareas'];
+    self::assertSame(0, $old['accumulated']['total'], 'Un año sin fotos queda sin indicador.');
+  }
+
   public function testBudgetPeriodNeverPassesTheCurrentMonth(): void
   {
     $now = new \DateTimeImmutable('2026-12-09', new \DateTimeZone('America/Bogota'));

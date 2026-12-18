@@ -582,7 +582,11 @@ final class CommercialBudgetReport
         }
         $row = $team ? self::teamRow((array) ($response['data'] ?? [])) : (is_array($response['data'][0] ?? null) ? $response['data'][0] : []);
         $snapshot = (string) ($team ? ($response['fecha_snapshot_ref'] ?? '') : ($row['fecha_snapshot'] ?? $response['fecha_snapshot_ref'] ?? ''));
-        if ($m < $month && $snapshot !== '' && substr($snapshot, 0, 7) !== sprintf('%04d-%02d', $year, $m)) {
+        // Un mes no toma la foto de otro: con fallback_forward Reportes devuelve la siguiente que tenga, y un año sin
+        // fotos (2024) repetía la de 2025. Solo el mes en curso puede quedarse con la de un día anterior.
+        $snapshotMonth = substr($snapshot, 0, 7);
+        $target = sprintf('%04d-%02d', $year, $m);
+        if ($snapshot !== '' && ($snapshotMonth > $target || ($m < $month && $snapshotMonth !== $target))) {
           $months[$m] = null;
           continue;
         }
