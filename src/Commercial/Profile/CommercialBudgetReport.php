@@ -26,6 +26,14 @@ final class CommercialBudgetReport
   private const CONCURRENCY = 6;
   private const RETIRED = ['numero de llamadas recibidas en arriendo', 'numero de llamadas recibidas en venta'];
   private const LEGACY_MEMBERS = 'numero de miembros vinculados';
+  /**
+   * Áreas comerciales de Reportes (areas/list): Arrendamientos, Ventas, Captación y actualización, Promoción y colocación.
+   * Las demás (Cartera, Contractual, Financiera…) tienen metas en Reportes pero no son del panel comercial y su
+   * ejecución no la calcula Reportes («Tipo no configurado»): salían en rojo «Reportes no entregó toda la ejecución».
+   */
+  private const COMMERCIAL_AREAS = [1, 2, 3, 4];
+  /** Metas en % (p. ej. «Efectividad de precaptación» = publicados ÷ precaptaciones): no se suman como actividad. */
+  private const PERCENT_TYPES = ['efectividad de precaptacion'];
   private const MEMBERS = 'Numero de Miembros Vinculados al Fondo PPH';
 
   /**
@@ -113,7 +121,7 @@ final class CommercialBudgetReport
     foreach ($this->budgetRows($year) as $row) {
       $id = trim((string) ($row['id_empleado'] ?? ''));
       $type = self::typeName((string) ($row['tipo_presupuesto'] ?? ''));
-      if ($id !== '' && ctype_digit($id) && $type !== '' && !self::isRetired($type) && (float) ($row['value'] ?? 0) > 0) {
+      if ($id !== '' && ctype_digit($id) && $type !== '' && !self::isRetired($type) && self::isCommercialActivity($row) && (float) ($row['value'] ?? 0) > 0) {
         $ids[$id] = true;
       }
     }
@@ -607,6 +615,22 @@ final class CommercialBudgetReport
     return in_array(self::fold($type), self::RETIRED, true);
   }
 
+  /** Meta de un área comercial y que se mide como cantidad o valor (no en %). */
+  public static function isCommercialActivity(array $row): bool
+  {
+    $area = (int) ($row['id_area'] ?? 0);
+    if ($area > 0 && !in_array($area, self::COMMERCIAL_AREAS, true)) {
+      return false;
+    }
+    $type = self::fold((string) ($row['tipo_presupuesto'] ?? ''));
+    foreach (self::PERCENT_TYPES as $percent) {
+      if (str_starts_with($type, $percent)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Llamadas recibidas y tareas asignadas: se desglosan por medio. */
   private static function byMedium(array $group): bool
   {
@@ -622,7 +646,7 @@ final class CommercialBudgetReport
       $type = self::typeName((string) ($row['tipo_presupuesto'] ?? ''));
       $month = (int) ($row['month'] ?? 0);
       $value = (float) ($row['value'] ?? 0);
-      if ($type === '' || self::isRetired($type) || $month < 1 || $month > 12 || $value <= 0) {
+      if ($type === '' || self::isRetired($type) || !self::isCommercialActivity($row) || $month < 1 || $month > 12 || $value <= 0) {
         continue;
       }
       $valueType = strtolower(trim((string) ($row['tipo_valor'] ?? ''))) === 'valor' ? 'valor' : 'cantidad';
