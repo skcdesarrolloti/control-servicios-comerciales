@@ -33,14 +33,23 @@ final class CommercialSignRegistryView
     $portfolio = (string) ($input['portafolio'] ?? '') === '1';
     $mine = !$team;
     $registry = new CommercialSignRegistry($db);
+    // Cada consulta por separado: si falla la de un filtro (funcionarios, barrios), el listado sale igual.
     try {
       $listing = $registry->listing($input, $team ? null : trim(Auth::employeeId()));
-      $employees = $team ? $registry->employees() : [];
-      $barrios = $registry->neighborhoods();
     } catch (\Throwable $error) {
       error_log('[avisos:registro] ' . $error->getMessage());
-      $listing = ['rows' => [], 'total' => 0, 'counts' => array_fill_keys(array_keys(CommercialSignRegistry::TYPES), 0), 'page' => 1, 'pages' => 1, 'per_page' => CommercialSignRegistry::PER_PAGE, 'filters' => CommercialSignRegistry::filters([])];
+      $listing = ['rows' => [], 'total' => 0, 'counts' => array_fill_keys(array_keys(CommercialSignRegistry::TYPES), 0), 'page' => 1, 'pages' => 1, 'per_page' => CommercialSignRegistry::PER_PAGE, 'filters' => CommercialSignRegistry::filters($input)];
+    }
+    try {
+      $employees = $team ? $registry->employees() : [];
+    } catch (\Throwable $error) {
+      error_log('[avisos:registro] funcionarios: ' . $error->getMessage());
       $employees = [];
+    }
+    try {
+      $barrios = $registry->neighborhoods();
+    } catch (\Throwable $error) {
+      error_log('[avisos:registro] barrios: ' . $error->getMessage());
       $barrios = [];
     }
     $canTask = !$policy instanceof CommercialAccessPolicy || $policy->canAct('ver_ticket');

@@ -91,11 +91,20 @@ final class CommercialSignRegistry
   /** @return array<string,string> id_empleado => nombre de quienes han registrado avisos, por nombre. */
   public function employees(): array
   {
-    $rows = $this->db->getResults('SELECT TRIM(CAST(r.`id_empleado` AS CHAR)) AS id, MAX(COALESCE(NULLIF(TRIM(f.`nombre`), \'\'), TRIM(r.`creador`))) AS nombre FROM `'
-      . $this->db->table('jet_cct_retoques') . '` r LEFT JOIN `' . $this->db->table('jet_cct_funcionarios') . "` f ON TRIM(f.`id_empleado`) = TRIM(CAST(r.`id_empleado` AS CHAR))"
-      . " WHERE TRIM(COALESCE(CAST(r.`id_empleado` AS CHAR), '')) <> '' GROUP BY TRIM(CAST(r.`id_empleado` AS CHAR)) ORDER BY nombre");
+    // Sin JOIN ni CAST entre tablas: en producción sus collations no se mezclan (MAX/COALESCE fallaba con «Illegal mix
+    // of collations»). El nombre del funcionario, si existe, se toma en PHP; si no, el creador que quedó en el aviso.
+    $rows = $this->db->getResults('SELECT TRIM(`id_empleado`) AS id, MAX(TRIM(`creador`)) AS creador FROM `' . $this->db->table('jet_cct_retoques')
+      . "` WHERE TRIM(COALESCE(`id_empleado`, '')) <> '' GROUP BY TRIM(`id_empleado`)");
+    $names = [];
+    foreach ($this->db->getResults('SELECT TRIM(`id_empleado`) AS id, TRIM(`nombre`) AS nombre FROM `' . $this->db->table('jet_cct_funcionarios') . '`') as $employee) {
+      if ((string) $employee['nombre'] !== '') $names[(string) $employee['id']] = (string) $employee['nombre'];
+    }
     $out = [];
-    foreach ($rows as $row) $out[(string) $row['id']] = (string) ($row['nombre'] ?: 'Funcionario #' . $row['id']);
+    foreach ($rows as $row) {
+      $id = (string) $row['id'];
+      $out[$id] = $names[$id] ?? ((string) $row['creador'] !== '' ? (string) $row['creador'] : 'Funcionario #' . $id);
+    }
+    asort($out, SORT_NATURAL | SORT_FLAG_CASE);
     return $out;
   }
 
