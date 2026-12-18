@@ -64,12 +64,14 @@
 
   // --- Formato --------------------------------------------------------------------------------------------------
   function number(value, money) {
+    if (value === null || value === undefined) return "—";
     var text = Math.round(Number(value || 0)).toLocaleString("es-CO");
     return money ? "$" + text : text;
   }
 
   // Tarjetas y celdas angostas: los valores en pesos en millones ($144 M); el completo va en el tooltip.
   function short(value, money) {
+    if (value === null || value === undefined) return "—";
     var amount = Number(value || 0);
     if (!money || Math.abs(amount) < 1000000) return number(amount, money);
     return "$" + (Math.round(amount / 100000) / 10).toLocaleString("es-CO") + " M";
@@ -122,14 +124,15 @@
   // misma ejecución con o sin área y solo separa la meta, que se muestra por área.
   function areaTargets(activity) {
     var areas = activity.areas || [];
-    if (areas.length < 2) return "";
+    if (areas.length < 2 || activity.part) return "";
     return '<span class="block text-[10px] text-secondary mt-0.5">Meta del año: ' + areas.map(function (x) { return esc(x.name) + " " + number(x.target, activity.is_money); }).join(" · ") + "</span>";
   }
 
   function name(activity) {
     return '<span class="font-semibold text-on-surface">' + esc(activity.name) + "</span>" + detailButton(activity, true) +
       (activity.stock ? " " + badge("Inventario", "muted") : "") + (activity.is_money ? " " + badge("Valor", "code") : "") + areaTargets(activity) +
-      (activity.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó toda la ejecución</span>' : "");
+      (activity.available === false ? '<span class="block text-[10px] text-error">Reportes no entregó toda la ejecución</span>' : "") +
+      (activity.part && !activity.separated ? '<span class="block text-[10px] text-secondary">Reportes no separa esta ejecución por área: va en «juntas»</span>' : "");
   }
 
   // Actividades agrupadas por área comercial (el servidor ya las entrega en el orden de las áreas).
@@ -272,6 +275,7 @@
     }
     return '<div class="' + CARD + ' overflow-x-auto"><table class="w-full text-xs text-on-surface">' + head + '<tbody class="divide-y divide-surface-container">' + rows + "</tbody></table></div>" +
       '<p class="text-[11px] text-secondary mt-2">Acumulado: de enero al mes de corte. Año completo: la meta de los 12 meses frente a lo ejecutado hasta ' + esc(month.toLowerCase()) + ". En las actividades de inventario (oferta) se toma el valor al cierre del mes, no la suma." +
+      (data.activities.some(function (a) { return a.part; }) ? " Las actividades con metas en Arrendamientos y Ventas salen en cada área y también juntas; un registro de «Arriendo/Venta» cuenta en las dos áreas." : "") +
       (indicators.length ? " En los indicadores de cumplimiento la meta es el total al cierre de cada mes (se busca el 100 %) y lo ejecutado, lo que cumple; el acumulado y el año suman los cierres de enero al mes de corte." : "") + "</p>";
   }
 
@@ -498,7 +502,7 @@
 
     function fillSelects() {
       var years = [];
-      for (var y = state.maxYear; y >= state.maxYear - 3; y--) years.push(y);
+      for (var y = state.lastYear || state.maxYear; y >= state.maxYear - 3; y--) years.push(y);
       form.year.innerHTML = years.map(function (y) { return '<option value="' + y + '"' + (y === state.year ? " selected" : "") + ">" + y + "</option>"; }).join("");
       var last = state.year === state.maxYear ? state.maxMonth : 12;
       if (state.month > last) state.month = last;
@@ -526,13 +530,42 @@
       return names;
     }
 
-    // Los datos con el filtro de área: solo las actividades con meta en esa área (los indicadores son de todas).
+    // Filas a mostrar: una actividad con metas en varias áreas (Captaciones en Arrendamientos y Ventas) sale una vez
+    // en cada área, con su meta y su ejecución (by_area), y otra vez junta en «Arrendamientos y Ventas · juntas».
+    function rows() {
+      var names = areaNames();
+      var list = [];
+      (state.data.activities || []).forEach(function (a) {
+        var parts = a.by_area || [];
+        if (parts.length < 2) { list.push({ rank: names.indexOf(a.area), item: a }); return; }
+        parts.forEach(function (x) {
+          list.push({ rank: names.indexOf(x.name), item: {
+            name: a.name, area: x.name, areas: [{ name: x.name, target: x.year && x.year.target }], part: true, separated: !!x.separated,
+            is_money: a.is_money, stock: a.stock, available: a.available, month: x.month, accumulated: x.accumulated, year: x.year, months: x.months, targets: x.targets,
+          } });
+        });
+        var joined = {};
+        Object.keys(a).forEach(function (k) { joined[k] = a[k]; });
+        joined.area = a.area + " · juntas";
+        list.push({ rank: 100, item: joined });
+      });
+      // Por área, conservando el orden del servidor dentro de cada una.
+      return list.map(function (e, i) { e.i = i; return e; }).sort(function (x, y) { return (x.rank < 0 ? 99 : x.rank) - (y.rank < 0 ? 99 : y.rank) || x.i - y.i; }).map(function (e) { return e.item; });
+    }
+
+    // Fila de un área: la de una sola área o la parte de esa área (nunca la de juntas).
+    function inArea(row, area) {
+      var joined = !row.part && (row.by_area || []).length > 1;
+      return !joined && (row.areas || []).some(function (x) { return x.name === area; });
+    }
+
+    // Los datos con el filtro de área: las filas de esa área (sin las juntas); los indicadores son de todas.
     function view() {
       var all = state.data;
-      if (!state.area || areaNames().indexOf(state.area) === -1) { state.area = ""; return all; }
+      if (state.area && areaNames().indexOf(state.area) === -1) state.area = "";
       var copy = {};
       Object.keys(all).forEach(function (k) { copy[k] = all[k]; });
-      copy.activities = (all.activities || []).filter(function (a) { return (a.areas || []).some(function (x) { return x.name === state.area; }); });
+      copy.activities = rows().filter(function (a) { return !state.area || inArea(a, state.area); });
       return copy;
     }
 
@@ -543,15 +576,15 @@
         var active = state.area === value;
         return '<button type="button" data-bv-area="' + esc(value) + '" aria-pressed="' + (active ? "true" : "false") + '" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ' + (active ? "bg-inverse-surface text-on-secondary shadow-sm" : "bg-surface-container hover:bg-surface-container-high text-on-surface") + '">' + esc(label) + ' <span class="px-1.5 rounded-full text-[10px] ' + (active ? "bg-white/20" : "bg-surface-container-lowest") + '">' + number(count) + "</span></button>";
       };
-      var all = state.data.activities || [];
-      return '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">' + icon("workspaces", 15) + " Área</span>" + pill("", "Todas", all.length) + names.map(function (n) {
-        return pill(n, n, all.filter(function (a) { return (a.areas || []).some(function (x) { return x.name === n; }); }).length);
+      var all = rows();
+      return '<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">' + icon("workspaces", 15) + " Área</span>" + pill("", "Todas", (state.data.activities || []).length) + names.map(function (n) {
+        return pill(n, n, all.filter(function (a) { return inArea(a, n); }).length);
       }).join("") + "</div>";
     }
 
     function draw() {
       var data = view();
-      var activities = data.activities || [];
+      var activities = state.area ? data.activities || [] : state.data.activities || [];
       if (!(state.data.activities || []).length && !(data.indicators || []).length) {
         result.innerHTML = emptyHtml("query_stats", team ? "Sin metas para " + scopeLabel().toLowerCase() + " en " + data.year : "No tienes presupuestos para " + data.year, "Cuando se asignen metas en Reportes aparecerán aquí con su ejecución.");
         return;
@@ -606,6 +639,7 @@
         if (loader) loader.hide();
         state.maxYear = data.current_year || state.maxYear;
         state.maxMonth = data.current_month || state.maxMonth;
+        state.lastYear = data.last_year || state.maxYear;
         state.year = data.year;
         state.month = data.month;
         if (team) {

@@ -11,7 +11,7 @@ namespace SCM\Commercial\Profile;
  */
 final class BudgetReportCache
 {
-  private const VERSION = 'v2';
+  private const VERSION = 'v3';
   public function __construct(private string $directory, private int $ttl = 600)
   {
   }
@@ -28,7 +28,7 @@ final class BudgetReportCache
    */
   public function remember(string $key, bool $refresh, \Closure $work): array
   {
-    // VERSION cambia cuando cambia la forma de los datos (v2: áreas e indicadores de toda la empresa).
+    // VERSION cambia cuando cambia la forma de los datos (v3: ejecución por área).
     $file = $this->directory . '/' . hash('sha256', self::VERSION . '|' . $key) . '.json';
     if (!$refresh && is_file($file) && filemtime($file) >= time() - $this->ttl) {
       $saved = json_decode((string) file_get_contents($file), true);

@@ -34,6 +34,10 @@ final class CommercialBudgetReport
   private const COMMERCIAL_AREAS = [1, 2, 3, 4];
   /** Nombre de cada área comercial si la fila de presupuesto no lo trae; las actividades se agrupan en este orden. */
   private const AREA_NAMES = [1 => 'Arrendamientos', 2 => 'Ventas', 3 => 'Captación y actualización', 4 => 'Promoción y colocación'];
+  /** Campo de cada registro (ejecucion/mensual con incluir_detalle) que dice si es de Arriendo o de Venta. */
+  private const SPLIT_FIELDS = ['captaciones' => 'categoria', 'precaptaciones' => 'categoria', 'tareas asignadas en colocacion' => 'tema_ayuda'];
+  /** Actividades que Reportes sí separa con el parámetro `area` (medido el 2026-12-18). */
+  private const AREA_PARAM_TYPES = ['numero de negocios'];
   /** Metas en % (p. ej. «Efectividad de precaptación» = publicados ÷ precaptaciones): no se suman como actividad. */
   private const PERCENT_TYPES = ['efectividad de precaptacion'];
   private const MEMBERS = 'Numero de Miembros Vinculados al Fondo PPH';
@@ -87,22 +91,38 @@ final class CommercialBudgetReport
     return new self(static fn(array $requests): array => self::fetchAll($requests));
   }
 
+  /** Años futuros que se pueden consultar: en Reportes ya hay presupuestos cargados hasta 2030. */
+  public const FUTURE_YEARS = 4;
+
   /**
-   * Año y mes de corte pedidos, sin pasar del mes en curso (Bogotá).
+   * Año y mes de corte pedidos, sin pasar del mes en curso (Bogotá). Los años siguientes (hasta FUTURE_YEARS) se pueden
+   * elegir para ver su presupuesto: no tienen ejecución todavía.
    * @param array<string,mixed> $input
-   * @return array{year:int,month:int,current_year:int,current_month:int}
+   * @return array{year:int,month:int,current_year:int,current_month:int,last_year:int}
    */
   public static function period(array $input, ?\DateTimeImmutable $now = null): array
   {
     $now ??= new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
     $currentYear = (int) $now->format('Y');
     $currentMonth = (int) $now->format('n');
+    $lastYear = $currentYear + self::FUTURE_YEARS;
     $year = (int) ($input['year'] ?? 0);
-    $year = $year >= 2020 && $year <= $currentYear ? $year : $currentYear;
+    $year = $year >= 2020 && $year <= $lastYear ? $year : $currentYear;
     $maxMonth = $year === $currentYear ? $currentMonth : 12;
     $month = (int) ($input['month'] ?? 0);
     $month = $month >= 1 && $month <= $maxMonth ? $month : $maxMonth;
-    return ['year' => $year, 'month' => $month, 'current_year' => $currentYear, 'current_month' => $currentMonth];
+    return ['year' => $year, 'month' => $month, 'current_year' => $currentYear, 'current_month' => $currentMonth, 'last_year' => $lastYear];
+  }
+
+  /** Último mes ya corrido del periodo: 0 en un año futuro (no hay ejecución, fotos ni inventario que leer). */
+  private static function elapsedMonth(int $year, int $month, ?\DateTimeImmutable $now): int
+  {
+    $now ??= new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
+    $currentYear = (int) $now->format('Y');
+    if ($year > $currentYear) {
+      return 0;
+    }
+    return $year === $currentYear ? min($month, (int) $now->format('n')) : $month;
   }
 
   /** Presupuestos del año (de una persona, o de todos sin id). @return array<int,array<string,mixed>> */
@@ -142,18 +162,25 @@ final class CommercialBudgetReport
   public function buildTeam(int $year, int $month, ?\DateTimeImmutable $now = null): array
   {
     $groups = self::groupBudget($this->budgetRows($year));
+    $elapsed = self::elapsedMonth($year, $month, $now);
     $requests = [];
     $owners = [];
+    $splitIndex = [];
     foreach ($groups as $key => $group) {
-      $stockRequests = self::isStock($group) ? self::executionRequests($group, '', $year, $month) : [];
-      foreach ($stockRequests ?: [['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']]] as $request) {
+      $stockRequests = self::isStock($group) ? self::executionRequests($group, '', $year, $elapsed) : [];
+      foreach ($stockRequests ?: (self::isStock($group) ? [] : [['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']]]) as $request) {
         $requests[] = $request;
         $owners[] = $key;
       }
+      foreach (self::splitRequests($group, '', $year, $elapsed) as $slot => $request) {
+        $splitIndex[$key][$slot] = count($requests);
+        $requests[] = $request;
+        $owners[] = null;
+      }
     }
-    $indicators = array_keys(self::INDICATORS);
+    $indicators = $elapsed > 0 ? array_keys(self::INDICATORS) : [];
     $historyIndex = [];
-    foreach (self::historyRequests($indicators, '', $year, $month, [], $now) as $slot => $request) {
+    foreach (self::historyRequests($indicators, '', $year, $elapsed, [], $now) as $slot => $request) {
       $historyIndex[$slot] = count($requests);
       $requests[] = $request;
       $owners[] = null;
@@ -174,13 +201,15 @@ final class CommercialBudgetReport
       if (self::byMedium($group)) {
         $activity['by_medium'] = self::mediumBreakdown($execution[$key][0]['response'] ?? null, $month);
       }
+      $activity['available'] = $elapsed === 0 || $activity['available'];
+      $activity['by_area'] = self::areaSplit($group, $activity, self::pick($responses, $splitIndex[$key] ?? []), '', $month, $elapsed);
       $activities[] = $activity;
     }
     $history = [];
     foreach ($historyIndex as $slot => $index) {
       $history[$slot] = $responses[$index] ?? null;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month, true), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, true)];
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $elapsed, true), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, true)];
   }
 
   /**
@@ -194,19 +223,26 @@ final class CommercialBudgetReport
       return ['year' => $year, 'month' => $month, 'activities' => [], 'indicators' => [], 'pending_deliveries' => null];
     }
     $groups = self::groupBudget($this->budgetRows($year, $employeeId));
+    $elapsed = self::elapsedMonth($year, $month, $now);
 
     $requests = [];
     $owners = [];
+    $splitIndex = [];
     foreach ($groups as $key => $group) {
-      foreach (self::executionRequests($group, $employeeId, $year, $month) as $request) {
+      foreach (self::executionRequests($group, $employeeId, $year, $elapsed) as $request) {
         $requests[] = $request;
         $owners[] = $key;
       }
+      foreach (self::splitRequests($group, $employeeId, $year, $elapsed) as $slot => $request) {
+        $splitIndex[$key][$slot] = count($requests);
+        $requests[] = $request;
+        $owners[] = null;
+      }
     }
     // Los indicadores de cumplimiento van en la misma tanda de lecturas: una por tipo y por mes.
-    $indicators = self::indicatorKeys($employeeId, $cargoIds);
+    $indicators = $elapsed > 0 ? self::indicatorKeys($employeeId, $cargoIds) : [];
     $historyIndex = [];
-    foreach (self::historyRequests($indicators, $employeeId, $year, $month, $cargoIds, $now) as $slot => $request) {
+    foreach (self::historyRequests($indicators, $employeeId, $year, $elapsed, $cargoIds, $now) as $slot => $request) {
       $historyIndex[$slot] = count($requests);
       $requests[] = $request;
       $owners[] = null;
@@ -235,13 +271,174 @@ final class CommercialBudgetReport
       if (self::byMedium($group)) {
         $activity['by_medium'] = self::mediumBreakdown($detail[$key] ?? null, $month);
       }
+      $activity['available'] = $elapsed === 0 || $activity['available'];
+      $activity['by_area'] = self::areaSplit($group, $activity, self::pick($responses, $splitIndex[$key] ?? []), $employeeId, $month, $elapsed);
       $activities[] = $activity;
     }
     $history = [];
     foreach ($historyIndex as $slot => $index) {
       $history[$slot] = $responses[$index] ?? null;
     }
-    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $month), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, false)];
+    return ['year' => $year, 'month' => $month, 'activities' => $activities, 'indicators' => self::indicators($indicators, $history, $year, $elapsed), 'pending_deliveries' => self::pendingDeliveries($responses[$pendingIndex] ?? null, false)];
+  }
+
+  /** @param array<int,?array> $responses @param array<string,int> $slots @return array<string,?array> */
+  private static function pick(array $responses, array $slots): array
+  {
+    $out = [];
+    foreach ($slots as $slot => $index) {
+      $out[$slot] = $responses[$index] ?? null;
+    }
+    return $out;
+  }
+
+  /**
+   * Lecturas para separar por área la ejecución de una actividad con metas en varias áreas. Reportes da la misma
+   * ejecución con o sin área en casi todas, así que se separa con el dato de cada registro (SPLIT_FIELDS: la categoría
+   * Arriendo/Venta de captaciones y precaptaciones, el tema de las tareas); si no lo trae, se pide por área (`area`), que
+   * solo vale si las áreas suman lo ejecutado (Número de negocios). Oferta y Club PPH no se pueden separar.
+   * @return array<string,array<string,scalar>> «detalle» o el nombre de cada área
+   */
+  private static function splitRequests(array $group, string $employeeId, int $year, int $elapsed): array
+  {
+    if (count($group['areas']) < 2 || self::isStock($group) || $elapsed === 0) {
+      return [];
+    }
+    $base = ['route' => 'ejecucion/mensual', 'year' => $year, 'tipo' => self::executionType($group), 'tipo_valor' => $group['value_type']] + ($employeeId !== '' ? ['id_empleado' => $employeeId] : []);
+    if (self::splitField($group) !== null) {
+      return $group['value_type'] === 'valor' ? [] : ['detalle' => $base + ['incluir_detalle' => 1]];
+    }
+    if (!in_array(self::fold($group['type']), self::AREA_PARAM_TYPES, true)) {
+      return [];
+    }
+    // Con `area=Arrendamientos` Reportes devuelve el total: se piden las demás y la primera es el resto.
+    $out = [];
+    foreach (array_slice($group['areas'], 1) as $area) {
+      $out[$area['name']] = $base + ['area' => $area['name']];
+    }
+    return $out;
+  }
+
+  private static function splitField(array $group): ?string
+  {
+    return self::SPLIT_FIELDS[self::fold($group['type'])] ?? null;
+  }
+
+  /**
+   * La actividad de cada área: su meta y, si se pudo separar, su ejecución. Un mes cuyo detalle no cuadra con lo
+   * ejecutado queda sin ejecución por área (nunca se reparte a ojo). Un registro de «Arriendo/Venta» cuenta en las dos.
+   * @param array<string,?array> $split @param array<string,mixed> $activity
+   * @return list<array<string,mixed>>
+   */
+  private static function areaSplit(array $group, array $activity, array $split, string $employeeId, int $month, int $elapsed): array
+  {
+    if (count($group['areas']) < 2) {
+      return [];
+    }
+    $total = [];
+    for ($m = 1; $m <= $month; $m++) {
+      $total[$m] = (float) ($activity['months'][$m]['done'] ?? 0);
+    }
+    $done = [];
+    foreach ($group['areas'] as $area) {
+      $done[$area['name']] = array_fill(1, 12, null);
+    }
+    if (isset($split['detalle']) && is_array($split['detalle']['items'] ?? null)) {
+      $field = (string) self::splitField($group);
+      $rows = [];
+      foreach ($split['detalle']['items'] as $item) {
+        foreach (is_array($item) ? (array) ($item['detalle'] ?? []) : [] as $row) {
+          $m = is_array($row) ? (int) ($row['month'] ?? $item['month'] ?? 0) : 0;
+          if ($m >= 1 && $m <= $elapsed) {
+            $rows[$m][] = $row;
+          }
+        }
+      }
+      for ($m = 1; $m <= $elapsed; $m++) {
+        $list = $rows[$m] ?? [];
+        if ($employeeId !== '' && count($list) !== (int) round($total[$m])) {
+          $list = array_values(array_filter($list, static fn(array $row): bool => trim((string) ($row['id_empleado'] ?? '')) === $employeeId));
+        }
+        if (count($list) !== (int) round($total[$m])) {
+          continue;
+        }
+        foreach (array_keys($done) as $name) {
+          $done[$name][$m] = 0.0;
+        }
+        foreach ($list as $row) {
+          foreach (self::areasOf((string) ($row[$field] ?? '')) as $name) {
+            if (isset($done[$name])) {
+              $done[$name][$m] += 1.0;
+            }
+          }
+        }
+      }
+    } elseif ($split !== []) {
+      $byArea = [];
+      foreach ($split as $name => $response) {
+        foreach (is_array($response) ? (array) ($response['items'] ?? []) : [] as $item) {
+          $m = is_array($item) ? (int) ($item['month'] ?? 0) : 0;
+          if ($m >= 1 && $m <= 12) {
+            $byArea[$name][$m] = (float) ($item['ejecutado'] ?? 0);
+          }
+        }
+      }
+      $names = array_keys($done);
+      $first = array_shift($names);
+      for ($m = 1; $m <= $elapsed; $m++) {
+        $others = array_map(static fn(string $name): ?float => $byArea[$name][$m] ?? null, $names);
+        $rest = $total[$m] - array_sum($others);
+        if (in_array(null, $others, true) || $rest < -0.5) {
+          continue;
+        }
+        $done[$first][$m] = max(0.0, $rest);
+        foreach ($names as $i => $name) {
+          $done[$name][$m] = $others[$i];
+        }
+      }
+    }
+    $splittable = (self::splitField($group) !== null && $group['value_type'] !== 'valor') || in_array(self::fold($group['type']), self::AREA_PARAM_TYPES, true);
+    $out = [];
+    foreach ($group['areas'] as $area) {
+      $series = $done[$area['name']];
+      // En un año futuro no hay ejecución: queda «separada» si la actividad se puede separar.
+      $separated = $elapsed === 0 ? $splittable : !in_array(null, array_slice($series, 0, $elapsed, true), true);
+      $months = [];
+      $accTarget = 0.0;
+      $accDone = 0.0;
+      $stock = self::isStock($group);
+      for ($m = 1; $m <= $month; $m++) {
+        $accTarget = $stock ? $area['targets'][$m] : $accTarget + $area['targets'][$m];
+        $accDone = $stock ? (float) ($series[$m] ?? 0) : $accDone + (float) ($series[$m] ?? 0);
+        $months[$m] = $series[$m] === null && $m <= $elapsed ? ['target' => $area['targets'][$m], 'done' => null, 'pct' => null] : self::figures($area['targets'][$m], (float) ($series[$m] ?? 0));
+      }
+      $withTarget = array_filter($area['targets'], static fn(float $value): bool => $value > 0);
+      $yearTarget = $stock ? ($withTarget !== [] ? (float) end($withTarget) : 0.0) : (float) array_sum($area['targets']);
+      $out[] = [
+        'name' => $area['name'],
+        'separated' => $separated,
+        'month' => $months[$month],
+        'months' => $months,
+        'accumulated' => $separated || $elapsed === 0 ? self::figures($accTarget, $accDone) : ['target' => $accTarget, 'done' => null, 'pct' => null],
+        'year' => $separated || $elapsed === 0 ? self::figures($yearTarget, $accDone) : ['target' => $yearTarget, 'done' => null, 'pct' => null],
+        'targets' => $area['targets'],
+      ];
+    }
+    return $out;
+  }
+
+  /** Áreas de un registro según su categoría o tema («Arriendo/Venta» va a las dos). @return list<string> */
+  private static function areasOf(string $value): array
+  {
+    $value = self::fold($value);
+    $out = [];
+    if (str_contains($value, 'arrend') || str_contains($value, 'arriendo')) {
+      $out[] = self::AREA_NAMES[1];
+    }
+    if (str_contains($value, 'venta')) {
+      $out[] = self::AREA_NAMES[2];
+    }
+    return $out;
   }
 
   /**
@@ -705,8 +902,9 @@ final class CommercialBudgetReport
       $groups[$key] ??= ['type' => $type, 'value_type' => $valueType, 'targets' => array_fill(1, 12, 0.0), 'areas' => []];
       $groups[$key]['targets'][$month] += $value;
       $area = self::area($row);
-      $groups[$key]['areas'][$area['order']] ??= ['name' => $area['name'], 'target' => 0.0];
+      $groups[$key]['areas'][$area['order']] ??= ['name' => $area['name'], 'target' => 0.0, 'targets' => array_fill(1, 12, 0.0)];
       $groups[$key]['areas'][$area['order']]['target'] += $value;
+      $groups[$key]['areas'][$area['order']]['targets'][$month] += $value;
     }
     // Reportes da la misma ejecución con o sin área (solo separa la meta): una actividad con metas en varias áreas
     // (Captaciones en Arrendamientos y Ventas) es una sola fila, en el grupo de sus áreas, con la meta de cada una.
@@ -844,7 +1042,11 @@ final class CommercialBudgetReport
     return [
       'name' => $group['type'],
       'area' => $group['area'] ?? 'Otras actividades',
-      'areas' => $group['areas'] ?? [],
+      // Meta del año de cada área; en la oferta (inventario), la del último mes con meta.
+      'areas' => array_map(static function (array $area) use ($stock): array {
+        $withTarget = array_filter($area['targets'], static fn(float $value): bool => $value > 0);
+        return ['name' => $area['name'], 'target' => $stock ? ($withTarget !== [] ? (float) end($withTarget) : 0.0) : $area['target']];
+      }, $group['areas'] ?? []),
       'is_money' => $group['value_type'] === 'valor',
       'stock' => $stock,
       'available' => $available,

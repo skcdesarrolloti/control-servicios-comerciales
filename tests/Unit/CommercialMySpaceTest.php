@@ -347,12 +347,73 @@ final class CommercialMySpaceTest extends TestCase
     self::assertSame(['100', '200'], $report->employeeIds(2026), 'Solo quien tiene metas vigentes (no retiradas ni en cero).');
   }
 
+  public function testActivitiesWithGoalsInSeveralAreasAreSplitByArea(): void
+  {
+    $calls = [];
+    $fetch = static function (array $requests) use (&$calls): array {
+      $out = [];
+      foreach ($requests as $index => $request) {
+        $calls[] = $request;
+        $route = $request['route'];
+        $out[$index] = match (true) {
+          $route === 'presupuestos/list' => ['success' => true, 'presupuestos' => [
+            ['id_empleado' => '100', 'id_area' => 1, 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 6],
+            ['id_empleado' => '200', 'id_area' => 2, 'tipo_presupuesto' => 'Captaciones', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 4],
+            ['id_empleado' => '100', 'id_area' => 1, 'tipo_presupuesto' => 'Numero de negocios', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 5],
+            ['id_empleado' => '200', 'id_area' => 2, 'tipo_presupuesto' => 'Numero de negocios', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 1],
+            ['id_empleado' => '100', 'id_area' => 1, 'tipo_presupuesto' => 'Club PPH', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 3],
+            ['id_empleado' => '200', 'id_area' => 2, 'tipo_presupuesto' => 'Club PPH', 'tipo_valor' => 'cantidad', 'month' => 2, 'value' => 2],
+          ]],
+          $route === 'ejecucion/mensual' && $request['tipo'] === 'Captaciones' => ['success' => true, 'items' => [
+            ['month' => 1, 'ejecutado' => 1, 'detalle' => [['categoria' => 'Venta']]],
+            ['month' => 2, 'ejecutado' => 3, 'detalle' => [['categoria' => 'Arriendo'], ['categoria' => 'Arriendo/Venta'], ['categoria' => 'Venta']]],
+          ]],
+          // Con `area` Reportes separa los negocios de Ventas; sin área (o con Arrendamientos) da el total.
+          $route === 'ejecucion/mensual' && $request['tipo'] === 'Numero de negocios' => ['success' => true, 'items' => ($request['area'] ?? '') === 'Ventas'
+            ? [['month' => 1, 'ejecutado' => 0], ['month' => 2, 'ejecutado' => 1]]
+            : [['month' => 1, 'ejecutado' => 2], ['month' => 2, 'ejecutado' => 4]]],
+          $route === 'ejecucion/mensual' => ['success' => true, 'items' => [['month' => 1, 'ejecutado' => 1], ['month' => 2, 'ejecutado' => 2]]],
+          default => null,
+        };
+      }
+      return $out;
+    };
+    $now = new \DateTimeImmutable('2026-12-15 10:00', new \DateTimeZone('America/Bogota'));
+    $report = new CommercialBudgetReport(\Closure::fromCallable($fetch));
+    $byName = array_column($report->buildTeam(2026, 2, $now)['activities'], null, 'name');
+
+    $captaciones = array_column($byName['Captaciones']['by_area'], null, 'name');
+    self::assertSame(['target' => 6.0, 'done' => 2.0, 'pct' => 33.3], $captaciones['Arrendamientos']['month'], 'Por la categoría de cada registro; «Arriendo/Venta» cuenta en las dos.');
+    self::assertSame(['target' => 4.0, 'done' => 2.0, 'pct' => 50.0], $captaciones['Ventas']['month']);
+    self::assertSame(3.0, $captaciones['Ventas']['accumulated']['done']);
+    self::assertSame(['target' => 10.0, 'done' => 3.0, 'pct' => 30.0], $byName['Captaciones']['month'], 'La fila junta no cambia.');
+
+    $negocios = array_column($byName['Numero de negocios']['by_area'], null, 'name');
+    self::assertSame(3.0, $negocios['Arrendamientos']['month']['done'], 'Arrendamientos es el total menos Ventas.');
+    self::assertSame(1.0, $negocios['Ventas']['month']['done']);
+    self::assertTrue($negocios['Ventas']['separated']);
+
+    $club = array_column($byName['Club PPH']['by_area'], null, 'name');
+    self::assertFalse($club['Arrendamientos']['separated'], 'Reportes no separa el Club PPH por área.');
+    self::assertNull($club['Arrendamientos']['month']['done']);
+    self::assertSame(3.0, $club['Arrendamientos']['month']['target']);
+
+    $areaCalls = array_values(array_filter($calls, static fn(array $call): bool => isset($call['area'])));
+    self::assertSame(['Ventas'], array_column($areaCalls, 'area'), 'Solo se pide por área lo que Reportes separa, y no Arrendamientos (le da el total).');
+
+    $calls = [];
+    $future = $report->buildTeam(2027, 12, $now);
+    self::assertSame([], $future['indicators'], 'Un año futuro no tiene fotos de cumplimiento.');
+    self::assertSame([], array_filter($calls, static fn(array $call): bool => in_array($call['route'], ['historial', 'ejecucion/snapshot-mes'], true)));
+  }
+
   public function testBudgetPeriodNeverPassesTheCurrentMonth(): void
   {
     $now = new \DateTimeImmutable('2026-12-09', new \DateTimeZone('America/Bogota'));
-    self::assertSame(['year' => 2026, 'month' => 12, 'current_year' => 2026, 'current_month' => 12], CommercialBudgetReport::period([], $now));
-    self::assertSame(['year' => 2025, 'month' => 12, 'current_year' => 2026, 'current_month' => 12], CommercialBudgetReport::period(['year' => '2025', 'month' => '13'], $now));
-    self::assertSame(2026, CommercialBudgetReport::period(['year' => '2030'], $now)['year']);
+    self::assertSame(['year' => 2026, 'month' => 12, 'current_year' => 2026, 'current_month' => 12, 'last_year' => 2030], CommercialBudgetReport::period([], $now));
+    self::assertSame(['year' => 2025, 'month' => 12, 'current_year' => 2026, 'current_month' => 12, 'last_year' => 2030], CommercialBudgetReport::period(['year' => '2025', 'month' => '13'], $now));
+    self::assertSame(2030, CommercialBudgetReport::period(['year' => '2030'], $now)['year'], 'Los años siguientes se pueden ver (su presupuesto).');
+    self::assertSame(2026, CommercialBudgetReport::period(['year' => '2031'], $now)['year']);
     $june = new \DateTimeImmutable('2026-06-01', new \DateTimeZone('America/Bogota'));
     self::assertSame(6, CommercialBudgetReport::period(['year' => 2026, 'month' => 9], $june)['month']);
   }
