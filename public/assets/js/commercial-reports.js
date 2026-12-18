@@ -213,6 +213,16 @@
     }).catch(function (error) { notify("error", error.message); });
   });
 
+  // La misma ventana desde Avisos registrados y Mis avisos (CommercialSignRegistryView).
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-commercial-registry-sign]");
+    if (!target) return;
+    event.preventDefault();
+    post("commercial_sign_registry_view", { id: target.getAttribute("data-commercial-registry-sign") || 0, portafolio: target.getAttribute("data-portafolio") || "" }).then(function (data) {
+      showSign("Aviso " + (data.aviso.tipo || "").toLowerCase() + " #" + data.aviso.id, data.aviso, "");
+    }).catch(function (error) { notify("error", error.message); });
+  });
+
   function showSign(title, sign, emptyText) {
       var rows = sign ? [["Aviso", "#" + sign.id + " · " + sign.tipo], ["Fecha", date(sign.fecha)], ["Funcionario", sign.creador], ["Inmueble", sign.id_inmueble], ["Barrio", sign.barrio], ["Ruta", sign.ruta], ["Punto de referencia", sign.punto_referencia], ["Tipo y categoría", [sign.tipo_inmueble, sign.categoria].filter(Boolean).join(" · ")], ["¿Pegó aviso?", sign.pego_aviso + (sign.razon ? " · " + sign.razon : "")]] : [];
       window.Swal.fire({

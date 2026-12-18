@@ -50,7 +50,20 @@ final class CommercialPropertyUnpublishService
   }
 
   /**
-   * El inmueble que se puede despublicar: público y, si el cargo no ve todo el inventario, suyo.
+   * Se despublica un inmueble público o un borrador de Negocio desistido (el propietario ya no sigue: se arrendó, se
+   * vendió, desistió…), que si no se quedaría en esa lista para siempre.
+   * @param callable():bool $isDesistedDraft
+   */
+  public static function canUnpublishState(string $state, callable $isDesistedDraft): bool
+  {
+    $state = trim($state);
+    if (in_array($state, self::PUBLISHED, true)) return true;
+    return in_array($state, CommercialPropertiesRepository::STATUSES_PENDING, true) && $isDesistedDraft();
+  }
+
+  /**
+   * El inmueble que se puede despublicar: público (o borrador de Negocio desistido) y, si el cargo no ve todo el
+   * inventario, suyo.
    * @return array<string,mixed>
    */
   public function property(string $code): array
@@ -59,7 +72,7 @@ final class CommercialPropertyUnpublishService
     $code = trim($code);
     $row = ctype_digit($code) ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo = ? LIMIT 1', [$code]) : null;
     if (!$row) throw new \InvalidArgumentException('No se encontró el inmueble.');
-    if (!in_array(trim((string) ($row['estado'] ?? '')), self::PUBLISHED, true)) throw new \InvalidArgumentException('Solo se despublican inmuebles públicos: el #' . $code . ' está en "' . trim((string) ($row['estado'] ?? 'sin estado')) . '".');
+    if (!self::canUnpublishState((string) ($row['estado'] ?? ''), fn(): bool => (new CommercialPropertiesRepository($this->db))->isDesistedDraft($code))) throw new \InvalidArgumentException('Solo se despublican inmuebles públicos o en Negocio desistido: el #' . $code . ' está en "' . trim((string) ($row['estado'] ?? 'sin estado')) . '".');
     return $row;
   }
 

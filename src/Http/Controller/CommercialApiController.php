@@ -141,6 +141,8 @@ final class CommercialApiController
         $this->tickets->filterOptions(),
         $this->policy
       );
+    } elseif ($bucket === 'avisos' && \SCM\Views\CommercialSignRegistryView::requested($input)) {
+      $html = \SCM\Views\CommercialSignRegistryView::page($input, $this->db, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'avisos') {
       $html = CommercialDashboardView::renderSignsPage(
         $filters,
@@ -1388,6 +1390,21 @@ final class CommercialApiController
     $sign = is_array($task) ? (new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->taskSign($task, (int) ($input['id'] ?? 0)) : null;
     if ($sign === null) JsonResponse::error('No se encontró el aviso de esta tarea.', 404);
     JsonResponse::success(['aviso' => $sign]);
+  }
+
+  /**
+   * Avisos › Avisos registrados y Mis avisos: «Ver aviso» (fotos, ubicación y página pública). Con el permiso de Avisos en
+   * fachada; quien solo ve lo suyo (o entra desde Mi portafolio) abre solo los que registró, por su id_empleado.
+   * @param array<string,mixed> $input
+   */
+  public function signRegistryView(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canView('avisos')) JsonResponse::error('No tienes permiso para ver los avisos.', 403);
+    $person = $this->policy->seesTeam('avisos', $input) ? null : trim(\SCM\Core\Auth::employeeId());
+    $sign = (new \SCM\Commercial\Signs\CommercialSignRegistry($this->db))->find((int) ($input['id'] ?? 0), $person);
+    if ($sign === null) JsonResponse::error('No se encontró el aviso o no es tuyo.', 404);
+    JsonResponse::success(['aviso' => (new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config))->signDetail($sign)]);
   }
 
   public function taskSignForm(array $input): never

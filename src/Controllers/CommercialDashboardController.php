@@ -144,6 +144,8 @@ final class CommercialDashboardController
       'closings_html' => $bucket === 'cierres' ? \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $policy)) : '',
       'pph_html' => $bucket === 'club_pph' ? \SCM\Views\CommercialClubPphView::page($input, new \SCM\Commercial\Pph\ClubPphService($this->db, $policy, $this->settings)) : '',
       'mandates_html' => $bucket === 'mandatos' ? \SCM\Views\CommercialMandatesView::page($input, new \SCM\Commercial\Mandates\CommercialMandatesService($this->db, $policy)) : '',
+      // Avisos › Avisos registrados y Mis avisos (?tab=avisos&vista=registro): el listado de lo registrado, no el control.
+      'sign_registry_html' => $bucket === 'avisos' && \SCM\Views\CommercialSignRegistryView::requested($input) ? \SCM\Views\CommercialSignRegistryView::page($input, $this->db, $policy, (string) SCM_BASE_URL) : '',
       'calls_html' => $bucket === 'llamadas' ? \SCM\Views\CommercialCallsView::page($input, new \SCM\Commercial\Calls\CommercialCallsService($this->db, $this->settings, $policy, $this->config), $policy) : '',
       'report_sub' => $bucket === 'reportes_comerciales' ? (string) ($input['reporte_sub'] ?? '') : '',
       'tools_view' => $bucket === 'herramientas' ? (string) ($input['herramienta'] ?? '') : '',

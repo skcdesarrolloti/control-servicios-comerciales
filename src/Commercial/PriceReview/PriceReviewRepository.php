@@ -60,6 +60,41 @@ final class PriceReviewRepository
     return $this->db->getRow('SELECT * FROM `' . $this->table() . '` WHERE id = ? LIMIT 1', [$id]);
   }
 
+  /** Estados de una revisión que sigue abierta: gerencia no ha decidido o la envió a actualizar. */
+  public const OPEN = [self::PENDING, self::RETURNED];
+
+  /**
+   * La revisión más reciente de cada inmueble, solo si sigue abierta (pendiente o enviada a actualizar), para mostrarla
+   * en su tarjeta.
+   * @param list<string> $codes
+   * @return array<string,array<string,mixed>> codigo => revisión
+   */
+  public function openLatest(array $codes): array
+  {
+    $codes = array_values(array_unique(array_filter(array_map(static fn($code): string => trim((string) $code), $codes), static fn(string $code): bool => $code !== '')));
+    if ($codes === []) return [];
+    $this->install();
+    $in = implode(',', array_fill(0, count($codes), '?'));
+    $rows = $this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE id IN (SELECT MAX(id) FROM `' . $this->table() . "` WHERE codigo IN ({$in}) GROUP BY codigo)", $codes);
+    $out = [];
+    foreach ($rows as $row) {
+      if (in_array((string) $row['estado'], self::OPEN, true)) $out[(string) $row['codigo']] = $row;
+    }
+    return $out;
+  }
+
+  /**
+   * Condición SQL: la última revisión del inmueble (columna $codeColumn) sigue abierta. Para la píldora «Precio atípico»
+   * de Mis inmuebles y Todos los inmuebles.
+   */
+  public function openSql(string $codeColumn): string
+  {
+    $this->install();
+    $table = $this->table();
+    return "EXISTS (SELECT 1 FROM `{$table}` pr WHERE pr.codigo = TRIM(CAST({$codeColumn} AS CHAR)) AND pr.estado IN ('" . self::PENDING . "', '" . self::RETURNED . "')"
+      . " AND pr.id = (SELECT MAX(pr2.id) FROM `{$table}` pr2 WHERE pr2.codigo = pr.codigo))";
+  }
+
   /** @return array<string,mixed>|null La revisión más reciente del inmueble. */
   public function latest(string $code): ?array
   {

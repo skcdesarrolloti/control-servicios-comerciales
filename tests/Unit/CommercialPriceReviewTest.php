@@ -291,6 +291,37 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame(1, $this->service()->pendingCount('5'));
   }
 
+  public function testMyPropertiesShowTheDraftsWithAnOpenReview(): void
+  {
+    $this->property('905', ['barrio' => 'Manga', 'precio_venta' => '700000000', 'area_privada' => '100', 'id_funcionario' => '5']);
+    $this->property('906', ['barrio' => 'Manga', 'precio_venta' => '500000000', 'area_privada' => '100', 'id_funcionario' => '5']);
+    try { $this->service()->guardPublish(905, $this->employee('5')); self::fail('Debía quedar en revisión.'); } catch (PriceReviewRequired) {}
+    $reviews = new PriceReviewRepository($this->db);
+    $open = $reviews->openLatest(['905', '906']);
+    self::assertSame(['905'], array_map('strval', array_keys($open)), 'Solo el que quedó en revisión.');
+    self::assertSame(PriceReviewRepository::PENDING, $open['905']['estado']);
+
+    $properties = new \SCM\Commercial\CommercialPropertiesRepository($this->db);
+    self::assertSame(1, $properties->myAtypicalCount(['property_subtab' => 'mis_inmuebles'], false), 'La píldora Precio atípico de Mis inmuebles.');
+    $_SESSION['scm_employee_id'] = '8';
+    self::assertSame(0, $properties->myAtypicalCount(['property_subtab' => 'mis_inmuebles'], false), 'Solo los de la persona.');
+    $_SESSION['scm_employee_id'] = '5';
+
+    // Enviado a actualizar sigue abierto; autorizado ya no.
+    $reviews->update((int) $open['905']['id'], ['estado' => PriceReviewRepository::RETURNED, 'respuesta' => 'Revisa el área privada', 'nombre_revisor' => 'Gina Gerente', 'revisado' => '2026-12-10 09:00:00']);
+    $card = \SCM\Views\CommercialDashboardView::renderPropertyCards([['_ID' => 1, 'codigo' => '905', 'estado' => 'En borrador', 'tipo_inmueble' => 'Apartamento', 'precio_atipico' => [
+      'id' => (int) $open['905']['id'], 'estado' => PriceReviewRepository::RETURNED, 'variacion' => 40.0, 'creado' => '2026-12-09 10:00:00', 'revisado' => '2026-12-10 09:00:00',
+      'revisor' => 'Gina Gerente', 'respuesta' => 'Revisa el área privada', 'reunion' => '',
+    ]]]);
+    self::assertStringContainsString('Precio atípico', $card);
+    self::assertStringContainsString('Gerencia lo envió a actualizar el 2026-12-10 (Gina Gerente)', $card);
+    self::assertStringContainsString('Revisa el área privada', $card);
+    self::assertSame(['905'], array_map('strval', array_keys($reviews->openLatest(['905']))));
+    $reviews->update((int) $open['905']['id'], ['estado' => PriceReviewRepository::APPROVED]);
+    self::assertSame([], $reviews->openLatest(['905']));
+    self::assertSame(0, $properties->myAtypicalCount(['property_subtab' => 'mis_inmuebles'], false));
+  }
+
   public function testOnlyManagementDecidesAndSeesTheSamples(): void
   {
     self::assertArrayHasKey('precios_atipicos', CommercialAccessPolicy::SUBVIEWS['inmuebles']);

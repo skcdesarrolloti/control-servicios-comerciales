@@ -748,6 +748,8 @@ final class CommercialDashboardView
             echo self::renderHome($homeDashboard, $filters, $policy, $baseUrl, $ticketEmployees, $filterOptions, $result, $tabCounts, $userName);
           } elseif ($bucket === 'actualizaciones') {
             echo self::renderPropertyUpdatesPage($filters, $ticketEmployees, $filterOptions, $policy);
+          } elseif ($bucket === 'avisos' && (string) ($data['sign_registry_html'] ?? '') !== '') {
+            echo (string) $data['sign_registry_html'];
           } elseif ($bucket === 'avisos') {
             echo self::renderSignsPage($filters, $ticketEmployees, $filterOptions, $policy);
           } elseif ($bucket === 'reportes_comerciales') {
@@ -1034,7 +1036,7 @@ final class CommercialDashboardView
               </a>
               <?php endif; ?>
             <?php endif; ?>
-            <?php $teamRecordViews = array_values(array_filter(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], static fn(string $v): bool => in_array($v, $views, true) && !self::duplicatesPortfolio($v, $policy))); ?>
+            <?php $teamRecordViews = array_values(array_filter(['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'avisos'], static fn(string $v): bool => in_array($v, $views, true) && !self::duplicatesPortfolio($v, $policy))); ?>
             <?php // Registros es el listado del equipo: quien solo ve lo suyo ya lo tiene en Mi portafolio (Mis cotizaciones…), sin repetirlo aquí. ?>
             <?php if ($teamRecordViews !== []): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">folder_open</span><span>Registros</span></div>
@@ -1063,6 +1065,12 @@ final class CommercialDashboardView
               <?php if (in_array('cierres', $teamRecordViews, true)): ?>
               <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="cierres" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'cierres'])); ?>">
                 <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">handshake</span><span>Hojas de cierre</span>
+              </a>
+              <?php endif; ?>
+              <?php if (in_array('avisos', $teamRecordViews, true)): ?>
+              <?php // Avisos nuevos y retoques registrados por el equipo; las de la persona están en Mi portafolio › Mis avisos. ?>
+              <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="avisos" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'avisos', 'vista' => \SCM\Views\CommercialSignRegistryView::MODE])); ?>">
+                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">signpost</span><span>Avisos</span>
               </a>
               <?php endif; ?>
               <?php if (in_array('club_pph', $teamRecordViews, true)): ?>
@@ -1727,6 +1735,12 @@ final class CommercialDashboardView
           $icon = $view === 'promocion' ? self::promotionMenu($key)[0] : ($view === 'notificaciones' ? (self::NOTIFICATION_MENU[$key][0] ?? 'send') : ($toolIcons[$key] ?? 'handyman'));
           $list[] = $item($label, $view, ['tab' => $key], $icon);
         }
+      } elseif ($view === 'avisos') {
+        // El control (retoques y nuevos) siempre; Avisos registrados del equipo solo con su alcance (como en escritorio).
+        $list[] = $item(self::controlTitle($view, $policy), $view, ['tab' => $view], $icons[$view]);
+        if ($teamRecord) {
+          $list[] = $item('Avisos', $view, ['tab' => $view, 'vista' => \SCM\Views\CommercialSignRegistryView::MODE], 'list_alt');
+        }
       } elseif ($teamRecord) {
         $label = in_array($view, ['actualizaciones', 'avisos'], true) ? self::controlTitle($view, $policy) : ($view === 'calendario' ? 'Calendario' : CommercialAccessPolicy::VIEWS[$view]);
         $list[] = $item($label, $view, ['tab' => $view], $icons[$view] ?? 'chevron_right');
@@ -1794,7 +1808,7 @@ final class CommercialDashboardView
    */
   private static function duplicatesPortfolio(string $view, $policy): bool
   {
-    return in_array($view, ['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph'], true)
+    return in_array($view, ['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'avisos'], true)
       && $policy instanceof CommercialAccessPolicy && !$policy->canSeeAll($view);
   }
 
@@ -1816,6 +1830,8 @@ final class CommercialDashboardView
       ['tab' => 'mandatos', 'label' => 'Mis mandatos', 'icon' => 'contract_edit', 'params' => ['portafolio' => '1']],
       ['tab' => 'cierres', 'label' => 'Mis cierres', 'icon' => 'handshake', 'params' => ['portafolio' => '1']],
       ['tab' => 'club_pph', 'label' => 'Mis Club PPH', 'icon' => 'diversity_3', 'params' => ['portafolio' => '1']],
+      // Los avisos nuevos y retoques que registró la persona (CommercialSignRegistryView).
+      ['tab' => 'avisos', 'label' => 'Mis avisos', 'icon' => 'signpost', 'params' => ['portafolio' => '1', 'vista' => \SCM\Views\CommercialSignRegistryView::MODE]],
       // Ayudas de control: abren solo lo que pide acción. El subtítulo sale sobre la primera que el cargo pueda abrir.
       ['tab' => 'actualizaciones', 'label' => 'Inmuebles por vencer', 'icon' => 'published_with_changes', 'params' => ['portafolio' => '1', 'estado_actualizacion' => 'Pendientes'], 'pending' => true],
       ['tab' => 'avisos', 'label' => 'Avisos pendientes', 'icon' => 'signpost', 'params' => ['portafolio' => '1', 'estado_aviso' => 'Pendientes'], 'pending' => true],
@@ -4338,6 +4354,15 @@ final class CommercialDashboardView
             <span>Destacados</span>
             <span class="px-2 py-0.5 rounded-full text-label-sm <?php echo $isFeaturedActive ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html(number_format($featuredTotal)); ?></span>
           </a>
+          <?php $atypicalState = CommercialPropertiesRepository::ATYPICAL_STATE; $isAtypicalActive = $selectedEstado === $atypicalState && $selectedDestacado !== 'destacados'; $atypicalTotal = (int) ($result['atypical_count'] ?? 0); ?>
+          <?php if ($atypicalTotal > 0 || $isAtypicalActive): ?>
+          <!-- Precio atípico: borradores que no se publicaron por su precio por m² y siguen en revisión o enviados a actualizar -->
+          <a href="<?php echo esc_url(self::url($baseUrl, array_merge($filters, ['tab' => 'inmuebles', 'property_subtab' => $currentSubtab, 'estado' => $atypicalState, 'destacado' => $selectedDestacado === 'destacados' ? '' : $selectedDestacado, 'page' => 1]))); ?>" data-commercial-filter-link data-commercial-property-atypical <?php echo $isAtypicalActive ? 'aria-current="true"' : ''; ?> data-scm-tip="Precio atípico" data-scm-tip-detail="Borradores que no se publicaron porque su precio por m² se sale del rango: en revisión de gerencia o enviados a actualizar." class="flex items-center gap-2 px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer <?php echo $isAtypicalActive ? 'bg-inverse-surface text-on-secondary shadow-sm' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">price_change</span>
+            <span><?php echo esc_html($atypicalState); ?></span>
+            <span class="px-2 py-0.5 rounded-full text-label-sm <?php echo $isAtypicalActive ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html(number_format($atypicalTotal)); ?></span>
+          </a>
+          <?php endif; ?>
         </nav>
       <?php endif; ?>
 
@@ -4996,6 +5021,8 @@ final class CommercialDashboardView
         $businessBadgeClass = 'bg-[#1E3C76]/85 text-white';
       }
 
+      // Revisión de precio por m² abierta (CommercialPropertiesRepository::attachPriceReviews): borrador atípico.
+      $priceReview = is_array($row['precio_atipico'] ?? null) ? $row['precio_atipico'] : null;
       $title = ($isAdvance && $tipoInmueble === '' ? 'Código adelantado' : $tipoInmueble) . ($barrio !== '' ? " en {$barrio}" : '');
       $initials = self::initials($funcionarioNombre);
 ?>
@@ -5017,6 +5044,12 @@ final class CommercialDashboardView
               <span class="px-2 py-0.5 rounded-md font-bold text-[10px] uppercase tracking-wider <?php echo esc_attr($statusBadgeClass); ?>">
                 <?php echo esc_html($isAdvance ? 'Código adelantado' : $estado); ?>
               </span>
+              <?php if ($priceReview !== null): ?>
+                <span class="px-2 py-0.5 rounded-md font-bold text-[10px] uppercase tracking-wider bg-error text-on-error shadow-xs flex items-center gap-0.5" title="Su precio por m² se sale del rango: no se publicó y está en Inmuebles › Precios atípicos">
+                  <span class="material-symbols-outlined text-[12px]" aria-hidden="true">price_change</span>
+                  <span>Precio atípico</span>
+                </span>
+              <?php endif; ?>
               <?php if ($tipoNegocio !== ''): ?>
                 <span class="px-2 py-0.5 rounded-md font-semibold text-[10px] backdrop-blur-xs <?php echo esc_attr($businessBadgeClass); ?>">
                   <?php echo esc_html($tipoNegocio); ?>
@@ -5132,6 +5165,27 @@ final class CommercialDashboardView
           </div>
         <?php endif; ?>
 
+        <?php if ($priceReview !== null): ?>
+          <!-- Precio por m² atípico: en qué va su revisión -->
+          <?php
+            $reviewDate = static fn(string $value): string => $value !== '' && strtotime($value) ? date('Y-m-d', (int) strtotime($value)) : '';
+            $variation = (float) $priceReview['variacion'];
+            $variationText = ($variation > 0 ? '+' : '') . number_format($variation, 1, ',', '.') . ' %';
+            $returned = $priceReview['estado'] === \SCM\Commercial\PriceReview\PriceReviewRepository::RETURNED;
+          ?>
+          <div class="mx-4 mb-2.5 p-2.5 rounded-xl bg-error-container/60 border border-error/20 text-xs text-on-surface flex items-start gap-2" data-commercial-price-review-note="<?php echo esc_attr((string) $priceReview['id']); ?>">
+            <span class="material-symbols-outlined text-[16px] shrink-0 text-error" aria-hidden="true">price_change</span>
+            <span>
+              <b>Precio por m² atípico (<?php echo esc_html($variationText); ?>)</b>.
+              <?php if ($returned): ?>
+                Gerencia lo envió a actualizar<?php $at = $reviewDate($priceReview['revisado']); echo $at !== '' ? ' el ' . esc_html($at) : ''; echo $priceReview['revisor'] !== '' ? ' (' . esc_html($priceReview['revisor']) . ')' : ''; ?>: corrige el precio o el área y publícalo de nuevo.<?php echo $priceReview['respuesta'] !== '' ? ' Respuesta: ' . esc_html($priceReview['respuesta']) : ''; ?>
+              <?php else: ?>
+                No se publicó: en revisión de gerencia<?php $at = $reviewDate($priceReview['creado']); echo $at !== '' ? ' desde el ' . esc_html($at) : ''; ?>.<?php $meeting = $reviewDate($priceReview['reunion']); echo $meeting !== '' ? ' Reunión citada para el ' . esc_html($meeting) . '.' : ''; ?>
+              <?php endif; ?>
+            </span>
+          </div>
+        <?php endif; ?>
+
         <?php if ($isAdvance): ?>
           <!-- Código adelantado: falta la información del inmueble -->
           <?php $reservedAt = trim((string) ($row['cct_created'] ?? '')); $hasSign = (int) ($row['aviso_nuevo'] ?? 0) > 0; ?>
@@ -5196,8 +5250,10 @@ final class CommercialDashboardView
               </button>
               <?php endif; ?>
             <?php endforeach; ?>
-            <?php if ($canUnpublish && in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true)): ?>
-              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" data-scm-tip="Despublicar" data-scm-tip-detail="Quitar este inmueble del portal web." aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
+            <?php // Negocio desistido: el borrador también se despublica (arrendado, vendido, desistido…) si el propietario ya no sigue. ?>
+            <?php $isDesistedDraft = (int) ($row['negocio_desistido_estudio'] ?? 0) > 0 && in_array($estado, CommercialPropertiesRepository::STATUSES_PENDING, true); ?>
+            <?php if ($canUnpublish && !$isAdvance && (in_array($estado, \SCM\Commercial\CommercialPropertyUnpublishService::PUBLISHED, true) || $isDesistedDraft)): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-unpublish="<?php echo esc_attr($codigo); ?>" data-scm-tip="Despublicar" data-scm-tip-detail="<?php echo esc_attr($isDesistedDraft ? 'Sacarlo de Negocio desistido con su estado (arrendado, vendido, desistido…) y motivo, si el propietario ya no sigue.' : 'Quitar este inmueble del portal web.'); ?>" aria-label="Despublicar el inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">unpublished</span>
               </button>
             <?php endif; ?>

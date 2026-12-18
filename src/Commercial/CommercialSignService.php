@@ -142,6 +142,17 @@ final class CommercialSignService
       ? $this->db->getRow($sql . ' AND _ID = ? LIMIT 1', [...$keys, $signId])
       : $this->db->getRow($sql . " AND tipo_aviso = 'Nuevo' ORDER BY _ID DESC LIMIT 1", $keys);
     if (!$sign) return null;
+    return $this->signDetail($sign);
+  }
+
+  /**
+   * Datos de la ventana «Ver aviso» (la tarea, su historial y Avisos registrados): el aviso, su página pública y la
+   * ubicación capturada al guardarlo (misma fecha de creación e inmueble).
+   * @param array<string,mixed> $sign
+   * @return array<string,mixed>
+   */
+  public function signDetail(array $sign): array
+  {
     $item = \SCM\Commercial\Reports\CommercialSignReportsService::signItem($sign);
     $item['publico'] = \SCM\Support\PublicSignAccess::url((int) $sign['_ID']);
     $item['mapa'] = '';

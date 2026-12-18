@@ -98,6 +98,34 @@ final class CommercialPropertyUnpublishTest extends TestCase
     self::assertSame('900', (string) $this->service()->property('900')['codigo'], 'Con el permiso, también los de otro consultor/a.');
   }
 
+  public function testDesistedBusinessDraftsCanBeUnpublished(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_estudios_aseguradoras (_ID INTEGER PRIMARY KEY, id_inmueble TEXT, estado TEXT, estado_contrato TEXT, razon_desistido TEXT, cct_modified TEXT)');
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'En borrador'], ['codigo'=>'900']);
+    try { $this->service()->property('900'); self::fail('Un borrador cualquiera no se despublica.'); } catch (\InvalidArgumentException $exception) {}
+    // Un estudio desistido antes de aprobarse no cuenta: ese inmueble no cambió.
+    $this->db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID'=>4,'id_inmueble'=>'900','estado'=>'Desistido','razon_desistido'=>'El cliente no siguió']);
+    try { $this->service()->property('900'); self::fail('Sin negocio desistido no se despublica.'); } catch (\InvalidArgumentException $exception) {}
+
+    $this->db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID'=>5,'id_inmueble'=>'900','estado'=>'Aprobado','estado_contrato'=>'Desistido','razon_desistido'=>'El arrendatario se retiró']);
+    self::assertTrue((new \SCM\Commercial\CommercialPropertiesRepository($this->db))->isDesistedDraft('900'));
+    $result = $this->service()->unpublish('900', ['estado'=>'Arrendado','motivo'=>'El propietario lo retiró','informacion'=>'Lo arrendó por su cuenta.']);
+    self::assertSame('Arrendado', $result['estado']);
+    self::assertSame('Arrendado', $this->db->getVar("SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo='900'"));
+    self::assertFalse((new \SCM\Commercial\CommercialPropertiesRepository($this->db))->isDesistedDraft('900'), 'Despublicado, sale de Negocio desistido.');
+  }
+
+  public function testCardShowsTheButtonOnDesistedBusinessDrafts(): void
+  {
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    $policy = new CommercialAccessPolicy($settings, $this->db, ['11']);
+    $desisted = CommercialDashboardView::renderPropertyCards([['_ID'=>1,'codigo'=>'900','estado'=>'En borrador','tipo_inmueble'=>'Casa','id_funcionario'=>'101','negocio_desistido_estudio'=>5,'negocio_desistido_motivo'=>'Se retiró']], $policy, 'negocio_desistido');
+    self::assertStringContainsString('data-commercial-property-unpublish="900"', $desisted);
+    self::assertStringContainsString('Sacarlo de Negocio desistido', $desisted);
+    self::assertTrue(CommercialPropertyUnpublishService::canUnpublishState('Publico', static fn(): bool => false));
+    self::assertFalse(CommercialPropertyUnpublishService::canUnpublishState('Arrendado', static fn(): bool => true), 'Solo públicos o borradores.');
+  }
+
   public function testCardShowsTheButtonOnlyForPublicProperties(): void
   {
     $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');

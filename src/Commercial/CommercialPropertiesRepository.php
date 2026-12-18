@@ -92,6 +92,12 @@ final class CommercialPropertiesRepository
   /** Píldora de Mis inmuebles y Todos los inmuebles para los códigos adelantados (no es un estado del inmueble). */
   public const ADVANCE_STATE = 'Adelantados';
 
+  /**
+   * Píldora de Mis inmuebles y Todos los inmuebles para los borradores con precio por m² atípico en revisión o enviados
+   * a actualizar (no es un estado del inmueble: siguen también en En borrador).
+   */
+  public const ATYPICAL_STATE = 'Precio atípico';
+
   /** Opciones de "Ordenar por" en los listados de inmuebles; '' es el orden de siempre (destacados primero). */
   public const SORTS = [
     '' => 'Destacados primero',
@@ -111,6 +117,22 @@ final class CommercialPropertiesRepository
     $studies = $this->db->table('jet_cct_estudios_aseguradoras');
     $pending = implode(',', array_map(static fn(string $state): string => "'" . str_replace("'", "''", $state) . "'", self::STATUSES_PENDING));
     return "(TRIM(i.`estado`) IN ({$pending}) AND EXISTS (SELECT 1 FROM `{$studies}` e WHERE TRIM(CAST(e.`id_inmueble` AS CHAR)) = TRIM(CAST(i.`codigo` AS CHAR)) AND (" . self::DESISTED_STUDY_SQL . ')))';
+  }
+
+  /**
+   * Si el inmueble está en Negocio desistido (volvió a borrador porque se desistió el negocio de su estudio y no se ha
+   * publicado): esos borradores también se despublican (Arrendado, Vendido, Desistido…) si el propietario ya no sigue.
+   */
+  public function isDesistedDraft(string $code): bool
+  {
+    $code = trim($code);
+    if (!ctype_digit($code)) return false;
+    try {
+      return (bool) $this->db->getVar('SELECT 1 FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE TRIM(CAST(i.`codigo` AS CHAR)) = ? AND ' . $this->desistedSql() . ' LIMIT 1', [$code]);
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudo revisar si el #' . $code . ' es negocio desistido: ' . $error->getMessage());
+      return false;
+    }
   }
 
   private Database $db;
@@ -148,6 +170,7 @@ final class CommercialPropertiesRepository
     $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
     $statusCounts = in_array($filters['property_subtab'] ?? '', ['mis_inmuebles', 'todos'], true) ? $this->myStatusCounts($filters, $canSeeAll) : [];
     $featuredCount = $statusCounts !== [] ? $this->myFeaturedCount($filters, $canSeeAll) : 0;
+    $atypicalCount = $statusCounts !== [] ? $this->myAtypicalCount($filters, $canSeeAll) : 0;
 
     // Total count
     $totalSql = "SELECT COUNT(*) FROM `{$table}` i {$whereSql}";
@@ -159,6 +182,7 @@ final class CommercialPropertiesRepository
         'total' => 0,
         'status_counts' => $statusCounts,
         'featured_count' => $featuredCount,
+        'atypical_count' => $atypicalCount,
         'pagination' => [
           'page' => $page,
           'per_page' => $perPage,
@@ -202,6 +226,7 @@ final class CommercialPropertiesRepository
     $rows = $this->attachRentData($rows);
     $rows = $this->attachAdvanceInfo($rows);
     $rows = $this->attachLeaseContracts($rows);
+    $rows = $this->attachPriceReviews($rows);
 
     $from = $offset + 1;
     $to = min($total, $offset + count($rows));
@@ -211,6 +236,7 @@ final class CommercialPropertiesRepository
       'total' => $total,
       'status_counts' => $statusCounts,
       'featured_count' => $featuredCount,
+      'atypical_count' => $atypicalCount,
       'pagination' => [
         'page' => $page,
         'per_page' => $perPage,
@@ -264,6 +290,63 @@ final class CommercialPropertiesRepository
     } catch (\Throwable) {
       return 0;
     }
+  }
+
+  /**
+   * Píldora Precio atípico de Mis inmuebles / Todos los inmuebles: los borradores que no se publicaron porque su precio
+   * por m² se sale del rango y siguen en revisión de gerencia o enviados a actualizar (Inmuebles › Precios atípicos).
+   * @param array<string,mixed> $filters
+   */
+  public function myAtypicalCount(array $filters, bool $canSeeAll): int
+  {
+    $filters['estado'] = self::ATYPICAL_STATE;
+    // La píldora abre sin el filtro de la píldora Destacados.
+    if (($filters['destacado'] ?? '') === 'destacados') unset($filters['destacado']);
+    $filters['property_subtab'] = ($filters['property_subtab'] ?? '') === 'todos' ? 'todos' : 'mis_inmuebles';
+    try {
+      [$where, $args] = $this->buildWhereClauses($filters, $canSeeAll);
+      return (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . '` i' . ($where !== [] ? ' WHERE ' . implode(' AND ', $where) : ''), $args);
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudieron contar los precios atípicos de Mis inmuebles: ' . $error->getMessage());
+      return 0;
+    }
+  }
+
+  /**
+   * Revisión de precio por m² abierta de cada borrador (pendiente en gerencia o enviada a actualizar), para que su
+   * tarjeta diga que es atípico y en qué va. Sin la tabla de revisiones, las tarjetas salen igual.
+   * @param array<int,array<string,mixed>> $rows
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachPriceReviews(array $rows): array
+  {
+    $codes = [];
+    foreach ($rows as $row) {
+      if (in_array(trim((string) ($row['estado'] ?? '')), self::STATUSES_PENDING, true) && !self::isAdvanceRow($row)) {
+        $codes[] = trim((string) ($row['codigo'] ?? ''));
+      }
+    }
+    if ($codes === []) {
+      return $rows;
+    }
+    try {
+      $reviews = (new \SCM\Commercial\PriceReview\PriceReviewRepository($this->db))->openLatest($codes);
+    } catch (\Throwable $error) {
+      error_log('[commercial-properties] No se pudieron leer las revisiones de precio por m²: ' . $error->getMessage());
+      return $rows;
+    }
+    foreach ($rows as &$row) {
+      $review = $reviews[trim((string) ($row['codigo'] ?? ''))] ?? null;
+      if ($review !== null) {
+        $row['precio_atipico'] = [
+          'id' => (int) $review['id'], 'estado' => (string) $review['estado'], 'variacion' => (float) $review['variacion'],
+          'creado' => (string) $review['creado'], 'revisado' => (string) ($review['revisado'] ?? ''), 'revisor' => (string) ($review['nombre_revisor'] ?? ''),
+          'respuesta' => trim((string) ($review['respuesta'] ?? '')), 'reunion' => (string) ($review['reunion'] ?? ''),
+        ];
+      }
+    }
+    unset($row);
+    return $rows;
   }
 
   /**
@@ -971,6 +1054,12 @@ final class CommercialPropertiesRepository
     $estado = trim((string) ($filters['estado'] ?? ''));
     if ($estado === self::ADVANCE_STATE) {
       $where[] = self::ADVANCE_SQL;
+    } elseif ($estado === self::ATYPICAL_STATE) {
+      // Borradores con su revisión de precio por m² abierta (en gerencia o enviada a actualizar).
+      $in = implode(',', array_fill(0, count(self::STATUSES_PENDING), '?'));
+      $where[] = "TRIM(i.`estado`) IN ({$in})";
+      $args = array_merge($args, self::STATUSES_PENDING);
+      $where[] = (new \SCM\Commercial\PriceReview\PriceReviewRepository($this->db))->openSql('i.`codigo`');
     } elseif ($estado !== '') {
       $where[] = 'TRIM(i.`estado`) = ?';
       $args[] = $estado;
