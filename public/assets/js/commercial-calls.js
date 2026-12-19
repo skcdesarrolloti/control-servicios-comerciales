@@ -148,9 +148,9 @@
       form.elements.tiene_codigo.required = offer;
       form.elements.id_inmueble.required = hasCode;
       codeBox.hidden = !hasCode;
-      // Tipo, destinación y demás salen cuando ya respondió si tiene código (sí o no); en otros motivos, de una vez.
+      // Tipo, destinación y demás salen después de elegir el motivo; en arriendo o venta, cuando ya respondió si tiene código (sí o no).
       var details = form.querySelector("[data-ccl-property-fields]");
-      if (details) details.hidden = offer && value(form, "tiene_codigo") === "";
+      if (details) details.hidden = topic === "" || (offer && value(form, "tiene_codigo") === "");
       if (!hasCode && form.elements.id_inmueble.value) {
         form.elements.id_inmueble.value = "";
         lockNeighborhood(form, false);

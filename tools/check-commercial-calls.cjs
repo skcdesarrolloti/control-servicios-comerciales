@@ -41,6 +41,7 @@ async function fillCall(modal, values) {
     await page.locator('[data-ccl-new]').click();
     await modal.locator('[data-ccl-form]').waitFor();
     assert.ok(await modal.locator('[data-ccl-pph]').isHidden());
+    assert.ok(await modal.locator('[name="tipo_inmueble"]').isHidden() && await modal.locator('[name="barrio"]').isHidden(), 'Tipo, destinación y barrio salen después de elegir el motivo');
     // Llenado inteligente (sin MINIMAX_API_KEY en pruebas: celular y correo por reglas, y el tipo de cliente fijo).
     assert.ok(await modal.locator('[data-ccl-smart] [data-ccl-dictate]').isVisible(), 'Falta el botón Dictar');
     assert.match(await modal.locator('[name="hora"]').inputValue(), /^\d{2}:\d{2}$/, 'La hora viene puesta con la de ahora');

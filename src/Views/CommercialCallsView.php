@@ -266,7 +266,7 @@ final class CommercialCallsView
       . '<div data-ccl-code-field hidden>' . self::input('id_inmueble', 'Código del inmueble', '', 'text', false, 'inputmode="numeric" data-ccl-property-code') . '</div>'
       . '</div>'
       . '<p class="ccl-hint" data-ccl-property-result data-ccl-linked-hide role="status" hidden></p>'
-      . '<div data-ccl-property-fields data-ccl-linked-hide><div class="ccl-grid">'
+      . '<div data-ccl-property-fields data-ccl-linked-hide hidden><div class="ccl-grid">'
       // Tipo, destinación y barrio: obligatorios en arriendo, venta y captación (commercial-calls.js, data-ccl-needed).
       . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], '', false))
       // En captación solo se piden tipo, destinación y barrio: uso y factores se ocultan (data-ccl-topic-field="detalle").
