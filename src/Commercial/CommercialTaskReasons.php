@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+use SCM\Core\Database;
 use SCM\Core\Settings;
 
 /**
@@ -15,7 +16,8 @@ use SCM\Core\Settings;
  *
  * Desistir un negocio de arriendo o de venta usa siempre «Motivos de desistimiento»: al cerrar la tarea como Desistido,
  * al responder un estudio como desistido y al desistir el negocio de un estudio aprobado. Así todos los desistimientos
- * se cuentan con la misma lista. Los demás cierres usan «Motivos de cierre».
+ * se cuentan con la misma lista (desistOptions: la de Configuración más el glosario «Razón de desistir» de WordPress).
+ * Los demás cierres usan «Motivos de cierre».
  *
  * Las listas son datos del negocio: se editan en Configuración › Actividades comerciales › Motivos y se guardan en
  * Settings (control_servicios_comerciales_config). Sin nada guardado se usan DEFAULTS.
@@ -27,7 +29,7 @@ final class CommercialTaskReasons
   /** Lista => [título, para qué sirve]. */
   public const LISTS = [
     'cierre' => ['Motivos de cierre', 'Se elige al cerrar una tarea con cualquier resultado menos Desistido (Finalizado, Rechazado, Duplicado…).'],
-    'desistimiento' => ['Motivos de desistimiento', 'Por qué no siguió un negocio de arriendo o de venta: al cerrar la tarea como Desistido y al desistir un estudio o su negocio.'],
+    'desistimiento' => ['Motivos de desistimiento', 'Por qué no siguió un negocio de arriendo o de venta: al cerrar la tarea como Desistido y al desistir un estudio o su negocio. Se ofrecen junto con los de la lista «Razón de desistir» de WordPress.'],
     'postergacion' => ['Motivos de postergación', 'Se elige al postergar una tarea, junto con la fecha para retomarla.'],
     'rechazo_estudio' => ['Motivos de rechazo de estudio', 'Se elige al registrar que la aseguradora rechazó un estudio. El cliente no lo ve.'],
   ];
@@ -54,10 +56,12 @@ final class CommercialTaskReasons
     'cierre' => [
       'Negocio realizado',
       'El cliente ya encontró inmueble por su cuenta',
+      'El cliente desistió',
       'No hubo acuerdo económico',
       'Presupuesto del cliente insuficiente',
       'No hay inmuebles que cumplan lo que busca',
       'El inmueble ya no está disponible',
+      'El propietario desistió',
       'No cumple los requisitos',
       'Sin respuesta del cliente',
       'Datos de contacto errados',
@@ -74,6 +78,7 @@ final class CommercialTaskReasons
       'Encontró problemas en el inmueble',
       'Perdió interés por falta de seguimiento',
       'Cambió su decisión por circunstancias personales',
+      'El cliente desistió',
       'El propietario desistió',
       'Otro',
     ],
@@ -97,6 +102,15 @@ final class CommercialTaskReasons
       'Otro',
     ],
   ];
+
+  /**
+   * Glosario JetEngine «Razón de desistir» (1463), el que usan el panel inmobiliario y los formularios de WordPress. Sus
+   * motivos se ofrecen siempre junto a los de desistimiento (desistOptions); sin el glosario, los de DESIST_GLOSSARY_FALLBACK.
+   */
+  public const DESIST_GLOSSARY = 1463;
+  public const DESIST_GLOSSARY_FALLBACK = ['Arrendatario desistio', 'Propietario desistio', 'No aprobado por aseguradora', 'Documentacion incompleta', 'No pago de valores iniciales', 'No hubo acuerdo económico', 'No hubo acuerdo en condiciones del contrato', 'Inmueble no apto para entrega', 'Falta de respuesta del cliente', 'Falta de acuerdo en reparaciones', 'Demora operativa', 'Error operativo / registro duplicado', 'Motivo personal del cliente', 'Cambio de inmueble'];
+  /** Opción del glosario que no es un desistimiento: en Desistir negocio vuelve a abrir el estudio con otro inmueble. */
+  public const CHANGE_PROPERTY = 'Cambio de inmueble';
 
   public const MAX_ITEMS = 60;
   public const MAX_LABEL = 80;
@@ -140,6 +154,52 @@ final class CommercialTaskReasons
       });
     }
     return $reason;
+  }
+
+  /**
+   * Motivos para desistir un negocio (arriendo o venta): los de «Motivos de desistimiento» de Configuración y, antes de
+   * «Otro», los del glosario «Razón de desistir» (1463) que no estén ya, sin «Cambio de inmueble». Los mismos al cerrar
+   * la tarea como Desistido, al responder un estudio como desistido y al desistir su negocio.
+   * @return list<string>
+   */
+  public static function desistOptions(Settings $settings, Database $db): array
+  {
+    $configured = self::options($settings, 'desistimiento');
+    $other = array_values(array_filter($configured, static fn(string $reason): bool => mb_strtolower($reason, 'UTF-8') === 'otro'));
+    $glossary = array_values(array_filter(self::desistGlossary($db), static fn(string $reason): bool => $reason !== self::CHANGE_PROPERTY));
+    return self::clean(array_merge(array_diff($configured, $other), $glossary, $other));
+  }
+
+  /**
+   * El motivo de desistimiento elegido, validado contra desistOptions.
+   * @throws \InvalidArgumentException Si falta o no es de la lista.
+   */
+  public static function pickDesist(Settings $settings, Database $db, mixed $value): string
+  {
+    $reason = is_scalar($value) ? trim((string) $value) : '';
+    if ($reason === '' || !in_array($reason, self::desistOptions($settings, $db), true)) {
+      throw new \InvalidArgumentException('Elige el motivo del desistimiento.');
+    }
+    return $reason;
+  }
+
+  /** @return list<string> Motivos del glosario 1463 (o los de respaldo si no se puede leer). */
+  public static function desistGlossary(Database $db): array
+  {
+    try {
+      $raw = (string) ($db->getVar("SELECT `meta_fields` FROM `" . $db->table('jet_post_types') . "` WHERE `id` = ? AND `status` = 'glossary' LIMIT 1", [self::DESIST_GLOSSARY]) ?? '');
+    } catch (\Throwable) {
+      $raw = '';
+    }
+    $items = $raw !== '' ? @unserialize($raw, ['allowed_classes' => false]) : [];
+    $out = [];
+    foreach (is_array($items) ? $items : [] as $item) {
+      $value = is_array($item) ? trim((string) ($item['value'] ?? '')) : '';
+      if ($value !== '') {
+        $out[$value] = $value;
+      }
+    }
+    return $out !== [] ? array_values($out) : self::DESIST_GLOSSARY_FALLBACK;
   }
 
   /** Lista de la que sale el motivo al cerrar con este resultado: Desistido pide uno de desistimiento. */

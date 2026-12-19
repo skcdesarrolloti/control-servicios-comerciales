@@ -14,13 +14,15 @@ use SCM\Core\Settings;
 final class CommercialTaskReasonsTest extends TestCase
 {
   private Settings $settings;
+  private Database $db;
 
   protected function setUp(): void
   {
     $pdo = new \PDO('sqlite::memory:');
     $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
     $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, funcion TEXT, valor TEXT, departamento TEXT)');
-    $this->settings = new Settings(new Database($pdo));
+    $this->db = new Database($pdo);
+    $this->settings = new Settings($this->db);
   }
 
   public function testDefaultsUntilSomethingIsSaved(): void
@@ -42,7 +44,24 @@ final class CommercialTaskReasonsTest extends TestCase
     foreach (['Finalizado', 'Rechazado', 'Duplicado', 'Vendido'] as $status) {
       self::assertSame('cierre', CommercialTaskReasons::closureList($status));
     }
-    self::assertNotContains('El cliente desistió', CommercialTaskReasons::DEFAULTS['cierre'], 'El desistimiento se explica con su propia lista.');
+    foreach (['El cliente desistió', 'El propietario desistió'] as $kept) {
+      self::assertContains($kept, CommercialTaskReasons::DEFAULTS['cierre'], 'Las opciones que ya había siguen.');
+      self::assertContains($kept, CommercialTaskReasons::DEFAULTS['desistimiento']);
+    }
+
+    // Al desistir se ofrecen también las del glosario «Razón de desistir» (sin la tabla, las de respaldo), antes de Otro
+    // y sin «Cambio de inmueble», que solo tiene sentido en Desistir negocio.
+    $options = CommercialTaskReasons::desistOptions($this->settings, $this->db);
+    foreach (array_merge(['Encontró otro inmueble', 'El cliente desistió'], array_diff(CommercialTaskReasons::DESIST_GLOSSARY_FALLBACK, ['Cambio de inmueble'])) as $reason) {
+      self::assertContains($reason, $options);
+    }
+    self::assertNotContains('Cambio de inmueble', $options);
+    self::assertSame('Otro', end($options));
+    self::assertSame('Falta de respuesta del cliente', CommercialTaskReasons::pickDesist($this->settings, $this->db, 'Falta de respuesta del cliente'));
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_post_types (id INTEGER, status TEXT, meta_fields TEXT)');
+    $this->db->insert('wp_jet_post_types', ['id' => 1463, 'status' => 'glossary', 'meta_fields' => serialize([['value' => 'Arrendatario desistio', 'label' => 'x'], ['value' => 'Motivo nuevo de WordPress', 'label' => 'y']])]);
+    self::assertSame(['Arrendatario desistio', 'Motivo nuevo de WordPress'], CommercialTaskReasons::desistGlossary($this->db), 'Lee el glosario de WordPress.');
+    self::assertContains('Motivo nuevo de WordPress', CommercialTaskReasons::desistOptions($this->settings, $this->db));
     self::assertSame(['jet_cct_tickets', 'motivo_cierre'], CommercialTaskReasons::COLUMNS['desistimiento'], 'Es el motivo del cierre de la tarea.');
     self::assertSame(['motivo_cierre' => 'Inmueble vendido', 'fecha_cierre' => 1700000000], CommercialTaskReasons::closure('Inmueble vendido', 1700000000));
     try {

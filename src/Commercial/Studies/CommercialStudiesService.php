@@ -30,9 +30,9 @@ use SCM\Support\PublicStudyAccess;
  * - el historial de la tarea cuenta qué pasó (el formulario lo dejaba vacío).
  *
  * Desistir el negocio de un estudio aprobado copia ClosingSheetDesist::desist (control-servicios-inmobiliarios
- * src/Modules/ClosingSheets/ClosingSheetDesist.php, el JetForm "Desistir negocio"): mantener ambos iguales. Solo los
- * motivos son distintos: aquí salen de Configuración › Motivos › Motivos de desistimiento (desistReasons) y la tarea se
- * cierra con el motivo elegido, para las estadísticas de Reportes › Motivos de cierre.
+ * src/Modules/ClosingSheets/ClosingSheetDesist.php, el JetForm "Desistir negocio"): mantener ambos iguales. Los motivos
+ * son los del glosario «Razón de desistir» (1463) de allá más los de Configuración › Motivos › Motivos de desistimiento
+ * (desistReasons), y la tarea se cierra con el motivo elegido, para las estadísticas de Reportes › Motivos de cierre.
  */
 final class CommercialStudiesService
 {
@@ -1013,14 +1013,14 @@ final class CommercialStudiesService
   }
 
   /**
-   * Motivos para responder un estudio como desistido: «Motivos de desistimiento» de Configuración (CommercialTaskReasons),
-   * los mismos de cerrar una tarea como Desistido, para contar todos los desistimientos juntos en las estadísticas. El
-   * panel inmobiliario sigue con su glosario «Razón de desistir» (1463); el texto queda igual en razon_desistido.
+   * Motivos para responder un estudio como desistido: los de desistimiento (CommercialTaskReasons::desistOptions: los de
+   * Configuración más el glosario «Razón de desistir» 1463 del panel inmobiliario), los mismos de cerrar una tarea como
+   * Desistido, para contar todos los desistimientos juntos en las estadísticas.
    * @return list<string>
    */
   public function desistReasons(): array
   {
-    return \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'desistimiento');
+    return \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->repository->database());
   }
 
   /**

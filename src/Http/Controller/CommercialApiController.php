@@ -377,7 +377,7 @@ final class CommercialApiController
       error_log('[tareas:respuestas-guia] ' . $exception->getMessage());
     }
     // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
-    $detail['reasons'] = \SCM\Commercial\CommercialTaskReasons::read($this->settings);
+    $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
     // Marcar inmueble vendido: en tareas de venta abiertas, con el permiso de cerrar; el inmueble de la tarea y los cotizados.
     if ($this->policy->canAct('cerrar') && \SCM\Commercial\CommercialPropertySaleService::appliesTo($detail['ticket'])) {
       try {
@@ -1141,7 +1141,7 @@ final class CommercialApiController
     }
     // Desistido (arriendo o venta) se explica con un motivo de desistimiento; los demás cierres, con uno de cierre.
     $list = \SCM\Commercial\CommercialTaskReasons::closureList($status);
-    $reason = $this->taskReason($list, $input['motivo_cierre'] ?? '');
+    $reason = $list === 'desistimiento' ? $this->desistReason($input['motivo_cierre'] ?? '') : $this->taskReason($list, $input['motivo_cierre'] ?? '');
     $history = self::withReason($reason, $message);
     $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
@@ -1192,6 +1192,16 @@ final class CommercialApiController
   {
     try {
       return \SCM\Commercial\CommercialTaskReasons::pick($this->settings, $list, $value);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** Motivo de desistimiento (Configuración más el glosario «Razón de desistir») o error 422 si falta o no es de la lista. */
+  private function desistReason(mixed $value): string
+  {
+    try {
+      return \SCM\Commercial\CommercialTaskReasons::pickDesist($this->settings, $this->db, $value);
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }

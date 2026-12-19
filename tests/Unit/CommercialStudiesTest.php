@@ -573,7 +573,9 @@ final class CommercialStudiesTest extends TestCase
     $this->db->insert('wp_jet_cct_cierres', ['_ID' => 443, 'estado' => 'En verificacion de servicios', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => $contractId]);
     $this->db->insert('wp_jet_cct_cierres', ['_ID' => 444, 'estado' => 'Aprobada', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => '99999']);
 
-    $this->service()->desist($id, ['motivo' => 'El propietario desistió', 'confirmar' => '1']);
+    // Las opciones de antes (glosario «Razón de desistir» de WordPress) siguen sirviendo, y la tarea queda con ese motivo.
+    $this->service()->desist($id, ['motivo' => 'No pago de valores iniciales', 'confirmar' => '1']);
+    self::assertSame('No pago de valores iniciales', $this->row('jet_cct_tickets', 700)['motivo_cierre']);
 
     self::assertSame('Desistida', $this->row('jet_cct_cierres', 443)['estado']);
     self::assertSame('Aprobada', $this->row('jet_cct_cierres', 444)['estado'], 'La hoja de otro contrato no se toca.');

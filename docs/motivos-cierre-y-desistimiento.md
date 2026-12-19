@@ -11,7 +11,11 @@ Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo e
 | Motivos de postergación | Postergar tarea | `motivo_postergacion` de la tarea |
 | Motivos de rechazo de estudio | Estudio rechazado por la aseguradora | `motivo_rechazo` del estudio |
 
-Motivos de desistimiento de entrada: Encontró otro inmueble · Recibió una mejor oferta económica · Se cansó de esperar · Tuvo dificultades con los requisitos contractuales · Encontró problemas en el inmueble · Perdió interés por falta de seguimiento · Cambió su decisión por circunstancias personales · El propietario desistió · Otro.
+Motivos de desistimiento de entrada: Encontró otro inmueble · Recibió una mejor oferta económica · Se cansó de esperar · Tuvo dificultades con los requisitos contractuales · Encontró problemas en el inmueble · Perdió interés por falta de seguimiento · Cambió su decisión por circunstancias personales · El cliente desistió · El propietario desistió · Otro.
+
+Al desistir se ofrecen además, antes de *Otro*, todas las opciones de la lista de WordPress *Razón de desistir* (glosario 1463, la del panel inmobiliario): Arrendatario desistio, Propietario desistio, No aprobado por aseguradora, Documentacion incompleta, No pago de valores iniciales, No hubo acuerdo económico, No hubo acuerdo en condiciones del contrato, Inmueble no apto para entrega, Falta de respuesta del cliente, Falta de acuerdo en reparaciones, Demora operativa, Error operativo / registro duplicado y Motivo personal del cliente (`CommercialTaskReasons::desistOptions`). Si se agrega una opción a esa lista en WordPress, aparece sola. *Cambio de inmueble* sale solo en Desistir negocio.
+
+Motivos de cierre conserva todas sus opciones, incluidas *El cliente desistió* y *El propietario desistió*.
 
 ## Dónde se desiste un negocio
 
@@ -38,4 +42,3 @@ Subpestaña `motivos_cierre` (`CommercialReasonsReport`). Se marca en Permisos (
 
 Correr `php bin/add-task-reason-fields.php --aplicar` (crea `motivo_cierre`, `fecha_cierre` y `motivo_postergacion` en tickets y `motivo_rechazo` en estudios; no toca lo que ya existe). Sin `fecha_cierre`, el reporte cuenta los cierres por la última actividad de la tarea.
 
-Si ya se guardaron listas en Configuración › Motivos, la de cierre conserva lo guardado (por ejemplo *El cliente desistió*): conviene quitar de ahí los motivos de desistir, que ahora van en su propia lista.
