@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -24,6 +24,7 @@ final class CommercialTicketModalView
     $analyses = is_array($detail['analyses'] ?? null) ? $detail['analyses'] : [];
     $guides = is_array($detail['reply_guides'] ?? null) ? $detail['reply_guides'] : [];
     $reasons = ($detail['reasons'] ?? []) + \SCM\Commercial\CommercialTaskReasons::DEFAULTS;
+    $agencies = $detail['agencies'] ?? [];
     $pk = (int) ($ticket['_ID'] ?? 0);
     $logicalId = trim((string) ($ticket['id_ticket'] ?? '')) ?: (string) $pk;
     $status = trim((string) ($ticket['estado_comercial'] ?? '')) ?: 'Sin estado';
@@ -528,7 +529,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $reasons['postergacion']) . self::resumeField()); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $reasons['postergacion'], '', $agencies) . self::resumeField()); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -537,7 +538,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
-          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'], 'otros') . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $reasons['desistimiento'], 'desistido')); ?>
+          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'], 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $reasons['desistimiento'], 'desistido', $agencies)); ?>
         <?php endif; ?>
         <?php if ($canMarkSold): ?>
           <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee); ?>
@@ -1175,8 +1176,9 @@ final class CommercialTicketModalView
    * lista de Desistido ('desistido') o la de los demás resultados ('otros'); el JS muestra solo la del resultado elegido y
    * desactiva la otra (no se envía). Sale primero la de 'otros', porque el formulario abre en Finalizado.
    * @param list<string> $options
+   * @param list<string> $agencies Catálogo de inmobiliarias para los motivos que preguntan con cuál se hizo el negocio.
    */
-  private static function reasonField(string $name, string $label, array $options, string $for = ''): string
+  private static function reasonField(string $name, string $label, array $options, string $for = '', array $agencies = []): string
   {
     $id = 'commercial-' . $name . ($for !== '' ? '-' . $for : '');
     $off = $for === 'desistido';
@@ -1185,7 +1187,7 @@ final class CommercialTicketModalView
       . '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" required' . ($off ? ' disabled' : '') . ' class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface">'
       . '<option value="">Elige un motivo</option>';
     foreach ($options as $option) {
-      $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
+      $html .= '<option value="' . esc_attr($option) . '"' . (\SCM\Commercial\CompetitorAgencies::asked($option) ? ' data-agency' : '') . '>' . esc_html($option) . '</option>';
     }
     $html .= '</select>';
     // «Otro» pide escribir el motivo (al cerrar, desistir y postergar): se limpia y, si es nuevo, queda en la lista
@@ -1194,7 +1196,25 @@ final class CommercialTicketModalView
     $html .= '<div class="space-y-1 pt-1" data-commercial-reason-other hidden><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '-otro">¿Cuál es el motivo? <em class="text-rose-600">*</em></label>'
       . '<input type="text" id="' . esc_attr($id) . '-otro" name="motivo_otro" maxlength="60" disabled data-commercial-max-words="' . $words . '" placeholder="Escríbelo en máximo ' . $words . ' palabras" autocomplete="off" class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-2.5 outline-none bg-white text-on-surface">'
       . '<p class="text-[11px] text-secondary">Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</p></div>';
+    $html .= self::agencyField($id . '-inmobiliaria', $agencies);
     return $html . '<p class="text-[11px] text-secondary">' . esc_html($help) . '</p></div>';
+  }
+
+  /**
+   * Con qué inmobiliaria se hizo el negocio, cuando el motivo dice que fue con otra (CompetitorAgencies): del catálogo de
+   * Añadir aviso y precaptación o escrita con «Agregar» (queda en el catálogo, sin repetirse). Opcional, porque muchas
+   * veces el cliente no lo dice. El JS la muestra solo con esos motivos (data-agency, o lo escrito en «Otro»).
+   * @param list<string> $agencies
+   */
+  public static function agencyField(string $id, array $agencies): string
+  {
+    $html = '<div class="space-y-1 pt-1" data-commercial-reason-agency data-commercial-agency-pattern="' . esc_attr(\SCM\Commercial\CompetitorAgencies::PATTERN) . '" hidden>'
+      . '<label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '">¿Con qué inmobiliaria? <span class="font-normal text-secondary">(opcional)</span></label>'
+      . '<select id="' . esc_attr($id) . '" name="inmobiliaria" multiple data-allow-create data-max="1" data-close-on-pick data-placeholder="Busca o escribe la inmobiliaria…" disabled class="w-full text-xs sm:text-sm rounded-xl border border-surface-container p-2.5 bg-white text-on-surface">';
+    foreach ($agencies as $agency) {
+      $html .= '<option value="' . esc_attr($agency) . '">' . esc_html($agency) . '</option>';
+    }
+    return $html . '</select><p class="text-[11px] text-secondary">Si no está en la lista, escríbela y elige «Agregar». Si el cliente no lo dijo, déjalo vacío.</p></div>';
   }
 
   /** Fecha para retomar la tarea postergada: cualquiera desde mañana (lo valida también el servidor). */

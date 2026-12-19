@@ -77,6 +77,35 @@ final class CommercialPropertyUnpublishTest extends TestCase
     $this->service()->unpublish('900', ['estado'=>'Vendido','motivo'=>'Arrendado por SuCasa']);
   }
 
+  public function testSoldOrRentedSaysWithWhichAgencyIfKnown(): void
+  {
+    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_despublicaciones ADD COLUMN inmobiliaria_competencia TEXT');
+    $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_inmobiliarias (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmobiliaria TEXT)');
+    $this->db->insert('wp_jet_cct_inmobiliarias', ['inmobiliaria'=>'Nueva Raíz']);
+    $catalog = (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias');
+    $options = $this->service()->options();
+    self::assertContains('Nueva Raíz', $options['inmobiliarias']);
+    self::assertSame(['Arrendado','Vendido'], $options['estados_inmobiliaria']);
+
+    $this->service()->unpublish('900', ['estado'=>'Vendido','motivo'=>'El propietario lo retiró','inmobiliaria'=>['nueva raiz']]);
+    self::assertSame('Nueva Raíz', $this->db->getVar("SELECT inmobiliaria_competencia FROM wp_jet_cct_despublicaciones WHERE id_inmueble='900'"), 'Con el nombre del catálogo, sin repetirla.');
+    self::assertSame($catalog, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'));
+    self::assertStringContainsString('Inmobiliaria: Nueva Raíz.', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble='900' ORDER BY _ID DESC"));
+    $staff = array_values(array_filter($this->mails, static fn(array $mail): bool => is_array($mail['to'])));
+    self::assertStringContainsString('Inmobiliaria: <b>Nueva Raíz</b>', $staff[0]['html'], 'Va en el aviso interno.');
+    $owner = array_values(array_filter($this->mails, static fn(array $mail): bool => $mail['to'] === 'owner@example.test'));
+    self::assertStringNotContainsString('Nueva Raíz', $owner[0]['html'], 'No en el del propietario.');
+
+    // Opcional, y solo si se arrendó o se vendió: en Desistido no se guarda.
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'Publico'], ['codigo'=>'900']);
+    $this->service()->unpublish('900', ['estado'=>'Desistido','motivo'=>'El propietario lo retiró','inmobiliaria'=>'Casa Llave']);
+    self::assertSame('', $this->db->getVar("SELECT inmobiliaria_competencia FROM wp_jet_cct_despublicaciones WHERE estado='Desistido'"));
+    self::assertSame($catalog, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'), 'No se agrega al catálogo.');
+    $this->db->update('wp_jet_cct_inmuebles', ['estado'=>'Publico'], ['codigo'=>'900']);
+    $this->service()->unpublish('900', ['estado'=>'Arrendado','motivo'=>'Arrendado por SuCasa']);
+    self::assertSame('', $this->db->getVar("SELECT inmobiliaria_competencia FROM wp_jet_cct_despublicaciones WHERE estado='Arrendado'"), 'Sin decirla también se despublica.');
+  }
+
   public function testRejectsInvalidDataAndDraftProperties(): void
   {
     foreach ([['estado'=>'Publico','motivo'=>'Arrendado por SuCasa'], ['estado'=>'Vendido','motivo'=>'Inventado']] as $input) {

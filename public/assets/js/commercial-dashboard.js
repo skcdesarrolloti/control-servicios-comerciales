@@ -254,6 +254,7 @@
           '<span class="material-symbols-outlined text-[22px]">' + (UNPUBLISH_ICONS[state] || "unpublished") + "</span>" + escapeHtml(state) + "</span></label>";
       }).join("");
       var reasons = (data.motivos || []).map(function (item) { return '<option value="' + escapeHtml(item.value) + '">' + escapeHtml(item.label) + "</option>"; }).join("");
+      var agencies = (data.inmobiliarias || []).map(function (name) { return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + "</option>"; }).join("");
       var field = "w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2.5 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none";
       dialog.innerHTML =
         '<form class="bg-white w-full max-w-lg rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]" data-unpublish-form>' +
@@ -264,6 +265,10 @@
           '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
             '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Cómo queda el inmueble? *</legend><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">' + states + "</div></fieldset>" +
             '<label class="block text-xs font-bold text-on-surface">Motivo de la despublicación *<select name="motivo" required class="mt-1.5 ' + field + '"><option value="">Selecciona el motivo</option>' + reasons + "</select></label>" +
+            // Arrendado, Vendido o un motivo que dice que fue con otra inmobiliaria: con cuál (opcional; si no está, se escribe y queda en el catálogo).
+            '<div data-unpublish-agency hidden><label for="scm-unpublish-agency" class="block text-xs font-bold text-on-surface">¿Con qué inmobiliaria? <span class="font-normal text-secondary">(opcional)</span></label>' +
+            '<select id="scm-unpublish-agency" name="inmobiliaria" multiple data-allow-create data-max="1" data-close-on-pick data-placeholder="Busca o escribe la inmobiliaria…" disabled class="mt-1.5 ' + field + '">' + agencies + "</select>" +
+            '<p class="text-[11px] text-secondary mt-1">Si no está en la lista, escríbela y elige «Agregar». Si el propietario no lo dijo, déjalo vacío.</p></div>' +
             '<label class="block text-xs font-bold text-on-surface">Información adicional <span class="font-normal text-secondary">(opcional)</span><textarea name="informacion" rows="3" maxlength="2000" class="mt-1.5 ' + field + '" placeholder="Evidencia o razón de la despublicación"></textarea></label>' +
             '<label class="block text-xs font-bold text-on-surface">Evidencia <span class="font-normal text-secondary">(opcional · JPG o PNG)</span><input type="file" name="evidencia" accept="image/jpeg,image/png" class="mt-1.5 ' + field + '"></label>' +
             '<p class="text-xs text-rose-700 font-semibold" role="alert" data-unpublish-error hidden></p>' +
@@ -275,6 +280,15 @@
       document.body.appendChild(dialog);
       var form = dialog.querySelector("[data-unpublish-form]"), error = dialog.querySelector("[data-unpublish-error]");
       var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };
+      var agencyBox = form.querySelector("[data-unpublish-agency]"), agencyStates = data.estados_inmobiliaria || [], agencyPattern = new RegExp(data.patron_inmobiliaria || "$^");
+      var syncAgency = function () {
+        var state = form.querySelector('input[name="estado"]:checked'), reason = form.elements.motivo;
+        var text = reason && reason.value ? reason.value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : "";
+        var active = (state && agencyStates.indexOf(state.value) !== -1) || (text !== "" && agencyPattern.test(text));
+        agencyBox.hidden = !active;
+        agencyBox.querySelector("select").disabled = !active;
+      };
+      form.addEventListener("change", function (event) { if (event.target.name === "estado" || event.target.name === "motivo") syncAgency(); });
       dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-unpublish-cancel]")) close(); });
       dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } });
       form.addEventListener("submit", function (event) {
@@ -3063,8 +3077,27 @@
       input.disabled = !active;
       input.required = active;
       if (active && document.activeElement === select) input.focus({ preventScroll: true });
+      syncAgency(box);
+    }
+    // «¿Con qué inmobiliaria?» (opcional): solo con un motivo que dice que el negocio se hizo con otra («Vendió con otra
+    // inmobiliaria», «Arrendó con otro»…), marcado por el servidor (data-agency) o escrito en «Otro». El patrón es el de
+    // CompetitorAgencies::PATTERN, sobre el texto en minúsculas y sin tildes.
+    function syncAgency(box) {
+      var agency = box.querySelector("[data-commercial-reason-agency]");
+      var select = box.querySelector("select");
+      if (!agency || !select) return;
+      var field = agency.querySelector("select");
+      var option = select.options[select.selectedIndex];
+      var other = box.querySelector("[data-commercial-reason-other] input");
+      var written = other && !other.disabled ? other.value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : "";
+      var pattern = new RegExp(agency.getAttribute("data-commercial-agency-pattern") || "$^");
+      var active = !select.disabled && !!((option && option.hasAttribute("data-agency")) || (written && pattern.test(written)));
+      agency.hidden = !active;
+      field.disabled = !active;
     }
     caseModal.addEventListener("input", function (event) {
+      var otherReason = event.target.closest("[data-commercial-reason-other]");
+      if (otherReason) syncAgency(otherReason.closest("[data-commercial-reason-box]"));
       var input = event.target.closest("[data-commercial-max-words]");
       if (!input) return;
       var max = Number(input.getAttribute("data-commercial-max-words")) || 5;

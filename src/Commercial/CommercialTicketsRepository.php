@@ -234,18 +234,29 @@ final class CommercialTicketsRepository
    * Motivo elegido al cerrar, desistir o postergar (CommercialTaskReasons: 'cierre', 'desistimiento' o 'postergacion') en
    * su columna; el de cierre, con la fecha del cierre (fecha_cierre) para las estadísticas. Si la columna todavía no existe
    * en la base (bin/add-task-reason-fields.php), no hace nada: el motivo queda igual en el historial.
+   * $agency: con qué inmobiliaria se hizo el negocio cuando el motivo lo pregunta (CompetitorAgencies; vacío si no se
+   * dijo o el motivo no la pide), en inmobiliaria_competencia (bin/add-competitor-agency-fields.php).
    */
-  public function setTaskReason(int $ticketPk, string $list, string $reason): void
+  public function setTaskReason(int $ticketPk, string $list, string $reason, ?string $agency = null): void
   {
     [$table, $column] = CommercialTaskReasons::COLUMNS[$list] ?? ['', ''];
     $table = $table === 'jet_cct_tickets' ? $this->db->table($table) : '';
-    if ($ticketPk <= 0 || $table === '' || !$this->schema->columnExists($table, $column)) {
+    if ($ticketPk <= 0 || $table === '') {
       return;
     }
     $now = time();
-    $data = [$column => $reason];
-    if ($column === CommercialTaskReasons::COLUMNS['cierre'][1]) {
-      $data = array_filter(CommercialTaskReasons::closure($reason, $now), fn(string $name): bool => $name === $column || $this->schema->columnExists($table, $name), ARRAY_FILTER_USE_KEY);
+    $data = [];
+    if ($this->schema->columnExists($table, $column)) {
+      $data = [$column => $reason];
+      if ($column === CommercialTaskReasons::COLUMNS['cierre'][1]) {
+        $data = array_filter(CommercialTaskReasons::closure($reason, $now), fn(string $name): bool => $name === $column || $this->schema->columnExists($table, $name), ARRAY_FILTER_USE_KEY);
+      }
+    }
+    if ($agency !== null && $this->schema->columnExists($table, CompetitorAgencies::COLUMN)) {
+      $data[CompetitorAgencies::COLUMN] = $agency;
+    }
+    if ($data === []) {
+      return;
     }
     $this->db->update($table, $data + TaskTouch::stamp($now), ['_ID' => $ticketPk]);
   }

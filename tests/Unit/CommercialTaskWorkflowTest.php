@@ -579,7 +579,8 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('name="motivo_otro" maxlength="60" disabled', $postpone[0], 'Postergar también pide escribir el motivo con Otro.');
     self::assertStringContainsString('closeForm.querySelectorAll("[data-commercial-reason-for]")', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
     $custom = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
-    self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria">', $custom);
+    self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria" data-agency>', $custom, 'Este motivo pregunta con qué inmobiliaria.');
+    self::assertStringContainsString('name="inmobiliaria" multiple data-allow-create data-max="1"', $custom);
     self::assertStringContainsString('<option value="Vacaciones">', $custom);
     self::assertStringNotContainsString('No hubo acuerdo económico', $custom, 'Usa la lista configurada.');
     preg_match('/data-commercial-workflow-form="reassign".*?<\/form>/s', $html, $reassign);

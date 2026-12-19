@@ -18,6 +18,10 @@ use SCM\Support\EmailTemplate;
  * CCT del inmueble, el historial y el registro de despublicaciones, y avisa al propietario, al consultor/a del
  * inmueble y a los funcionarios marcados en Notificaciones internas. Los portales lo retiran solos: sus sincronizaciones
  * automáticas (portales-sucasa) leen el estado del inmueble.
+ *
+ * Si se arrendó o se vendió (AGENCY_STATES) o el motivo dice que fue con otra inmobiliaria, se puede decir con cuál
+ * (CompetitorAgencies, opcional): queda en la despublicación (inmobiliaria_competencia), en el historial y en el aviso
+ * interno.
  */
 final class CommercialPropertyUnpublishService
 {
@@ -25,6 +29,8 @@ final class CommercialPropertyUnpublishService
   public const GLOSSARY_REASON = 343;
   public const PUBLISHED = ['Publico', 'Público', 'Publicado'];
   public const EVENT = 'inmueble_despublicado';
+  /** Estados en los que se pregunta con qué inmobiliaria se hizo el negocio. */
+  public const AGENCY_STATES = ['Arrendado', 'Vendido'];
 
   /** @var array<string,list<string>> */
   private array $columns = [];
@@ -37,7 +43,7 @@ final class CommercialPropertyUnpublishService
     $this->enqueue = $enqueue ?? [new EmailQueue($db), 'enqueue'];
   }
 
-  /** @return array{estados:list<string>,motivos:list<array{value:string,label:string}>} */
+  /** @return array{estados:list<string>,motivos:list<array{value:string,label:string}>,inmobiliarias:list<string>,estados_inmobiliaria:list<string>,patron_inmobiliaria:string} */
   public function options(): array
   {
     $raw = $this->db->getVar('SELECT meta_fields FROM `' . $this->db->table('jet_post_types') . '` WHERE id = ? AND status = ?', [self::GLOSSARY_REASON, 'glossary']);
@@ -46,7 +52,7 @@ final class CommercialPropertyUnpublishService
     foreach (is_array($items) ? $items : [] as $item) {
       if (is_array($item) && is_scalar($item['value'] ?? null) && trim((string) $item['value']) !== '') $reasons[] = ['value'=>(string) $item['value'], 'label'=>(string) (is_scalar($item['label'] ?? null) ? $item['label'] : $item['value'])];
     }
-    return ['estados'=>self::STATES, 'motivos'=>$reasons];
+    return ['estados'=>self::STATES, 'motivos'=>$reasons, 'inmobiliarias'=>CompetitorAgencies::names($this->db), 'estados_inmobiliaria'=>self::AGENCY_STATES, 'patron_inmobiliaria'=>CompetitorAgencies::PATTERN];
   }
 
   /**
@@ -91,6 +97,11 @@ final class CommercialPropertyUnpublishService
     $reason = $v('motivo');
     if (!in_array($reason, array_column($this->options()['motivos'], 'value'), true)) throw new \InvalidArgumentException('Elige el motivo de la despublicación.');
     $notes = mb_substr($v('informacion'), 0, 2000);
+    $asksAgency = in_array($state, self::AGENCY_STATES, true) || CompetitorAgencies::asked($reason);
+    if ($asksAgency) {
+      $typed = is_array($input['inmobiliaria'] ?? null) ? reset($input['inmobiliaria']) : ($input['inmobiliaria'] ?? '');
+      if (is_scalar($typed) && mb_strlen(trim((string) $typed), 'UTF-8') > CompetitorAgencies::MAX) throw new \InvalidArgumentException('El nombre de la inmobiliaria admite hasta ' . CompetitorAgencies::MAX . ' caracteres.');
+    }
     $evidence = $storeEvidence ? (string) $storeEvidence()['url'] : '';
 
     $employee = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `_ID` = ?', [Auth::userId()]);
@@ -103,18 +114,20 @@ final class CommercialPropertyUnpublishService
     $pdo = $this->db->pdo(); $own = !$pdo->inTransaction();
     if ($own) $pdo->beginTransaction();
     try {
+      // Con qué inmobiliaria (opcional): la del catálogo o, si es nueva, agregada a él.
+      $agency = $asksAgency ? CompetitorAgencies::resolve($this->db, $input['inmobiliaria'] ?? '', $employeeId) : '';
       foreach (['estado'=>$state, 'fecha-actualizado'=>(string) $now, 'fecha-despublicado'=>(string) $now, 'actualizaciones'=>(string) $updates,
         'actualizado-por-nombre'=>$employeeName, 'actualizado_por'=>$employeeId, 'observacion-despublicacion'=>$reason, 'publicado-portales'=>'No'] as $key => $value) $this->setMeta($post, $key, $value);
       $this->db->update($this->db->table('jet_cct_inmuebles'), array_intersect_key(['estado'=>$state, 'cct_modified'=>$date], array_flip($this->columns('jet_cct_inmuebles'))), ['_ID'=>(int) $property['_ID']]);
       $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), array_intersect_key([
         'cct_status'=>'publish', 'cct_author_id'=>$employeeId, 'cct_created'=>$date, 'cct_modified'=>$date, 'fecha'=>$now, 'id_inmueble'=>$code,
         'id_empleado'=>$employeeId, 'funcionario'=>$employeeName, 'tipo_reporte'=>'Despublicado', 'tipo_de_reporte_his'=>'Despublicado',
-        'observacion'=>'El inmueble ha sido despublicado como ' . $state . '. Motivo: ' . $reason . '.' . ($notes !== '' ? ' ' . $notes : ''),
+        'observacion'=>'El inmueble ha sido despublicado como ' . $state . '. Motivo: ' . $reason . '.' . ($agency !== '' ? ' Inmobiliaria: ' . $agency . '.' : '') . ($notes !== '' ? ' ' . $notes : ''),
       ], array_flip($this->columns('jet_cct_historial_del_inmueble'))));
       $record = ['cct_status'=>'publish', 'cct_author_id'=>$employeeId, 'cct_created'=>$date, 'cct_modified'=>$date, 'id_inmueble'=>$code, 'fecha'=>$now,
         'actualizaciones'=>$updates, 'empleado'=>$employeeName, 'id_empleado'=>$employeeId, 'observacion_despublicacion'=>$reason, 'estado'=>$state,
         'evidencia_texto'=>$notes, 'evidencia_imagen'=>$evidence, 'id_empleado_dueno'=>(string) ($property['id_funcionario'] ?? ''),
-        'tipo_publicacion'=>(string) ($property['tipo_inmueble'] ?? ''), 'categoria_publicacion'=>(string) ($property['tipo_negocio'] ?? ''), 'destinacion_publicacion'=>(string) ($property['destinacion'] ?? '')];
+        'tipo_publicacion'=>(string) ($property['tipo_inmueble'] ?? ''), 'categoria_publicacion'=>(string) ($property['tipo_negocio'] ?? ''), 'destinacion_publicacion'=>(string) ($property['destinacion'] ?? ''), CompetitorAgencies::COLUMN=>$agency];
       $columns = $this->columns('jet_cct_despublicaciones');
       if ($columns !== []) $this->db->insert($this->db->table('jet_cct_despublicaciones'), array_intersect_key($record, array_flip($columns)));
       // Las solicitudes del propietario de retirar este inmueble de la promoción quedan atendidas.
@@ -124,12 +137,12 @@ final class CommercialPropertyUnpublishService
       if ($own) $pdo->rollBack();
       throw $error;
     }
-    $this->notify($property, $state, $reason, $notes, $employeeName);
+    $this->notify($property, $state, $reason, $notes, $employeeName, $agency);
     return ['codigo'=>$code, 'estado'=>$state, 'message'=>'Inmueble #' . $code . ' despublicado como ' . $state . '. Los portales lo retiran en su próxima sincronización.'];
   }
 
   /** Avisos (cola de shared-notifications): propietario, consultor/a del inmueble y funcionarios de Notificaciones internas. */
-  private function notify(array $property, string $state, string $reason, string $notes, string $by): void
+  private function notify(array $property, string $state, string $reason, string $notes, string $by, string $agency = ''): void
   {
     $code = (string) $property['codigo'];
     $e = static fn(string $value): string => EmailTemplate::e($value);
@@ -152,7 +165,8 @@ final class CommercialPropertyUnpublishService
         $p('Su inmueble <b>#' . $e($code) . '</b> fue despublicado de nuestra plataforma.') . $detail . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('Recuerde que en su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
         $key . ':propietario', [['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]);
     }
-    $staffBody = $p('El inmueble <b>#' . $e($code) . '</b> fue despublicado por <b>' . $e($by) . '</b>.') . $detail . $closing;
+    // La inmobiliaria con la que se hizo el negocio va solo en el aviso interno.
+    $staffBody = $p('El inmueble <b>#' . $e($code) . '</b> fue despublicado por <b>' . $e($by) . '</b>.') . $detail . ($agency !== '' ? $p('Inmobiliaria: <b>' . $e($agency) . '</b>') : '') . $closing;
     // Un solo correo: el consultor/a como destinatario y los marcados en Notificaciones internas en copia.
     $staff = array_values(array_filter(array_merge([(string) ($consultant['correo'] ?? '')], (new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT)), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
     if ($staff !== []) $send($staff, 'Inmueble #' . $code . ' despublicado', 'Inmueble despublicado', $staffBody, $key . ':funcionarios');

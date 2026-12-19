@@ -378,6 +378,8 @@ final class CommercialApiController
     }
     // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
     $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
+    // Catálogo de inmobiliarias (el de Añadir aviso y precaptación) para los motivos que preguntan con cuál se hizo el negocio.
+    $detail['agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
     // Marcar inmueble vendido: en tareas de venta abiertas, con el permiso de cerrar; el inmueble de la tarea y los cotizados.
     if ($this->policy->canAct('cerrar') && \SCM\Commercial\CommercialPropertySaleService::appliesTo($detail['ticket'])) {
       try {
@@ -1046,6 +1048,7 @@ final class CommercialApiController
     }
     $reason = $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
     $reason = $this->writtenReason('postergacion', $reason, $input['motivo_otro'] ?? '');
+    $agency = $this->competitorAgency($reason, $input['inmobiliaria'] ?? '');
     // El motivo elegido es interno: queda en su columna y en una nota interna (el historial lo ve el cliente).
     $result = $this->workflow->postponeTicket(
       $ticketPk,
@@ -1058,11 +1061,11 @@ final class CommercialApiController
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, 'Postergado');
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
-    $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason);
-    $this->reasonNote($ticketPk, 'Motivo de la postergación', $reason);
+    $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason, $agency);
+    $this->reasonNote($ticketPk, 'Motivo de la postergación', self::reasonWithAgency($reason, $agency));
     $label = self::longDate($resume);
     $notice = $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskPostponed($ticketPk, $task, wp_strip_all_tags($message, true), $label, \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
-    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, self::withReason($reason, $message));
+    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, self::withReason(self::reasonWithAgency($reason, $agency), $message));
     JsonResponse::success(['message' => 'Tarea postergada hasta el ' . $label . '.' . $notice, 'refresh' => true]);
   }
 
@@ -1144,13 +1147,14 @@ final class CommercialApiController
     $list = \SCM\Commercial\CommercialTaskReasons::closureList($status);
     $reason = $list === 'desistimiento' ? $this->desistReason($input['motivo_cierre'] ?? '') : $this->taskReason($list, $input['motivo_cierre'] ?? '');
     $reason = $this->writtenReason($list, $reason, $input['motivo_otro'] ?? '');
-    $history = self::withReason($reason, $message);
+    $agency = $this->competitorAgency($reason, $input['inmobiliaria'] ?? '');
+    $history = self::withReason(self::reasonWithAgency($reason, $agency), $message);
     $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, $status);
     $this->tickets->setResumeDate($ticketPk, null);
-    $this->tickets->setTaskReason($ticketPk, $list, $reason);
-    $this->reasonNote($ticketPk, $list === 'desistimiento' ? 'Motivo del desistimiento' : 'Motivo del cierre', $reason);
+    $this->tickets->setTaskReason($ticketPk, $list, $reason, $agency);
+    $this->reasonNote($ticketPk, $list === 'desistimiento' ? 'Motivo del desistimiento' : 'Motivo del cierre', self::reasonWithAgency($reason, $agency));
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
@@ -1223,6 +1227,28 @@ final class CommercialApiController
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
+  }
+
+  /**
+   * Con qué inmobiliaria se hizo el negocio, si el motivo lo pregunta (CompetitorAgencies): la del catálogo o, si es
+   * nueva, agregada a él. Vacío si no se dijo (es opcional) o si el motivo no la pide. Error 422 si el nombre es muy largo.
+   */
+  private function competitorAgency(string $reason, mixed $value): string
+  {
+    if (!\SCM\Commercial\CompetitorAgencies::asked($reason)) {
+      return '';
+    }
+    try {
+      return \SCM\Commercial\CompetitorAgencies::resolve($this->db, $value, trim(\SCM\Core\Auth::employeeId()));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** «Vendió con otra inmobiliaria (inmobiliaria: X)» para la nota interna y los avisos internos. */
+  private static function reasonWithAgency(string $reason, string $agency): string
+  {
+    return $agency === '' ? $reason : $reason . ' (inmobiliaria: ' . $agency . ')';
   }
 
   /** "Motivo: X." delante de lo escrito, para los avisos internos (el cliente recibe solo lo escrito). */

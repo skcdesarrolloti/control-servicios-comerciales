@@ -8,6 +8,7 @@
  * línea en la lista, que también se busca). Con data-close-on-pick la lista se cierra al elegir.
  * Con data-allow-create el buscador ofrece «Agregar …» cuando lo escrito no está en la lista (sin tildes ni mayúsculas),
  * así nunca se repite una opción; el servidor debe aceptar y crear el valor nuevo.
+ * Con data-max="1" se elige una sola (la nueva reemplaza a la anterior).
  */
 (function () {
   "use strict";
@@ -45,7 +46,16 @@
 
     function options() { return Array.prototype.filter.call(select.options, function (option) { return option.value !== "" && !option.disabled; }); }
     function changed() { select.dispatchEvent(new Event("input", { bubbles: true })); select.dispatchEvent(new Event("change", { bubbles: true })); }
-    function setSelected(option, on) { option.selected = on; render(); changed(); }
+    // Con data-max="N" no se eligen más de N: la nueva reemplaza a la más antigua (data-max="1", una sola).
+    function setSelected(option, on) {
+      option.selected = on;
+      var max = Number(select.getAttribute("data-max")) || 0;
+      if (on && max > 0) {
+        var others = options().filter(function (item) { return item.selected && item !== option; });
+        while (others.length >= max) others.shift().selected = false;
+      }
+      render(); changed();
+    }
 
     function render() {
       chips.replaceChildren();
@@ -61,7 +71,7 @@
         chip.append(remove); chips.append(chip);
       });
       var count = options().filter(function (option) { return option.selected; }).length;
-      input.placeholder = count ? (creatable ? "Buscar o escribir otra…" : "Agregar otra…") : (select.dataset.placeholder || (creatable ? "Buscar o escribir una nueva…" : "Buscar y seleccionar…"));
+      input.placeholder = count ? (select.getAttribute("data-max") === "1" ? "Cambiar…" : creatable ? "Buscar o escribir otra…" : "Agregar otra…") : (select.dataset.placeholder || (creatable ? "Buscar o escribir una nueva…" : "Buscar y seleccionar…"));
       input.disabled = select.disabled;
       box.classList.toggle("is-disabled", select.disabled);
       if (!list.hidden) fill();
