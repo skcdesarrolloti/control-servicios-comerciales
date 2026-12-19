@@ -28,7 +28,7 @@ final class CommercialTaskReasonsTest extends TestCase
   public function testDefaultsUntilSomethingIsSaved(): void
   {
     self::assertSame(CommercialTaskReasons::DEFAULTS, CommercialTaskReasons::read($this->settings));
-    self::assertSame(['cierre', 'desistimiento', 'postergacion', 'rechazo_estudio', 'precaptacion', 'proposito'], array_keys(CommercialTaskReasons::LISTS));
+    self::assertSame(['cierre', 'desistimiento', 'postergacion', 'rechazo_estudio', 'precaptacion', 'proposito', 'uso', 'factores'], array_keys(CommercialTaskReasons::LISTS));
     self::assertSame(array_keys(CommercialTaskReasons::LISTS), array_keys(CommercialTaskReasons::COLUMNS));
     foreach (CommercialTaskReasons::DEFAULTS as $list) {
       self::assertContains('Otro', $list);
@@ -134,19 +134,21 @@ final class CommercialTaskReasonsTest extends TestCase
       'rechazo_estudio' => ['Ingresos insuficientes'],
       'precaptacion' => ['No interesado'],
       'proposito' => ['Para vivir', 'Otro'],
+      'uso' => ['Habitar', 'Otro'],
+      'factores' => ['Vista', 'Otro'],
     ], 1);
     self::assertSame(['Negocio realizado', 'Otro', '5'], $saved['cierre'], 'Sin HTML, espacios de más ni repetidos.');
     self::assertSame($saved, CommercialTaskReasons::read($this->settings));
     self::assertSame('Vacaciones', CommercialTaskReasons::pick($this->settings, 'postergacion', 'Vacaciones'));
 
     try {
-      CommercialTaskReasons::save($this->settings, ['cierre' => ['A'], 'desistimiento' => ['C'], 'postergacion' => [], 'rechazo_estudio' => ['B'], 'precaptacion' => ['D'], 'proposito' => ['E']], 1);
+      CommercialTaskReasons::save($this->settings, ['cierre' => ['A'], 'desistimiento' => ['C'], 'postergacion' => [], 'rechazo_estudio' => ['B'], 'precaptacion' => ['D'], 'proposito' => ['E'], 'uso' => ['F'], 'factores' => ['G']], 1);
       self::fail('Cada lista necesita al menos un motivo.');
     } catch (\InvalidArgumentException $exception) {
       self::assertStringContainsString('Motivos de postergación', $exception->getMessage());
     }
     try {
-      CommercialTaskReasons::save($this->settings, ['cierre' => [str_repeat('a', 81)], 'desistimiento' => ['C'], 'postergacion' => ['A'], 'rechazo_estudio' => ['B'], 'precaptacion' => ['D'], 'proposito' => ['E']], 1);
+      CommercialTaskReasons::save($this->settings, ['cierre' => [str_repeat('a', 81)], 'desistimiento' => ['C'], 'postergacion' => ['A'], 'rechazo_estudio' => ['B'], 'precaptacion' => ['D'], 'proposito' => ['E'], 'uso' => ['F'], 'factores' => ['G']], 1);
       self::fail('Nombre demasiado largo.');
     } catch (\InvalidArgumentException $exception) {
       self::assertStringContainsString('supera 80 caracteres', $exception->getMessage());
@@ -159,7 +161,7 @@ final class CommercialTaskReasonsTest extends TestCase
     self::assertContains('motivos', CommercialSettingsService::SECTIONS);
     $root = dirname(__DIR__, 2);
     $js = (string) file_get_contents($root . '/public/assets/js/commercial-settings.js');
-    self::assertStringContainsString('["tiempos", "Tiempos de atención"], ["motivos", "Motivos"]', $js, 'Pestaña del grupo Actividades comerciales.');
+    self::assertStringContainsString('["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"]', $js, 'Pestaña del grupo Actividades comerciales.');
     $controller = (string) file_get_contents($root . '/src/Http/Controller/CommercialApiController.php');
     self::assertStringContainsString("\$this->taskReason('postergacion', \$input['motivo_postergacion'] ?? '')", $controller);
     self::assertStringContainsString("\$this->taskReason(\$list, \$input['motivo_cierre'] ?? '')", $controller);
@@ -173,7 +175,8 @@ final class CommercialTaskReasonsTest extends TestCase
     self::assertSame(1, preg_match("/jet_cct_notas_ticket'\)/", $controller));
     // El propósito del cliente se crea con los campos de Registrar llamada.
     $script = (string) file_get_contents($root . '/bin/add-task-reason-fields.php') . (string) file_get_contents($root . '/bin/add-call-fields.php');
-    foreach (array_filter(CommercialTaskReasons::COLUMNS, static fn(array $target): bool => str_starts_with($target[0], 'jet_cct_')) as [, $column]) {
+    // uso y factores son columnas de siempre del CCT: no hay que crearlas.
+    foreach (array_filter(CommercialTaskReasons::COLUMNS, static fn(array $target): bool => str_starts_with($target[0], 'jet_cct_') && !in_array($target[1], ['uso', 'factores'], true)) as [, $column]) {
       self::assertStringContainsString("'" . $column . "'", $script);
     }
   }

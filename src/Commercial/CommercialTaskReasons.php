@@ -35,6 +35,8 @@ final class CommercialTaskReasons
     'rechazo_estudio' => ['Motivos de rechazo de estudio', 'Se elige al registrar que la aseguradora rechazó un estudio. El cliente no lo ve.'],
     'precaptacion' => ['Motivos de cierre de precaptación', 'Se elige al cerrar una precaptación contactada que no merece tarea.'],
     'proposito' => ['Propósito del cliente', 'Para qué quiere el inmueble quien busca en arriendo o venta (vivir, negocio, inversión…). Se pregunta al registrar la llamada y queda en la tarea, para contar qué tipo de cliente trae cada medio.'],
+    'uso' => ['Usos del inmueble', 'Uso que le dará al inmueble quien busca en arriendo o venta. Obligatorio al registrar la llamada y en su tarea. Empezó con las opciones del glosario «Uso» de WordPress, que no se modifica porque lo usan los inmuebles.'],
+    'factores' => ['Factores importantes', 'Lo que más le importa a quien busca en arriendo o venta (se marca al menos uno). Al registrar la llamada y en su tarea.'],
   ];
 
   /** Lista => [tabla CCT sin prefijo, columna] donde queda el motivo elegido. */
@@ -47,6 +49,9 @@ final class CommercialTaskReasons
     'precaptacion' => ['scm_precaptacion_proceso', 'closure_reason'],
     // También en la llamada (cct_llamadas.proposito). Ver bin/add-call-fields.php.
     'proposito' => ['jet_cct_tickets', 'proposito'],
+    // Columnas de siempre del CCT (también en cct_llamadas: uso y factores_importantes).
+    'uso' => ['jet_cct_tickets', 'uso'],
+    'factores' => ['jet_cct_tickets', 'factores'],
   ];
 
   /** Columna con la fecha (Unix) en que se cerró la tarea con su motivo: las estadísticas cuentan los cierres por esa fecha. */
@@ -123,6 +128,10 @@ final class CommercialTaskReasons
       'Inversión para revender',
       'Otro',
     ],
+    // Los valores del glosario 292 tal cual (sin tilde en «Inversion»), para que las estadísticas sigan sumando igual.
+    'uso' => ['Familiar', 'Habitar', 'Inversion', 'Renta', 'Establecimiento de negocio', 'Otro'],
+    // Glosario 293.
+    'factores' => ['Diseño', 'Espacio', 'Privacidad', 'Tranquilidad', 'Ubicación', 'Vista', 'Otro'],
   ];
 
   /**
@@ -174,6 +183,8 @@ final class CommercialTaskReasons
         'postergacion' => 'Elige el motivo de la postergación.',
         'precaptacion' => 'Selecciona el motivo de cierre.',
         'proposito' => 'Elige para qué quiere el cliente el inmueble.',
+        'uso' => 'Elige el uso del inmueble.',
+        'factores' => 'Marca al menos un factor importante.',
         default => 'Elige el motivo del rechazo.',
       });
     }

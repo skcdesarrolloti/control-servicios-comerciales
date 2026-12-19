@@ -68,7 +68,7 @@ final class CommercialCallsTest extends TestCase
 
   private function taskInput(int $id, array $override = []): array
   {
-    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000', 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir'];
+    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000', 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir', 'uso' => 'Habitar', 'factores' => ['Espacio']];
   }
 
   public function testRegisteredInPermissionsAndRouter(): void
@@ -221,8 +221,12 @@ final class CommercialCallsTest extends TestCase
     $html = CommercialCallsView::form($service->formData([]), $service->options());
     self::assertStringContainsString('<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3>', $html);
     self::assertStringContainsString('<div data-ccl-topic-field="detalle"><label class="ccl-field "><span>Uso', $html);
-    self::assertStringContainsString('<div data-ccl-topic-field="detalle"><fieldset class="ccl-checks"><legend>Factores importantes', $html);
+    self::assertStringContainsString('<div data-ccl-topic-field="detalle"><fieldset class="ccl-checks" data-ccl-factors><legend>Factores importantes <em aria-hidden="true">*</em>', $html);
     self::assertStringNotContainsString('name="precio"', $html);
+    self::assertStringContainsString('<select data-ccl-other name="uso" required>', $html, 'Uso: de la lista, con «Otro».');
+    self::assertStringContainsString('<div data-ccl-other-box="factores" hidden>', $html);
+    self::assertStringContainsString('<select data-ccl-needed="oferta" name="tiene_codigo">', $html);
+    self::assertStringContainsString('<select data-ccl-needed="oferta" name="tiene_presupuesto">', $html);
     self::assertStringContainsString('<div data-ccl-topic-field="captacion" hidden><label class="ccl-field "><span>¿Para qué ofrece el inmueble?', $html);
     // Tipo de cliente va debajo de la solicitud, para no confundirlo con el motivo.
     self::assertGreaterThan((int) strpos($html, 'Factores importantes'), (int) strpos($html, 'Tipo de cliente'));
@@ -1142,6 +1146,35 @@ final class CommercialCallsTest extends TestCase
     $html = CommercialCallsView::form($this->service()->formData([]), $this->service()->options());
     self::assertStringContainsString('<select data-ccl-needed name="tipo_inmueble">', $html);
     self::assertStringContainsString('<input data-ccl-needed type="text" name="barrio"', $html);
+  }
+
+  public function testRentAndSaleRequireCodeAnswerUseAndFactorsAndOtherAddsToTheirLists(): void
+  {
+    $cases = [
+      [['tiene_codigo' => ''], 'Selecciona si pregunta por un inmueble con código.'],
+      [['tiene_codigo' => 'Si', 'id_inmueble' => ''], 'Escribe el código del inmueble por el que pregunta.'],
+      [['uso' => ''], 'Elige el uso del inmueble.'],
+      [['factores_importantes' => []], 'Marca al menos un factor importante.'],
+      [['tiene_presupuesto' => '', 'presupuesto' => ''], 'Indica si el cliente cuenta con presupuesto.'],
+    ];
+    foreach ($cases as $index => [$override, $message]) {
+      try {
+        $this->create($override + ['celular' => '30022200' . $index . '0']);
+        self::fail($message);
+      } catch (\InvalidArgumentException $exception) {
+        self::assertSame($message, $exception->getMessage());
+      }
+    }
+    $id = $this->create(['uso' => 'Otro', 'uso_otro' => 'Casa de descanso', 'factores_importantes' => ['Espacio', 'Otro'], 'factores_otro' => 'Parqueadero']);
+    self::assertSame(['Casa de descanso', 'Espacio, Parqueadero'], [$this->row($id)['uso'], $this->row($id)['factores_importantes']]);
+    $options = $this->service()->options();
+    self::assertContains('Casa de descanso', $options['usos']);
+    self::assertContains('Parqueadero', $options['factores']);
+    $task = $this->service()->createTask($this->taskInput($id, ['uso' => 'Casa de descanso', 'factores' => ['Espacio', 'Parqueadero']]));
+    self::assertSame(['Casa de descanso', 'Espacio, Parqueadero'], array_values($this->db->getRow('SELECT uso, factores FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]) ?? []));
+    // Captación (y avalúo) no llevan uso ni factores aunque lleguen.
+    $listing = $this->create(['celular' => '3002220099', 'tema_ayuda' => 'Captacion', 'oferta' => 'Venta', 'uso' => 'Habitar', 'factores_importantes' => ['Espacio']]);
+    self::assertSame(['', ''], [$this->row($listing)['uso'], $this->row($listing)['factores_importantes']]);
   }
 
   public function testPurposeIsAskedForRentAndSaleAndOtherAddsToTheList(): void

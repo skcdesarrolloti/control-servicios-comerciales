@@ -458,7 +458,7 @@
     // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
     // queda en su columna para las estadísticas.
     motivos: {
-      title: "Motivos",
+      title: "Motivos y listas",
       html: function (settings) {
         var lists = settings.lists || {};
         var titles = settings.titles || {};
@@ -467,7 +467,7 @@
             '<button type="button" class="w-8 h-8 shrink-0 rounded-lg text-secondary hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center" data-reason-remove title="Quitar motivo" data-scm-tip="Quitar motivo" data-scm-tip-detail="Lo quita de la lista. Las tareas que ya lo tienen lo conservan."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button></li>';
         }
         return '<form data-config-form class="text-left space-y-4">' +
-          intro("Lo que se elige al <strong>cerrar</strong>, <strong>desistir</strong> o <strong>postergar</strong> una tarea, al registrar un <strong>estudio rechazado</strong>, al cerrar una <strong>precaptación</strong> y, al registrar una llamada de arriendo o venta, el <strong>propósito del cliente</strong> (para qué quiere el inmueble). Con <strong>Otro</strong> se escribe el motivo (máximo 5 palabras) y, si es nuevo, se agrega aquí. Desistir un negocio de arriendo o de venta (cerrar como Desistido, estudio desistido o Desistir negocio) usa siempre los <strong>Motivos de desistimiento</strong>, junto con los de la lista «Razón de desistir» de WordPress. Queda en su propia columna para las estadísticas (Reportes › Motivos de cierre) y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
+          intro("Lo que se elige al <strong>cerrar</strong>, <strong>desistir</strong> o <strong>postergar</strong> una tarea, al registrar un <strong>estudio rechazado</strong>, al cerrar una <strong>precaptación</strong> y, al registrar una llamada de arriendo o venta, el <strong>propósito del cliente</strong> (para qué quiere el inmueble), el <strong>uso</strong> y los <strong>factores importantes</strong>. Con <strong>Otro</strong> se escribe el motivo (máximo 5 palabras) y, si es nuevo, se agrega aquí. Desistir un negocio de arriendo o de venta (cerrar como Desistido, estudio desistido o Desistir negocio) usa siempre los <strong>Motivos de desistimiento</strong>, junto con los de la lista «Razón de desistir» de WordPress. Queda en su propia columna para las estadísticas (Reportes › Motivos de cierre) y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
           Object.keys(titles).map(function (key) {
             var title = titles[key] || [key, ""];
             return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container" data-reason-list="' + esc(key) + '">' +
@@ -1771,7 +1771,7 @@
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
-    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
+    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },

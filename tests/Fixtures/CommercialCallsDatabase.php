@@ -74,6 +74,7 @@ final class CommercialCallsDatabase
       'cliente' => 'Laura Prueba', 'email' => 'laura@example.test', 'indicativo' => '57', 'celular' => '300 123-4567', 'medio' => 'Referido', 'descripcion' => 'Busca apartamento',
       'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000',
       'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir',
+      'tiene_codigo' => 'No', 'uso' => 'Habitar', 'factores_importantes' => ['Espacio'],
     ];
   }
 

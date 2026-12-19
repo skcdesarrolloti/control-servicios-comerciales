@@ -262,7 +262,7 @@ final class CommercialCallsView
       . self::selectField('tema_ayuda', 'Motivo', $options['temas'], '', true)
       // En captación se pregunta para qué ofrece el inmueble; queda en la descripción (la llamada no tiene columna propia).
       . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), '', true) . '</div>'
-      . '<div data-ccl-topic-field="codigo" hidden>' . self::selectField('tiene_codigo', '¿Pregunta por un inmueble con código?', $yesNo, '', false) . '</div>'
+      . '<div data-ccl-topic-field="codigo" hidden>' . self::needed(self::selectField('tiene_codigo', '¿Pregunta por un inmueble con código?', $yesNo, '', false), 'oferta') . '</div>'
       . '<div data-ccl-code-field hidden>' . self::input('id_inmueble', 'Código del inmueble', '', 'text', false, 'inputmode="numeric" data-ccl-property-code') . '</div>'
       . '</div>'
       . '<p class="ccl-hint" data-ccl-property-result data-ccl-linked-hide role="status" hidden></p>'
@@ -271,12 +271,12 @@ final class CommercialCallsView
       . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], '', false))
       // En captación solo se piden tipo, destinación y barrio: uso y factores se ocultan (data-ccl-topic-field="detalle").
       . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], '', false))
-      . '<div data-ccl-topic-field="detalle">' . self::selectField('uso', 'Uso', $options['usos'], '', false) . '</div>'
+      . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], '') . '</div>'
       . self::needed(self::neighborhoodField('', $options['barrios'] ?? [], false))
-      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', $yesNo, '', false) . '</div>'
+      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', $yesNo, '', false), 'oferta') . '</div>'
       . '<div data-ccl-budget-field hidden>' . self::input('presupuesto', 'Presupuesto', '', 'text', false, $money) . '</div>'
       . '</div>'
-      . '<div data-ccl-topic-field="detalle">' . self::checks('factores_importantes', 'Factores importantes', $options['factores'], $data['factores']) . '</div>'
+      . '<div data-ccl-topic-field="detalle">' . self::factorsField('factores_importantes', $options['factores'], $data['factores']) . '</div>'
       . '</div>'
       // Tipo de cliente va abajo y solo para quien busca en arriendo o venta (commercial-calls.js lo muestra y lo vuelve obligatorio).
       . '<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
@@ -297,25 +297,48 @@ final class CommercialCallsView
   }
 
   /**
-   * Campo obligatorio solo en arriendo, venta y captación: commercial-calls.js lo vuelve obligatorio y muestra su asterisco.
+   * Campo obligatorio según el motivo: commercial-calls.js lo vuelve obligatorio y muestra su asterisco. Sin $when, en
+   * arriendo, venta y captación; con 'oferta', solo en arriendo y venta.
    */
-  private static function needed(string $html): string
+  private static function needed(string $html, string $when = ''): string
   {
-    $html = (string) preg_replace('/<(select|input) /', '<$1 data-ccl-needed ', $html, 1);
+    $html = (string) preg_replace('/<(select|input) /', '<$1 data-ccl-needed' . ($when !== '' ? '="' . $when . '"' : '') . ' ', $html, 1);
     return (string) preg_replace('#</span>#', ' <em aria-hidden="true" data-ccl-needed-mark hidden>*</em></span>', $html, 1);
   }
 
   /**
-   * ¿Para qué lo quiere? (lista «Propósito del cliente» de Configuración › Motivos). Con «Otro» se escribe y queda en la lista.
+   * ¿Para qué lo quiere? (lista «Propósito del cliente» de Configuración › Motivos y listas).
    * @param list<string> $options
    */
   private static function purposeField(array $options, string $current): string
   {
+    return self::listField('proposito', '¿Para qué lo quiere?', $options, $current);
+  }
+
+  /**
+   * Lista de Configuración › Motivos y listas (propósito, uso), obligatoria en arriendo y venta: con «Otro» se escribe
+   * cuál en {campo}_otro y queda en la lista (commercial-calls.js muestra ese campo).
+   * @param list<string> $options
+   */
+  private static function listField(string $name, string $label, array $options, string $current): string
+  {
     if ($current !== '' && !in_array($current, $options, true)) {
       $options = array_merge([$current], $options);
     }
-    return str_replace('<select ', '<select data-ccl-purpose ', self::selectField('proposito', '¿Para qué lo quiere?', $options, $current, true))
-      . '<div data-ccl-purpose-other hidden>' . self::input('proposito_otro', '¿Cuál?', '', 'text', true, 'maxlength="80" placeholder="Hasta 5 palabras" autocomplete="off"') . '</div>';
+    return str_replace('<select ', '<select data-ccl-other ', self::selectField($name, $label, $options, $current, true))
+      . '<div data-ccl-other-box="' . $name . '" hidden>' . self::input($name . '_otro', '¿Cuál?', '', 'text', true, 'maxlength="80" placeholder="Hasta 5 palabras" autocomplete="off"') . '</div>';
+  }
+
+  /**
+   * Factores importantes (lista de Configuración › Motivos y listas): en arriendo y venta se marca al menos uno; con «Otro»
+   * se escribe cuál en factores_otro y queda en la lista.
+   * @param list<string> $values
+   * @param list<string> $checked
+   */
+  private static function factorsField(string $name, array $values, array $checked): string
+  {
+    $html = str_replace(['<fieldset class="ccl-checks"><legend>Factores importantes</legend>'], ['<fieldset class="ccl-checks" data-ccl-factors><legend>Factores importantes <em aria-hidden="true">*</em></legend>'], self::checks($name, 'Factores importantes', $values, $checked));
+    return $html . '<div data-ccl-other-box="factores" hidden>' . self::input('factores_otro', '¿Cuál otro factor?', '', 'text', true, 'maxlength="80" placeholder="Hasta 5 palabras" autocomplete="off"') . '</div>';
   }
 
   /**
@@ -382,13 +405,13 @@ final class CommercialCallsView
       . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], $v('tipo_inmueble'), false))
       . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], $v('destinacion'), false))
       // En captación no se pide el uso, solo la destinación.
-      . '<div data-ccl-topic-field="detalle">' . self::selectField('uso', 'Uso', $options['usos'], $v('uso'), false) . '</div>'
+      . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], $v('uso')) . '</div>'
       . self::needed(self::neighborhoodField($v('barrio'), $options['barrios'] ?? [], (int) $v('id_inmueble') > 0 && $v('barrio') !== ''))
       . '<div data-ccl-topic-field="cliente" hidden>' . self::purposeField($options['propositos'] ?? [], $v('proposito')) . '</div>'
       . '<div data-ccl-topic-field="precio" hidden>' . self::input('precio', 'Precio', CommercialCallsService::money($v('precio')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
-      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : (str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false) . '</div>'
+      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : (str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false), 'oferta') . '</div>'
       . '<div data-ccl-budget-field hidden>' . self::input('presupuesto', 'Presupuesto', CommercialCallsService::money($v('presupuesto')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
-      . '</div><div data-ccl-topic-field="factores" hidden>' . self::checks('factores', 'Factores importantes', $options['factores'], $data['factores']) . '</div>'
+      . '</div><div data-ccl-topic-field="factores" hidden>' . self::factorsField('factores', $options['factores'], $data['factores']) . '</div>'
       // El asunto se arma solo y corto con tema, tipo, barrio y presupuesto mientras nadie lo escriba (commercial-calls.js).
       . '<label class="ccl-field"><span>Asunto <em aria-hidden="true">*</em></span><input type="text" name="asunto" required maxlength="190" data-ccl-auto-subject="1"></label>'
       // Con la descripción de la llamada se respeta; sin ella el resumen se arma solo con los datos (commercial-calls.js).

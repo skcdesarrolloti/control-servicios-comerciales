@@ -98,22 +98,28 @@
     var topic = value(form, "tema_ayuda");
     var offer = ["Arriendo", "Venta", "Arriendo o venta"].indexOf(topic) >= 0;
     var listing = topic === "Captacion" || topic === "Recaptacion";
-    var visible = { codigo: offer, presupuesto: offer, factores: offer, cliente: offer, captacion: listing, precio: listing, detalle: !listing };
+    // Uso y factores describen a quien busca en arriendo o venta: no salen en captación ni en avalúo.
+    var visible = { codigo: offer, presupuesto: offer, factores: offer, cliente: offer, captacion: listing, precio: listing, detalle: offer };
     form.querySelectorAll("[data-ccl-topic-field]").forEach(function (node) { node.hidden = !visible[node.getAttribute("data-ccl-topic-field")]; });
     // Tipo, destinación y barrio: obligatorios en arriendo, venta y captación (con código vienen del inmueble).
     form.querySelectorAll("[data-ccl-needed]").forEach(function (field) {
-      field.required = offer || listing;
+      // data-ccl-needed="oferta": solo arriendo y venta (código, presupuesto); sin valor, también captación.
+      field.required = field.getAttribute("data-ccl-needed") === "oferta" ? offer : offer || listing;
       var mark = field.closest(".ccl-field") && field.closest(".ccl-field").querySelector("[data-ccl-needed-mark]");
       if (mark) mark.hidden = !field.required;
     });
-    // ¿Para qué lo quiere? Solo quien busca en arriendo o venta; con «Otro» se escribe cuál.
-    var purpose = form.elements.proposito;
-    if (purpose) {
-      purpose.required = offer;
-      var isOther = offer && purpose.value === "Otro";
-      var otherBox = form.querySelector("[data-ccl-purpose-other]");
-      if (otherBox) otherBox.hidden = !isOther;
-      if (form.elements.proposito_otro) form.elements.proposito_otro.required = isOther;
+    // Propósito y uso: obligatorios solo para quien busca en arriendo o venta; con «Otro» se escribe cuál.
+    form.querySelectorAll("select[data-ccl-other]").forEach(function (select) {
+      select.required = offer;
+      showOther(form, select.name, offer && select.value === "Otro");
+    });
+    // Factores importantes: al menos uno en arriendo y venta; con «Otro», cuál.
+    var factors = form.querySelector("[data-ccl-factors]");
+    if (factors) {
+      var boxes = factors.querySelectorAll("input[type=checkbox]");
+      var marked = Array.prototype.some.call(boxes, function (box) { return box.checked; });
+      if (boxes.length) boxes[0].setCustomValidity(offer && !marked ? "Marca al menos un factor importante." : "");
+      showOther(form, "factores", offer && Array.prototype.some.call(boxes, function (box) { return box.checked && box.value === "Otro"; }));
     }
     if (form.elements.oferta) {
       form.elements.oferta.required = listing;
@@ -161,6 +167,12 @@
       budgetBox.hidden = !hasBudget;
       if (!hasBudget) form.elements.presupuesto.value = "";
     }
+  }
+  function showOther(form, name, shown) {
+    var box = form.querySelector('[data-ccl-other-box="' + name + '"]');
+    var field = form.elements[name + "_otro"];
+    if (box) box.hidden = !shown;
+    if (field) field.required = shown;
   }
   var PROPERTY_LABELS = { tipo_inmueble: "tipo", destinacion: "destinación", uso: "uso", barrio: "barrio" };
   // Con inmueble, el barrio es el suyo y queda fijo; sin inmueble se escoge.
@@ -437,7 +449,7 @@
     var topic = value(form, "tema_ayuda");
     var kind = lower(value(form, "tipo_inmueble"));
     var destination = lower(value(form, "destinacion"));
-    var use = lower(value(form, "uso"));
+    var use = lower(value(form, "uso") === "Otro" ? value(form, "uso_otro").trim() : value(form, "uso"));
     var place = value(form, "barrio");
     var what = (kind || "inmueble") + (destination ? " para " + destination : "") + (use ? " (uso " + use + ")" : "") + (place ? " en " + place : "");
     var parts = [];
@@ -455,7 +467,7 @@
     if (value(form, "precio") && (topic === "Captacion" || topic === "Recaptacion")) parts.push("Precio esperado: $" + value(form, "precio") + ".");
     var purpose = value(form, "proposito") === "Otro" ? value(form, "proposito_otro").trim() : value(form, "proposito");
     if (seeking && purpose) parts.push("Propósito: " + purpose + ".");
-    var factors = Array.prototype.map.call(form.querySelectorAll('[name="factores_importantes[]"]:checked, [name="factores[]"]:checked'), function (box) { return lower(box.value); });
+    var factors = Array.prototype.map.call(form.querySelectorAll('[name="factores_importantes[]"]:checked, [name="factores[]"]:checked'), function (box) { return lower(box.value === "Otro" ? value(form, "factores_otro").trim() : box.value); }).filter(Boolean);
     if (factors.length) parts.push("Le importa: " + listText(factors) + ".");
     return parts.join(" ");
   }

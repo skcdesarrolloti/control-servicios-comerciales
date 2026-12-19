@@ -10,15 +10,22 @@ Actividades comerciales › Llamadas (`CommercialCallsService`, `CommercialCalls
 | Correo | Sí | No |
 | Fecha, hora, motivo, medio (tarjeta si es Club PPH) | Sí | El medio sale de la llamada |
 | Arriendo/venta/captación: tipo de inmueble, destinación, barrio | Sí (con código vienen del inmueble; si le sirve cualquier zona, «Sin preferencia») | Sí |
-| Arriendo/venta: ¿pregunta por un código?, ¿cuenta con presupuesto? (y el valor si dice Sí) | Sí | El presupuesto sí |
+| Arriendo/venta: ¿pregunta por un código? (y el código si dice Sí), ¿cuenta con presupuesto? (y el valor si dice Sí) | Sí | El presupuesto sí |
+| Arriendo/venta: **uso** y al menos un **factor importante** | Sí | Sí |
 | Arriendo/venta: **¿Para qué lo quiere?** (propósito), comisionista, cliente inmediato (y mes) | Sí | El propósito sí |
-| Uso, factores importantes, descripción | No | No |
+| Descripción | No | Resumen sí |
+
+Uso y factores solo salen en arriendo y venta: en captación y avalúo no aplican (describen lo que busca un cliente). En avalúo quedan tipo, destinación y barrio, opcionales.
 
 El presupuesto es lo que dice el cliente: nunca se copia del precio del inmueble.
 
-## Propósito del cliente
+## Listas editables: propósito, uso y factores
 
-Lista «Propósito del cliente» de Configuración › Actividades comerciales › Motivos (`CommercialTaskReasons`, lista `proposito`): Para vivir, Para su negocio u oficina, Inversión para arrendarlo, Inversión para revender, Otro. Con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista. Se guarda en `proposito` de la llamada y de la tarea, para contar qué tipo de cliente trae cada medio. *Uso* sigue siendo el dato del inmueble (glosario 292, compartido con los inmuebles).
+En Configuración › Actividades comerciales › **Motivos y listas** (`CommercialTaskReasons`). En todas, con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista.
+
+- **Propósito del cliente** (`proposito`): Para vivir, Para su negocio u oficina, Inversión para arrendarlo, Inversión para revender. Columna `proposito` de la llamada y de la tarea, para contar qué tipo de cliente trae cada medio.
+- **Usos del inmueble** (`uso`): empezó con el glosario 292 de WordPress (Familiar, Habitar, Inversion, Renta, Establecimiento de negocio), que no se toca porque lo usan los inmuebles. Columna `uso`.
+- **Factores importantes** (`factores`): empezó con el glosario 293. Columnas `factores_importantes` (llamada) y `factores` (tarea).
 
 ## Cliente que vuelve por otro medio
 

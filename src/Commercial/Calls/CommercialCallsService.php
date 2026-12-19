@@ -139,8 +139,9 @@ final class CommercialCallsService
       'temas' => $topics,
       'tipos' => $glossary(783),
       'destinaciones' => $glossary(785),
-      'usos' => $glossary(292),
-      'factores' => $glossary(293),
+      // Uso y factores: listas de Configuración › Motivos y listas (empezaron con los glosarios 292 y 293, que no se tocan).
+      'usos' => CommercialTaskReasons::options($this->settings, 'uso'),
+      'factores' => CommercialTaskReasons::options($this->settings, 'factores'),
       'meses' => $glossary(270),
       'prioridades' => $glossary(447) ?: [self::DEFAULT_PRIORITY],
       'paises' => $this->repository->countries(),
@@ -159,18 +160,53 @@ final class CommercialCallsService
   public const PURPOSE_LIST = 'proposito';
 
   /**
-   * Para qué quiere el inmueble quien busca en arriendo o venta: de la lista o, con «Otro», lo escrito (que se agrega a la
-   * lista, CommercialTaskReasons::resolveOther). Un valor ya guardado sigue valiendo aunque haya salido de la lista.
+   * Para qué quiere el inmueble quien busca en arriendo o venta (lista «Propósito del cliente»).
    * @param array<string,mixed> $input
    */
   private function purpose(array $input, string $saved = ''): string
   {
-    $value = is_scalar($input['proposito'] ?? null) ? trim((string) $input['proposito']) : '';
-    $options = CommercialTaskReasons::options($this->settings, self::PURPOSE_LIST);
+    return $this->listed(self::PURPOSE_LIST, $input, 'proposito', $saved);
+  }
+
+  /**
+   * Opción de una lista de Configuración › Motivos y listas (propósito, uso): la elegida o, con «Otro», lo escrito en
+   * {campo}_otro, que se agrega a la lista (CommercialTaskReasons::resolveOther). Un valor ya guardado sigue valiendo
+   * aunque haya salido de la lista.
+   * @param array<string,mixed> $input
+   */
+  private function listed(string $list, array $input, string $field, string $saved = ''): string
+  {
+    $value = is_scalar($input[$field] ?? null) ? trim((string) $input[$field]) : '';
+    $options = CommercialTaskReasons::options($this->settings, $list);
     if ($value === '' || (!in_array($value, $options, true) && !CommercialTaskReasons::isOther($value) && $value !== $saved)) {
-      throw new \InvalidArgumentException('Elige para qué quiere el cliente el inmueble.');
+      CommercialTaskReasons::pick($this->settings, $list, '');
     }
-    return CommercialTaskReasons::resolveOther($this->settings, self::PURPOSE_LIST, $value, $input['proposito_otro'] ?? '', $options, Auth::userId());
+    return CommercialTaskReasons::resolveOther($this->settings, $list, $value, $input[$field . '_otro'] ?? '', $options, Auth::userId());
+  }
+
+  /**
+   * Factores importantes marcados (al menos uno): los de la lista, los ya guardados y, con «Otro», lo escrito en
+   * factores_otro, que se agrega a la lista.
+   * @param array<string,mixed> $input
+   * @param list<string> $saved
+   * @return list<string>
+   */
+  private function factorsFrom(array $input, string $field, array $saved = []): array
+  {
+    $options = CommercialTaskReasons::options($this->settings, 'factores');
+    $picked = array_values(array_unique(array_filter(array_map(static fn($value): string => is_scalar($value) ? trim((string) $value) : '', (array) ($input[$field] ?? [])), static fn(string $value): bool => $value !== '')));
+    $out = [];
+    foreach ($picked as $value) {
+      if (CommercialTaskReasons::isOther($value)) {
+        $out[] = CommercialTaskReasons::resolveOther($this->settings, 'factores', $value, $input['factores_otro'] ?? '', $options, Auth::userId());
+      } elseif (in_array($value, $options, true) || in_array($value, $saved, true)) {
+        $out[] = $value;
+      }
+    }
+    if ($out === []) {
+      CommercialTaskReasons::pick($this->settings, 'factores', '');
+    }
+    return array_values(array_unique($out));
   }
 
   /**
@@ -558,7 +594,11 @@ final class CommercialCallsService
     $offer = isset(self::CLIENT_TOPICS[$topic]);
     // Tipo de cliente (comisionista, inmediato) solo aplica a arriendo y venta.
     $immediate = $offer ? $yesNo('cliente_inmediato', 'si el cliente es inmediato') : '';
+    // Arriendo y venta: siempre se responde si pregunta por un inmueble con código; con Sí, el código.
     $code = (int) $text('id_inmueble');
+    if ($offer && $yesNo('tiene_codigo', 'si pregunta por un inmueble con código') === 'Si' && $code <= 0) {
+      throw new \InvalidArgumentException('Escribe el código del inmueble por el que pregunta.');
+    }
     $employee = $this->repository->employee($text('id_empleado'));
     if ($employee === null || ($employee['activo'] ?? '') !== 'Si') {
       throw new \InvalidArgumentException('Selecciona un funcionario activo para asignar la llamada.');
@@ -569,7 +609,8 @@ final class CommercialCallsService
     if ($listing) {
       $description = self::offerNote($choice('oferta', array_keys(self::CLIENT_TOPICS), 'para qué ofrece el inmueble'), $description);
     }
-    $factors = $listing ? [] : array_values(array_intersect((array) ($input['factores_importantes'] ?? []), $options['factores']));
+    // Uso y factores solo describen a quien busca en arriendo o venta (ni captación ni avalúo).
+    $factors = $offer ? $this->factorsFrom($input, 'factores_importantes') : [];
     [$budget, $description] = self::budget($input, $description, $offer);
     // Arriendo, venta y captación: tipo, destinación y barrio son obligatorios (con código vienen del inmueble).
     $detailed = $offer || $listing;
@@ -585,7 +626,7 @@ final class CommercialCallsService
       'proposito' => $offer ? $this->purpose($input) : '',
       'tipo_inmueble' => $choice('tipo_inmueble', $options['tipos'], 'el tipo de inmueble', $detailed),
       'destinacion' => $choice('destinacion', $options['destinaciones'], 'la destinación', $detailed),
-      'uso' => $listing ? '' : $choice('uso', $options['usos'], 'el uso', false),
+      'uso' => $offer ? $this->listed('uso', $input, 'uso') : '',
       'id_inmueble' => $offer && $code > 0 ? (string) $code : '',
       'barrio' => $barrio,
       'presupuesto' => $budget,
@@ -883,7 +924,7 @@ final class CommercialCallsService
     }
     $priority = $text('prioridad');
     $priority = in_array($priority, $options['prioridades'], true) ? $priority : self::DEFAULT_PRIORITY;
-    $factors = array_values(array_intersect((array) ($input['factores'] ?? []), array_merge($options['factores'], self::factors($call['factores_importantes'] ?? ''))));
+    $factors = $offer ? $this->factorsFrom($input, 'factores', self::factors($call['factores_importantes'] ?? '')) : [];
     $now = date('Y-m-d H:i:s');
     $hasPartner = !in_array(trim((string) ($call['id_pph'] ?? '')), ['', '0'], true);
     $clientId = $this->repository->clientId($celular);
@@ -926,7 +967,7 @@ final class CommercialCallsService
       'id_inmueble' => $inmueble > 0 && $offer ? (string) $inmueble : '',
       'tipo_inmueble' => $text('tipo_inmueble'),
       'destinacion' => $text('destinacion'),
-      'uso' => in_array($topic, self::LISTING_TOPICS, true) ? '' : $text('uso'),
+      'uso' => $offer ? $this->listed('uso', $input, 'uso', trim((string) ($call['uso'] ?? ''))) : '',
       'medio' => $medio,
       'precio' => in_array($topic, self::LISTING_TOPICS, true) ? self::amount($text('precio')) : '',
       'presupuesto' => $budget,

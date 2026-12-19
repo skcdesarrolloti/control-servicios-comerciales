@@ -65,7 +65,8 @@ async function fillCall(modal, values) {
     await modal.locator('[data-ccl-form]').waitFor();
     await modal.locator('[type="submit"]').click();
     assert.ok(await modal.locator('[data-ccl-form]').isVisible(), 'No debe guardar con campos vacíos');
-    await fillCall(modal, { celular: '3001234567', cliente: 'Laura Prueba', email: 'laura@example.test', indicativo: '57', medio: 'Club PPH', tema_ayuda: 'Arriendo', tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', merece_ticket: 'Si', id_empleado: '101', destinacion: 'Vivienda', barrio: 'Laureles', proposito: 'Para vivir' });
+    await fillCall(modal, { celular: '3001234567', cliente: 'Laura Prueba', email: 'laura@example.test', indicativo: '57', medio: 'Club PPH', tema_ayuda: 'Arriendo', tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', merece_ticket: 'Si', id_empleado: '101', destinacion: 'Vivienda', barrio: 'Laureles', proposito: 'Para vivir', uso: 'Habitar' });
+    await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     assert.ok(await modal.locator('[data-ccl-pph]').isVisible(), 'Club PPH debe pedir la tarjeta');
     assert.ok(await modal.locator('[data-ccl-month]').isVisible(), 'Cliente no inmediato debe pedir el mes');
     await modal.locator('[name="mes_inmueble"]').selectOption('Enero');
@@ -92,7 +93,8 @@ async function fillCall(modal, values) {
     assert.ok(await modal.locator('[name="tiene_presupuesto"]').isHidden() && await modal.locator('[name="tiene_codigo"]').isHidden(), 'Captación no pide presupuesto ni código');
     await modal.locator('[name="tema_ayuda"]').selectOption('Arriendo');
     // Captación no lleva tipo de cliente: al volver a Arriendo se elige otra vez.
-    await fillCall(modal, { tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', mes_inmueble: 'Enero' });
+    await fillCall(modal, { tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', mes_inmueble: 'Enero', uso: 'Habitar' });
+    await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     await modal.locator('[name="tiene_presupuesto"]').selectOption('Si');
     await modal.locator('[name="presupuesto"]').pressSequentially('1500000');
     await modal.locator('[name="tarjeta_pph"]').fill('NO-EXISTE');
@@ -169,6 +171,7 @@ async function fillCall(modal, values) {
     // El contacto ya tiene su tarea abierta: se pregunta si es lo mismo o una solicitud diferente.
     await modal.locator('[name="misma_tarea"]').waitFor();
     await fillCall(modal, { misma_tarea: 'nueva', medio: 'Referido', tema_ayuda: 'Venta', comisionista: 'No', cliente_inmediato: 'Si', proposito: 'Para vivir', id_empleado: '101' });
+    await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     assert.ok(await modal.locator('[data-ccl-code-field]').isHidden(), 'El código se pide solo si lo tiene');
     assert.ok(await modal.locator('[name="tipo_inmueble"]').isHidden(), 'Tipo y destinación salen después de responder si tiene código');
     await fillCall(modal, { tiene_codigo: 'Si' });
@@ -181,6 +184,8 @@ async function fillCall(modal, values) {
     assert.equal(await modal.locator('[name="barrio"]').inputValue(), 'Laureles', 'El código trae el barrio del inmueble');
     assert.ok(await modal.locator('[name="barrio"]').evaluate(node => node.readOnly), 'El barrio del inmueble queda fijo');
     assert.equal(await modal.locator('[name="presupuesto"]').inputValue(), '', 'El código no llena el presupuesto: es del cliente');
+    // El uso del inmueble de prueba no está en la lista: se elige (es obligatorio).
+    await modal.locator('[name="uso"]').selectOption('Habitar');
     await modal.locator('[name="tiene_presupuesto"]').selectOption('No');
     await page.screenshot({ path: 'output/calls-repeat-property.png' });
     await modal.locator('[type="submit"]').click();
