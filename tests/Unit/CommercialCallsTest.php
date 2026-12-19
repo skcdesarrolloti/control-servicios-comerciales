@@ -1189,6 +1189,11 @@ final class CommercialCallsTest extends TestCase
     $html = CommercialCallsView::history($this->service()->history(['id' => (string) $first]), CommercialCallsDatabase::policy($this->db));
     self::assertStringContainsString('Mismo interés', $html);
     self::assertTrue($this->service()->formData(['id' => (string) $saved['id']])['can_correct'], 'Su medio se puede corregir: la tarea no lo heredó.');
+    $taskMedio = fn(): string => (string) $this->db->getVar('SELECT medio FROM wp_jet_cct_tickets WHERE _ID = ?', [$task]);
+    self::assertSame('Finca Raíz', $taskMedio(), 'Ligar la llamada no cambia el medio de la tarea.');
+    $this->service()->save(['id' => (string) $saved['id'], 'cliente' => 'Laura Prueba', 'email' => 'laura@example.test', 'celular' => '3001234567', 'indicativo' => '57', 'medio' => 'Aviso']);
+    self::assertSame('Aviso', $this->row($saved['id'])['medio'], 'Se corrige el medio de la llamada ligada…');
+    self::assertSame('Finca Raíz', $taskMedio(), '…y la tarea sigue con el medio de la llamada que la creó.');
     // Una solicitud diferente crea su tarea; y con la tarea cerrada ya no se pregunta.
     $different = $this->service()->save(CommercialCallsDatabase::validInput(['medio' => 'Aviso', 'misma_tarea' => CommercialCallsService::NEW_REQUEST, 'tema_ayuda' => 'Venta']));
     self::assertSame('task', $different['next']);
