@@ -570,6 +570,11 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('name="motivo_cierre" required', $close[0]);
     self::assertStringContainsString('<option value="No hubo acuerdo económico">', $close[0]);
     self::assertStringNotContainsString('motivo_cierre', $postpone[0]);
+    // Desistido pide su propia lista: va oculta y desactivada porque el formulario abre en Finalizado (el JS la cambia).
+    self::assertStringContainsString('data-commercial-reason-for="otros"><label', $close[0]);
+    self::assertMatchesRegularExpression('/data-commercial-reason-for="desistido" hidden>.*?name="motivo_cierre" required disabled/s', $close[0]);
+    self::assertStringContainsString('<option value="Perdió interés por falta de seguimiento">', $close[0]);
+    self::assertStringContainsString('closeForm.querySelectorAll("[data-commercial-reason-for]")', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
     $custom = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
     self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria">', $custom);
     self::assertStringContainsString('<option value="Vacaciones">', $custom);

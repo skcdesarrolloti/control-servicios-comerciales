@@ -195,7 +195,7 @@ final class CommercialStudiesApiController
       if (!$this->service->canDesist() || !CommercialStudiesService::desistable($study)) {
         throw new \RuntimeException('Este negocio no se puede desistir.');
       }
-      return ['html' => CommercialStudiesView::desistForm($id, $this->service->desistReasons(), $pk)];
+      return ['html' => CommercialStudiesView::desistForm($id, $this->service->businessDesistReasons(), $pk)];
     });
   }
 

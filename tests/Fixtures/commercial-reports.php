@@ -47,6 +47,17 @@ $db->insert('wp_jet_cct_inmuebles', ['_ID' => 61, 'codigo' => 'R-501', 'id_funci
 $db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 50, 'estado' => 'Entregado', 'fecha' => (string) time(), 'fecha_entrega' => (string) time(), 'id_inmueble' => 'R-500', 'valor_canon' => '1.600.000', 'valor_administracion' => '400.000']);
 $db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => 51, 'estado' => 'Entregado', 'fecha' => (string) time(), 'fecha_entrega' => (string) time(), 'id_inmueble' => 'R-501', 'valor_canon' => '1.000.000', 'valor_administracion' => 'No aplica']);
 
+// Motivos de cierre y desistimiento: tareas cerradas este mes (arriendo, venta y una captación), una postergada y dos
+// estudios (uno rechazado y un negocio desistido).
+$pdo->exec('CREATE TABLE wp_jet_cct_tickets (_ID INTEGER PRIMARY KEY, tema_ayuda TEXT, estado TEXT, estado_comercial TEXT, id_empleado TEXT, motivo_cierre TEXT, motivo_postergacion TEXT, fecha_actualizacion TEXT, fecha_cierre INTEGER)');
+foreach ([['Arriendo', 'Desistido', '900', 'Encontró otro inmueble'], ['Arriendo', 'Desistido', '900', 'Se cansó de esperar'], ['Venta', 'Desistido', '901', 'Encontró otro inmueble'], ['Venta', 'Finalizado', '901', 'Negocio realizado'], ['Captacion', 'Duplicado', '900', 'Tarea duplicada'], ['Arriendo', 'Finalizado', '900', '']] as $index => [$topic, $status, $employee, $reason]) {
+  $db->insert('wp_jet_cct_tickets', ['_ID' => 700 + $index, 'tema_ayuda' => $topic, 'estado' => 'Cerrado', 'estado_comercial' => $status, 'id_empleado' => $employee, 'motivo_cierre' => $reason, 'fecha_actualizacion' => (string) time(), 'fecha_cierre' => $reason !== '' ? time() : null]);
+}
+$db->insert('wp_jet_cct_tickets', ['_ID' => 720, 'tema_ayuda' => 'Venta', 'estado' => 'Postergado', 'estado_comercial' => 'Postergado', 'id_empleado' => '901', 'motivo_postergacion' => 'Esperando documentos del cliente', 'fecha_actualizacion' => (string) time()]);
+$pdo->exec('CREATE TABLE wp_jet_cct_estudios_aseguradoras (_ID INTEGER PRIMARY KEY, estado TEXT, estado_contrato TEXT, motivo_rechazo TEXT, razon_desistido TEXT, id_empleado TEXT, cct_modified TEXT)');
+$db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID' => 1, 'estado' => 'Rechazado', 'motivo_rechazo' => 'Codeudor no aprobado', 'id_empleado' => '900', 'cct_modified' => date('Y-m-d H:i:s')]);
+$db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID' => 2, 'estado' => 'Aprobado', 'estado_contrato' => 'Desistido', 'razon_desistido' => 'Encontró problemas en el inmueble · Humedad', 'id_empleado' => '900', 'cct_modified' => date('Y-m-d H:i:s')]);
+
 $settings = new SCM\Core\Settings($db, false, 'control_servicios_comerciales_config');
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 $_SESSION['scm_csrf']['commercial_nonce'] = 'fixture';

@@ -1,5 +1,5 @@
 // Reportes comerciales con base SQLite aislada (tests/Fixtures/commercial-reports.php). Servir el repositorio en 127.0.0.1:8769 y ejecutar:
-//   node tools/check-commercial-reports.cjs RUTA_A_NODE_MODULES
+//   node tools/check-commercial-reports.cjs RUTA_A_NODE_MODULES [CARPETA_DE_CAPTURAS]
 const path = require('path');
 const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playwright') : 'playwright');
 const endpoint = 'http://127.0.0.1:8769/tests/Fixtures/commercial-reports.php';
@@ -161,6 +161,23 @@ function assert(condition, message) {
   await page.locator('.swal2-confirm').click();
   const paid = await (await payAccount).json();
   assert(paid.data.accounts === 1 && paid.data.reports === 1, 'No se pagó la cuenta: ' + JSON.stringify(paid));
+
+  // Motivos de cierre y desistimiento: desistidos por motivo, por negocio y por funcionario; filtrar por venta.
+  await page.goto(endpoint + '?sub=motivos_cierre');
+  await page.locator('[data-report-filters] [name="negocio"]').waitFor();
+  const reasonsText = await page.locator('[data-report-content]').textContent();
+  assert(reasonsText.includes('¿Por qué desisten los negocios?') && reasonsText.includes('Encontró otro inmueble'), 'Faltan los motivos de desistimiento');
+  assert(reasonsText.includes('Codeudor no aprobado') && reasonsText.includes('Encontró problemas en el inmueble'), 'Faltan los motivos de los estudios');
+  assert(reasonsText.includes('Esperando documentos del cliente'), 'Faltan las postergadas por motivo');
+  const desistRow = page.locator('tr:has-text("Encontró otro inmueble")').first();
+  assert((await desistRow.textContent()).includes('67 %'), 'El motivo más frecuente no muestra su parte del total');
+  if (process.argv[3]) await page.screenshot({ path: path.join(process.argv[3], 'reportes-motivos-cierre.png'), fullPage: true });
+  await page.locator('[data-report-filters] [name="negocio"]').selectOption('venta');
+  const filtered = saved('commercial_reasons_report');
+  await page.locator('[data-report-filters] [type="submit"]').click();
+  const sale = (await (await filtered).json()).data;
+  assert(sale.resumen.cerradas === 2 && sale.desistimiento.length === 1 && sale.estudios.rechazo.length === 0, 'El filtro de venta no aplica: ' + JSON.stringify(sale.resumen));
+  await page.waitForFunction(() => document.querySelector('[data-report-filters] [name="negocio"]').value === 'venta');
 
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(endpoint + '?sub=reportes_consolidado');

@@ -275,7 +275,7 @@ const shots = process.argv[3] || '';
     await page.locator('[data-cst-desist="1"]').click();
     const dialog = page.locator('#cst-dialog');
     await dialog.locator('[name="motivo"]').waitFor();
-    await dialog.locator('[name="motivo"]').selectOption('Arrendatario desistio');
+    await dialog.locator('[name="motivo"]').selectOption('Encontró otro inmueble');
     await dialog.locator('[type="submit"]').click();
     await dialog.locator('[data-cst-error]:not([hidden])').waitFor();
     await dialog.locator('[name="confirmar"]').check();

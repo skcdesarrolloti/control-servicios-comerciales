@@ -7,10 +7,15 @@ namespace SCM\Commercial;
 use SCM\Core\Settings;
 
 /**
- * Listas de motivos para cerrar y postergar tareas y para registrar un estudio rechazado por la aseguradora. El motivo
- * se elige de la lista (no texto libre) y queda en su propia columna para contarlo en estadísticas: motivo_cierre y
- * motivo_postergacion en el CCT tickets, motivo_rechazo en estudios_aseguradoras (bin/add-task-reason-fields.php).
- * La observación escrita sigue siendo la que recibe el cliente; el motivo elegido es interno.
+ * Listas de motivos para cerrar, desistir y postergar tareas y para registrar un estudio rechazado por la aseguradora. El
+ * motivo se elige de la lista (no texto libre) y queda en su propia columna para contarlo en las estadísticas (Reportes ›
+ * Motivos de cierre, CommercialReasonsReport): motivo_cierre (con su fecha_cierre) y motivo_postergacion en el CCT
+ * tickets, motivo_rechazo en estudios_aseguradoras (bin/add-task-reason-fields.php). La observación escrita sigue siendo
+ * la que recibe el cliente; el motivo elegido es interno.
+ *
+ * Desistir un negocio de arriendo o de venta usa siempre «Motivos de desistimiento»: al cerrar la tarea como Desistido,
+ * al responder un estudio como desistido y al desistir el negocio de un estudio aprobado. Así todos los desistimientos
+ * se cuentan con la misma lista. Los demás cierres usan «Motivos de cierre».
  *
  * Las listas son datos del negocio: se editan en Configuración › Actividades comerciales › Motivos y se guardan en
  * Settings (control_servicios_comerciales_config). Sin nada guardado se usan DEFAULTS.
@@ -21,7 +26,8 @@ final class CommercialTaskReasons
 
   /** Lista => [título, para qué sirve]. */
   public const LISTS = [
-    'cierre' => ['Motivos de cierre', 'Se elige al cerrar una tarea, junto con su resultado (Desistido, Rechazado, Vendido…).'],
+    'cierre' => ['Motivos de cierre', 'Se elige al cerrar una tarea con cualquier resultado menos Desistido (Finalizado, Rechazado, Duplicado…).'],
+    'desistimiento' => ['Motivos de desistimiento', 'Por qué no siguió un negocio de arriendo o de venta: al cerrar la tarea como Desistido y al desistir un estudio o su negocio.'],
     'postergacion' => ['Motivos de postergación', 'Se elige al postergar una tarea, junto con la fecha para retomarla.'],
     'rechazo_estudio' => ['Motivos de rechazo de estudio', 'Se elige al registrar que la aseguradora rechazó un estudio. El cliente no lo ve.'],
   ];
@@ -29,13 +35,18 @@ final class CommercialTaskReasons
   /** Lista => [tabla CCT sin prefijo, columna] donde queda el motivo elegido. */
   public const COLUMNS = [
     'cierre' => ['jet_cct_tickets', 'motivo_cierre'],
+    'desistimiento' => ['jet_cct_tickets', 'motivo_cierre'],
     'postergacion' => ['jet_cct_tickets', 'motivo_postergacion'],
     'rechazo_estudio' => ['jet_cct_estudios_aseguradoras', 'motivo_rechazo'],
   ];
 
-  /** Motivo de cierre de una tarea que se cierra desde su estudio (no se elige: lo pone el sistema). */
+  /** Columna con la fecha (Unix) en que se cerró la tarea con su motivo: las estadísticas cuentan los cierres por esa fecha. */
+  public const CLOSED_AT = 'fecha_cierre';
+  /** Resultado de cierre que pide un motivo de desistimiento en vez de uno de cierre. */
+  public const DESISTED = 'Desistido';
+
+  /** Motivo de cierre de una tarea que se cierra desde su estudio rechazado (no se elige: lo pone el sistema). */
   public const STUDY_REJECTED_CLOSURE = 'Estudio rechazado por la aseguradora';
-  public const STUDY_DESISTED_CLOSURE = 'Estudio o negocio desistido';
   /** Motivo de cierre de una tarea de venta cerrada con Marcar inmueble vendido (CommercialPropertySaleService). */
   public const SALE_CLOSURE = 'Inmueble vendido';
 
@@ -43,18 +54,27 @@ final class CommercialTaskReasons
     'cierre' => [
       'Negocio realizado',
       'El cliente ya encontró inmueble por su cuenta',
-      'El cliente desistió',
       'No hubo acuerdo económico',
       'Presupuesto del cliente insuficiente',
       'No hay inmuebles que cumplan lo que busca',
       'El inmueble ya no está disponible',
-      'El propietario desistió',
       'No cumple los requisitos',
       'Sin respuesta del cliente',
       'Datos de contacto errados',
       'Tarea duplicada',
       'Trasladada a otro consultor/a o área',
       'Fuera de la zona o del servicio',
+      'Otro',
+    ],
+    'desistimiento' => [
+      'Encontró otro inmueble',
+      'Recibió una mejor oferta económica',
+      'Se cansó de esperar',
+      'Tuvo dificultades con los requisitos contractuales',
+      'Encontró problemas en el inmueble',
+      'Perdió interés por falta de seguimiento',
+      'Cambió su decisión por circunstancias personales',
+      'El propietario desistió',
       'Otro',
     ],
     'postergacion' => [
@@ -81,7 +101,7 @@ final class CommercialTaskReasons
   public const MAX_ITEMS = 60;
   public const MAX_LABEL = 80;
 
-  /** @return array<string,list<string>> Las tres listas vigentes (lo guardado o, si una está vacía, la de DEFAULTS). */
+  /** @return array<string,list<string>> Las listas vigentes (lo guardado o, si una está vacía, la de DEFAULTS). */
   public static function read(Settings $settings): array
   {
     try {
@@ -114,6 +134,7 @@ final class CommercialTaskReasons
     if ($reason === '' || !in_array($reason, self::options($settings, $list), true)) {
       throw new \InvalidArgumentException(match ($list) {
         'cierre' => 'Elige el motivo del cierre.',
+        'desistimiento' => 'Elige el motivo del desistimiento.',
         'postergacion' => 'Elige el motivo de la postergación.',
         default => 'Elige el motivo del rechazo.',
       });
@@ -121,8 +142,24 @@ final class CommercialTaskReasons
     return $reason;
   }
 
+  /** Lista de la que sale el motivo al cerrar con este resultado: Desistido pide uno de desistimiento. */
+  public static function closureList(string $status): string
+  {
+    return trim($status) === self::DESISTED ? 'desistimiento' : 'cierre';
+  }
+
   /**
-   * Guarda las tres listas (cada una con al menos una opción).
+   * Columnas del cierre de una tarea: el motivo y la fecha en que se cerró (para las estadísticas). Quien escribe la fila
+   * deja fuera las columnas que aún no existen.
+   * @return array<string,string|int>
+   */
+  public static function closure(string $reason, ?int $now = null): array
+  {
+    return [self::COLUMNS['cierre'][1] => $reason, self::CLOSED_AT => $now ?? time()];
+  }
+
+  /**
+   * Guarda las listas (cada una con al menos una opción).
    * @param array<string,mixed> $data
    * @return array<string,list<string>>
    * @throws \InvalidArgumentException Con el mensaje para el administrador.

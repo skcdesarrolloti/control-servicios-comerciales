@@ -742,8 +742,13 @@ final class CommercialApiController
     }
     $ticketPk = (int) ($input['ticket_pk'] ?? 0);
     $this->authorizeTicketScope($ticketPk);
+    // Solo entre estados activos: cerrar pide su motivo (y avisa al cliente) y postergar su fecha, cada uno en su formulario.
+    $status = trim((string) ($input['estado'] ?? ''));
+    if (!in_array($status, CommercialStatusCatalog::OPEN, true)) {
+      JsonResponse::error('Aquí solo se elige un estado activo. Para postergar o cerrar la tarea usa su botón: pide la fecha o el motivo.', 422);
+    }
     try {
-      $this->tickets->changeStatus($ticketPk, trim((string) ($input['estado'] ?? '')));
+      $this->tickets->changeStatus($ticketPk, $status);
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
@@ -1134,14 +1139,16 @@ final class CommercialApiController
     if ($status === \SCM\Commercial\CommercialPropertySaleService::SOLD && \SCM\Commercial\CommercialPropertySaleService::appliesTo($this->taskRow($ticketPk))) {
       JsonResponse::error('Para cerrar como Vendido usa «Marcar inmueble vendido»: registra la venta para las metas.', 422);
     }
-    $reason = $this->taskReason('cierre', $input['motivo_cierre'] ?? '');
+    // Desistido (arriendo o venta) se explica con un motivo de desistimiento; los demás cierres, con uno de cierre.
+    $list = \SCM\Commercial\CommercialTaskReasons::closureList($status);
+    $reason = $this->taskReason($list, $input['motivo_cierre'] ?? '');
     $history = self::withReason($reason, $message);
     $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
     $this->tickets->changeStatus($ticketPk, $status);
     $this->tickets->setResumeDate($ticketPk, null);
-    $this->tickets->setTaskReason($ticketPk, 'cierre', $reason);
-    $this->reasonNote($ticketPk, 'Motivo del cierre', $reason);
+    $this->tickets->setTaskReason($ticketPk, $list, $reason);
+    $this->reasonNote($ticketPk, $list === 'desistimiento' ? 'Motivo del desistimiento' : 'Motivo del cierre', $reason);
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));

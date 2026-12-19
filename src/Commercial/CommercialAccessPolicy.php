@@ -130,7 +130,7 @@ final class CommercialAccessPolicy
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
    * resultado muestra metas y ejecución de todos (gerencia); cada persona ve las suyas en Mis ejecuciones y presupuestos.
    */
-  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube']];
+  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre']];
 
   public const SUBVIEWS = [
     'inmuebles' => [
@@ -185,6 +185,7 @@ final class CommercialAccessPolicy
       'comisiones_arriendo' => 'Comisiones de arriendo',
       'presupuesto_resultado' => 'Presupuesto y resultado',
       'videos_youtube' => 'Videos en YouTube',
+      'motivos_cierre' => 'Motivos de cierre y desistimiento',
     ],
     // Promoción (traída por fases de dashboard-marketing): cada subpestaña se agrega cuando ya funciona.
     'promocion' => [
@@ -265,6 +266,7 @@ final class CommercialAccessPolicy
     'reportes_comerciales.comisiones_arriendo' => 'Primeros arriendos de todo el equipo',
     'reportes_comerciales.presupuesto_resultado' => 'Metas y ejecución de toda la empresa y de cada funcionario',
     'reportes_comerciales.videos_youtube' => 'Videos que publicó todo el equipo',
+    'reportes_comerciales.motivos_cierre' => 'Tareas y estudios de todo el equipo',
     'anadir_aviso' => 'Formulario de registro',
     'mis_tickets' => 'Siempre sus tareas, también para administradores',
     'todas' => 'Tareas de todo el equipo: solo con todo el equipo en Abiertas, Postergadas y Cerradas',

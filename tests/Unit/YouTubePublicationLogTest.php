@@ -53,7 +53,7 @@ final class YouTubePublicationLogTest extends TestCase
     $root = dirname(__DIR__, 2);
     self::assertStringContainsString("'commercial_youtube_videos_report' => 'youtubeVideos'", (string) file_get_contents($root . '/src/Http/Api/CommercialActionRouter.php'));
     self::assertStringContainsString("\$this->require(\$input, 'videos_youtube');", (string) file_get_contents($root . '/src/Http/Controller/CommercialReportsApiController.php'));
-    self::assertStringContainsString('"videos_youtube"].indexOf(tab) >= 0) return "reportes_comerciales";', (string) file_get_contents($root . '/public/assets/js/commercial-dashboard.js'));
+    self::assertStringContainsString('"videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";', (string) file_get_contents($root . '/public/assets/js/commercial-dashboard.js'));
     self::assertStringContainsString('YouTubePublicationLog($this->db))->record(', (string) file_get_contents($root . '/src/Http/Controller/CommercialApiController.php'));
   }
 }

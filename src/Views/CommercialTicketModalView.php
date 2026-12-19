@@ -537,7 +537,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
-          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'])); ?>
+          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'], 'otros') . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $reasons['desistimiento'], 'desistido')); ?>
         <?php endif; ?>
         <?php if ($canMarkSold): ?>
           <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee); ?>
@@ -1171,18 +1171,23 @@ final class CommercialTicketModalView
 
   /**
    * Motivo de cerrar o postergar, de su lista (CommercialTaskReasons, Configuración › Actividades comerciales › Motivos).
-   * Queda en su columna para las estadísticas; el cliente no lo recibe, solo lo escrito.
+   * Queda en su columna para las estadísticas; el cliente no lo recibe, solo lo escrito. $for: en Cerrar tarea, si es la
+   * lista de Desistido ('desistido') o la de los demás resultados ('otros'); el JS muestra solo la del resultado elegido y
+   * desactiva la otra (no se envía). Sale primero la de 'otros', porque el formulario abre en Finalizado.
    * @param list<string> $options
    */
-  private static function reasonField(string $name, string $label, array $options): string
+  private static function reasonField(string $name, string $label, array $options, string $for = ''): string
   {
-    $html = '<div class="space-y-1"><label class="block text-xs font-semibold text-on-surface" for="commercial-' . esc_attr($name) . '">' . esc_html($label) . ' <em class="text-rose-600">*</em></label>'
-      . '<select id="commercial-' . esc_attr($name) . '" name="' . esc_attr($name) . '" required class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface">'
+    $id = 'commercial-' . $name . ($for !== '' ? '-' . $for : '');
+    $off = $for === 'desistido';
+    $help = $for === 'desistido' ? 'Por qué no siguió el negocio (arriendo o venta). Es interno: sirve para las estadísticas y el cliente no lo ve.' : 'Es interno: sirve para las estadísticas y el cliente no lo ve.';
+    $html = '<div class="space-y-1"' . ($for !== '' ? ' data-commercial-reason-for="' . esc_attr($for) . '"' : '') . ($off ? ' hidden' : '') . '><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '">' . esc_html($label) . ' <em class="text-rose-600">*</em></label>'
+      . '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" required' . ($off ? ' disabled' : '') . ' class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface">'
       . '<option value="">Elige un motivo</option>';
     foreach ($options as $option) {
       $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
     }
-    return $html . '</select><p class="text-[11px] text-secondary">Es interno: sirve para las estadísticas y el cliente no lo ve.</p></div>';
+    return $html . '</select><p class="text-[11px] text-secondary">' . esc_html($help) . '</p></div>';
   }
 
   /** Fecha para retomar la tarea postergada: cualquiera desde mañana (lo valida también el servidor). */

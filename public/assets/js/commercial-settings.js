@@ -455,7 +455,7 @@
         return { topics: topics };
       },
     },
-    // Motivos de cierre, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
+    // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
     // queda en su columna para las estadísticas.
     motivos: {
       title: "Motivos",
@@ -467,7 +467,7 @@
             '<button type="button" class="w-8 h-8 shrink-0 rounded-lg text-secondary hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center" data-reason-remove title="Quitar motivo" data-scm-tip="Quitar motivo" data-scm-tip-detail="Lo quita de la lista. Las tareas que ya lo tienen lo conservan."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button></li>';
         }
         return '<form data-config-form class="text-left space-y-4">' +
-          intro("Lo que se elige al <strong>cerrar</strong> o <strong>postergar</strong> una tarea y al registrar un <strong>estudio rechazado</strong>. Queda en su propia columna para las estadísticas y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
+          intro("Lo que se elige al <strong>cerrar</strong>, <strong>desistir</strong> o <strong>postergar</strong> una tarea y al registrar un <strong>estudio rechazado</strong>. Desistir un negocio de arriendo o de venta (cerrar como Desistido, estudio desistido o Desistir negocio) usa siempre los <strong>Motivos de desistimiento</strong>. Queda en su propia columna para las estadísticas (Reportes › Motivos de cierre) y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
           Object.keys(titles).map(function (key) {
             var title = titles[key] || [key, ""];
             return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container" data-reason-list="' + esc(key) + '">' +

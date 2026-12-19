@@ -19,11 +19,8 @@ final class CommercialStudiesRepository
   public const TABLE = 'jet_cct_estudios_aseguradoras';
   /** Inmuebles que se pueden entregar con un estudio aprobado (consulta 1401 del formulario de WordPress). */
   public const DELIVERABLE_STATES = ['Publico', 'En borrador'];
-  /** Glosario JetEngine "Razón de desistir": los mismos motivos del panel inmobiliario (LeaseAnnexesService::desistReasons). */
-  public const DESIST_GLOSSARY = 1463;
   /** Glosario JetEngine "Servicios públicos" del inmueble. */
   public const UTILITIES_GLOSSARY = 1003;
-  public const DESIST_FALLBACK = ['Arrendatario desistio', 'Propietario desistio', 'No aprobado por aseguradora', 'Documentacion incompleta', 'No pago de valores iniciales', 'No hubo acuerdo económico', 'No hubo acuerdo en condiciones del contrato', 'Inmueble no apto para entrega', 'Falta de respuesta del cliente', 'Falta de acuerdo en reparaciones', 'Demora operativa', 'Error operativo / registro duplicado', 'Motivo personal del cliente', 'Cambio de inmueble'];
   public const UTILITIES_FALLBACK = ['Agua', 'Gas', 'Energia'];
   public const DELIVERY_TOPIC = 'Entrega de inmuebles';
 
@@ -282,12 +279,6 @@ final class CommercialStudiesRepository
   public function lastDeliveryResponsible(): string
   {
     return trim((string) $this->db->getVar("SELECT `id_empleado` FROM `" . $this->db->table('jet_cct_tickets') . "` WHERE TRIM(`tema_ayuda`) = ? AND TRIM(COALESCE(`id_estudio_aseguradora`, '')) <> '' AND TRIM(COALESCE(`id_empleado`, '')) <> '' ORDER BY `_ID` DESC LIMIT 1", [self::DELIVERY_TOPIC]));
-  }
-
-  /** @return list<string> */
-  public function desistReasons(): array
-  {
-    return $this->glossary(self::DESIST_GLOSSARY) ?: self::DESIST_FALLBACK;
   }
 
   /** @return list<string> */

@@ -30,7 +30,9 @@ use SCM\Support\PublicStudyAccess;
  * - el historial de la tarea cuenta qué pasó (el formulario lo dejaba vacío).
  *
  * Desistir el negocio de un estudio aprobado copia ClosingSheetDesist::desist (control-servicios-inmobiliarios
- * src/Modules/ClosingSheets/ClosingSheetDesist.php, el JetForm "Desistir negocio"): mantener ambos iguales.
+ * src/Modules/ClosingSheets/ClosingSheetDesist.php, el JetForm "Desistir negocio"): mantener ambos iguales. Solo los
+ * motivos son distintos: aquí salen de Configuración › Motivos › Motivos de desistimiento (desistReasons) y la tarea se
+ * cierra con el motivo elegido, para las estadísticas de Reportes › Motivos de cierre.
  */
 final class CommercialStudiesService
 {
@@ -243,7 +245,8 @@ final class CommercialStudiesService
       'celular' => trim((string) ($task['celular_wsp'] ?? '')) ?: trim((string) ($task['celular_solicitante'] ?? '')),
       'aseguradoras' => $this->repository->insurers(),
       'studies' => $studies,
-      'motivos' => $this->repository->desistReasons(),
+      'motivos' => $this->desistReasons(),
+      'motivos_negocio' => $this->businessDesistReasons(),
       'motivos_rechazo' => \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'rechazo_estudio'),
       'servicios' => $this->repository->utilities(),
       'cotizados' => count($this->repository->quotedCodes($ticketPk)),
@@ -444,6 +447,8 @@ final class CommercialStudiesService
     $update = ['estado' => $state, 'fecha_respuesta' => $now, 'hora_respuesta' => date('H:i', $now), 'cct_modified' => $common['cct_modified']];
     $detail = '';
     $approval = null;
+    // Motivo de cierre de la tarea si se cierra: el de desistimiento elegido o, si la aseguradora rechazó, el del sistema.
+    $closure = \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE;
     // Rechazado o desistido: quien responde decide si la tarea se cierra o sigue abierta para otro estudio.
     $closeTask = true;
     if (in_array($state, [self::REJECTED, self::DESISTED], true)) {
@@ -461,9 +466,10 @@ final class CommercialStudiesService
       $detail = 'Necesitamos: ' . $update['faltante'];
     } elseif ($state === self::DESISTED) {
       $reason = self::text($input, 'motivo', 120);
-      if (!in_array($reason, $this->repository->desistReasons(), true)) {
+      if (!in_array($reason, $this->desistReasons(), true)) {
         throw new \InvalidArgumentException('Elige la razón por la que se desiste el estudio.');
       }
+      $closure = $reason;
       $note = self::text($input, 'observacion', 2000);
       $update['razon_desistido'] = $reason . ($note !== '' ? ' · ' . $note : '');
       $detail = $update['razon_desistido'];
@@ -515,9 +521,10 @@ final class CommercialStudiesService
       ]);
       if ($closeTask) {
         $this->moveTask($task, $state, $common, $actor, $now);
-        // Rechazado o desistido con la tarea cerrada: su motivo de cierre lo pone el sistema (el detalle queda en el estudio).
+        // Con la tarea cerrada: desistido lleva el motivo de desistimiento elegido; rechazado, el del sistema (el motivo
+        // del rechazo queda en el estudio). Los dos con su fecha de cierre, para las estadísticas.
         if (in_array($state, [self::REJECTED, self::DESISTED], true)) {
-          $this->repository->updateTicket($ticketPk, ['motivo_cierre' => $state === self::REJECTED ? \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE : \SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE]);
+          $this->repository->updateTicket($ticketPk, \SCM\Commercial\CommercialTaskReasons::closure($closure, $now));
         }
       } else {
         $this->moveTask($task, $state, $common, $actor, $now, 'El estudio #' . $id . ' quedó ' . mb_strtolower($state, 'UTF-8') . ' y la tarea sigue abierta para hacer otro estudio.', self::REOPEN_STATUS);
@@ -693,7 +700,7 @@ final class CommercialStudiesService
       throw new \InvalidArgumentException('Confirma que quieres desistir el negocio.');
     }
     $reason = self::text($input, 'motivo', 120);
-    if (!in_array($reason, $this->repository->desistReasons(), true)) {
+    if (!in_array($reason, $this->businessDesistReasons(), true)) {
       throw new \InvalidArgumentException('Selecciona el motivo por el que se desiste el negocio.');
     }
     $note = self::text($input, 'observacion', 2000);
@@ -750,7 +757,7 @@ final class CommercialStudiesService
       if ($task !== null) {
         $this->moveTask($task, $changeProperty ? self::WAITING : self::DESISTED, $common, $actor, $now, $summary . ($changeProperty ? ' El estudio volvió a "Esperando respuesta" para elegir otro inmueble.' : ''));
         if (!$changeProperty) {
-          $this->repository->updateTicket((int) $task['_ID'], ['motivo_cierre' => \SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE]);
+          $this->repository->updateTicket((int) $task['_ID'], \SCM\Commercial\CommercialTaskReasons::closure($reason, $now));
         }
       }
       // 7. Hojas de cierre del estudio: "Desistida", y el mandato lo refleja si es su hoja actual (o no tiene ninguna),
@@ -1005,10 +1012,25 @@ final class CommercialStudiesService
     return $this->repository->insurers();
   }
 
-  /** @return list<string> */
+  /**
+   * Motivos para responder un estudio como desistido: «Motivos de desistimiento» de Configuración (CommercialTaskReasons),
+   * los mismos de cerrar una tarea como Desistido, para contar todos los desistimientos juntos en las estadísticas. El
+   * panel inmobiliario sigue con su glosario «Razón de desistir» (1463); el texto queda igual en razon_desistido.
+   * @return list<string>
+   */
   public function desistReasons(): array
   {
-    return $this->repository->desistReasons();
+    return \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'desistimiento');
+  }
+
+  /**
+   * Motivos para desistir el negocio de un estudio aprobado: los de desistimiento y, al final, «Cambio de inmueble», que
+   * no cierra nada (el estudio vuelve a esperar respuesta para aprobarlo con otro inmueble) y por eso no es configurable.
+   * @return list<string>
+   */
+  public function businessDesistReasons(): array
+  {
+    return array_values(array_unique(array_merge($this->desistReasons(), [self::CHANGE_PROPERTY])));
   }
 
   /**

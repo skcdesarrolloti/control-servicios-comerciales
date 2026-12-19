@@ -987,7 +987,7 @@
     if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "mapa_barrios", "inteligencia_inmobiliaria", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
-    if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube"].indexOf(tab) >= 0) return "reportes_comerciales";
+    if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
     return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos"].indexOf(tab) >= 0 ? "comerciales" : tab;
   }
@@ -3035,6 +3035,18 @@
       var helpName = box ? box.querySelector("[data-commercial-status-help-name]") : null;
       if (help && option) help.textContent = option.getAttribute("data-help") || "";
       if (helpName && option) helpName.textContent = option.getAttribute("data-label") || option.textContent.trim();
+      // Cerrar tarea: Desistido pide un motivo de desistimiento (arriendo o venta); los demás resultados, uno de cierre.
+      // La lista que no aplica queda oculta y desactivada, así no se envía ni se exige.
+      var closeForm = select.closest('[data-commercial-workflow-form="close"]');
+      if (closeForm) {
+        var desisted = select.value === "Desistido";
+        closeForm.querySelectorAll("[data-commercial-reason-for]").forEach(function (box) {
+          var active = (box.getAttribute("data-commercial-reason-for") === "desistido") === desisted;
+          box.hidden = !active;
+          var field = box.querySelector("select");
+          if (field) field.disabled = !active;
+        });
+      }
     });
     caseModal.addEventListener("submit", function (event) {
       var timelineEditor = event.target.closest("[data-commercial-timeline-editor]");

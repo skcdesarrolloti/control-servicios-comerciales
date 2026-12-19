@@ -3,6 +3,7 @@
  * inmobiliario (control-servicios-inmobiliarios/public/assets/js/admin-administrative-reports.js).
  * Mis reportes de avisos y Reportes de avisos: flujo del plugin reportes-avisos (assets/js y shortcodes reporte_empleado
  * y reporte_admin): exportar a Excel marca exportados; pagar pide quién autoriza y entrega el Excel del pago.
+ * Informes: Videos en YouTube y Motivos de cierre y desistimiento (CommercialReasonsReport).
  */
 (function () {
   "use strict";
@@ -595,6 +596,80 @@
       setCount(data.total, "videos");
     }
 
+    // Motivos de cierre y desistimiento (CommercialReasonsReport): por qué se cierran, desisten y postergan las tareas y
+    // por qué se rechazan o desisten los estudios, por negocio, resultado y funcionario.
+    function renderReasons(data) {
+      var groups = Object.keys(data.grupos || {});
+      var section = function (iconName, title, help) {
+        return '<div class="px-1"><h2 class="flex items-center gap-2 text-sm font-bold text-on-surface">' + icon(iconName, 18) + esc(title) + "</h2>" + (help ? '<p class="text-xs text-secondary mt-0.5">' + esc(help) + "</p>" : "") + "</div>";
+      };
+      var count = function (value) { return Number(value || 0).toLocaleString("es-CO"); };
+      var share = function (percent) {
+        return '<div class="flex items-center gap-2 min-w-[120px]"><div class="flex-1 h-1.5 rounded-full bg-surface-container overflow-hidden"><div class="h-full rounded-full bg-primary" style="width:' + Math.max(0, Math.min(100, Number(percent) || 0)) + '%"></div></div><span class="text-secondary w-9 text-right">' + Number(percent || 0) + " %</span></div>";
+      };
+      var groupCells = function (item) {
+        return groups.map(function (key) { var value = item.grupos ? item.grupos[key] : 0; return td(value ? count(value) : DASH); }).join("");
+      };
+      var groupHeaders = groups.map(function (key) { return esc(data.grupos[key]); });
+      var reasonRows = function (items, withResults) {
+        return items.map(function (item) {
+          var results = withResults ? Object.keys(item.resultados || {}).map(function (name) {
+            return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold whitespace-nowrap">' + esc(name) + ' <span class="text-secondary">· ' + count(item.resultados[name]) + "</span></span>";
+          }).join(" ") : "";
+          return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.motivo) + "</span>", "min-w-[220px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) +
+            (withResults ? td('<div class="flex flex-wrap gap-1.5">' + results + "</div>", "min-w-[160px]") : "") + groupCells(item) + "</tr>";
+        });
+      };
+      var summary = data.resumen || {};
+      var desistShare = summary.cerradas ? Math.round(summary.desistidas * 100 / summary.cerradas) : 0;
+      var resultRows = (data.resultados || []).map(function (item) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.resultado) + "</span>") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(count(item.con_motivo)) +
+          td(item.sin_motivo ? '<span class="text-error font-semibold">' + count(item.sin_motivo) + "</span>" : DASH) + "</tr>";
+      });
+      var peopleRows = (data.funcionarios || []).map(function (person) {
+        return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(person.nombre) + "</span>") + td('<strong class="text-base">' + count(person.cerradas) + "</strong>") + td(count(person.desistidas)) + td(share(person.porcentaje)) +
+          td(person.principal ? esc(person.principal) : DASH, "min-w-[220px]") + "</tr>";
+      });
+      var studyRows = function (items) {
+        return items.map(function (item) { return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.motivo) + "</span>", "min-w-[200px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) + "</tr>"; });
+      };
+      var studies = data.estudios || { rechazo: [], desistimiento: [] };
+      content.innerHTML = '<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">' +
+        metric("task_alt", "Tareas cerradas", count(summary.cerradas)) +
+        metric("block", "Desistidas", count(summary.desistidas) + ' <span class="text-xs font-medium text-secondary">' + desistShare + " % de las cerradas</span>", "bg-error-container text-on-error-container") +
+        metric("help", "Cerradas sin motivo", count(summary.sin_motivo), "bg-tertiary-fixed text-on-surface") +
+        metric("schedule", "Postergadas hoy", count(summary.postergadas), "bg-surface-container text-on-surface") + "</div>" +
+        filtersHtml([
+          { name: "desde", label: "Cerradas desde", type: "date" }, { name: "hasta", label: "Hasta", type: "date" },
+          { name: "negocio", label: "Negocio", options: groups.map(function (key) { return { id: key, nombre: data.grupos[key] }; }) },
+          { name: "resultado", label: "Resultado", options: (data.results || []).map(function (name) { return { id: name, nombre: name }; }) },
+          { name: "funcionario", label: "Funcionario", options: data.employees || [] },
+        ]) +
+        (data.ready ? "" : '<div class="flex items-start gap-3 p-4 rounded-2xl bg-error-container/60 border border-error-container text-sm text-on-surface">' + icon("warning", 20) + "<p>La base todavía no guarda el motivo de cierre en su columna: falta correr <strong>php bin/add-task-reason-fields.php --aplicar</strong> en el servidor. Mientras tanto el motivo queda solo en el historial de cada tarea.</p></div>") +
+        '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface">' + icon("info", 20) + "<p>Tareas cerradas del <strong>" + esc(dayLabel(data.from)) + "</strong> al <strong>" + esc(dayLabel(data.to)) + "</strong>. " +
+        "Los motivos se eligen al cerrar, desistir o postergar (Configuración › Actividades comerciales › Motivos). Las cerradas <strong>sin motivo</strong> son de antes de que el panel lo pidiera o se cerraron fuera del panel. Las postergadas son las que siguen postergadas hoy.</p></div>" +
+        section("block", "¿Por qué desisten los negocios?", "Tareas cerradas como Desistido, de arriendo, venta o captación, por su motivo de desistimiento.") +
+        tableHtml(["Motivo", "Tareas", "Del total"].concat(groupHeaders), reasonRows(data.desistimiento || [], false), "No hay tareas desistidas con motivo en estas fechas.", "motivos") +
+        section("task_alt", "Motivos de los demás cierres", "Finalizado, Rechazado, Vendido, Duplicado y los demás resultados.") +
+        tableHtml(["Motivo", "Tareas", "Del total", "Resultado"].concat(groupHeaders), reasonRows(data.cierre || [], true), "No hay otros cierres con motivo en estas fechas.", "motivos") +
+        section("fact_check", "Por resultado", "Cuántas tareas se cerraron con cada resultado y cuántas quedaron sin motivo.") +
+        tableHtml(["Resultado", "Tareas", "Con motivo", "Sin motivo"], resultRows, "No se cerraron tareas en estas fechas.") +
+        section("group", "Por funcionario", "Tareas que cerró cada responsable, cuántas desistieron y el motivo de desistimiento que más se le repite.") +
+        tableHtml(["Funcionario", "Cerradas", "Desistidas", "Desistidas del total", "Motivo de desistimiento más frecuente"], peopleRows, "No se cerraron tareas en estas fechas.") +
+        section("schedule", "Postergadas hoy, por motivo", "Tareas que siguen postergadas, por el motivo con que se postergaron (no depende de las fechas).") +
+        tableHtml(["Motivo", "Tareas", "Del total"].concat(groupHeaders), reasonRows(data.postergacion || [], false), "No hay tareas postergadas con motivo.", "motivos") +
+        section("verified_user", "Estudios de aseguradora", "Estudios de arriendo rechazados por la aseguradora y desistidos (también los negocios desistidos después de aprobar), por su última modificación en estas fechas.") +
+        '<div class="grid grid-cols-1 xl:grid-cols-2 gap-4"><div class="space-y-2"><h3 class="text-xs font-bold text-secondary uppercase tracking-wider px-1">Rechazados</h3>' + tableHtml(["Motivo del rechazo", "Estudios", "Del total"], studyRows(studies.rechazo || []), "No hay estudios rechazados con motivo en estas fechas.") + "</div>" +
+        '<div class="space-y-2"><h3 class="text-xs font-bold text-secondary uppercase tracking-wider px-1">Desistidos</h3>' + tableHtml(["Motivo del desistimiento", "Estudios", "Del total"], studyRows(studies.desistimiento || []), "No hay estudios desistidos en estas fechas.") + "</div></div>";
+      var form = content.querySelector("[data-report-filters]");
+      restoreFilters();
+      form.elements.desde.value = data.from; form.elements.hasta.value = data.to;
+      if (data.negocio) form.elements.negocio.value = data.negocio;
+      if (data.resultado) form.elements.resultado.value = data.resultado;
+      if (data.funcionario) form.elements.funcionario.value = data.funcionario;
+      setCount(summary.cerradas, "cerradas");
+    }
+
     function chargeRent(button) {
       confirmAction("Cobrar comisión de arriendo", "Se creará un reporte por " + money(button.getAttribute("data-valor")) + " del inmueble " + button.getAttribute("data-inmueble") + ". Quedará en Sin exportar para tu cuenta de cobro.", "Cobrar").then(function (ok) {
         if (!ok) return null;
@@ -625,7 +700,7 @@
     function load() {
       content.setAttribute("aria-busy", "true");
       content.classList.add("opacity-60");
-      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: state === "cuentas_avisos" ? "commercial_sign_reports_accounts" : "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions", videos_youtube: "commercial_youtube_videos_report" }[sub] || "commercial_reports_accounts";
+      var action = { mis_reportes: "commercial_reports_own", reportes_consolidado: "commercial_reports_consolidated", mis_reportes_avisos: "commercial_sign_reports_own", reportes_avisos: state === "cuentas_avisos" ? "commercial_sign_reports_accounts" : "commercial_sign_reports_team", comisiones_arriendo: "commercial_rent_commissions", videos_youtube: "commercial_youtube_videos_report", motivos_cierre: "commercial_reasons_report" }[sub] || "commercial_reports_accounts";
       var fields = Object.assign({}, filters, { state: state === "cuentas" || state === "arriendos" ? "no_exportados" : state, page: page });
       return post(action, fields).then(function (data) {
         if (sub === "mis_reportes") renderOwn(data);
@@ -634,6 +709,7 @@
         else if (sub === "reportes_avisos") renderTeamSigns(data);
         else if (sub === "comisiones_arriendo") renderRent(data);
         else if (sub === "videos_youtube") renderYoutube(data);
+        else if (sub === "motivos_cierre") renderReasons(data);
         else renderAccounts(data);
         if (openOnLoad) {
           openAccount(openOnLoad);

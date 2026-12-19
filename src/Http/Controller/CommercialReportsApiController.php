@@ -157,6 +157,31 @@ final class CommercialReportsApiController
     }
   }
 
+  /**
+   * Motivos de cierre y desistimiento (CommercialReasonsReport): por qué se cierran, desisten y postergan las tareas de
+   * todo el equipo entre dos fechas (por defecto, desde el 1 de enero), por negocio, resultado y funcionario. Solo quien
+   * tiene la subpestaña.
+   * @param array<string,mixed> $input
+   */
+  public function reasonsReport(array $input): never
+  {
+    $this->require($input, 'motivos_cierre');
+    $filters = self::filters($input, ['desde', 'hasta', 'negocio', 'funcionario', 'resultado']);
+    $today = (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
+    $valid = static fn(string $date): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1 && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4));
+    $from = $valid($filters['desde']) ? $filters['desde'] : substr($today, 0, 4) . '-01-01';
+    $to = $valid($filters['hasta']) ? $filters['hasta'] : $today;
+    if ($from > $to) [$from, $to] = [$to, $from];
+    try {
+      JsonResponse::success((new \SCM\Commercial\Reports\CommercialReasonsReport($this->db))->report($from, $to, [
+        'negocio' => $filters['negocio'], 'funcionario' => ctype_digit($filters['funcionario']) ? $filters['funcionario'] : '', 'resultado' => $filters['resultado'],
+      ]));
+    } catch (\PDOException $exception) {
+      error_log('[motivos-cierre] ' . $exception->getMessage());
+      JsonResponse::error('No se pudieron leer los motivos de cierre.', 500);
+    }
+  }
+
   /** @param list<string> $ids @return list<array{id:string,nombre:string}> */
   private function employeeNames(array $ids): array
   {

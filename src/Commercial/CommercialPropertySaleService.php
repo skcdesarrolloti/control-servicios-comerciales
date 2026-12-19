@@ -186,7 +186,7 @@ final class CommercialPropertySaleService
       ]);
       // 5. La tarea: cerrada como Vendido (sin tocar estado_administrativo).
       $this->update('jet_cct_tickets', $ticketPk, ['estado' => 'Cerrado', 'estado_comercial' => self::SOLD, 'id_inmueble' => $code, 'id_inmueble_data' => (string) $propertyId,
-        CommercialTicketsRepository::RESUME_COLUMN => null, 'motivo_cierre' => CommercialTaskReasons::SALE_CLOSURE] + TaskTouch::stamp($now));
+        CommercialTicketsRepository::RESUME_COLUMN => null] + CommercialTaskReasons::closure(CommercialTaskReasons::SALE_CLOSURE, $now) + TaskTouch::stamp($now));
       // El historial lo ve el cliente en su vista pública: el mismo texto del formulario. El detalle (valor, a quién se
       // acredita, observación) va en una nota interna.
       $this->insert('jet_cct_historial_del_ticket', $common + [

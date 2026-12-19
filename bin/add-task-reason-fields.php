@@ -4,7 +4,8 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/bootstrap/app.php';
 
 // Motivos elegidos de una lista (CommercialTaskReasons), cada uno en su columna para las estadísticas (campos sin pestaña):
-// - CCT "tickets": motivo_cierre (al cerrar) y motivo_postergacion (al postergar).
+// - CCT "tickets": motivo_cierre (al cerrar o desistir) con fecha_cierre (cuándo se cerró, para contar por periodo en
+//   Reportes › Motivos de cierre) y motivo_postergacion (al postergar).
 // - CCT "estudios_aseguradoras": motivo_rechazo (estudio rechazado por la aseguradora).
 // Mientras no existan, el panel pide el motivo igual y lo deja en el historial de la tarea, pero no en la columna.
 // Ver docs/cct-agregar-columnas.md.
@@ -20,6 +21,7 @@ try {
   $installer = new CctFieldInstaller(\SCM\Core\App::db(), dirname(__DIR__) . '/storage/data/cct-backups');
   $tickets = $installer->run('tickets', [CctFieldInstaller::NO_TAB => [
     'motivo_cierre' => ['Motivo del cierre de la tarea', 'text'],
+    'fecha_cierre' => ['Fecha del cierre de la tarea', 'fecha'],
     'motivo_postergacion' => ['Motivo de la postergación de la tarea', 'text'],
   ]], $apply);
   echo implode("\n", $tickets['lines']), "\n";

@@ -135,7 +135,7 @@ final class CommercialSettingsService
         + ($section === 'transporte_zonas' ? ['barrios' => CalendarTransportZones::barrioOptions($this->db)] : []),
       'notificaciones_internas' => $section === 'notificaciones_internas' ? $this->internalNotifications() : [],
       'tiempos' => ['topics' => $topics],
-      // Motivos de cierre, de postergación y de rechazo de estudio (CommercialTaskReasons).
+      // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons).
       'motivos' => ['lists' => CommercialTaskReasons::read($this->settings), 'titles' => CommercialTaskReasons::LISTS],
       'cotizaciones' => \SCM\Commercial\Quotes\CommercialQuotesService::settingsFrom($this->settings),
       'estudios' => $section === 'estudios' ? \SCM\Commercial\Studies\CommercialStudiesService::settingsView($this->settings, new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db)) : [],

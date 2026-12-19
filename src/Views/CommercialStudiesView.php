@@ -181,7 +181,7 @@ final class CommercialStudiesView
         . '<div class="cst-form-actions"><button type="submit" class="cqt-primary cqt-small">' . self::icon('save') . 'Guardar cambios</button><button type="button" class="cqt-secondary cqt-small" data-cst-toggle="edit-' . $id . '">Cancelar</button></div></form>';
     }
     if ($can['desistir'] && $study['desistible']) {
-      $html .= self::desistForm($id, $data['motivos'], $pk, 'desist-' . $id);
+      $html .= self::desistForm($id, $data['motivos_negocio'], $pk, 'desist-' . $id);
     }
     return $html . '</article>';
   }

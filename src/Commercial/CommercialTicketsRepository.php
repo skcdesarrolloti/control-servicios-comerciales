@@ -231,8 +231,9 @@ final class CommercialTicketsRepository
   }
 
   /**
-   * Motivo elegido al cerrar o postergar (CommercialTaskReasons: 'cierre' o 'postergacion') en su columna. Si la columna
-   * todavía no existe en la base (bin/add-task-reason-fields.php), no hace nada: el motivo queda igual en el historial.
+   * Motivo elegido al cerrar, desistir o postergar (CommercialTaskReasons: 'cierre', 'desistimiento' o 'postergacion') en
+   * su columna; el de cierre, con la fecha del cierre (fecha_cierre) para las estadísticas. Si la columna todavía no existe
+   * en la base (bin/add-task-reason-fields.php), no hace nada: el motivo queda igual en el historial.
    */
   public function setTaskReason(int $ticketPk, string $list, string $reason): void
   {
@@ -241,7 +242,12 @@ final class CommercialTicketsRepository
     if ($ticketPk <= 0 || $table === '' || !$this->schema->columnExists($table, $column)) {
       return;
     }
-    $this->db->update($table, [$column => $reason] + TaskTouch::stamp(), ['_ID' => $ticketPk]);
+    $now = time();
+    $data = [$column => $reason];
+    if ($column === CommercialTaskReasons::COLUMNS['cierre'][1]) {
+      $data = array_filter(CommercialTaskReasons::closure($reason, $now), fn(string $name): bool => $name === $column || $this->schema->columnExists($table, $name), ARRAY_FILTER_USE_KEY);
+    }
+    $this->db->update($table, $data + TaskTouch::stamp($now), ['_ID' => $ticketPk]);
   }
 
   /**

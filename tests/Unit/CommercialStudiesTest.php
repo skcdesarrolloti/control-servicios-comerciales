@@ -258,14 +258,14 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame('En estudio', $this->row('jet_cct_tickets', 700)['estado_comercial']);
     try {
       $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Inventado', 'cerrar_tarea' => '1']);
-      self::fail('El motivo debe ser del glosario.');
+      self::fail('El motivo debe ser de Motivos de desistimiento.');
     } catch (\InvalidArgumentException) {
       self::assertTrue(true);
     }
-    $closed = $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Arrendatario desistio', 'observacion' => 'Consiguió otro', 'cerrar_tarea' => '1']);
-    self::assertSame('Arrendatario desistio · Consiguió otro', $this->row('jet_cct_estudios_aseguradoras', $other)['razon_desistido']);
+    $closed = $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Encontró otro inmueble', 'observacion' => 'Consiguió otro', 'cerrar_tarea' => '1']);
+    self::assertSame('Encontró otro inmueble · Consiguió otro', $this->row('jet_cct_estudios_aseguradoras', $other)['razon_desistido']);
     self::assertSame(['Desistido', 'Cerrado'], [$this->row('jet_cct_tickets', 700)['estado_comercial'], $this->row('jet_cct_tickets', 700)['estado']]);
-    self::assertSame(\SCM\Commercial\CommercialTaskReasons::STUDY_DESISTED_CLOSURE, $this->row('jet_cct_tickets', 700)['motivo_cierre'], 'Cerrada desde el estudio: el motivo de cierre lo pone el sistema.');
+    self::assertSame('Encontró otro inmueble', $this->row('jet_cct_tickets', 700)['motivo_cierre'], 'Cerrada desde el estudio desistido: la tarea lleva el motivo de desistimiento elegido.');
     self::assertStringContainsString('La tarea quedó cerrada', $closed['message']);
 
     // Rechazado y con la tarea cerrada.
@@ -500,15 +500,15 @@ final class CommercialStudiesTest extends TestCase
     $approved = $this->approve($id);
     $this->emails = [];
     try {
-      $this->service()->desist($id, ['motivo' => 'Arrendatario desistio']);
+      $this->service()->desist($id, ['motivo' => 'Encontró otro inmueble']);
       self::fail('Pide confirmación.');
     } catch (\InvalidArgumentException $exception) {
       self::assertStringContainsString('Confirma', $exception->getMessage());
     }
-    $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'observacion' => 'Se fue del país', 'confirmar' => '1']);
+    $this->service()->desist($id, ['motivo' => 'Encontró otro inmueble', 'observacion' => 'Se fue del país', 'confirmar' => '1']);
 
     $contract = $this->row('jet_cct_contratos_arrendamiento', $approved['contrato']);
-    self::assertSame(['Desistido', 'Arrendatario desistio'], [$contract['estado'], $contract['razon_desistido']]);
+    self::assertSame(['Desistido', 'Encontró otro inmueble'], [$contract['estado'], $contract['razon_desistido']]);
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_historial_contrato_arrendamiento WHERE tipo_reporte = 'Contrato desistido'"));
     self::assertSame('En borrador', $this->row('jet_cct_inmuebles', 13000)['estado']);
     self::assertSame('En borrador', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id = 9001 AND meta_key = 'estado'"));
@@ -518,18 +518,19 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame(['Cerrado', 'Desistido'], [$delivery['estado'], $delivery['estado_administrativo']]);
     $task = $this->row('jet_cct_tickets', 700);
     self::assertSame(['Desistido', 'Cerrado', 'Pendiente'], [$task['estado_comercial'], $task['estado'], $task['estado_administrativo']]);
+    self::assertSame('Encontró otro inmueble', $task['motivo_cierre'], 'La tarea lleva el motivo de desistimiento elegido, para las estadísticas.');
     self::assertSame(['101@example.test', '404@example.test', '202@example.test', '303@example.test'], $this->emails[0]['to'], 'Quien hizo el estudio, el responsable de la entrega, el consultor/a del inmueble y Notificaciones internas, en un solo correo.');
     $consultant = array_values(array_filter($this->whatsapps, static fn(array $message): bool => $message['template'] === CommercialPropertyOperationService::TEMPLATE_STAFF));
     self::assertCount(1, $consultant, 'El consultor/a del inmueble recibe su WhatsApp.');
     self::assertSame('+573000000202', $consultant[0]['phone']);
     $values = array_column($consultant[0]['components'][0]['parameters'], 'text');
     self::assertSame(['Consultor', '9001', 'Ana Propietaria', 'devuelto a borrador por negocio desistido'], array_slice($values, 0, 4));
-    self::assertStringContainsString('Motivo: Arrendatario desistio (Se fue del país)', $values[5]);
+    self::assertStringContainsString('Motivo: Encontró otro inmueble (Se fue del país)', $values[5]);
     self::assertSame('Negocio desistido', CommercialStudiesService::listState($study['estado'], $study['estado_contrato']));
 
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('ya está desistido');
-    $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'confirmar' => '1']);
+    $this->service()->desist($id, ['motivo' => 'Encontró otro inmueble', 'confirmar' => '1']);
   }
 
   public function testDesistLeavesTheClosingSheetDesistedAndWithdrawsTheMandateInSignature(): void
@@ -549,10 +550,10 @@ final class CommercialStudiesTest extends TestCase
       return [];
     });
 
-    $result = $this->service($signature)->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+    $result = $this->service($signature)->desist($id, ['motivo' => 'El propietario desistió', 'confirmar' => '1']);
 
     $closing = $this->row('jet_cct_cierres', 442);
-    self::assertSame(['Desistida', 'Propietario desistio', 'Consultora Uno'], [$closing['estado'], $closing['razon_desistido'], $closing['desistido_por']]);
+    self::assertSame(['Desistida', 'El propietario desistió', 'Consultora Uno'], [$closing['estado'], $closing['razon_desistido'], $closing['desistido_por']]);
     $mandate = $this->row('jet_cct_contrato_mandato', 650);
     self::assertSame(['No enviado', 'Desistida'], [$mandate['estado'], $mandate['estado_hoja_cierre']], 'La firma se anuló y el mandato refleja la hoja desistida.');
     self::assertSame(['POST contracts/esig-650/withdraw'], $calls, 'Solo se anula la firma del mandato de este estudio.');
@@ -572,7 +573,7 @@ final class CommercialStudiesTest extends TestCase
     $this->db->insert('wp_jet_cct_cierres', ['_ID' => 443, 'estado' => 'En verificacion de servicios', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => $contractId]);
     $this->db->insert('wp_jet_cct_cierres', ['_ID' => 444, 'estado' => 'Aprobada', 'id_contrato' => '', 'id_estudio_aseguradora' => '', 'id_contrato_arrendamiento' => '99999']);
 
-    $this->service()->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+    $this->service()->desist($id, ['motivo' => 'El propietario desistió', 'confirmar' => '1']);
 
     self::assertSame('Desistida', $this->row('jet_cct_cierres', 443)['estado']);
     self::assertSame('Aprobada', $this->row('jet_cct_cierres', 444)['estado'], 'La hoja de otro contrato no se toca.');
@@ -584,7 +585,7 @@ final class CommercialStudiesTest extends TestCase
     $id = $this->create()['id'];
     $this->approve($id);
     $this->db->insert('wp_jet_cct_contrato_mandato', ['_ID' => 650, 'estado' => 'Enviado', 'id_esignatures' => 'esig-650', 'id_estudio_aseguradora' => (string) $id]);
-    $result = $this->service()->desist($id, ['motivo' => 'Propietario desistio', 'confirmar' => '1']);
+    $result = $this->service()->desist($id, ['motivo' => 'El propietario desistió', 'confirmar' => '1']);
     self::assertStringContainsString('No se pudo anular la firma del mandato #650 en eSignatures', $result['message']);
     self::assertSame('Enviado', $this->row('jet_cct_contrato_mandato', 650)['estado']);
   }
@@ -597,11 +598,11 @@ final class CommercialStudiesTest extends TestCase
 
     $id = $this->create()['id'];
     $this->approve($id);
-    $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'observacion' => 'Se fue del país', 'confirmar' => '1']);
+    $this->service()->desist($id, ['motivo' => 'Encontró otro inmueble', 'observacion' => 'Se fue del país', 'confirmar' => '1']);
 
     $result = $repository->search(['property_subtab' => 'negocio_desistido'], true);
     self::assertSame(['9001'], $codes($result), 'El inmueble 9002 también está en borrador, pero no viene de un negocio desistido.');
-    self::assertSame('Arrendatario desistio · Se fue del país', $result['rows'][0]['negocio_desistido_motivo']);
+    self::assertSame('Encontró otro inmueble · Se fue del país', $result['rows'][0]['negocio_desistido_motivo']);
     self::assertSame($id, (int) $result['rows'][0]['negocio_desistido_estudio']);
     self::assertSame(1, $repository->menuCounts(true)['inmuebles.negocio_desistido']);
 
@@ -615,7 +616,7 @@ final class CommercialStudiesTest extends TestCase
 
     $cards = CommercialDashboardView::renderPropertyCards($result['rows']);
     self::assertStringContainsString('Negocio desistido', $cards);
-    self::assertStringContainsString('Motivo: Arrendatario desistio · Se fue del país', $cards);
+    self::assertStringContainsString('Motivo: Encontró otro inmueble · Se fue del país', $cards);
 
     // Publicado de nuevo, sale de la lista.
     $this->db->update('wp_jet_cct_inmuebles', ['estado' => 'Publico'], ['codigo' => '9001']);
@@ -636,7 +637,7 @@ final class CommercialStudiesTest extends TestCase
     $this->db->update('wp_jet_cct_contratos_arrendamiento', ['contrato' => '1450'], ['_ID' => $again['contrato']]);
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('Marcar desistido');
-    $this->service()->desist($id, ['motivo' => 'Arrendatario desistio', 'confirmar' => '1']);
+    $this->service()->desist($id, ['motivo' => 'Encontró otro inmueble', 'confirmar' => '1']);
   }
 
   // ── Listado y alcance ──────────────────────────────

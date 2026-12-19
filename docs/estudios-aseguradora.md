@@ -29,7 +29,7 @@ Reemplaza los formularios JetFormBuilder **Agregar estudio de aseguradora** y **
 | Aplazado | `faltante` (obligatorio) | Sigue `En estudio` (pendiente de documentos, no postergada) | Al cliente le llega lo que falta |
 | Esperando respuesta (desde Aplazado) | De nuevo en estudio | `En estudio` | Aviso al cliente |
 | Rechazado | Observación opcional para el cliente | `Rechazado` / `Cerrado` | |
-| Desistido | Razón del glosario 1463 + observación | `Desistido` / `Cerrado` | |
+| Desistido | Motivo de desistimiento (Configuración › Motivos) + observación | `Desistido` / `Cerrado`, con ese motivo en `motivo_cierre` | Si se deja abierta, vuelve a `En estudio` |
 | Aprobado | Inmueble, llaves, fecha posible de entrega, documentos, `estado_contrato = Por entregar`, caso y contrato | `Aprobado` / `En proceso` | Ver **Aprobación** |
 
 Todas las respuestas avisan al cliente (correo y WhatsApp), a quien hizo el estudio y a los marcados en *Respuesta de un estudio (todos los estados)*. Solo el **Aprobado** avisa además al responsable de las entregas y a los marcados en *Estudio aprobado (solo aprobados)*, con el enlace al **caso de entrega en el panel inmobiliario**, donde se atiende (ver **Aprobación**). A los funcionarios les llega por correo (uno solo, con copias) y por WhatsApp (cada uno con su enlace a la tarea, plantilla `scm_tarea_comercial_movimiento_v1`); quien hizo el estudio y el responsable de las entregas, siempre por los dos, y los marcados, por los canales elegidos en Notificaciones internas. Quien registra la respuesta no recibe el WhatsApp de lo suyo. `estado_administrativo` de la tarea comercial nunca se toca.
@@ -48,13 +48,13 @@ En una transacción, lo mismo que hacía el formulario de WordPress:
 
 ### Desistir el negocio
 
-Copia de `ClosingSheetDesist::desist` del panel inmobiliario (el JetForm *Desistir negocio*). Pide motivo (glosario 1463), observación opcional y confirmación:
+Copia de `ClosingSheetDesist::desist` del panel inmobiliario (el JetForm *Desistir negocio*). Pide motivo (los **Motivos de desistimiento** de Configuración › Actividades comerciales › Motivos, más *Cambio de inmueble*; el panel inmobiliario sigue con su glosario 1463), observación opcional y confirmación:
 
 - el contrato `No asignado` queda `Desistido` (con su historial);
 - el inmueble vuelve a `En borrador`;
 - el estudio queda `Aprobado` con `estado_contrato = Desistido`;
 - el caso de entrega se cierra (`Cerrado`, `estado_administrativo = Desistido`, como el formulario);
-- la tarea comercial queda `Desistido` / `Cerrado`.
+- la tarea comercial queda `Desistido` / `Cerrado`, con el motivo elegido en `motivo_cierre` y su `fecha_cierre` (Reportes › Motivos de cierre).
 
 Con **Cambio de inmueble** el estudio vuelve a *Esperando respuesta* y la tarea a *En estudio*, para aprobarlo con otro inmueble. Si el contrato ya tiene número, se desiste en *Contratos de arrendamiento* del panel inmobiliario (**Marcar desistido**). La hoja de cierre pasa a *Desistida* sola (sincronización del panel inmobiliario). Avisa a quien hizo el estudio, al responsable de la entrega y a *Negocio desistido desde un estudio*.
 

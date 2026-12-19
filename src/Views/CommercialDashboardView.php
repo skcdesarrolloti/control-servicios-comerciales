@@ -6005,6 +6005,7 @@ final class CommercialDashboardView
     'reportes_avisos' => ['fact_check', 'Retoques de aviso del equipo por pagar', 'Reportes de avisos de todo el equipo y sus cuentas de cobro: paga las cuentas completas o marca pagados los pendientes con el nombre de quien autoriza.'],
     'comisiones_arriendo' => ['key', 'Comisión por primer arriendo', 'Inmuebles arrendados por primera vez y la comisión de su captador: los que faltan por cobrar, los cobrados y los que ya se pagaron. Marca los ya pagados para que no se cobren dos veces.'],
     'videos_youtube' => ['smart_display', 'Videos publicados por día y por funcionario', 'Videos de inmuebles que el panel publicó en el canal de YouTube (creados en el estudio o ya hechos): cuántos se suben cada día y quién los sube.'],
+    'motivos_cierre' => ['fact_check', 'Por qué se cierran y desisten los negocios', 'Por qué se cierran, se desisten y se postergan las tareas de arriendo, venta y captación, y por qué se rechazan o desisten los estudios: motivos más frecuentes, por negocio y por funcionario, para saber en qué mejorar.'],
     'presupuesto_resultado' => ['monitoring', 'Metas y ejecución de la empresa y por funcionario', 'Metas y ejecución de toda la empresa o de cada funcionario, con las cifras de Reportes: el mes, lo acumulado del año y el año completo, mes a mes y las metas de cada mes.'],
   ];
 
@@ -6017,7 +6018,7 @@ final class CommercialDashboardView
     'avisos' => ['Reportes de avisos', 'signpost', 'Retoques de aviso del equipo y sus cuentas de cobro', ['reportes_avisos']],
     // Comisiones de arriendo va sola (una entrada directa), no dentro de Informes.
     'comisiones' => ['Comisiones de arriendo', 'key', 'Comisión por primer arriendo', ['comisiones_arriendo']],
-    'informes' => ['Informes', 'insights', 'Metas y videos publicados', ['presupuesto_resultado', 'videos_youtube']],
+    'informes' => ['Informes', 'insights', 'Metas, videos y motivos de cierre', ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre']],
   ];
 
   /** Tablero externo de reportes gerenciales: se abre en otra pestaña desde Reportes e informes (permiso reportes_gerenciales). */
