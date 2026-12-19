@@ -188,6 +188,11 @@
 }
 .ccl-smart-thumbs button .material-symbols-outlined { font-size: 16px !important; }
 .ccl-smart-filled input, .ccl-smart-filled select, .ccl-smart-filled textarea { box-shadow: 0 0 0 2px var(--scm-gold); background: #fffaf0; }
+/* Registrar llamada de un contacto con tarea abierta: ¿es lo mismo que ya pidió o una solicitud diferente? */
+.ccl-same { margin: 12px 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--scm-line); background: #fffaf0; }
+.ccl-same p { margin: 0 0 8px; font-size: 13px; color: var(--scm-ink); }
+.ccl-same .ccl-field { max-width: 720px; }
+.ccl-tag.is-same { display: inline-block; margin-left: 6px; background: #fff1cc; color: #6b4700; }
 /* Nombre, celular y correo llenados por la IA: quedan marcados hasta que la persona los revise o los cambie. */
 .ccl-smart-check > span::after { content: " · revisar"; color: #7a5200; font-weight: 600; }
 .ccl-smart-check input { box-shadow: 0 0 0 2px var(--scm-gold); }

@@ -36,6 +36,9 @@
     var first = content().querySelector("input:not([type=hidden]):not([readonly]), select, textarea, button");
     if (first) first.focus();
     syncForm();
+    // Nueva solicitud de un contacto conocido: el celular ya viene puesto, así que se revisa de una vez si tiene tareas abiertas.
+    var callForm = content().querySelector("[data-ccl-form]");
+    if (callForm && value(callForm, "id") === "0" && value(callForm, "celular")) lookupContact(callForm);
   }
   function closeModal() {
     var node = modal();
@@ -97,6 +100,21 @@
     var listing = topic === "Captacion" || topic === "Recaptacion";
     var visible = { codigo: offer, presupuesto: offer, factores: offer, cliente: offer, captacion: listing, precio: listing, detalle: !listing };
     form.querySelectorAll("[data-ccl-topic-field]").forEach(function (node) { node.hidden = !visible[node.getAttribute("data-ccl-topic-field")]; });
+    // Tipo, destinación y barrio: obligatorios en arriendo, venta y captación (con código vienen del inmueble).
+    form.querySelectorAll("[data-ccl-needed]").forEach(function (field) {
+      field.required = offer || listing;
+      var mark = field.closest(".ccl-field") && field.closest(".ccl-field").querySelector("[data-ccl-needed-mark]");
+      if (mark) mark.hidden = !field.required;
+    });
+    // ¿Para qué lo quiere? Solo quien busca en arriendo o venta; con «Otro» se escribe cuál.
+    var purpose = form.elements.proposito;
+    if (purpose) {
+      purpose.required = offer;
+      var isOther = offer && purpose.value === "Otro";
+      var otherBox = form.querySelector("[data-ccl-purpose-other]");
+      if (otherBox) otherBox.hidden = !isOther;
+      if (form.elements.proposito_otro) form.elements.proposito_otro.required = isOther;
+    }
     if (form.elements.oferta) {
       form.elements.oferta.required = listing;
       if (!listing) form.elements.oferta.value = "";
@@ -158,7 +176,7 @@
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var listening = null;
   // Primero lo que cambia qué campos se ven (motivo, código, presupuesto), luego el resto.
-  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "descripcion", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
+  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "descripcion", "proposito", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
 
   function smartStatus(box, text, state) {
     var status = box.querySelector("[data-ccl-smart-status]");
@@ -414,6 +432,8 @@
   // Captación: para qué ofrece el inmueble (lo mismo arma el servidor en CommercialCallsService::offerNote).
   var OFFER_VERBS = { "Arriendo": "arrendar", "Venta": "vender", "Arriendo o venta": "arrendar o vender" };
   function composeDescription(form) {
+    // Lo mismo de una tarea abierta: la solicitud es la de la tarea y la descripción queda para lo que se quiera anotar.
+    if (linkedTask(form)) return "";
     var topic = value(form, "tema_ayuda");
     var kind = lower(value(form, "tipo_inmueble"));
     var destination = lower(value(form, "destinacion"));
@@ -433,6 +453,8 @@
     }
     if (value(form, "tiene_presupuesto") === "Si" && value(form, "presupuesto")) parts.push("Presupuesto: $" + value(form, "presupuesto") + ".");
     if (value(form, "precio") && (topic === "Captacion" || topic === "Recaptacion")) parts.push("Precio esperado: $" + value(form, "precio") + ".");
+    var purpose = value(form, "proposito") === "Otro" ? value(form, "proposito_otro").trim() : value(form, "proposito");
+    if (seeking && purpose) parts.push("Propósito: " + purpose + ".");
     var factors = Array.prototype.map.call(form.querySelectorAll('[name="factores_importantes[]"]:checked, [name="factores[]"]:checked'), function (box) { return lower(box.value); });
     if (factors.length) parts.push("Le importa: " + listText(factors) + ".");
     return parts.join(" ");
@@ -461,10 +483,57 @@
     if (force) area.setAttribute("data-ccl-auto-desc", "1");
   }
 
+  // Contacto con tarea abierta: ¿es lo mismo que ya pidió (misma_tarea = número de la tarea) o una solicitud diferente?
+  function linkedTask(form) {
+    var choice = form.elements.misma_tarea;
+    return !!(choice && choice.value && choice.value !== "nueva");
+  }
+  // Lo mismo que ya pidió: se oculta y no se envía la solicitud (se copia de su tarea); el servidor la liga sin crear otra.
+  function syncLinked(form) {
+    var linked = linkedTask(form);
+    form.querySelectorAll("[data-ccl-linked-hide]").forEach(function (box) {
+      if (linked) box.hidden = true;
+      else if (box.getAttribute("data-ccl-linked-hide") === "1") box.hidden = false;
+      box.querySelectorAll("input, select, textarea, button").forEach(function (field) { field.disabled = linked; });
+    });
+    var submit = form.querySelector('[type="submit"]');
+    if (submit) submit.textContent = linked ? "Guardar en la tarea #" + form.elements.misma_tarea.value : "Guardar llamada";
+  }
+  function renderOpenTasks(form, tasks) {
+    var box = form.querySelector("[data-ccl-open-tasks]");
+    if (!box) return;
+    var previous = form.elements.misma_tarea ? form.elements.misma_tarea.value : "";
+    box.replaceChildren();
+    box.hidden = !tasks.length;
+    if (tasks.length) {
+      var intro = document.createElement("p");
+      var strong = document.createElement("strong");
+      strong.textContent = tasks.length === 1 ? "Este contacto tiene una tarea abierta. " : "Este contacto tiene " + tasks.length + " tareas abiertas. ";
+      intro.append(strong, "Si volvió por otro medio con el mismo interés (por ejemplo, también lo vio en otro portal), no se crea otra tarea: la llamada queda en su historial con su medio y su hora, y la tarea recibe una nota.");
+      var label = document.createElement("label");
+      label.className = "ccl-field";
+      var caption = document.createElement("span");
+      caption.innerHTML = '¿Qué es esta solicitud? <em aria-hidden="true">*</em>';
+      var select = document.createElement("select");
+      select.name = "misma_tarea";
+      select.required = true;
+      select.add(new Option("Elige una opción", ""));
+      tasks.forEach(function (task) {
+        select.add(new Option("Lo mismo de la tarea #" + task.id + " · " + [task.tema, task.estado, task.responsable].filter(Boolean).join(" · "), String(task.id)));
+      });
+      select.add(new Option("Una solicitud diferente: crear tarea nueva", "nueva"));
+      if (previous && Array.prototype.some.call(select.options, function (option) { return option.value === previous; })) select.value = previous;
+      label.append(caption, select);
+      box.append(intro, label);
+    }
+    syncForm();
+  }
+
   function syncForm() {
     var form = content() && content().querySelector("[data-ccl-form]");
     if (form) {
       syncTopic(form);
+      syncLinked(form);
       autoDescription(form, false);
       var box = form.querySelector("[data-ccl-pph]");
       if (box && form.elements.medio) box.hidden = form.elements.medio.value !== form.getAttribute("data-pph-medio");
@@ -495,14 +564,19 @@
   function lookupContact(form) {
     var phone = value(form, "celular").replace(/\D+/g, "");
     var box = form.querySelector("[data-ccl-contact]");
-    if (!box || value(form, "id") !== "0" || phone.length < 7) { if (box) box.hidden = true; return; }
+    if (!box || value(form, "id") !== "0" || phone.length < 7) { if (box) box.hidden = true; if (value(form, "id") === "0") renderOpenTasks(form, []); form._lastPhone = ""; return; }
     if (form._lastPhone === phone) return;
     form._lastPhone = phone;
     request("commercial_calls_history", { celular: phone }).then(function (result) {
+      if (value(form, "celular").replace(/\D+/g, "") !== phone) return;
+      renderOpenTasks(form, result.abiertas || []);
       if (!result.total) { box.hidden = true; return; }
       box.replaceChildren();
       var text = document.createElement("span");
-      text.textContent = "Este número ya tiene " + result.total + (result.total === 1 ? " solicitud registrada." : " solicitudes registradas.") + " Esta se guardará como una solicitud nueva, con su propio medio.";
+      var open = (result.abiertas || []).length;
+      text.textContent = "Este número ya tiene " + result.total + (result.total === 1 ? " solicitud registrada" : " solicitudes registradas")
+        + (open ? (open === 1 ? " y una tarea abierta: en Solicitud elige si es lo mismo que ya pidió o algo diferente. Esta llamada queda con su propio medio y su hora." : " y " + open + " tareas abiertas: en Solicitud elige si es lo mismo que ya pidió o algo diferente. Esta llamada queda con su propio medio y su hora.")
+          : ". Esta se guardará como una solicitud nueva, con su propio medio.");
       box.append(text);
       var contact = result.contact || {};
       if (contact.cliente) {

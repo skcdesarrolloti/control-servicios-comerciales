@@ -34,6 +34,7 @@ final class CommercialTaskReasons
     'postergacion' => ['Motivos de postergación', 'Se elige al postergar una tarea, junto con la fecha para retomarla.'],
     'rechazo_estudio' => ['Motivos de rechazo de estudio', 'Se elige al registrar que la aseguradora rechazó un estudio. El cliente no lo ve.'],
     'precaptacion' => ['Motivos de cierre de precaptación', 'Se elige al cerrar una precaptación contactada que no merece tarea.'],
+    'proposito' => ['Propósito del cliente', 'Para qué quiere el inmueble quien busca en arriendo o venta (vivir, negocio, inversión…). Se pregunta al registrar la llamada y queda en la tarea, para contar qué tipo de cliente trae cada medio.'],
   ];
 
   /** Lista => [tabla CCT sin prefijo, columna] donde queda el motivo elegido. */
@@ -44,6 +45,8 @@ final class CommercialTaskReasons
     'rechazo_estudio' => ['jet_cct_estudios_aseguradoras', 'motivo_rechazo'],
     // La precaptación guarda el suyo en su proceso (SCM\Precaptacion\Workflow, closure_reason), no en una columna del CCT.
     'precaptacion' => ['scm_precaptacion_proceso', 'closure_reason'],
+    // También en la llamada (cct_llamadas.proposito). Ver bin/add-call-fields.php.
+    'proposito' => ['jet_cct_tickets', 'proposito'],
   ];
 
   /** Columna con la fecha (Unix) en que se cerró la tarea con su motivo: las estadísticas cuentan los cierres por esa fecha. */
@@ -113,6 +116,13 @@ final class CommercialTaskReasons
       'Sin información',
       'Otro',
     ],
+    'proposito' => [
+      'Para vivir',
+      'Para su negocio u oficina',
+      'Inversión para arrendarlo',
+      'Inversión para revender',
+      'Otro',
+    ],
   ];
 
   /**
@@ -163,6 +173,7 @@ final class CommercialTaskReasons
         'desistimiento' => 'Elige el motivo del desistimiento.',
         'postergacion' => 'Elige el motivo de la postergación.',
         'precaptacion' => 'Selecciona el motivo de cierre.',
+        'proposito' => 'Elige para qué quiere el cliente el inmueble.',
         default => 'Elige el motivo del rechazo.',
       });
     }

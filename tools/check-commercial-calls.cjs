@@ -65,7 +65,7 @@ async function fillCall(modal, values) {
     await modal.locator('[data-ccl-form]').waitFor();
     await modal.locator('[type="submit"]').click();
     assert.ok(await modal.locator('[data-ccl-form]').isVisible(), 'No debe guardar con campos vacíos');
-    await fillCall(modal, { celular: '3001234567', cliente: 'Laura Prueba', email: 'laura@example.test', indicativo: '57', medio: 'Club PPH', tema_ayuda: 'Arriendo', tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', merece_ticket: 'Si', id_empleado: '101' });
+    await fillCall(modal, { celular: '3001234567', cliente: 'Laura Prueba', email: 'laura@example.test', indicativo: '57', medio: 'Club PPH', tema_ayuda: 'Arriendo', tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', merece_ticket: 'Si', id_empleado: '101', destinacion: 'Vivienda', barrio: 'Laureles', proposito: 'Para vivir' });
     assert.ok(await modal.locator('[data-ccl-pph]').isVisible(), 'Club PPH debe pedir la tarjeta');
     assert.ok(await modal.locator('[data-ccl-month]').isVisible(), 'Cliente no inmediato debe pedir el mes');
     await modal.locator('[name="mes_inmueble"]').selectOption('Enero');
@@ -166,7 +166,9 @@ async function fillCall(modal, values) {
     assert.equal(await modal.locator('[name="cliente"]').inputValue(), 'Laura Prueba Editada');
     assert.equal(await modal.locator('[name="medio"]').inputValue(), '', 'La nueva solicitud elige su propio medio');
     assert.equal(await modal.locator('select[name="merece_ticket"]').count(), 0, 'Una solicitud nueva siempre lleva tarea: no se pregunta');
-    await fillCall(modal, { medio: 'Referido', tema_ayuda: 'Venta', comisionista: 'No', cliente_inmediato: 'Si', id_empleado: '101' });
+    // El contacto ya tiene su tarea abierta: se pregunta si es lo mismo o una solicitud diferente.
+    await modal.locator('[name="misma_tarea"]').waitFor();
+    await fillCall(modal, { misma_tarea: 'nueva', medio: 'Referido', tema_ayuda: 'Venta', comisionista: 'No', cliente_inmediato: 'Si', proposito: 'Para vivir', id_empleado: '101' });
     assert.ok(await modal.locator('[data-ccl-code-field]').isHidden(), 'El código se pide solo si lo tiene');
     assert.ok(await modal.locator('[name="tipo_inmueble"]').isHidden(), 'Tipo y destinación salen después de responder si tiene código');
     await fillCall(modal, { tiene_codigo: 'Si' });

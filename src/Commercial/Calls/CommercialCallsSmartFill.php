@@ -35,7 +35,7 @@ final class CommercialCallsSmartFill
     'medio' => 'Medio', 'tema_ayuda' => 'Motivo', 'tiene_codigo' => 'Código del inmueble', 'id_inmueble' => 'Código del inmueble',
     'tipo_inmueble' => 'Tipo de inmueble', 'destinacion' => 'Destinación', 'uso' => 'Uso', 'barrio' => 'Barrio', 'presupuesto' => 'Presupuesto',
     'precio' => 'Precio', 'tiene_presupuesto' => 'Presupuesto', 'factores_importantes' => 'Factores importantes', 'descripcion' => 'Descripción',
-    'mes_inmueble' => 'Mes en que lo necesita',
+    'mes_inmueble' => 'Mes en que lo necesita', 'proposito' => 'Para qué lo quiere',
   ];
 
   /** @param MiniMaxChat|(\Closure(list<array<string,mixed>>,int,float):string)|null $chat Las pruebas pasan una función en vez de la API. */
@@ -140,7 +140,7 @@ final class CommercialCallsSmartFill
         unset($fields['tiene_presupuesto']);
       }
     } else {
-      unset($fields['id_inmueble'], $fields['presupuesto'], $fields['tiene_presupuesto']);
+      unset($fields['id_inmueble'], $fields['presupuesto'], $fields['tiene_presupuesto'], $fields['proposito']);
       if (!in_array($topic, ['Captacion', 'Recaptacion'], true)) unset($fields['precio']);
     }
     $fields += self::FIXED;
@@ -413,7 +413,7 @@ final class CommercialCallsSmartFill
     }
     $country = preg_replace('/\D+/', '', $text('indicativo')) ?? '';
     if ($country !== '' && in_array($country, array_column($options['paises'] ?? [], 'value'), true)) $out['indicativo'] = $country;
-    foreach (['medio' => 'medios', 'tema_ayuda' => 'temas', 'tipo_inmueble' => 'tipos', 'destinacion' => 'destinaciones', 'uso' => 'usos'] as $field => $list) {
+    foreach (['medio' => 'medios', 'tema_ayuda' => 'temas', 'tipo_inmueble' => 'tipos', 'destinacion' => 'destinaciones', 'uso' => 'usos', 'proposito' => 'propositos'] as $field => $list) {
       $value = $pick($text($field), is_array($options[$list] ?? null) ? $options[$list] : []);
       if ($value !== '') $out[$field] = $value;
     }
@@ -462,10 +462,11 @@ final class CommercialCallsSmartFill
       'uso' => $options['usos'] ?? [],
       'factores_importantes' => $options['factores'] ?? [],
       'mes_inmueble' => $options['meses'] ?? [],
+      'proposito' => array_values(array_filter($options['propositos'] ?? [], static fn($item): bool => is_string($item) && mb_strtolower($item) !== 'otro')),
     ];
     $json = json_encode($lists, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
-    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; vacío si no lo dijo), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (No solo si dijo que lo necesita más adelante; si no, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
-      . "Para medio, tema_ayuda, tipo_inmueble, destinacion, uso, mes_inmueble y factores_importantes usa exactamente un valor de estas listas o déjalo vacío. tema_ayuda: Arriendo o Venta si busca un inmueble; Captacion si ofrece su inmueble para arrendar o vender.\n"
+    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; vacío si no lo dijo), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), proposito (para qué quiere el inmueble quien busca: vivir, su negocio, invertir; solo si lo dijo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (No solo si dijo que lo necesita más adelante; si no, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
+      . "Para medio, tema_ayuda, tipo_inmueble, destinacion, uso, proposito, mes_inmueble y factores_importantes usa exactamente un valor de estas listas o déjalo vacío. tema_ayuda: Arriendo o Venta si busca un inmueble; Captacion si ofrece su inmueble para arrendar o vender.\n"
       . "Nombre, celular y correo son los datos que más se equivocan: cópialos exactamente como aparecen, letra por letra y dígito por dígito, sin completarlos, corregirlos ni deducirlos (no armes el correo con el nombre ni el nombre con el correo). cliente: nombre y apellidos tal como los dijo o escribió, sin títulos (señor, doña), apodos ni emojis; nunca el nombre del funcionario, de la inmobiliaria (SKC SuCasa) ni de un portal. celular: el del cliente, en Colombia 10 dígitos que empiezan por 3; nunca el de la inmobiliaria ni el del funcionario. Si un dato no está completo o no lo lees con seguridad, déjalo vacío: es mejor vacío que equivocado.\nListas: {$json}";
     if ($images !== []) {
       $note = $text !== '' ? $text : '(sin texto: usa solo las capturas)';

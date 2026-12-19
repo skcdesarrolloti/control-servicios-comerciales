@@ -87,7 +87,9 @@ final class CommercialCallsView
       // Si el contacto tiene varias solicitudes sin tarea, el botón pregunta de cuál (data-ccl-pick); con una sola, la abre.
       if ($row['tarea'] > 0) {
         $status = '<span class="ccl-status">' . self::e(empty($row['tarea_existe']) ? 'Eliminada' : ($row['tarea_estado'] ?: 'Sin estado')) . '</span>';
-        $task = ($canOpenTask && !empty($row['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $row['tarea'] . '">#' . (int) $row['tarea'] . '</button>' : '<span>#' . (int) $row['tarea'] . '</span>') . $status;
+        $task = ($canOpenTask && !empty($row['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $row['tarea'] . '">#' . (int) $row['tarea'] . '</button>' : '<span>#' . (int) $row['tarea'] . '</span>') . $status
+          // Ligada: el cliente volvió por este medio con el mismo interés de esa tarea (no la creó esta llamada).
+          . (!empty($row['ligada']) ? '<span class="ccl-tag is-same" title="Volvió por este medio con el mismo interés: no se creó otra tarea">Mismo interés</span>' : '');
       } elseif ($row['merece'] === 'No') {
         // Marcada que no merece tarea: solo se dice. Para crearla, primero se edita la llamada y se marca que sí la merece.
         $task = '<span class="ccl-muted">No merece tarea</span>';
@@ -200,8 +202,9 @@ final class CommercialCallsView
     if ($lockedMedio) {
       $origin = '<div class="ccl-locked"><span class="material-symbols-outlined" aria-hidden="true">lock</span><div><strong>Medio: ' . self::e($savedMedio) . '</strong><p>Esta llamada ya tiene su tarea, que heredó el medio: queda fijo. El motivo, el inmueble y la asignación son de esta solicitud. Si algo de eso cambia, usa <strong>Nueva solicitud</strong> y quedará en su historial.</p></div></div>';
     } elseif ($correctable) {
+      // Ligada por mismo interés a una tarea que no creó: se corrige el medio, pero no si merece tarea.
       $origin = '<div class="ccl-grid">' . self::selectField('medio', 'Medio', $options['medios'], $savedMedio, $savedMedio !== '')
-        . self::selectField('merece_ticket', '¿Merece tarea?', $yesNo, $v('merece_ticket'), $v('merece_ticket') !== '') . '</div>'
+        . (!empty($data['can_correct_merit']) || !array_key_exists('can_correct_merit', $data) ? self::selectField('merece_ticket', '¿Merece tarea?', $yesNo, $v('merece_ticket'), $v('merece_ticket') !== '') : '') . '</div>'
         . '<p class="ccl-hint">Corrige el medio solo si se registró mal: si la persona volvió por otro medio, usa <strong>Nueva solicitud</strong>. Si pasa a merecer tarea, al guardar se abre su tarea. El motivo, el inmueble y la asignación no cambian aquí.</p>';
     } else {
       $origin = self::selectField('medio', 'Medio', $options['medios'], '', !$editing) . '<p class="ccl-hint">Revísalo bien: después de crear su tarea no se puede cambiar.</p>';
@@ -251,26 +254,33 @@ final class CommercialCallsView
       . self::input('fecha', 'Fecha', (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'date', true)
       // La hora cuenta para medir los medios: viene la de ahora; si la llamada fue antes, se corrige.
       . self::input('hora', 'Hora', (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('H:i'), 'time', true)
+      . '</div>'
+      // Si el contacto tiene una tarea abierta, commercial-calls.js pregunta aquí si es lo mismo que ya pidió o algo diferente.
+      . '<div class="ccl-same" data-ccl-open-tasks role="group" aria-label="Tareas abiertas del contacto" hidden></div>'
+      // Lo mismo que ya pidió: la solicitud se copia de su tarea, así que todo esto se oculta (data-ccl-linked-hide).
+      . '<div class="ccl-grid" data-ccl-linked-hide="1">'
       . self::selectField('tema_ayuda', 'Motivo', $options['temas'], '', true)
       // En captación se pregunta para qué ofrece el inmueble; queda en la descripción (la llamada no tiene columna propia).
       . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), '', true) . '</div>'
       . '<div data-ccl-topic-field="codigo" hidden>' . self::selectField('tiene_codigo', '¿Pregunta por un inmueble con código?', $yesNo, '', false) . '</div>'
       . '<div data-ccl-code-field hidden>' . self::input('id_inmueble', 'Código del inmueble', '', 'text', false, 'inputmode="numeric" data-ccl-property-code') . '</div>'
       . '</div>'
-      . '<p class="ccl-hint" data-ccl-property-result role="status" hidden></p>'
-      . '<div data-ccl-property-fields><div class="ccl-grid">'
-      . self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], '', false)
+      . '<p class="ccl-hint" data-ccl-property-result data-ccl-linked-hide role="status" hidden></p>'
+      . '<div data-ccl-property-fields data-ccl-linked-hide><div class="ccl-grid">'
+      // Tipo, destinación y barrio: obligatorios en arriendo, venta y captación (commercial-calls.js, data-ccl-needed).
+      . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], '', false))
       // En captación solo se piden tipo, destinación y barrio: uso y factores se ocultan (data-ccl-topic-field="detalle").
-      . self::selectField('destinacion', 'Destinación', $options['destinaciones'], '', false)
+      . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], '', false))
       . '<div data-ccl-topic-field="detalle">' . self::selectField('uso', 'Uso', $options['usos'], '', false) . '</div>'
-      . self::neighborhoodField('', $options['barrios'] ?? [], false)
+      . self::needed(self::neighborhoodField('', $options['barrios'] ?? [], false))
       . '<div data-ccl-topic-field="presupuesto" hidden>' . self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', $yesNo, '', false) . '</div>'
       . '<div data-ccl-budget-field hidden>' . self::input('presupuesto', 'Presupuesto', '', 'text', false, $money) . '</div>'
       . '</div>'
       . '<div data-ccl-topic-field="detalle">' . self::checks('factores_importantes', 'Factores importantes', $options['factores'], $data['factores']) . '</div>'
       . '</div>'
       // Tipo de cliente va abajo y solo para quien busca en arriendo o venta (commercial-calls.js lo muestra y lo vuelve obligatorio).
-      . '<div data-ccl-topic-field="cliente" hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
+      . '<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
+      . self::purposeField($options['propositos'] ?? [], '')
       . self::selectField('comisionista', '¿Es comisionista?', $yesNo, '', true)
       . self::selectField('cliente_inmediato', '¿Cliente inmediato?', $yesNo, '', true)
       . '<div data-ccl-month hidden>' . self::selectField('mes_inmueble', 'Mes en que necesita el inmueble', $options['meses'], '', false) . '</div>'
@@ -280,10 +290,32 @@ final class CommercialCallsView
       . '<button type="button" class="ccl-desc-compose" data-ccl-compose><span class="material-symbols-outlined" aria-hidden="true">auto_fix_high</span>Armar con los datos</button></div>'
       . '<textarea id="ccl-descripcion" name="descripcion" rows="3" data-ccl-auto-desc="1"></textarea>'
       . '<p class="ccl-hint">Se arma sola con lo que eliges arriba; si la escribes tú, se respeta lo tuyo.</p></div>'
-      . '<h3>Asignación</h3><div class="ccl-grid">'
+      . '<div data-ccl-linked-hide="1"><h3>Asignación</h3><div class="ccl-grid">'
       . $merit
       . self::pairField('id_empleado', 'Asignar a', $employees, $v('id_empleado'), true)
-      . '</div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
+      . '</div></div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
+  }
+
+  /**
+   * Campo obligatorio solo en arriendo, venta y captación: commercial-calls.js lo vuelve obligatorio y muestra su asterisco.
+   */
+  private static function needed(string $html): string
+  {
+    $html = (string) preg_replace('/<(select|input) /', '<$1 data-ccl-needed ', $html, 1);
+    return (string) preg_replace('#</span>#', ' <em aria-hidden="true" data-ccl-needed-mark hidden>*</em></span>', $html, 1);
+  }
+
+  /**
+   * ¿Para qué lo quiere? (lista «Propósito del cliente» de Configuración › Motivos). Con «Otro» se escribe y queda en la lista.
+   * @param list<string> $options
+   */
+  private static function purposeField(array $options, string $current): string
+  {
+    if ($current !== '' && !in_array($current, $options, true)) {
+      $options = array_merge([$current], $options);
+    }
+    return str_replace('<select ', '<select data-ccl-purpose ', self::selectField('proposito', '¿Para qué lo quiere?', $options, $current, true))
+      . '<div data-ccl-purpose-other hidden>' . self::input('proposito_otro', '¿Cuál?', '', 'text', true, 'maxlength="80" placeholder="Hasta 5 palabras" autocomplete="off"') . '</div>';
   }
 
   /**
@@ -296,7 +328,7 @@ final class CommercialCallsView
     foreach ($barrios as $barrio) {
       $options .= '<option value="' . self::e((string) $barrio) . '"></option>';
     }
-    return '<label class="ccl-field"><span>Barrio</span><input type="text" name="barrio" value="' . self::e($value) . '" list="ccl-barrios" autocomplete="off" maxlength="120" placeholder="Escoge o escribe el barrio" data-ccl-barrio' . ($fromProperty ? ' readonly title="Es el barrio del inmueble"' : '') . '></label>'
+    return '<label class="ccl-field"><span>Barrio</span><input type="text" name="barrio" value="' . self::e($value) . '" list="ccl-barrios" autocomplete="off" maxlength="120" placeholder="Escoge o escribe el barrio (o «Sin preferencia»)" data-ccl-barrio' . ($fromProperty ? ' readonly title="Es el barrio del inmueble"' : '') . '></label>'
       . '<datalist id="ccl-barrios">' . $options . '</datalist>';
   }
 
@@ -347,11 +379,12 @@ final class CommercialCallsView
       // Captación: para qué ofrece el inmueble, traído de la llamada (su descripción lo dice).
       . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), CommercialCallsService::offerFrom((string) ($call['descripcion'] ?? '')), true) . '</div>'
       . '<div data-ccl-topic-field="codigo" hidden>' . self::input('id_inmueble', 'Código del inmueble', $v('id_inmueble'), 'text', false, 'inputmode="numeric" data-ccl-property-code') . '<p class="ccl-hint" data-ccl-property-result role="status" hidden></p></div>'
-      . self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], $v('tipo_inmueble'), false)
-      . self::selectField('destinacion', 'Destinación', $options['destinaciones'], $v('destinacion'), false)
+      . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], $v('tipo_inmueble'), false))
+      . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], $v('destinacion'), false))
       // En captación no se pide el uso, solo la destinación.
       . '<div data-ccl-topic-field="detalle">' . self::selectField('uso', 'Uso', $options['usos'], $v('uso'), false) . '</div>'
-      . self::neighborhoodField($v('barrio'), $options['barrios'] ?? [], (int) $v('id_inmueble') > 0 && $v('barrio') !== '')
+      . self::needed(self::neighborhoodField($v('barrio'), $options['barrios'] ?? [], (int) $v('id_inmueble') > 0 && $v('barrio') !== ''))
+      . '<div data-ccl-topic-field="cliente" hidden>' . self::purposeField($options['propositos'] ?? [], $v('proposito')) . '</div>'
       . '<div data-ccl-topic-field="precio" hidden>' . self::input('precio', 'Precio', CommercialCallsService::money($v('precio')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
       . '<div data-ccl-topic-field="presupuesto" hidden>' . self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : (str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false) . '</div>'
       . '<div data-ccl-budget-field hidden>' . self::input('presupuesto', 'Presupuesto', CommercialCallsService::money($v('presupuesto')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
@@ -400,7 +433,7 @@ final class CommercialCallsView
     $html .= '<ol class="ccl-history">';
     foreach ($history['items'] as $item) {
       $task = $item['tarea'] > 0
-        ? ($policy->canAct('ver_ticket') && $item['propia'] && !empty($item['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $item['tarea'] . '">Tarea #' . (int) $item['tarea'] . '</button>' : '<span>Tarea #' . (int) $item['tarea'] . '</span>') . (empty($item['tarea_existe']) ? ' <span class="ccl-status">Eliminada</span>' : ($item['tarea_estado'] !== '' ? ' <span class="ccl-status">' . self::e($item['tarea_estado']) . '</span>' : ''))
+        ? ($policy->canAct('ver_ticket') && $item['propia'] && !empty($item['tarea_existe']) ? '<button type="button" class="ccl-link" data-commercial-open-case="' . (int) $item['tarea'] . '">Tarea #' . (int) $item['tarea'] . '</button>' : '<span>Tarea #' . (int) $item['tarea'] . '</span>') . (!empty($item['ligada']) ? ' <span class="ccl-tag is-same">Mismo interés</span>' : '') . (empty($item['tarea_existe']) ? ' <span class="ccl-status">Eliminada</span>' : ($item['tarea_estado'] !== '' ? ' <span class="ccl-status">' . self::e($item['tarea_estado']) . '</span>' : ''))
         : ($item['tipo'] === 'Llamada' && ($item['merece'] ?? '') === 'No'
           ? '<span class="ccl-muted">No merece tarea</span>'
           : ($item['tipo'] === 'Llamada' && !empty($item['editable']) && $policy->canAct('llamadas_tarea')

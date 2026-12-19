@@ -100,7 +100,8 @@ final class CommercialCallsApiController
   {
     $this->guarded($input, function () use ($input): array {
       $history = $this->service->history($input);
-      return ['total' => count($history['items']), 'contact' => $history['contact'], 'html' => CommercialCallsView::history($history, $this->policy)];
+      // Tareas abiertas del contacto: al registrar, se pregunta si es lo mismo que ya pidió o una solicitud diferente.
+      return ['total' => count($history['items']), 'contact' => $history['contact'], 'abiertas' => $this->service->openTaskChoices($history['digits']), 'html' => CommercialCallsView::history($history, $this->policy)];
     });
   }
 

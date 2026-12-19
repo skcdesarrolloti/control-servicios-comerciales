@@ -68,7 +68,7 @@ final class CommercialCallsTest extends TestCase
 
   private function taskInput(int $id, array $override = []): array
   {
-    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000'];
+    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000', 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir'];
   }
 
   public function testRegisteredInPermissionsAndRouter(): void
@@ -219,7 +219,7 @@ final class CommercialCallsTest extends TestCase
   {
     $service = $this->service();
     $html = CommercialCallsView::form($service->formData([]), $service->options());
-    self::assertStringContainsString('<div data-ccl-topic-field="cliente" hidden><h3>Tipo de cliente</h3>', $html);
+    self::assertStringContainsString('<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3>', $html);
     self::assertStringContainsString('<div data-ccl-topic-field="detalle"><label class="ccl-field "><span>Uso', $html);
     self::assertStringContainsString('<div data-ccl-topic-field="detalle"><fieldset class="ccl-checks"><legend>Factores importantes', $html);
     self::assertStringNotContainsString('name="precio"', $html);
@@ -374,7 +374,7 @@ final class CommercialCallsTest extends TestCase
     $clients = (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_clientes');
     self::assertSame(1, $clients, 'Al crearla se registra el cliente de arriendo.');
     self::assertNotSame('', $this->row($id)['id_cliente']);
-    $again = $this->create(['merece_ticket' => 'No', 'medio' => 'Aviso']);
+    $again = $this->create(['merece_ticket' => 'No', 'medio' => 'Aviso', 'misma_tarea' => CommercialCallsService::NEW_REQUEST]);
     $this->service()->createTask($this->taskInput($again));
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_clientes'), 'La misma persona no se duplica como cliente.');
     $this->expectExceptionMessage('ya tiene la tarea');
@@ -1120,9 +1120,88 @@ final class CommercialCallsTest extends TestCase
     }
   }
 
+  public function testRentSaleAndListingRequireTypeDestinationAndNeighborhood(): void
+  {
+    foreach ([['tipo_inmueble' => ''], ['destinacion' => ''], ['barrio' => '']] as $index => $missing) {
+      try {
+        $this->create($missing + ['celular' => '30011100' . $index . '0']);
+        self::fail('Falta ' . key($missing));
+      } catch (\InvalidArgumentException $exception) {
+        self::assertMatchesRegularExpression('/tipo de inmueble|destinación|barrio/', $exception->getMessage());
+      }
+    }
+    $listing = $this->create(['tema_ayuda' => 'Captacion', 'oferta' => 'Venta', 'celular' => '3001110099', 'proposito' => '', 'comisionista' => '', 'cliente_inmediato' => '']);
+    self::assertSame('', $this->row($listing)['proposito'], 'Quien ofrece su inmueble no lleva propósito.');
+    $id = $this->create(['celular' => '3001110077']);
+    try {
+      $this->service()->createTask($this->taskInput($id, ['celular_solicitante' => '3001110077', 'tipo_inmueble' => '']));
+      self::fail('La tarea también exige el tipo.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertSame('Selecciona el tipo de inmueble y la destinación.', $exception->getMessage());
+    }
+    $html = CommercialCallsView::form($this->service()->formData([]), $this->service()->options());
+    self::assertStringContainsString('<select data-ccl-needed name="tipo_inmueble">', $html);
+    self::assertStringContainsString('<input data-ccl-needed type="text" name="barrio"', $html);
+  }
+
+  public function testPurposeIsAskedForRentAndSaleAndOtherAddsToTheList(): void
+  {
+    try {
+      $this->create(['proposito' => '']);
+      self::fail('Sin propósito no se guarda.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertSame('Elige para qué quiere el cliente el inmueble.', $exception->getMessage());
+    }
+    $id = $this->create(['proposito' => 'Otro', 'proposito_otro' => '  bodega para su EMPRESA ']);
+    self::assertSame('Bodega para su empresa', $this->row($id)['proposito']);
+    self::assertContains('Bodega para su empresa', $this->service()->options()['propositos'], 'Lo escrito queda en la lista.');
+    self::assertSame('Otro', array_slice($this->service()->options()['propositos'], -1)[0], '«Otro» sigue de último.');
+    $task = $this->service()->createTask($this->taskInput($id, ['proposito' => 'Bodega para su empresa']));
+    self::assertSame('Bodega para su empresa', $this->db->getVar('SELECT proposito FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]));
+    self::assertStringContainsString('name="proposito"', CommercialCallsView::taskForm($this->service()->taskData($this->create(['celular' => '3005550000', 'proposito' => 'Para vivir'])), $this->service()->options()));
+    self::assertArrayHasKey('proposito', \SCM\Commercial\CommercialTaskReasons::LISTS, 'Se edita en Configuración › Motivos.');
+  }
+
+  public function testClientWhoReturnsWithTheSameInterestIsLinkedToTheOpenTaskWithoutANewOne(): void
+  {
+    // En producción la tarea tiene fecha_actualizacion (TaskTouch); la base de prueba de llamadas no la trae.
+    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN fecha_actualizacion TEXT');
+    $first = $this->create(['medio' => 'Finca Raíz']);
+    $task = $this->service()->createTask($this->taskInput($first))['id'];
+    $this->db->update('wp_jet_cct_tickets', ['cct_modified' => '2026-01-01 00:00:00', 'fecha_actualizacion' => '1'], ['_ID' => $task]);
+    try {
+      $this->create(['medio' => 'Proppit']);
+      self::fail('Con tarea abierta se pregunta qué es.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('tiene la tarea #' . $task . ' abierta', $exception->getMessage());
+    }
+    self::assertSame([$task], array_column($this->service()->openTaskChoices('3001234567'), 'id'));
+    $saved = $this->service()->save(CommercialCallsDatabase::validInput(['medio' => 'Proppit', 'misma_tarea' => (string) $task, 'tipo_inmueble' => '', 'proposito' => '', 'descripcion' => '']));
+    self::assertSame('list', $saved['next'], 'No abre el formulario de tarea.');
+    self::assertStringContainsString('tarea #' . $task, $saved['message']);
+    $linked = $this->row($saved['id']);
+    self::assertSame([(string) $task, 'Proppit', 'Apartamento', 'Si'], [$linked['id_ticket'], $linked['medio'], $linked['tipo_inmueble'], $linked['merece_ticket']], 'Su medio propio; la solicitud, de la tarea.');
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_tickets'), 'No se creó otra tarea.');
+    self::assertNotSame('2026-01-01 00:00:00', $this->db->getVar('SELECT cct_modified FROM wp_jet_cct_tickets WHERE _ID = ?', [$task]), 'La tarea marca actividad.');
+    self::assertGreaterThan(1, (int) $this->db->getVar('SELECT fecha_actualizacion FROM wp_jet_cct_tickets WHERE _ID = ?', [$task]), 'Las dos fechas (TaskTouch).');
+    $rows = $this->service()->history(['id' => (string) $first])['items'];
+    self::assertSame([true, false], array_column($rows, 'ligada'), 'El historial distingue la llamada ligada de la que creó la tarea.');
+    $html = CommercialCallsView::history($this->service()->history(['id' => (string) $first]), CommercialCallsDatabase::policy($this->db));
+    self::assertStringContainsString('Mismo interés', $html);
+    self::assertTrue($this->service()->formData(['id' => (string) $saved['id']])['can_correct'], 'Su medio se puede corregir: la tarea no lo heredó.');
+    // Una solicitud diferente crea su tarea; y con la tarea cerrada ya no se pregunta.
+    $different = $this->service()->save(CommercialCallsDatabase::validInput(['medio' => 'Aviso', 'misma_tarea' => CommercialCallsService::NEW_REQUEST, 'tema_ayuda' => 'Venta']));
+    self::assertSame('task', $different['next']);
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => \SCM\Commercial\CommercialStatusCatalog::CLOSED[0]], ['_ID' => $task]);
+    self::assertSame([], $this->service()->openTaskChoices('3001234567'));
+    // La ligada se puede borrar sin tocar la tarea.
+    $this->db->update('wp_jet_cct_confi_sistema', ['valor' => str_replace('"llamadas_tarea"', '"llamadas_tarea","llamadas_eliminar"', (string) $this->db->getVar('SELECT valor FROM wp_jet_cct_confi_sistema'))], ['funcion' => Settings::FUNCTION_KEY]);
+    $this->service()->delete(['id' => (string) $saved['id']]);
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_tickets'));
+  }
+
   public function testNeighborhoodStaysOnTheCallForATaskCreatedLater(): void
   {
-    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_cct_llamadas ADD COLUMN barrio TEXT');
     $id = $this->create(['barrio' => 'Laureles']);
     self::assertSame('Laureles', $this->row($id)['barrio']);
     self::assertSame('Laureles', $this->service()->taskData($id)['call']['barrio'], 'Con "Crear más tarde" el barrio ya no se pierde.');

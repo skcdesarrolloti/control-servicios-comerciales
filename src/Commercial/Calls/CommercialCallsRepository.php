@@ -246,10 +246,41 @@ final class CommercialCallsRepository
     [$clause, $value] = $this->phoneClause('celular_solicitante', $digits);
     $topics = CommercialTicketsRepository::COMMERCIAL_TOPICS;
     return $this->db->getResults(
-      'SELECT `_ID`, `fecha`, `tema_ayuda`, `medio`, `estado_comercial`, `id_llamada`, `id_empleado` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE ' . $clause
+      'SELECT `_ID`, `fecha`, `tema_ayuda`, `medio`, `estado`, `estado_comercial`, `id_llamada`, `id_empleado` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE ' . $clause
       . ' AND `tema_ayuda` IN (' . implode(',', array_fill(0, count($topics), '?')) . ') ORDER BY `_ID` DESC LIMIT 100',
       array_merge([$value], $topics)
     );
+  }
+
+  /** Marca la última actividad de la tarea en sus dos fechas (TaskTouch), las que existan en la tabla. */
+  public function touchTask(int $id): void
+  {
+    $this->db->update($this->db->table('jet_cct_tickets'), $this->existing('jet_cct_tickets', \SCM\Commercial\TaskTouch::stamp()), ['_ID' => $id]);
+  }
+
+  /** @return array<string,mixed>|null La tarea completa. */
+  public function task(int $id): ?array
+  {
+    return $id > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$id]) : null;
+  }
+
+  /**
+   * La llamada que creó cada tarea (id_llamada). Una llamada ligada a una tarea que no creó es la de un cliente que volvió
+   * por otro medio con el mismo interés.
+   * @param list<string> $ids
+   * @return array<int|string,string>
+   */
+  public function taskOrigins(array $ids): array
+  {
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+    if ($ids === []) {
+      return [];
+    }
+    $out = [];
+    foreach ($this->db->getResults('SELECT `_ID`, `id_llamada` FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` IN (' . implode(',', $ids) . ')') as $row) {
+      $out[(string) $row['_ID']] = trim((string) ($row['id_llamada'] ?? ''));
+    }
+    return $out;
   }
 
   /**

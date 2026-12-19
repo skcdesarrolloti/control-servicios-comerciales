@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SCM\Commercial\Calls;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialStatusCatalog;
+use SCM\Commercial\CommercialTaskReasons;
 use SCM\Commercial\CommercialTicketsRepository;
 use SCM\Commercial\Medios\MedioCatalog;
 use SCM\Commercial\Medios\MedioResolver;
@@ -89,10 +91,12 @@ final class CommercialCallsService
     $page = max(1, (int) ($input['ll_pag'] ?? 1));
     $team = $this->seesTeam();
     $result = $this->repository->search($filters, $team ? null : $this->me(), $page, self::PER_PAGE, $this->pphMedio());
-    $tasks = $this->repository->taskStatuses(array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $result['rows']));
+    $taskIds = array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $result['rows']);
+    $tasks = $this->repository->taskStatuses($taskIds);
+    $origins = $this->repository->taskOrigins($taskIds);
     $names = $this->repository->employeeNames();
     $me = $this->me();
-    $rows = array_map(function (array $row) use ($tasks, $names, $me, $team): array {
+    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team): array {
       $task = self::taskId($row);
       return [
         'id' => (int) $row['_ID'],
@@ -116,9 +120,10 @@ final class CommercialCallsService
         'tarea_estado' => $task > 0 ? ($tasks[(string) $task] ?? '') : '',
         // La llamada puede apuntar a una tarea que ya se eliminó: entonces no se ofrece abrirla.
         'tarea_existe' => $task > 0 && array_key_exists((string) $task, $tasks),
+        'ligada' => self::linkedTo($task, (int) $row['_ID'], $origins),
         'editable' => $this->policy->canAct('llamadas_editar') && $this->canAccess($row, $me, $team),
         // Se borra si no tiene tarea o si su tarea ya se eliminó (quedó huérfana).
-        'borrable' => $this->policy->canAct('llamadas_eliminar') && ($task === 0 || !array_key_exists((string) $task, $tasks)) && $this->canAccess($row, $me, $team),
+        'borrable' => $this->policy->canAct('llamadas_eliminar') && ($task === 0 || !array_key_exists((string) $task, $tasks) || self::linkedTo($task, (int) $row['_ID'], $origins)) && $this->canAccess($row, $me, $team),
         'solicitudes' => (int) ($row['_solicitudes'] ?? 1),
       ];
     }, $result['rows']);
@@ -144,8 +149,82 @@ final class CommercialCallsService
       'funcionarios' => (new CommercialTicketsRepository($this->db))->ticketEmployees($this->commercialCargos()),
       'pph_medio' => $this->pphMedio(),
       'barrios' => (new CommercialTicketsRepository($this->db))->neighborhoodOptions(),
+      'propositos' => CommercialTaskReasons::options($this->settings, self::PURPOSE_LIST),
     ];
   }
+
+  public const NEIGHBORHOOD_NEEDED = 'Escribe el barrio (si le sirve cualquier zona, escribe «Sin preferencia»).';
+
+  /** Lista de Configuración › Motivos con el propósito del cliente (para qué quiere el inmueble). */
+  public const PURPOSE_LIST = 'proposito';
+
+  /**
+   * Para qué quiere el inmueble quien busca en arriendo o venta: de la lista o, con «Otro», lo escrito (que se agrega a la
+   * lista, CommercialTaskReasons::resolveOther). Un valor ya guardado sigue valiendo aunque haya salido de la lista.
+   * @param array<string,mixed> $input
+   */
+  private function purpose(array $input, string $saved = ''): string
+  {
+    $value = is_scalar($input['proposito'] ?? null) ? trim((string) $input['proposito']) : '';
+    $options = CommercialTaskReasons::options($this->settings, self::PURPOSE_LIST);
+    if ($value === '' || (!in_array($value, $options, true) && !CommercialTaskReasons::isOther($value) && $value !== $saved)) {
+      throw new \InvalidArgumentException('Elige para qué quiere el cliente el inmueble.');
+    }
+    return CommercialTaskReasons::resolveOther($this->settings, self::PURPOSE_LIST, $value, $input['proposito_otro'] ?? '', $options, Auth::userId());
+  }
+
+  /**
+   * Tareas abiertas del contacto (las cerradas no cuentan): si vuelve por otro medio, se pregunta si es lo mismo que ya
+   * pidió o una solicitud diferente.
+   * @return list<array<string,mixed>>
+   */
+  public function openTasks(string $digits): array
+  {
+    if (strlen($digits) < 7) {
+      return [];
+    }
+    return array_values(array_filter($this->repository->contactTasks($digits), static fn(array $task): bool => !CommercialStatusCatalog::isClosed((string) ($task['estado_comercial'] ?? ''), (string) ($task['estado'] ?? ''))));
+  }
+
+  /** Lo que llega al navegador de cada tarea abierta del contacto para elegir: número, tema, estado y responsable. @return list<array<string,mixed>> */
+  public function openTaskChoices(string $digits): array
+  {
+    $names = $this->repository->employeeNames();
+    return array_map(static fn(array $task): array => [
+      'id' => (int) $task['_ID'], 'tema' => (string) ($task['tema_ayuda'] ?? ''), 'estado' => (string) ($task['estado_comercial'] ?? ''),
+      'medio' => (string) ($task['medio'] ?? ''), 'responsable' => $names[trim((string) ($task['id_empleado'] ?? ''))] ?? '',
+    ], $this->openTasks($digits));
+  }
+
+  /**
+   * Respuesta a «¿Qué es esta solicitud?» cuando el contacto tiene tareas abiertas: la tarea si es lo mismo que ya pidió,
+   * null si es una solicitud diferente (o si no tiene tareas abiertas).
+   * @param array<string,mixed> $input
+   * @return array<string,mixed>|null
+   */
+  private function sameRequestTask(array $input, string $digits): ?array
+  {
+    $open = $this->openTasks($digits);
+    if ($open === []) {
+      return null;
+    }
+    $choice = is_scalar($input['misma_tarea'] ?? null) ? trim((string) $input['misma_tarea']) : '';
+    if ($choice === '') {
+      throw new \InvalidArgumentException('Este contacto tiene la tarea #' . (int) $open[0]['_ID'] . ' abierta: indica si es lo mismo que ya pidió o una solicitud diferente.');
+    }
+    if ($choice === self::NEW_REQUEST) {
+      return null;
+    }
+    foreach ($open as $task) {
+      if ((int) $task['_ID'] === (int) $choice) {
+        return $this->repository->task((int) $choice);
+      }
+    }
+    throw new \InvalidArgumentException('Esa tarea ya no está abierta. Elige otra vez qué es esta solicitud.');
+  }
+
+  /** Valor de «¿Qué es esta solicitud?» para una solicitud diferente (crea su propia tarea). */
+  public const NEW_REQUEST = 'nueva';
 
   /** Lo que queda en la descripción cuando el cliente aún no tiene presupuesto. */
   public const NO_BUDGET_NOTE = 'Presupuesto: aún no lo tiene definido, consultar.';
@@ -220,7 +299,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => self::correctable($call), 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -237,12 +316,14 @@ final class CommercialCallsService
   }
 
   /**
-   * Al editar, una llamada sin tarea permite corregir su medio y si merece o no tarea; con tarea quedan fijos.
+   * Al editar, el medio se corrige si la llamada no tiene tarea o si solo está ligada a una (mismo interés): esa tarea no
+   * heredó su medio. Si merece o no tarea solo se corrige sin tarea. Con la tarea que creó, los dos quedan fijos.
    * @param array<string,mixed> $call
    */
-  private static function correctable(array $call): bool
+  private function correctable(array $call): bool
   {
-    return self::taskId($call) === 0;
+    $task = self::taskId($call);
+    return $task === 0 || self::linkedTo($task, (int) ($call['_ID'] ?? 0), $this->repository->taskOrigins([(string) $task]));
   }
 
   /**
@@ -303,6 +384,10 @@ final class CommercialCallsService
           $clientId = $this->ensureClient($id, $data, $me);
           $this->repository->update($id, ['id_cliente' => (string) $clientId]);
         }
+        $linked = self::taskId($data);
+        if ($linked > 0) {
+          $this->noteReturn($linked, $id, $data);
+        }
       } else {
         // Pasar a que sí merece tarea abre su tarea al guardar.
         $nowDeserves = ($data['merece_ticket'] ?? '') === 'Si' && trim((string) ($current['merece_ticket'] ?? '')) !== 'Si';
@@ -321,8 +406,29 @@ final class CommercialCallsService
       }
       throw $exception;
     }
-    $next = ($current === null ? ($data['merece_ticket'] ?? '') === 'Si' : $nowDeserves) && $this->policy->canAct('llamadas_tarea') ? 'task' : 'list';
-    return ['id' => $id, 'next' => $next, 'message' => $current === null ? 'Llamada registrada.' : 'Llamada actualizada.' . ($synced !== [] ? ' También se corrigió ' . implode(', ', $synced) . '.' : '')];
+    $linked = $current === null ? self::taskId($data) : 0;
+    $next = $linked === 0 && ($current === null ? ($data['merece_ticket'] ?? '') === 'Si' : $nowDeserves) && $this->policy->canAct('llamadas_tarea') ? 'task' : 'list';
+    $message = $current === null
+      ? ($linked > 0 ? 'Llamada registrada en la tarea #' . $linked . ' (mismo interés): no se creó otra tarea.' : 'Llamada registrada.')
+      : 'Llamada actualizada.' . ($synced !== [] ? ' También se corrigió ' . implode(', ', $synced) . '.' : '');
+    return ['id' => $id, 'next' => $next, 'message' => $message];
+  }
+
+  /**
+   * El cliente volvió por otro medio con el mismo interés de su tarea abierta: la tarea recibe una nota interna con el medio
+   * y la hora, y marca su actividad (las dos fechas), porque hay que volver a atenderlo.
+   * @param array<string,mixed> $call
+   */
+  private function noteReturn(int $taskId, int $callId, array $call): void
+  {
+    $when = self::dateLabel($call['fecha'] ?? 0) . (self::timeLabel($call['fecha'] ?? 0) !== '' ? ' a las ' . self::timeLabel($call['fecha'] ?? 0) : '');
+    $this->repository->touchTask($taskId);
+    try {
+      (new CommercialTicketsRepository($this->db))->addInternalNote($taskId, 'El cliente volvió a contactarse por ' . trim((string) ($call['medio'] ?? '')) . ' el ' . $when . ' con el mismo interés (llamada #' . $callId . ').');
+    } catch (\Throwable $exception) {
+      // La llamada queda ligada igual; sin la nota solo falta la constancia en el historial de la tarea.
+      error_log('[llamadas:mismo-interes] ' . $exception->getMessage());
+    }
   }
 
   /**
@@ -341,7 +447,8 @@ final class CommercialCallsService
     try {
       $call = $this->accessible($id, true);
       $task = self::taskId($call);
-      if ($task > 0 && $this->repository->taskStatuses([(string) $task]) !== []) {
+      // Una llamada ligada por mismo interés no creó la tarea: se puede borrar sin tocarla.
+      if ($task > 0 && $this->repository->taskStatuses([(string) $task]) !== [] && !self::linkedTo($task, $id, $this->repository->taskOrigins([(string) $task]))) {
         throw new \InvalidArgumentException('Esta llamada ya tiene la tarea #' . $task . ': no se puede borrar.');
       }
       $this->repository->delete($id);
@@ -425,10 +532,26 @@ final class CommercialCallsService
     if ($current !== null) {
       $contact += $this->originFields($input, $current, $options);
       // Sin tarea se corrige si merece o no tarea; si viene vacío (llamada antigua sin definir) no cambia.
-      if (self::correctable($current) && $text('merece_ticket') !== '') {
+      if (self::taskId($current) === 0 && $text('merece_ticket') !== '') {
         $contact['merece_ticket'] = $yesNo('merece_ticket', 'si merece tarea');
       }
       return $contact;
+    }
+
+    // El contacto ya tiene una tarea abierta y es lo mismo que ya pidió (p. ej. también lo encontró en otro portal): la
+    // llamada queda con su medio y su hora, ligada a esa tarea, sin crear otra. La solicitud se copia de la tarea.
+    $same = $this->sameRequestTask($input, $celular);
+    if ($same !== null) {
+      $taskValue = static fn(string $key): string => trim((string) ($same[$key] ?? ''));
+      $note = is_scalar($input['descripcion'] ?? null) ? trim(strip_tags((string) $input['descripcion'])) : '';
+      return $contact + [
+        'tema_ayuda' => $taskValue('tema_ayuda'), 'comisionista' => '', 'cliente_inmediato' => '', 'mes_inmueble' => '',
+        'tipo_inmueble' => $taskValue('tipo_inmueble'), 'destinacion' => $taskValue('destinacion'), 'uso' => $taskValue('uso'),
+        'id_inmueble' => (int) $taskValue('id_inmueble') > 0 ? $taskValue('id_inmueble') : '', 'barrio' => $taskValue('barrio'),
+        'presupuesto' => $taskValue('presupuesto'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
+        'descripcion' => $note !== '' ? $note : 'Mismo interés de la tarea #' . (int) $same['_ID'] . '.',
+        'merece_ticket' => 'Si', 'id_empleado' => $taskValue('id_empleado'), 'id_ticket' => (string) (int) $same['_ID'],
+      ] + $this->originFields($input, null, $options);
     }
 
     $topic = $choice('tema_ayuda', $options['temas'], 'el motivo');
@@ -448,16 +571,23 @@ final class CommercialCallsService
     }
     $factors = $listing ? [] : array_values(array_intersect((array) ($input['factores_importantes'] ?? []), $options['factores']));
     [$budget, $description] = self::budget($input, $description, $offer);
+    // Arriendo, venta y captación: tipo, destinación y barrio son obligatorios (con código vienen del inmueble).
+    $detailed = $offer || $listing;
+    $barrio = $this->neighborhood($offer && $code > 0 ? (string) $code : '', $text('barrio'));
+    if ($detailed && $barrio === '') {
+      throw new \InvalidArgumentException(self::NEIGHBORHOOD_NEEDED);
+    }
     return $contact + [
       'tema_ayuda' => $topic,
       'comisionista' => $offer ? $yesNo('comisionista', 'si es comisionista') : '',
       'cliente_inmediato' => $immediate,
       'mes_inmueble' => $immediate === 'No' ? $choice('mes_inmueble', $options['meses'], 'el mes en que necesita el inmueble') : '',
-      'tipo_inmueble' => $choice('tipo_inmueble', $options['tipos'], 'el tipo de inmueble', false),
-      'destinacion' => $choice('destinacion', $options['destinaciones'], 'la destinación', false),
+      'proposito' => $offer ? $this->purpose($input) : '',
+      'tipo_inmueble' => $choice('tipo_inmueble', $options['tipos'], 'el tipo de inmueble', $detailed),
+      'destinacion' => $choice('destinacion', $options['destinaciones'], 'la destinación', $detailed),
       'uso' => $listing ? '' : $choice('uso', $options['usos'], 'el uso', false),
       'id_inmueble' => $offer && $code > 0 ? (string) $code : '',
-      'barrio' => $this->neighborhood($offer && $code > 0 ? (string) $code : '', $text('barrio')),
+      'barrio' => $barrio,
       'presupuesto' => $budget,
       'precio' => '',
       'factores_importantes' => implode(', ', $factors),
@@ -508,7 +638,7 @@ final class CommercialCallsService
   {
     $out = [];
     $saved = trim((string) ($current['medio'] ?? ''));
-    if ($current === null || $saved === '' || self::correctable($current)) {
+    if ($current === null || $saved === '' || $this->correctable($current)) {
       $medio = $this->medios->canonical(is_scalar($input['medio'] ?? null) ? trim((string) $input['medio']) : '');
       if ($medio === '' || ($current !== null && $medio === $saved)) {
         if ($current === null) {
@@ -760,11 +890,22 @@ final class CommercialCallsService
     $inmueble = (int) $text('id_inmueble');
     [$budget, $descripcion] = self::budget($input, $descripcion, $offer);
     $property = $inmueble > 0 && $offer ? $this->findProperty((string) $inmueble) : null;
+    // Arriendo, venta y captación: tipo, destinación y barrio obligatorios, como al registrar la llamada.
+    $listing = in_array($topic, self::LISTING_TOPICS, true);
+    if (($offer || $listing) && ($text('tipo_inmueble') === '' || $text('destinacion') === '')) {
+      throw new \InvalidArgumentException('Selecciona el tipo de inmueble y la destinación.');
+    }
     $place = [
       'barrio' => $this->neighborhood($inmueble > 0 && $offer ? (string) $inmueble : '', $text('barrio', 120)),
       'direccion' => is_array($property) ? trim((string) ($property['direccion'] ?? '')) : '',
       'inmueble' => is_array($property) ? (string) $inmueble : '',
     ];
+    if (($offer || $listing) && $place['barrio'] === '') {
+      throw new \InvalidArgumentException(self::NEIGHBORHOOD_NEEDED);
+    }
+    if ($offer) {
+      $place['proposito'] = $this->purpose($input, trim((string) ($call['proposito'] ?? '')));
+    }
     return array_filter($place, static fn(string $value): bool => $value !== '') + [
       'cct_status' => 'publish', 'cct_author_id' => $me, 'cct_created' => $now, 'cct_modified' => $now,
       'id_creador' => $me,
@@ -860,6 +1001,7 @@ final class CommercialCallsService
       $statuses[(string) $task['_ID']] = (string) ($task['estado_comercial'] ?? '');
     }
     $statuses += $this->repository->taskStatuses(array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $calls));
+    $origins = $this->repository->taskOrigins(array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $calls));
     $items = [];
     $linked = [];
     $contact = [];
@@ -881,12 +1023,13 @@ final class CommercialCallsService
         'medio' => (string) ($call['medio'] ?? ''), 'tema' => (string) ($call['tema_ayuda'] ?? ''),
         'responsable' => $names[trim((string) ($call['id_empleado'] ?? ''))] ?? '',
         'tarea' => $task, 'tarea_estado' => $statuses[(string) $task] ?? '', 'tarea_existe' => $task > 0 && array_key_exists((string) $task, $statuses),
+        'ligada' => self::linkedTo($task, (int) $call['_ID'], $origins),
         'aliado' => $mine ? (string) ($call['nombre_pph'] ?? '') : '',
         'descripcion' => $mine ? (string) ($call['descripcion'] ?? '') : '',
         'propia' => $mine,
         // Igual que en la tabla: quien puede editar la llamada puede crearle su tarea desde el historial.
         'editable' => $mine && $this->policy->canAct('llamadas_editar'),
-        'borrable' => $mine && ($task === 0 || !array_key_exists((string) $task, $statuses)) && $this->policy->canAct('llamadas_eliminar'),
+        'borrable' => $mine && ($task === 0 || !array_key_exists((string) $task, $statuses) || self::linkedTo($task, (int) $call['_ID'], $origins)) && $this->policy->canAct('llamadas_eliminar'),
       ];
     }
     foreach ($tasks as $task) {
@@ -895,7 +1038,7 @@ final class CommercialCallsService
           'tipo' => 'Tarea sin llamada', 'id' => (int) $task['_ID'], 'ts' => (int) ($task['fecha'] ?? 0), 'fecha' => self::dateLabel($task['fecha'] ?? 0), 'hora' => self::timeLabel($task['fecha'] ?? 0),
           'medio' => (string) ($task['medio'] ?? ''), 'tema' => (string) ($task['tema_ayuda'] ?? ''),
           'responsable' => $names[trim((string) ($task['id_empleado'] ?? ''))] ?? '',
-          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'tarea_existe' => true, 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
+          'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'tarea_existe' => true, 'ligada' => false, 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
         ];
       }
     }
@@ -965,6 +1108,16 @@ final class CommercialCallsService
   private function branchOf(string $employee): string
   {
     return trim((string) ($this->repository->employee($employee)['id_sucursal'] ?? ''));
+  }
+
+  /**
+   * Si la llamada está ligada a una tarea que no creó ella (el cliente volvió por otro medio con el mismo interés).
+   * @param array<int|string,string> $origins taskOrigins()
+   */
+  private static function linkedTo(int $task, int $callId, array $origins): bool
+  {
+    $origin = $origins[(string) $task] ?? '';
+    return $task > 0 && $origin !== '' && $origin !== (string) $callId;
   }
 
   /** @param array<string,mixed> $row */
