@@ -571,9 +571,10 @@
     var field = event.target;
     if (!(field instanceof Element)) return;
     if (field.matches("[data-cst-response]")) syncResponse(field.closest("form"));
-    // «Otro» en la razón de desistir: pide escribirla (el servidor la limpia y, si es nueva, la agrega a la lista).
+    // «Otro» en la razón de desistir o en el motivo del rechazo: pide escribirla (el servidor la limpia y, si es nueva, la
+    // agrega a su lista).
     if (field.matches("[data-cst-reason]")) {
-      var other = field.closest("form").querySelector("[data-cst-other]");
+      var other = field.closest("form").querySelector('[data-cst-other="' + field.getAttribute("data-cst-reason") + '"]');
       if (other) {
         var active = field.value.trim().toLowerCase() === "otro";
         var input = other.querySelector("input");

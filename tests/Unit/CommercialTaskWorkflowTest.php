@@ -576,7 +576,7 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('<option value="Perdió interés por falta de seguimiento">', $close[0]);
     // «Otro» pide escribir el motivo: un campo por lista, oculto y desactivado hasta elegir Otro.
     self::assertSame(2, preg_match_all('/data-commercial-reason-other hidden>.*?name="motivo_otro" maxlength="60" disabled data-commercial-max-words="5"/s', $close[0]));
-    self::assertStringNotContainsString('motivo_otro', $postpone[0]);
+    self::assertStringContainsString('name="motivo_otro" maxlength="60" disabled', $postpone[0], 'Postergar también pide escribir el motivo con Otro.');
     self::assertStringContainsString('closeForm.querySelectorAll("[data-commercial-reason-for]")', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
     $custom = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
     self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria">', $custom);

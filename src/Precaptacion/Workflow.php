@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace SCM\Precaptacion;
 
+use SCM\Commercial\CommercialTaskReasons;
+use SCM\Core\App;
 use SCM\Core\Auth;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 
 final class Workflow
 {
@@ -14,10 +17,34 @@ final class Workflow
     private ?array $jetFields = null;
     public const LABELS = ['por_llamar'=>'Por llamar','no_contesto'=>'No contestó','contactado'=>'Contactado',
         'seguimiento'=>'En seguimiento','pendiente_tarea'=>'Pendiente de crear tarea','cerrada'=>'Cerrada','convertida'=>'Convertida a tarea'];
+    /** REASONS[0] lo pone el sistema al tercer intento; los motivos que se eligen salen de Configuración (reasons()). */
     public const REASONS = ['Sin contacto: 3 intentos agotados','No interesado','Teléfono inválido','Duplicada','Sin información','Otro'];
     /** Depuración de años anteriores: lo abierto registrado antes de esta fecha se cierra como no efectivo. */
     public const CUTOFF = '2026-01-01';
     public const OLD_REASON = 'No efectiva: registro anterior a 2026';
+
+    /**
+     * Motivos para cerrar una precaptación contactada que no merece tarea: los de Configuración › Actividades comerciales ›
+     * Motivos (CommercialTaskReasons, lista «precaptacion»). REASONS[0] no se elige: lo pone el sistema al tercer intento.
+     * @return list<string>
+     */
+    public static function reasons(): array
+    {
+        $settings = self::settings();
+        $reasons = $settings !== null ? CommercialTaskReasons::options($settings, 'precaptacion') : CommercialTaskReasons::DEFAULTS['precaptacion'];
+        return array_values(array_filter($reasons, static fn(string $reason): bool => $reason !== self::REASONS[0]));
+    }
+
+    /** La del módulo (Module::init) o, si no se inició, la del panel. */
+    private static function settings(): ?Settings
+    {
+        if (Module::settings() !== null) return Module::settings();
+        try {
+            return App::settings();
+        } catch (\RuntimeException) {
+            return null;
+        }
+    }
 
     public function __construct(private Database $db, private ManagementHistory $history)
     {
@@ -134,7 +161,10 @@ final class Workflow
             $data['state'] = 'pendiente_tarea';
         } elseif ($data['merit'] === 'No') {
             $reason = trim((string) ($input['motivo_cierre'] ?? ''));
-            if (!in_array($reason, self::REASONS, true) || $reason === self::REASONS[0]) throw new \InvalidArgumentException('Selecciona el motivo de cierre.');
+            if (!in_array($reason, self::reasons(), true)) throw new \InvalidArgumentException('Selecciona el motivo de cierre.');
+            // Con «Otro», el motivo escrito (hasta cinco palabras), limpio y, si es nuevo, agregado a la lista.
+            $settings = self::settings();
+            if ($settings !== null) $reason = CommercialTaskReasons::resolveOther($settings, 'precaptacion', $reason, $input['motivo_otro'] ?? '', self::reasons(), Auth::userId());
             $p['closure_reason'] = $reason; $data['state'] = 'cerrada';
         }
         $p['status'] = $data['state'];

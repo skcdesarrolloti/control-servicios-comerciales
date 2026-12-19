@@ -48,6 +48,8 @@ final class Module
   public static function history(): ManagementHistory { return self::$history; }
   public static function workflow(): Workflow { return self::$workflow; }
   public static function policy(): CommercialAccessPolicy { return self::$access; }
+  /** Configuración del panel (motivos de cierre de precaptación, entre otros); null si el módulo no se ha iniciado. */
+  public static function settings(): ?Settings { return self::$settings; }
   public static function nonce(): string { return $_SESSION['scm_csrf']['precaptacion_nonce'] ?? self::$csrf->token('precaptacion_nonce'); }
   public static function verify(string $nonce): void
   {

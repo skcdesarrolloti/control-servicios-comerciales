@@ -1045,6 +1045,7 @@ final class CommercialApiController
       JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
     }
     $reason = $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
+    $reason = $this->writtenReason('postergacion', $reason, $input['motivo_otro'] ?? '');
     // El motivo elegido es interno: queda en su columna y en una nota interna (el historial lo ve el cliente).
     $result = $this->workflow->postponeTicket(
       $ticketPk,

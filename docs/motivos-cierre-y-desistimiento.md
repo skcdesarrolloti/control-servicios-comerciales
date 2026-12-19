@@ -10,6 +10,7 @@ Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo e
 | **Motivos de desistimiento** | Todo desistimiento de un negocio de arriendo o de venta (ver abajo) | `motivo_cierre` y `fecha_cierre` de la tarea |
 | Motivos de postergación | Postergar tarea | `motivo_postergacion` de la tarea |
 | Motivos de rechazo de estudio | Estudio rechazado por la aseguradora | `motivo_rechazo` del estudio |
+| Motivos de cierre de precaptación | Cerrar una precaptación contactada que no merece tarea (antes fija en el código) | `closure_reason` del proceso de la precaptación |
 
 Motivos de desistimiento de entrada: Encontró otro inmueble · Recibió una mejor oferta económica · Se cansó de esperar · Tuvo dificultades con los requisitos contractuales · Encontró problemas en el inmueble · Perdió interés por falta de seguimiento · Cambió su decisión por circunstancias personales · El cliente desistió · El propietario desistió · Otro.
 
@@ -19,7 +20,7 @@ Motivos de cierre conserva todas sus opciones, incluidas *El cliente desistió* 
 
 ### Otro: escribir el motivo
 
-Al cerrar (cualquier resultado), al cerrar como Desistido, al responder un estudio como desistido y en Desistir negocio, elegir **Otro** abre el campo *¿Cuál es el motivo?* (obligatorio, máximo 5 palabras). El servidor lo limpia (`CommercialTaskReasons::resolveOther`): quita símbolos y espacios de más y deja solo la primera letra en mayúscula («  YA no   le interesa. » → «Ya no le interesa»). Si ya existe una opción igual, sin importar mayúsculas, tildes ni signos (también las del glosario de WordPress), se usa esa; si no, se agrega a su lista de Configuración (Motivos de cierre o Motivos de desistimiento), antes de *Otro*, para elegirla la próxima vez. La tarea y el estudio quedan con el motivo escrito, no con «Otro».
+En **todas** las listas (al cerrar con cualquier resultado, al cerrar como Desistido, al postergar, al responder un estudio como desistido o rechazado, en Desistir negocio y al cerrar una precaptación), elegir **Otro** abre el campo *¿Cuál es el motivo?* (obligatorio, máximo 5 palabras). El servidor lo limpia (`CommercialTaskReasons::resolveOther`): quita símbolos y espacios de más y deja solo la primera letra en mayúscula («  YA no   le interesa. » → «Ya no le interesa»). Si ya existe una opción igual, sin importar mayúsculas, tildes ni signos (también las del glosario de WordPress), se usa esa; si no, se agrega a su lista de Configuración, antes de *Otro*, para elegirla la próxima vez. La tarea, el estudio o la precaptación quedan con el motivo escrito, no con «Otro».
 
 ## Dónde se desiste un negocio
 

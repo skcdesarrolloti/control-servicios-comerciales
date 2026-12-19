@@ -476,7 +476,8 @@ final class CommercialStudiesService
       $detail = $update['razon_desistido'];
     } elseif ($state === self::REJECTED) {
       // El motivo es interno (estadísticas): el cliente recibe solo la observación.
-      $update['motivo_rechazo'] = \SCM\Commercial\CommercialTaskReasons::pick($this->settings, 'rechazo_estudio', $input['motivo_rechazo'] ?? '');
+      $rejection = \SCM\Commercial\CommercialTaskReasons::pick($this->settings, 'rechazo_estudio', $input['motivo_rechazo'] ?? '');
+      $update['motivo_rechazo'] = \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, 'rechazo_estudio', $rejection, $input['motivo_rechazo_otro'] ?? '', \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'rechazo_estudio'), Auth::userId());
       $detail = self::text($input, 'observacion', 2000) ?: 'Su consultor/a le indicará las alternativas.';
     } elseif ($state === self::WAITING) {
       $detail = 'Recibimos la información y la aseguradora continúa el estudio.';

@@ -3012,7 +3012,7 @@
     });
     // Guía del estado elegido bajo cada lista de estado comercial.
     caseModal.addEventListener("change", function (event) {
-      var reasonBox = event.target.closest("[data-commercial-reason-for]");
+      var reasonBox = event.target.closest("[data-commercial-reason-box]");
       if (reasonBox && event.target.matches("select")) syncOtherReason(reasonBox);
       var select = event.target.closest("[data-commercial-status-select]");
       if (!select) return;
@@ -3051,7 +3051,7 @@
         });
       }
     });
-    // «Otro» en el motivo de cierre o de desistimiento: pide escribirlo (máximo cinco palabras; el servidor lo limpia y,
+    // «Otro» en el motivo de cierre, de desistimiento o de postergación: pide escribirlo (máximo cinco palabras; el servidor lo limpia y,
     // si es nuevo, lo agrega a la lista). Oculto y desactivado si no se eligió Otro o si su lista no aplica.
     function syncOtherReason(box) {
       var select = box.querySelector("select");

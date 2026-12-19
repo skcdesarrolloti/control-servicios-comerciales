@@ -270,9 +270,14 @@ final class CommercialStudiesTest extends TestCase
 
     // Rechazado y con la tarea cerrada.
     $third = $this->create(['num_solicitud' => '1000', 'aseguradora' => 'Sura'])['id'];
-    $this->service()->respond($third, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Codeudor no aprobado', 'cerrar_tarea' => '1']);
+    $this->service()->respond($third, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Codeudor no aprobado', 'motivo_rechazo_otro' => 'se ignora', 'cerrar_tarea' => '1']);
     self::assertSame(['Rechazado', \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE], [$this->row('jet_cct_tickets', 700)['estado_comercial'], $this->row('jet_cct_tickets', 700)['motivo_cierre']]);
     self::assertSame('Codeudor no aprobado', $this->row('jet_cct_estudios_aseguradoras', $third)['motivo_rechazo']);
+    // Rechazado con «Otro»: el motivo escrito queda limpio en el estudio y nuevo en Motivos de rechazo de estudio.
+    $fourth = $this->create(['num_solicitud' => '1001', 'aseguradora' => 'Sura'])['id'];
+    $this->service()->respond($fourth, 700, ['estado' => 'Rechazado', 'motivo_rechazo' => 'Otro', 'motivo_rechazo_otro' => 'CODEUDOR  con embargos', 'cerrar_tarea' => '0']);
+    self::assertSame('Codeudor con embargos', $this->row('jet_cct_estudios_aseguradoras', $fourth)['motivo_rechazo']);
+    self::assertContains('Codeudor con embargos', \SCM\Commercial\CommercialTaskReasons::options(new Settings($this->db), 'rechazo_estudio'));
   }
 
   public function testCloseTaskQuestionOnlyForRejectedAndDesisted(): void

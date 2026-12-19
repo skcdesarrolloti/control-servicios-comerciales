@@ -1254,7 +1254,8 @@ final class LegacyPanel
                             <small>Guardar una gestión no significa que la persona haya contestado.</small>
                         </label>
 
-                        <label data-precap-closure-reason><span>Motivo de cierre</span><select class="precaptaciones__control" name="motivo_cierre"><option value="">Selecciona el motivo</option><?php foreach (array_slice(Workflow::REASONS, 1) as $reason): ?><option><?php echo esc_html($reason); ?></option><?php endforeach; ?></select><small>Obligatorio al descartar una oportunidad contactada.</small></label>
+                        <label data-precap-closure-reason><span>Motivo de cierre</span><select class="precaptaciones__control" name="motivo_cierre"><option value="">Selecciona el motivo</option><?php foreach (Workflow::reasons() as $reason): ?><option><?php echo esc_html($reason); ?></option><?php endforeach; ?></select><small>Obligatorio al descartar una oportunidad contactada.</small></label>
+                        <label data-precap-closure-other hidden><span>¿Cuál es el motivo?</span><input class="precaptaciones__control" type="text" name="motivo_otro" maxlength="60" disabled autocomplete="off" placeholder="Escríbelo en máximo <?php echo (int) \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS; ?> palabras"><small>Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</small></label>
                         <label data-precap-next-contact>
                             <span>Próxima llamada</span>
                             <input class="precaptaciones__control" type="datetime-local" name="proximo_contacto" value="<?php echo esc_attr(str_replace(' ', 'T', substr((string) (Module::history()->latest((int) $id)['next_contact_at'] ?? ''), 0, 16))); ?>">
@@ -4463,6 +4464,9 @@ final class LegacyPanel
                     if (next) { next.required = !administrative && !third && select.value === 'Seguir llamando'; next.disabled = administrative || third; }
                     const closeReason = scope.querySelector('[name="motivo_cierre"]');
                     if (closeReason) { closeReason.required = !administrative && !noAnswer && select.value === 'No'; closeReason.closest('label').hidden = !closeReason.required; }
+                    // «Otro» pide escribir el motivo (máximo cinco palabras; el servidor lo limpia y, si es nuevo, lo agrega a la lista).
+                    const closeOther = scope.querySelector('[name="motivo_otro"]');
+                    if (closeOther) { const other = !!closeReason && closeReason.required && closeReason.value.trim().toLowerCase() === 'otro'; closeOther.required = other; closeOther.disabled = !other; closeOther.closest('label').hidden = !other; }
                 };
                 const showNotice = (type, title, text) => {
                     if (window.PrecapUI && typeof window.PrecapUI.fire === "function") {
@@ -5041,7 +5045,7 @@ final class LegacyPanel
                 });
 
                 document.addEventListener("change", (event) => {
-                    if (event.target.matches("[data-precaptaciones-merece-ticket], [name=tipo_gestion], [name=resultado_contacto]")) {
+                    if (event.target.matches("[data-precaptaciones-merece-ticket], [name=tipo_gestion], [name=resultado_contacto], [name=motivo_cierre]")) {
                         syncTicketField(event.target.closest(".precaptaciones-precap-modal"));
                     }
                     const filterForm = event.target.closest("[data-precaptaciones-filters]");

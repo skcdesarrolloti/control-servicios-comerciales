@@ -1181,20 +1181,19 @@ final class CommercialTicketModalView
     $id = 'commercial-' . $name . ($for !== '' ? '-' . $for : '');
     $off = $for === 'desistido';
     $help = $for === 'desistido' ? 'Por qué no siguió el negocio (arriendo o venta). Es interno: sirve para las estadísticas y el cliente no lo ve.' : 'Es interno: sirve para las estadísticas y el cliente no lo ve.';
-    $html = '<div class="space-y-1"' . ($for !== '' ? ' data-commercial-reason-for="' . esc_attr($for) . '"' : '') . ($off ? ' hidden' : '') . '><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '">' . esc_html($label) . ' <em class="text-rose-600">*</em></label>'
+    $html = '<div class="space-y-1" data-commercial-reason-box' . ($for !== '' ? ' data-commercial-reason-for="' . esc_attr($for) . '"' : '') . ($off ? ' hidden' : '') . '><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '">' . esc_html($label) . ' <em class="text-rose-600">*</em></label>'
       . '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" required' . ($off ? ' disabled' : '') . ' class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface">'
       . '<option value="">Elige un motivo</option>';
     foreach ($options as $option) {
       $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
     }
     $html .= '</select>';
-    // En Cerrar tarea, «Otro» pide escribir el motivo: se limpia y, si es nuevo, queda en la lista (CommercialTaskReasons::resolveOther).
-    if ($for !== '') {
-      $words = \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS;
-      $html .= '<div class="space-y-1 pt-1" data-commercial-reason-other hidden><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '-otro">¿Cuál es el motivo? <em class="text-rose-600">*</em></label>'
-        . '<input type="text" id="' . esc_attr($id) . '-otro" name="motivo_otro" maxlength="60" disabled data-commercial-max-words="' . $words . '" placeholder="Escríbelo en máximo ' . $words . ' palabras" autocomplete="off" class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-2.5 outline-none bg-white text-on-surface">'
-        . '<p class="text-[11px] text-secondary">Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</p></div>';
-    }
+    // «Otro» pide escribir el motivo (al cerrar, desistir y postergar): se limpia y, si es nuevo, queda en la lista
+    // (CommercialTaskReasons::resolveOther).
+    $words = \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS;
+    $html .= '<div class="space-y-1 pt-1" data-commercial-reason-other hidden><label class="block text-xs font-semibold text-on-surface" for="' . esc_attr($id) . '-otro">¿Cuál es el motivo? <em class="text-rose-600">*</em></label>'
+      . '<input type="text" id="' . esc_attr($id) . '-otro" name="motivo_otro" maxlength="60" disabled data-commercial-max-words="' . $words . '" placeholder="Escríbelo en máximo ' . $words . ' palabras" autocomplete="off" class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-2.5 outline-none bg-white text-on-surface">'
+      . '<p class="text-[11px] text-secondary">Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</p></div>';
     return $html . '<p class="text-[11px] text-secondary">' . esc_html($help) . '</p></div>';
   }
 

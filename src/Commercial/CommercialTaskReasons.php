@@ -8,7 +8,8 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 
 /**
- * Listas de motivos para cerrar, desistir y postergar tareas y para registrar un estudio rechazado por la aseguradora. El
+ * Listas de motivos para cerrar, desistir y postergar tareas, para registrar un estudio rechazado por la aseguradora y para
+ * cerrar una precaptación (SCM\Precaptacion\Workflow). Con «Otro» se escribe el motivo (resolveOther) y queda en la lista. El
  * motivo se elige de la lista (no texto libre) y queda en su propia columna para contarlo en las estadísticas (Reportes ›
  * Motivos de cierre, CommercialReasonsReport): motivo_cierre (con su fecha_cierre) y motivo_postergacion en el CCT
  * tickets, motivo_rechazo en estudios_aseguradoras (bin/add-task-reason-fields.php). La observación escrita sigue siendo
@@ -32,6 +33,7 @@ final class CommercialTaskReasons
     'desistimiento' => ['Motivos de desistimiento', 'Por qué no siguió un negocio de arriendo o de venta: al cerrar la tarea como Desistido y al desistir un estudio o su negocio. Se ofrecen junto con los de la lista «Razón de desistir» de WordPress.'],
     'postergacion' => ['Motivos de postergación', 'Se elige al postergar una tarea, junto con la fecha para retomarla.'],
     'rechazo_estudio' => ['Motivos de rechazo de estudio', 'Se elige al registrar que la aseguradora rechazó un estudio. El cliente no lo ve.'],
+    'precaptacion' => ['Motivos de cierre de precaptación', 'Se elige al cerrar una precaptación contactada que no merece tarea.'],
   ];
 
   /** Lista => [tabla CCT sin prefijo, columna] donde queda el motivo elegido. */
@@ -40,6 +42,8 @@ final class CommercialTaskReasons
     'desistimiento' => ['jet_cct_tickets', 'motivo_cierre'],
     'postergacion' => ['jet_cct_tickets', 'motivo_postergacion'],
     'rechazo_estudio' => ['jet_cct_estudios_aseguradoras', 'motivo_rechazo'],
+    // La precaptación guarda el suyo en su proceso (SCM\Precaptacion\Workflow, closure_reason), no en una columna del CCT.
+    'precaptacion' => ['scm_precaptacion_proceso', 'closure_reason'],
   ];
 
   /** Columna con la fecha (Unix) en que se cerró la tarea con su motivo: las estadísticas cuentan los cierres por esa fecha. */
@@ -101,6 +105,14 @@ final class CommercialTaskReasons
       'Información no verificable',
       'Otro',
     ],
+    // Sin «Sin contacto: 3 intentos agotados», que lo pone el sistema (SCM\Precaptacion\Workflow::REASONS[0]).
+    'precaptacion' => [
+      'No interesado',
+      'Teléfono inválido',
+      'Duplicada',
+      'Sin información',
+      'Otro',
+    ],
   ];
 
   /**
@@ -150,6 +162,7 @@ final class CommercialTaskReasons
         'cierre' => 'Elige el motivo del cierre.',
         'desistimiento' => 'Elige el motivo del desistimiento.',
         'postergacion' => 'Elige el motivo de la postergación.',
+        'precaptacion' => 'Selecciona el motivo de cierre.',
         default => 'Elige el motivo del rechazo.',
       });
     }

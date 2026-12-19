@@ -730,4 +730,16 @@ final class PrecaptacionTest extends TestCase
     self::assertSame('101', $this->db->getVar('SELECT tarea_creada_por FROM wp_jet_cct_precaptaciones WHERE _ID = 2'));
     self::assertSame('202', $this->db->getVar('SELECT id_empleado FROM wp_jet_cct_precaptaciones WHERE _ID = 2'), 'El captador no cambia.');
   }
+
+  public function testClosingWithOtherSavesTheWrittenReasonAndAddsItToTheList(): void
+  {
+    $row = $this->db->getRow('SELECT * FROM wp_jet_cct_precaptaciones WHERE _ID = 1');
+    $input = ['tipo_gestion'=>'llamada','resultado_contacto'=>'contactado','merece_ticket'=>'No','resultado'=>'Hablamos con el propietario','motivo_cierre'=>'Otro','motivo_otro'=>''];
+    try { Module::workflow()->apply($row, $input); self::fail('Con Otro hay que escribir el motivo.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('escribe cuál es el motivo', $exception->getMessage()); }
+    Module::workflow()->apply($row, ['motivo_otro'=>'  ya VENDIÓ   el inmueble. '] + $input);
+    self::assertSame('Ya vendió el inmueble', Module::workflow()->get(1)['closure_reason']);
+    self::assertContains('Ya vendió el inmueble', \SCM\Precaptacion\Workflow::reasons(), 'Queda para elegirlo la próxima vez.');
+    self::assertSame('Otro', \SCM\Precaptacion\Workflow::reasons()[count(\SCM\Precaptacion\Workflow::reasons()) - 1]);
+  }
 }
