@@ -55,6 +55,20 @@ final class CompetitorAgencies
   }
 
   /**
+   * El nombre escrito o elegido, limpio (sin etiquetas ni espacios de más), sin tocar el catálogo: para validarlo antes de
+   * una transacción y guardarlo con resolve() dentro de ella. Vacío si no se dijo.
+   * @param mixed $value Un nombre o, desde una selección múltiple, una lista (se toma la primera).
+   * @throws \InvalidArgumentException Si el nombre es demasiado largo.
+   */
+  public static function clean(mixed $value): string
+  {
+    if (is_array($value)) $value = reset($value);
+    $name = is_scalar($value) ? trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $value)))) : '';
+    if (mb_strlen($name, 'UTF-8') > self::MAX) throw new \InvalidArgumentException('El nombre de la inmobiliaria admite hasta ' . self::MAX . ' caracteres.');
+    return $name;
+  }
+
+  /**
    * La inmobiliaria elegida, con el nombre del catálogo si ya está (sin importar tildes, mayúsculas ni espacios); si es
    * nueva, se agrega al catálogo para la próxima vez. Vacío si no se eligió ninguna (es opcional).
    * @param mixed $value Un nombre o, desde una selección múltiple, una lista (se toma la primera).
@@ -62,10 +76,8 @@ final class CompetitorAgencies
    */
   public static function resolve(Database $db, mixed $value, string $author): string
   {
-    if (is_array($value)) $value = reset($value);
-    $name = is_scalar($value) ? trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $value)))) : '';
+    $name = self::clean($value);
     if ($name === '') return '';
-    if (mb_strlen($name, 'UTF-8') > self::MAX) throw new \InvalidArgumentException('El nombre de la inmobiliaria admite hasta ' . self::MAX . ' caracteres.');
     $key = self::plain($name);
     foreach (self::names($db) as $known) {
       if (self::plain($known) === $key) return $known;

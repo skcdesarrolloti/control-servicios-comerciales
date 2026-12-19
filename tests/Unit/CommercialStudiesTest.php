@@ -586,6 +586,48 @@ final class CommercialStudiesTest extends TestCase
     self::assertSame('Aprobada', $this->row('jet_cct_cierres', 444)['estado'], 'La hoja de otro contrato no se toca.');
   }
 
+  public function testDesistingWithAnotherAgencySaysWhichOneIfKnown(): void
+  {
+    $pdo = $this->db->pdo();
+    $pdo->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_inmobiliarias (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmobiliaria TEXT)');
+    $pdo->exec('ALTER TABLE wp_jet_cct_estudios_aseguradoras ADD COLUMN inmobiliaria_competencia TEXT');
+    $pdo->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN inmobiliaria_competencia TEXT');
+    $this->db->insert('wp_jet_cct_inmobiliarias', ['inmobiliaria' => 'Nueva Raíz']);
+    self::assertContains('Nueva Raíz', $this->service()->formData(700)['inmobiliarias']);
+
+    // Responder como desistido: con un motivo que lo dice, la inmobiliaria (del catálogo, sin repetirla) va al estudio y a
+    // la tarea cerrada; el cliente no la ve.
+    $id = $this->create()['id'];
+    $this->service()->respond($id, 700, ['estado' => 'Desistido', 'motivo' => 'Otro', 'motivo_otro' => 'Arrendó con otra inmobiliaria', 'inmobiliaria' => ['nueva raiz'], 'cerrar_tarea' => '1']);
+    self::assertSame('Nueva Raíz', $this->row('jet_cct_estudios_aseguradoras', $id)['inmobiliaria_competencia']);
+    self::assertSame(['Arrendó con otra inmobiliaria', 'Nueva Raíz'], [$this->row('jet_cct_tickets', 700)['motivo_cierre'], $this->row('jet_cct_tickets', 700)['inmobiliaria_competencia']]);
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'));
+    self::assertStringNotContainsString('Nueva Raíz', (string) $this->db->getVar("SELECT GROUP_CONCAT(respuesta) FROM wp_jet_cct_historial_del_ticket WHERE id_ticket = '700'"));
+
+    // Con otro motivo no se pide ni se guarda.
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Mostrando', 'estado' => 'En proceso'], ['_ID' => 700]);
+    $other = $this->create(['num_solicitud' => '999'])['id'];
+    $this->service()->respond($other, 700, ['estado' => 'Desistido', 'motivo' => 'Encontró otro inmueble', 'inmobiliaria' => 'Casa Llave', 'cerrar_tarea' => '0']);
+    self::assertSame('', (string) $this->row('jet_cct_estudios_aseguradoras', $other)['inmobiliaria_competencia']);
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias'), 'No se agrega al catálogo.');
+
+    // Desistir el negocio de un estudio aprobado: una nueva queda en el catálogo y en el historial del inmueble.
+    $approved = $this->create(['num_solicitud' => '1000'])['id'];
+    $this->approve($approved);
+    $this->service()->desist($approved, ['motivo' => 'Otro', 'motivo_otro' => 'Vendió por otra agencia', 'inmobiliaria' => '  Casa   Llave ', 'confirmar' => '1']);
+    self::assertSame('Casa Llave', $this->row('jet_cct_estudios_aseguradoras', $approved)['inmobiliaria_competencia']);
+    self::assertSame('Casa Llave', $this->row('jet_cct_tickets', 700)['inmobiliaria_competencia']);
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_inmobiliarias WHERE inmobiliaria = 'Casa Llave'"));
+    self::assertStringContainsString('Inmobiliaria: Casa Llave.', (string) $this->db->getVar("SELECT GROUP_CONCAT(observacion) FROM wp_jet_cct_historial_del_inmueble"));
+
+    // El formulario la ofrece oculta hasta que el motivo la pida.
+    $form = CommercialStudiesView::desistForm($approved, ['Vendió con otra inmobiliaria'], 700, '', ['Casa Llave', 'Nueva Raíz']);
+    self::assertMatchesRegularExpression('/data-cst-agency data-cst-agency-pattern="[^"]+" hidden>.*name="inmobiliaria" multiple data-allow-create data-max="1"/s', $form);
+    self::assertStringContainsString('<option value="Casa Llave">', $form);
+    $this->create(['num_solicitud' => '1001']);
+    self::assertStringContainsString('data-cst-agency', CommercialStudiesView::taskPanel($this->service()->formData(700)), 'También al responder como desistido.');
+  }
+
   public function testDesistWarnsWhenTheSignatureCouldNotBeWithdrawn(): void
   {
     $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_contrato_mandato (_ID INTEGER PRIMARY KEY, estado TEXT, id_esignatures TEXT, id_estudio_aseguradora TEXT, id_hoja_cierre TEXT, estado_hoja_cierre TEXT, cct_modified TEXT)');

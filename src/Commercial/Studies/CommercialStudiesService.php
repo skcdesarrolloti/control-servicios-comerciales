@@ -247,6 +247,8 @@ final class CommercialStudiesService
       'studies' => $studies,
       'motivos' => $this->desistReasons(),
       'motivos_negocio' => $this->businessDesistReasons(),
+      // Catálogo de inmobiliarias (el de Añadir aviso y precaptación) para los motivos que dicen que fue con otra.
+      'inmobiliarias' => $this->agencies(),
       'motivos_rechazo' => \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'rechazo_estudio'),
       'servicios' => $this->repository->utilities(),
       'cotizados' => count($this->repository->quotedCodes($ticketPk)),
@@ -447,6 +449,9 @@ final class CommercialStudiesService
     $update = ['estado' => $state, 'fecha_respuesta' => $now, 'hora_respuesta' => date('H:i', $now), 'cct_modified' => $common['cct_modified']];
     $detail = '';
     $approval = null;
+    // Desistido con un motivo que dice que fue con otra inmobiliaria: con cuál (opcional; CompetitorAgencies). Es interna:
+    // queda en el estudio y en la tarea, no en lo que recibe el cliente.
+    $agencyName = '';
     // Motivo de cierre de la tarea si se cierra: el de desistimiento elegido o, si la aseguradora rechazó, el del sistema.
     $closure = \SCM\Commercial\CommercialTaskReasons::STUDY_REJECTED_CLOSURE;
     // Rechazado o desistido: quien responde decide si la tarea se cierra o sigue abierta para otro estudio.
@@ -471,6 +476,7 @@ final class CommercialStudiesService
       }
       $reason = \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $input['motivo_otro'] ?? '', $this->desistReasons(), Auth::userId());
       $closure = $reason;
+      $agencyName = \SCM\Commercial\CompetitorAgencies::asked($reason) ? \SCM\Commercial\CompetitorAgencies::clean($input['inmobiliaria'] ?? '') : '';
       $note = self::text($input, 'observacion', 2000);
       $update['razon_desistido'] = $reason . ($note !== '' ? ' · ' . $note : '');
       $detail = $update['razon_desistido'];
@@ -513,6 +519,10 @@ final class CommercialStudiesService
           'medio' => trim((string) ($study['medio'] ?? '')) ?: trim((string) ($task['medio'] ?? '')),
         ];
       }
+      $agency = $agencyName !== '' ? \SCM\Commercial\CompetitorAgencies::resolve($this->repository->database(), $agencyName, $actor['id']) : '';
+      if ($state === self::DESISTED) {
+        $update[\SCM\Commercial\CompetitorAgencies::COLUMN] = $agency;
+      }
       $this->repository->updateStudy($id, $update);
       $client = trim((string) ($study['cliente'] ?? '')) ?: trim((string) ($task['solicitante'] ?? ''));
       $this->repository->insertTaskHistory($common + [
@@ -526,7 +536,7 @@ final class CommercialStudiesService
         // Con la tarea cerrada: desistido lleva el motivo de desistimiento elegido; rechazado, el del sistema (el motivo
         // del rechazo queda en el estudio). Los dos con su fecha de cierre, para las estadísticas.
         if (in_array($state, [self::REJECTED, self::DESISTED], true)) {
-          $this->repository->updateTicket($ticketPk, \SCM\Commercial\CommercialTaskReasons::closure($closure, $now));
+          $this->repository->updateTicket($ticketPk, \SCM\Commercial\CommercialTaskReasons::closure($closure, $now) + [\SCM\Commercial\CompetitorAgencies::COLUMN => $agency]);
         }
       } else {
         $this->moveTask($task, $state, $common, $actor, $now, 'El estudio #' . $id . ' quedó ' . mb_strtolower($state, 'UTF-8') . ' y la tarea sigue abierta para hacer otro estudio.', self::REOPEN_STATUS);
@@ -715,6 +725,8 @@ final class CommercialStudiesService
     }
     // Con «Otro», el motivo escrito (si es nuevo, se agrega a la lista), ya revisado que el negocio se puede desistir.
     $reason = \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $input['motivo_otro'] ?? '', $this->desistReasons(), Auth::userId());
+    // Con qué inmobiliaria se hizo el negocio, si el motivo lo dice (opcional; CompetitorAgencies). Es interna.
+    $agencyName = !$changeProperty && \SCM\Commercial\CompetitorAgencies::asked($reason) ? \SCM\Commercial\CompetitorAgencies::clean($input['inmobiliaria'] ?? '') : '';
     $task = $this->repository->task((int) ($study['id_ticket'] ?? 0));
     $actor = $this->actor();
     $now = time();
@@ -729,6 +741,7 @@ final class CommercialStudiesService
     $pdo = $this->repository->database()->pdo();
     $pdo->beginTransaction();
     try {
+      $agency = $agencyName !== '' ? \SCM\Commercial\CompetitorAgencies::resolve($this->repository->database(), $agencyName, $actor['id']) : '';
       // 1. Contrato "No asignado" del estudio.
       if ($contract !== null && mb_strtolower(trim((string) ($contract['estado'] ?? '')), 'UTF-8') !== 'desistido') {
         $this->repository->updateContract($contractId, ['estado' => self::DESISTED, 'razon_desistido' => $reason, 'cct_modified' => $common['cct_modified']]);
@@ -747,7 +760,7 @@ final class CommercialStudiesService
       // 4. Estudio: aprobado con el contrato desistido, o de nuevo por responder si cambia de inmueble.
       $this->repository->updateStudy($id, [
         'estado' => $changeProperty ? self::WAITING : self::APPROVED, 'estado_contrato' => $changeProperty ? '' : self::DESISTED,
-        'razon_desistido' => $reason . ($note !== '' ? ' · ' . $note : ''), 'cct_modified' => $common['cct_modified'],
+        'razon_desistido' => $reason . ($note !== '' ? ' · ' . $note : ''), 'cct_modified' => $common['cct_modified'], \SCM\Commercial\CompetitorAgencies::COLUMN => $agency,
       ]);
       // 5. Caso de entrega: cerrado como desistido (así lo hace el formulario de WordPress), con su historial.
       if ($delivery !== null) {
@@ -761,7 +774,7 @@ final class CommercialStudiesService
       if ($task !== null) {
         $this->moveTask($task, $changeProperty ? self::WAITING : self::DESISTED, $common, $actor, $now, $summary . ($changeProperty ? ' El estudio volvió a "Esperando respuesta" para elegir otro inmueble.' : ''));
         if (!$changeProperty) {
-          $this->repository->updateTicket((int) $task['_ID'], \SCM\Commercial\CommercialTaskReasons::closure($reason, $now));
+          $this->repository->updateTicket((int) $task['_ID'], \SCM\Commercial\CommercialTaskReasons::closure($reason, $now) + [\SCM\Commercial\CompetitorAgencies::COLUMN => $agency]);
         }
       }
       // 7. Hojas de cierre del estudio: "Desistida", y el mandato lo refleja si es su hoja actual (o no tiene ninguna),
@@ -782,7 +795,7 @@ final class CommercialStudiesService
       if ($code !== '') {
         $this->repository->insertPropertyHistory($common + [
           'id_inmueble' => $code, 'id_inmueble_data' => (string) $propertyId, 'id_empleado' => $actor['id'], 'funcionario' => $actor['nombre'], 'fecha' => $now,
-          'tipo_reporte' => 'Contractual', 'observacion' => $summary . ' El inmueble volvió a "En borrador".',
+          'tipo_reporte' => 'Contractual', 'observacion' => $summary . ($agency !== '' ? ' Inmobiliaria: ' . $agency . '.' : '') . ' El inmueble volvió a "En borrador".',
         ]);
       }
       $pdo->commit();
@@ -1027,8 +1040,14 @@ final class CommercialStudiesService
     return \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->repository->database());
   }
 
+  /** @return list<string> Catálogo de inmobiliarias (CompetitorAgencies) para «¿Con qué inmobiliaria?» al desistir. */
+  public function agencies(): array
+  {
+    return \SCM\Commercial\CompetitorAgencies::names($this->repository->database());
+  }
+
   /**
-   * Motivos para desistir el negocio de un estudio aprobado: los de desistimiento y, al final, «Cambio de inmueble», que
+   * Motivos para desistir el negocio de un estudio aprobado:los de desistimiento y, al final, «Cambio de inmueble», que
    * no cierra nada (el estudio vuelve a esperar respuesta para aprobarlo con otro inmueble) y por eso no es configurable.
    * @return list<string>
    */

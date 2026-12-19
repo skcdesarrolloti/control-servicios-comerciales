@@ -55,6 +55,19 @@
       trigger.focus();
     }
   }
+  // «¿Con qué inmobiliaria?» (opcional) al desistir: solo si el motivo, o lo escrito en «Otro», dice que fue con otra
+  // inmobiliaria. El patrón es el de CompetitorAgencies::PATTERN, sobre el texto en minúsculas y sin tildes.
+  function syncAgency(form) {
+    var box = form ? form.querySelector("[data-cst-agency]") : null;
+    var reason = form ? form.querySelector('[data-cst-reason="desistimiento"]') : null;
+    if (!box || !reason) return;
+    var other = form.querySelector('[data-cst-other="desistimiento"] input');
+    var text = reason.value.trim().toLowerCase() === "otro" ? (other && !other.disabled ? other.value : "") : reason.value;
+    text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    var active = text !== "" && new RegExp(box.getAttribute("data-cst-agency-pattern") || "$^").test(text);
+    box.hidden = !active;
+    box.querySelector("select").disabled = !active;
+  }
   function syncResponse(form) {
     var select = form.querySelector("[data-cst-response]");
     var value = select ? select.value : "";
@@ -583,6 +596,7 @@
         input.required = active;
         if (active) input.focus();
       }
+      syncAgency(field.closest("form"));
     }
     if (field.matches("[data-cst-doc]")) addFiles(field);
     if (field.matches("[data-cst-close-task]")) showError(field.closest("form"), "");
@@ -597,6 +611,7 @@
     var field = event.target;
     if (!(field instanceof Element)) return;
     if (field.matches("[data-cst-money]")) formatMoney(field);
+    if (field.closest('[data-cst-other="desistimiento"]')) syncAgency(field.closest("form"));
     if (field.matches("[data-cst-property-search]")) {
       window.clearTimeout(searchTimer);
       var box = field.closest("[data-cst-property]");
