@@ -43,6 +43,9 @@ async function fillCall(modal, values) {
     assert.ok(await modal.locator('[data-ccl-pph]').isHidden());
     // Llenado inteligente (sin MINIMAX_API_KEY en pruebas: celular y correo por reglas, y el tipo de cliente fijo).
     assert.ok(await modal.locator('[data-ccl-smart] [data-ccl-dictate]').isVisible(), 'Falta el botón Dictar');
+    assert.match(await modal.locator('[name="hora"]').inputValue(), /^\d{2}:\d{2}$/, 'La hora viene puesta con la de ahora');
+    // Sin IA no se adivina el motivo: se elige antes para que se vea el tipo de cliente (solo de arriendo y venta).
+    await modal.locator('[name="tema_ayuda"]').selectOption('Arriendo');
     await modal.locator('[data-ccl-smart-text]').fill('Laura Gómez busca arriendo, celular 300 765 43 21, correo laura punto gomez arroba gmail punto com');
     await modal.locator('[data-ccl-smart-fill]').click();
     await modal.locator('[data-ccl-smart-status][data-state="warn"]').waitFor();
@@ -51,6 +54,10 @@ async function fillCall(modal, values) {
     assert.equal(await modal.locator('[name="comisionista"]').inputValue(), 'No');
     assert.equal(await modal.locator('[name="cliente_inmediato"]').inputValue(), 'Si');
     assert.equal(await modal.locator('[name="merece_ticket"]').inputValue(), 'Si');
+    assert.equal(await modal.locator('.ccl-smart-check [name="celular"]').count(), 1, 'El celular llenado queda marcado para revisar');
+    assert.ok((await modal.locator('[data-ccl-smart-status]').innerText()).includes('Compara letra por letra: Celular: 3007654321'));
+    await modal.locator('[name="celular"]').fill('3007654322');
+    assert.equal(await modal.locator('.ccl-smart-check [name="celular"]').count(), 0, 'Al corregirlo deja de estar marcado');
     await page.screenshot({ path: 'output/calls-smart-fill.png' });
     await modal.locator('[data-ccl-close]').first().click();
     await modal.waitFor({ state: 'hidden' });
@@ -81,9 +88,11 @@ async function fillCall(modal, values) {
     await page.locator('.swal2-confirm').click();
     await page.waitForFunction(() => document.querySelector('[name="descripcion"]').value.startsWith('Busca en arriendo'));
     await modal.locator('[name="tema_ayuda"]').selectOption('Captacion');
-    assert.ok(await modal.locator('[name="precio"]').isVisible(), 'Captación pide precio');
+    assert.equal(await modal.locator('[name="precio"]').count(), 0, 'La llamada de captación no pide precio (va en la tarea)');
     assert.ok(await modal.locator('[name="tiene_presupuesto"]').isHidden() && await modal.locator('[name="tiene_codigo"]').isHidden(), 'Captación no pide presupuesto ni código');
     await modal.locator('[name="tema_ayuda"]').selectOption('Arriendo');
+    // Captación no lleva tipo de cliente: al volver a Arriendo se elige otra vez.
+    await fillCall(modal, { tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', mes_inmueble: 'Enero' });
     await modal.locator('[name="tiene_presupuesto"]').selectOption('Si');
     await modal.locator('[name="presupuesto"]').pressSequentially('1500000');
     await modal.locator('[name="tarjeta_pph"]').fill('NO-EXISTE');

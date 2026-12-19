@@ -188,6 +188,9 @@
 }
 .ccl-smart-thumbs button .material-symbols-outlined { font-size: 16px !important; }
 .ccl-smart-filled input, .ccl-smart-filled select, .ccl-smart-filled textarea { box-shadow: 0 0 0 2px var(--scm-gold); background: #fffaf0; }
+/* Nombre, celular y correo llenados por la IA: quedan marcados hasta que la persona los revise o los cambie. */
+.ccl-smart-check > span::after { content: " · revisar"; color: #7a5200; font-weight: 600; }
+.ccl-smart-check input { box-shadow: 0 0 0 2px var(--scm-gold); }
 
 /* Descripción de Registrar llamada: se arma con los datos y se puede rearmar. */
 .ccl-desc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

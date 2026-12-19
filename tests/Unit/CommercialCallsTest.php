@@ -1095,6 +1095,78 @@ final class CommercialCallsTest extends TestCase
     self::assertSame(['tiene_presupuesto' => 'No'], array_intersect_key(CommercialCallsSmartFill::validate(['tiene_presupuesto' => 'no'], $options), ['tiene_presupuesto' => 1]));
   }
 
+  public function testCallKeepsTheHourItWasMadeAndShowsItInTheListAndHistory(): void
+  {
+    $yesterday = (new \DateTimeImmutable('yesterday', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
+    $id = $this->create(['fecha' => $yesterday, 'hora' => '08:45']);
+    $moment = (new \DateTimeImmutable('@' . $this->row($id)['fecha']))->setTimezone(new \DateTimeZone('America/Bogota'));
+    self::assertSame($yesterday . ' 08:45', $moment->format('Y-m-d H:i'));
+    self::assertSame('8:45 a. m.', CommercialCallsService::timeLabel($this->row($id)['fecha']));
+    self::assertSame('8:45 a. m.', $this->service()->listing([])['rows'][0]['hora']);
+    self::assertSame('8:45 a. m.', $this->service()->history(['id' => (string) $id])['items'][0]['hora']);
+    $noon = (new \DateTimeImmutable($yesterday . ' 12:00:00', new \DateTimeZone('America/Bogota')))->getTimestamp();
+    self::assertSame('', CommercialCallsService::timeLabel($noon), 'El mediodía exacto de las llamadas antiguas sin hora no se muestra.');
+    self::assertStringContainsString('name="hora"', CommercialCallsView::form($this->service()->formData([]), $this->service()->options()));
+    try {
+      $this->create(['celular' => '3005556677', 'hora' => '7:5']);
+      self::fail('La hora mal escrita se rechaza.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('hora de la llamada', $exception->getMessage());
+    }
+    $later = (new \DateTimeImmutable('now +2 hours', new \DateTimeZone('America/Bogota')));
+    if ($later->format('Y-m-d') === (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d')) {
+      $this->expectExceptionMessage('La hora de la llamada no puede ser futura.');
+      $this->create(['celular' => '3005556688', 'hora' => $later->format('H:i')]);
+    }
+  }
+
+  public function testNeighborhoodStaysOnTheCallForATaskCreatedLater(): void
+  {
+    $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_cct_llamadas ADD COLUMN barrio TEXT');
+    $id = $this->create(['barrio' => 'Laureles']);
+    self::assertSame('Laureles', $this->row($id)['barrio']);
+    self::assertSame('Laureles', $this->service()->taskData($id)['call']['barrio'], 'Con "Crear más tarde" el barrio ya no se pierde.');
+  }
+
+  public function testSmartFillDropsContactDataTheAiDidNotHearOrThatBelongsToStaff(): void
+  {
+    $chat = static fn(): string => '{"cliente": "Laura Gómez Pérez", "celular": "3109998877", "email": "laura.gomez@gmail.com", "tema_ayuda": "Arriendo"}';
+    $result = $this->service()->smartFill('Hola, me llamo Laura Gómez, busco arriendo. Mi cel 300 000 0101 y también 312 444 5566, correo laura punto gomez arroba gmial punto con', $chat);
+    self::assertSame('Laura Gómez', $result['campos']['cliente'], 'El apellido que no se dijo se quita.');
+    self::assertSame('3124445566', $result['campos']['celular'], 'El celular inventado se descarta y se salta el de un funcionario (3000000101).');
+    self::assertSame('laura.gomez@gmail.com', $result['campos']['email'], 'El proveedor mal dictado se corrige.');
+    self::assertContains('Celular: 3124445566', $result['verificar']);
+
+    $staff = static fn(): string => '{"cliente": "Kellys Roqueme", "email": "101@example.test"}';
+    $result = $this->service()->smartFill('Le escribe Kellys Roqueme de SKC, el cliente pregunta por arriendo, correo 101@example.test', $staff);
+    $this->db->update('wp_jet_cct_funcionarios', ['nombre' => 'Kellys Roqueme Camacho'], ['id_empleado' => '101']);
+    $result2 = $this->service()->smartFill('Le escribe Kellys Roqueme de SKC, el cliente pregunta por arriendo, correo 101@example.test', $staff);
+    self::assertArrayNotHasKey('email', $result['campos'], 'El correo de un funcionario no es del cliente.');
+    self::assertArrayNotHasKey('cliente', $result2['campos'], 'El nombre de un funcionario no es del cliente.');
+  }
+
+  public function testSmartFillReadsTheClientTypeOnlyWhenTheClientSaysIt(): void
+  {
+    $chat = static fn(): string => '{"tema_ayuda": "Arriendo", "comisionista": "Sí", "cliente_inmediato": "no", "mes_inmueble": "febrero"}';
+    $result = $this->service()->smartFill('Soy comisionista, busco arriendo para un cliente mío para febrero, cel 3001112233', $chat);
+    self::assertSame(['Si', 'No', 'Febrero'], [$result['campos']['comisionista'], $result['campos']['cliente_inmediato'], $result['campos']['mes_inmueble']]);
+    $quiet = $this->service()->smartFill('Busca arriendo de apartamento, cel 3001112233', static fn(): string => '{"tema_ayuda": "Arriendo"}');
+    self::assertSame(['No', 'Si'], [$quiet['campos']['comisionista'], $quiet['campos']['cliente_inmediato']]);
+  }
+
+  public function testSmartFillCleansNamesAndEmails(): void
+  {
+    self::assertSame('Ana María Ruiz', CommercialCallsSmartFill::cleanName('Sra. ANA MARÍA RUIZ 🏡'));
+    self::assertSame('', CommercialCallsSmartFill::cleanName('Cliente'));
+    self::assertSame('', CommercialCallsSmartFill::cleanName('ana@correo.com'));
+    self::assertSame('ana@hotmail.com', CommercialCallsSmartFill::normalizeEmail(' Ana@Hotmial.co '));
+    self::assertSame('pedro@empresa.com.co', CommercialCallsSmartFill::normalizeEmail('pedro@empresa.com.co'), 'Un dominio .co propio no se toca.');
+    self::assertSame('jose@gmail.com', CommercialCallsSmartFill::normalizeEmail('josé@gmail.com'));
+    self::assertSame('', CommercialCallsSmartFill::normalizeEmail('sin correo'));
+    self::assertSame('Juan Camilo De La Hoz', CommercialCallsSmartFill::spokenName('buenas, mi nombre es juan camilo de la hoz y busco casa'));
+    self::assertSame(['email' => 'laura-gomez@hotmail.com'], CommercialCallsSmartFill::rules('laura guion gomez arroba hot mail punto com'));
+  }
+
   /** Arma $_FILES['capturas'] con archivos temporales (las pruebas no suben por HTTP). @param list<string> $contents */
   private function shots(array $contents, array $sizes = []): array
   {

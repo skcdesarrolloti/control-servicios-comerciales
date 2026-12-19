@@ -288,6 +288,25 @@ final class CommercialCallsRepository
     return $id === '' ? null : $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE `id_empleado` = ? LIMIT 1', [$id]);
   }
 
+  /**
+   * Nombres, celulares y correos de los funcionarios activos: el llenado inteligente los descarta, porque en una captura
+   * o en lo dictado suelen aparecer los datos de quien atiende y no son los del cliente.
+   * @return array{names:list<string>,phones:list<string>,emails:list<string>}
+   */
+  public function staffContacts(): array
+  {
+    $out = ['names' => [], 'phones' => [], 'emails' => []];
+    foreach ($this->db->getResults('SELECT `nombre`, `celular`, `correo` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE `activo` = 'Si'") as $row) {
+      $name = trim((string) ($row['nombre'] ?? ''));
+      $phone = self::digits((string) ($row['celular'] ?? ''));
+      $email = mb_strtolower(trim((string) ($row['correo'] ?? '')));
+      if ($name !== '') $out['names'][] = $name;
+      if (strlen($phone) >= 7) $out['phones'][] = substr($phone, -10);
+      if ($email !== '') $out['emails'][] = $email;
+    }
+    return $out;
+  }
+
   /** @return array<string,mixed>|null */
   public function branch(string $id): ?array
   {

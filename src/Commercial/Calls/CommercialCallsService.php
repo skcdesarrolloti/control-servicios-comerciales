@@ -97,6 +97,7 @@ final class CommercialCallsService
       return [
         'id' => (int) $row['_ID'],
         'fecha' => self::dateLabel($row['fecha'] ?? 0),
+        'hora' => self::timeLabel($row['fecha'] ?? 0),
         'cliente' => (string) ($row['cliente'] ?? ''),
         'celular' => (string) ($row['celular'] ?? ''),
         'email' => (string) ($row['email'] ?? ''),
@@ -524,7 +525,7 @@ final class CommercialCallsService
       }
     }
     if ($current === null) {
-      $out['fecha'] = self::callTimestamp(is_scalar($input['fecha'] ?? null) ? (string) $input['fecha'] : '');
+      $out['fecha'] = self::callTimestamp(is_scalar($input['fecha'] ?? null) ? (string) $input['fecha'] : '', is_scalar($input['hora'] ?? null) ? (string) $input['hora'] : '');
     }
     $hasPartner = !in_array(trim((string) ($current['id_pph'] ?? '')), ['', '0'], true);
     $card = is_scalar($input['tarjeta_pph'] ?? null) ? trim((string) $input['tarjeta_pph']) : '';
@@ -575,7 +576,8 @@ final class CommercialCallsService
     if ($images === [] && mb_strlen($text) < 15) {
       throw new \InvalidArgumentException('Dicta o escribe un poco más de lo que dijo el cliente, o pega una captura del chat.');
     }
-    return (new CommercialCallsSmartFill($chat ?? \SCM\Commercial\MiniMaxChat::fromConfig($this->config)))->fill($text, $this->options(), $images);
+    // Los datos de los funcionarios van solo para descartarlos aquí: nunca se envían a la IA.
+    return (new CommercialCallsSmartFill($chat ?? \SCM\Commercial\MiniMaxChat::fromConfig($this->config)))->fill($text, $this->options() + ['staff' => $this->repository->staffContacts()], $images);
   }
 
   /**
@@ -875,7 +877,7 @@ final class CommercialCallsService
         }
       }
       $items[] = [
-        'tipo' => 'Llamada', 'merece' => trim((string) ($call['merece_ticket'] ?? '')), 'id' => (int) $call['_ID'], 'ts' => (int) ($call['fecha'] ?? 0), 'fecha' => self::dateLabel($call['fecha'] ?? 0),
+        'tipo' => 'Llamada', 'merece' => trim((string) ($call['merece_ticket'] ?? '')), 'id' => (int) $call['_ID'], 'ts' => (int) ($call['fecha'] ?? 0), 'fecha' => self::dateLabel($call['fecha'] ?? 0), 'hora' => self::timeLabel($call['fecha'] ?? 0),
         'medio' => (string) ($call['medio'] ?? ''), 'tema' => (string) ($call['tema_ayuda'] ?? ''),
         'responsable' => $names[trim((string) ($call['id_empleado'] ?? ''))] ?? '',
         'tarea' => $task, 'tarea_estado' => $statuses[(string) $task] ?? '', 'tarea_existe' => $task > 0 && array_key_exists((string) $task, $statuses),
@@ -890,7 +892,7 @@ final class CommercialCallsService
     foreach ($tasks as $task) {
       if (!isset($linked[(int) $task['_ID']])) {
         $items[] = [
-          'tipo' => 'Tarea sin llamada', 'id' => (int) $task['_ID'], 'ts' => (int) ($task['fecha'] ?? 0), 'fecha' => self::dateLabel($task['fecha'] ?? 0),
+          'tipo' => 'Tarea sin llamada', 'id' => (int) $task['_ID'], 'ts' => (int) ($task['fecha'] ?? 0), 'fecha' => self::dateLabel($task['fecha'] ?? 0), 'hora' => self::timeLabel($task['fecha'] ?? 0),
           'medio' => (string) ($task['medio'] ?? ''), 'tema' => (string) ($task['tema_ayuda'] ?? ''),
           'responsable' => $names[trim((string) ($task['id_empleado'] ?? ''))] ?? '',
           'tarea' => (int) $task['_ID'], 'tarea_estado' => (string) ($task['estado_comercial'] ?? ''), 'tarea_existe' => true, 'aliado' => '', 'descripcion' => '', 'propia' => false, 'editable' => false, 'borrable' => false,
@@ -988,19 +990,50 @@ final class CommercialCallsService
     return $digits === '' ? '' : strrev(implode('.', str_split(strrev($digits), 3)));
   }
 
-  /** Hoy conserva la hora real; un día anterior queda al mediodía de ese día para no cambiar de fecha por la zona horaria. */
-  private static function callTimestamp(string $day): int
+  /** Segundos de tolerancia para una hora "futura" por diferencia del reloj del equipo. */
+  private const CLOCK_SKEW = 300;
+
+  /**
+   * Momento de la llamada, que cuenta para medir los medios por día y hora. Con hora (HH:MM) se guarda esa hora del día
+   * elegido; sin hora, hoy conserva la hora real y un día anterior queda al mediodía (como las llamadas antiguas).
+   */
+  private static function callTimestamp(string $day, string $hour = ''): int
   {
     $today = (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
-    $day = trim($day);
-    if ($day === '' || $day === $today) {
+    $day = trim($day) === '' ? $today : trim($day);
+    $hour = trim($hour);
+    if ($hour !== '' && preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $hour) !== 1) {
+      throw new \InvalidArgumentException('Escribe la hora de la llamada (por ejemplo 09:30).');
+    }
+    if ($hour === '' && $day === $today) {
       return time();
     }
-    $timestamp = CommercialCallsRepository::dayTimestamp($day, '12:00:00');
+    $timestamp = CommercialCallsRepository::dayTimestamp($day, $hour !== '' ? str_pad($hour, 5, '0', STR_PAD_LEFT) . ':00' : '12:00:00');
     if ($timestamp === null || $day > $today) {
       throw new \InvalidArgumentException('La fecha de la llamada no puede ser futura.');
     }
+    if ($timestamp > time() + self::CLOCK_SKEW) {
+      throw new \InvalidArgumentException('La hora de la llamada no puede ser futura.');
+    }
     return $timestamp;
+  }
+
+  /**
+   * Hora de la llamada para mostrar ("3:45 p. m."). Vacía si no hay fecha o si es el mediodía exacto con que se guardaban
+   * las llamadas de días anteriores registradas sin hora.
+   * @param mixed $timestamp
+   */
+  public static function timeLabel($timestamp): string
+  {
+    $value = (int) $timestamp;
+    if ($value <= 86400) {
+      return '';
+    }
+    $moment = (new \DateTimeImmutable('@' . $value))->setTimezone(new \DateTimeZone('America/Bogota'));
+    if ($moment->format('H:i:s') === '12:00:00') {
+      return '';
+    }
+    return $moment->format('g:i') . ((int) $moment->format('G') < 12 ? ' a. m.' : ' p. m.');
   }
 
   /** @param mixed $timestamp */

@@ -108,7 +108,7 @@ final class CommercialCallsView
       $tags = ($row['comisionista'] ? '<span class="ccl-tag">Comisionista</span>' : '')
         . ($row['mas_adelante'] ? '<span class="ccl-tag is-later">' . self::e($row['mes'] !== '' ? 'Para ' . $row['mes'] : 'Para más adelante') . '</span>' : '');
       $html .= '<tr data-ccl-row="' . $id . '">'
-        . '<td data-label="Fecha">' . self::e($row['fecha'] ?: 'Sin fecha') . '</td>'
+        . '<td data-label="Fecha">' . self::e($row['fecha'] ?: 'Sin fecha') . (($row['hora'] ?? '') !== '' ? '<small>' . self::e($row['hora']) . '</small>' : '') . '</td>'
         . '<td data-label="Contacto"><strong>' . self::e($row['cliente'] ?: 'Sin nombre') . '</strong><small>' . self::e($row['celular']) . '</small><small>' . self::e($row['email']) . '</small>' . ($tags !== '' ? '<div class="ccl-tags">' . $tags . '</div>' : '')
           // Una fila por persona: si tiene más solicitudes, se ven en su historial.
           . ((int) ($row['solicitudes'] ?? 1) > 1 ? '<button type="button" class="ccl-requests" data-ccl-history="' . $id . '" title="Ver todas sus solicitudes"><span class="material-symbols-outlined" aria-hidden="true">history</span>' . (int) $row['solicitudes'] . ' solicitudes</button>' : '')
@@ -249,6 +249,8 @@ final class CommercialCallsView
     return $html
       . '<h3>Solicitud</h3><div class="ccl-grid">'
       . self::input('fecha', 'Fecha', (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'date', true)
+      // La hora cuenta para medir los medios: viene la de ahora; si la llamada fue antes, se corrige.
+      . self::input('hora', 'Hora', (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('H:i'), 'time', true)
       . self::selectField('tema_ayuda', 'Motivo', $options['temas'], '', true)
       // En captación se pregunta para qué ofrece el inmueble; queda en la descripción (la llamada no tiene columna propia).
       . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), '', true) . '</div>'
@@ -303,7 +305,7 @@ final class CommercialCallsView
   {
     return '<section class="ccl-smart" data-ccl-smart data-ccl-smart-drop aria-labelledby="ccl-smart-title">'
       . '<div class="ccl-smart-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">auto_awesome</span></span>'
-      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente, o adjunta capturas del chat de WhatsApp, y la IA completa el formulario. Marca no comisionista, cliente inmediato y que merece tarea; revisa todo antes de guardar.</p></div></div>'
+      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente, o adjunta capturas del chat de WhatsApp, y la IA completa el formulario. Marca que merece tarea y, si el cliente no dice lo contrario, no comisionista y cliente inmediato. Compara nombre, celular y correo letra por letra antes de guardar.</p></div></div>'
       . '<label class="ccl-field"><span>Lo que dijo el cliente</span><textarea rows="3" data-ccl-smart-text placeholder="Ej.: Laura Gómez, interesada en arriendo de apartamento para vivienda en Laureles. Celular 300 123 4567, correo laura arroba gmail punto com. Presupuesto 2.500.000. Nos encontró en Facebook."></textarea></label>'
       // Capturas del chat: pegar con Ctrl + V (scm-paste-images.js las pone en este campo), elegir o arrastrar; hasta 3.
       . '<div class="ccl-smart-shots">'
@@ -413,7 +415,7 @@ final class CommercialCallsView
       if (!empty($item['borrable'])) {
         $tools .= self::deleteButton((int) $item['id'], (string) ($history['contact']['cliente'] ?? ''));
       }
-      $html .= '<li><div class="ccl-history-top"><span class="ccl-history-date">' . self::e($item['fecha'] ?: 'Sin fecha') . '</span><strong>' . self::e($item['tema'] ?: $item['tipo']) . '</strong><span class="ccl-medio">' . self::e($item['medio'] ?: 'Sin medio') . '</span>' . ($tools !== '' ? '<span class="ccl-history-tools">' . $tools . '</span>' : '') . '</div>'
+      $html .= '<li><div class="ccl-history-top"><span class="ccl-history-date">' . self::e(($item['fecha'] ?: 'Sin fecha') . (($item['hora'] ?? '') !== '' ? ' · ' . $item['hora'] : '')) . '</span><strong>' . self::e($item['tema'] ?: $item['tipo']) . '</strong><span class="ccl-medio">' . self::e($item['medio'] ?: 'Sin medio') . '</span>' . ($tools !== '' ? '<span class="ccl-history-tools">' . $tools . '</span>' : '') . '</div>'
         . '<p class="ccl-history-meta">' . self::e($item['tipo']) . ' · ' . self::e($item['responsable'] ?: 'Sin asignar') . ($item['aliado'] !== '' ? ' · Aliado: ' . self::e($item['aliado']) : '') . '</p>'
         . ($item['descripcion'] !== '' ? '<p class="ccl-history-text">' . self::e($item['descripcion']) . '</p>' : '')
         . '<div class="ccl-task">' . $task . '</div></li>';

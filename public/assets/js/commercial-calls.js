@@ -158,7 +158,7 @@
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var listening = null;
   // Primero lo que cambia qué campos se ven (motivo, código, presupuesto), luego el resto.
-  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "descripcion", "comisionista", "cliente_inmediato", "merece_ticket"];
+  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "descripcion", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
 
   function smartStatus(box, text, state) {
     var status = box.querySelector("[data-ccl-smart-status]");
@@ -361,7 +361,14 @@
       var message = touched ? "Se llenó: " + (result.llenados || []).join(", ") + "." : "No se encontraron datos para llenar.";
       if ((result.faltantes || []).length) message += " Falta: " + result.faltantes.join(", ") + ".";
       if (result.aviso) message += " " + result.aviso;
+      // Nombre, celular y correo se muestran tal cual para compararlos letra por letra con lo que dijo el cliente.
+      if ((result.verificar || []).length) message += " Compara letra por letra: " + result.verificar.join(" · ") + ".";
       smartStatus(box, message + " Revisa todo antes de guardar.", result.aviso ? "warn" : "ok");
+      ["cliente", "celular", "email"].forEach(function (name) {
+        var field = form.elements[name];
+        var label = field && fields[name] && field.closest(".ccl-field");
+        if (label) label.classList.add("ccl-smart-check");
+      });
     }).catch(function (error) {
       smartStatus(box, error.message, "error");
     }).finally(function () {
@@ -661,6 +668,8 @@
   });
   document.addEventListener("input", function (event) {
     if (event.target.matches("[data-ccl-money]")) formatMoney(event.target);
+    var checked = event.target.closest && event.target.closest(".ccl-smart-check");
+    if (checked) checked.classList.remove("ccl-smart-check");
     // Si la persona escribe la descripción, deja de armarse sola; si la borra toda, vuelve a armarse.
     if (event.target.matches("[data-ccl-auto-desc]")) event.target.setAttribute("data-ccl-auto-desc", event.target.value.trim() === "" ? "1" : "0");
     if (event.target.matches("[data-ccl-auto-subject]")) event.target.setAttribute("data-ccl-auto-subject", event.target.value.trim() === "" ? "1" : "0");
