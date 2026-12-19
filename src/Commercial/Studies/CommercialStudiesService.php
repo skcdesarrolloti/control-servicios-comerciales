@@ -469,6 +469,7 @@ final class CommercialStudiesService
       if (!in_array($reason, $this->desistReasons(), true)) {
         throw new \InvalidArgumentException('Elige la razón por la que se desiste el estudio.');
       }
+      $reason = \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $input['motivo_otro'] ?? '', $this->desistReasons(), Auth::userId());
       $closure = $reason;
       $note = self::text($input, 'observacion', 2000);
       $update['razon_desistido'] = $reason . ($note !== '' ? ' · ' . $note : '');
@@ -711,6 +712,8 @@ final class CommercialStudiesService
     if ($contract !== null && $number !== '' && $number !== 'no asignado' && mb_strtolower(trim((string) ($contract['estado'] ?? '')), 'UTF-8') !== 'desistido') {
       throw new \InvalidArgumentException('El contrato #' . trim((string) $contract['contrato']) . ' ya se creó: desístelo desde Contratos de arrendamiento del panel inmobiliario con "Marcar desistido".');
     }
+    // Con «Otro», el motivo escrito (si es nuevo, se agrega a la lista), ya revisado que el negocio se puede desistir.
+    $reason = \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $input['motivo_otro'] ?? '', $this->desistReasons(), Auth::userId());
     $task = $this->repository->task((int) ($study['id_ticket'] ?? 0));
     $actor = $this->actor();
     $now = time();

@@ -3012,6 +3012,8 @@
     });
     // Guía del estado elegido bajo cada lista de estado comercial.
     caseModal.addEventListener("change", function (event) {
+      var reasonBox = event.target.closest("[data-commercial-reason-for]");
+      if (reasonBox && event.target.matches("select")) syncOtherReason(reasonBox);
       var select = event.target.closest("[data-commercial-status-select]");
       if (!select) return;
       var chosen = select.options[select.selectedIndex];
@@ -3045,8 +3047,29 @@
           box.hidden = !active;
           var field = box.querySelector("select");
           if (field) field.disabled = !active;
+          syncOtherReason(box);
         });
       }
+    });
+    // «Otro» en el motivo de cierre o de desistimiento: pide escribirlo (máximo cinco palabras; el servidor lo limpia y,
+    // si es nuevo, lo agrega a la lista). Oculto y desactivado si no se eligió Otro o si su lista no aplica.
+    function syncOtherReason(box) {
+      var select = box.querySelector("select");
+      var other = box.querySelector("[data-commercial-reason-other]");
+      if (!select || !other) return;
+      var input = other.querySelector("input");
+      var active = !select.disabled && select.value.trim().toLowerCase() === "otro";
+      other.hidden = !active;
+      input.disabled = !active;
+      input.required = active;
+      if (active && document.activeElement === select) input.focus({ preventScroll: true });
+    }
+    caseModal.addEventListener("input", function (event) {
+      var input = event.target.closest("[data-commercial-max-words]");
+      if (!input) return;
+      var max = Number(input.getAttribute("data-commercial-max-words")) || 5;
+      var words = input.value.trim().split(/\s+/).filter(Boolean).length;
+      input.setCustomValidity(words > max ? "Escribe el motivo en máximo " + max + " palabras." : "");
     });
     caseModal.addEventListener("submit", function (event) {
       var timelineEditor = event.target.closest("[data-commercial-timeline-editor]");

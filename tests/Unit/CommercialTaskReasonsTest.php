@@ -72,6 +72,40 @@ final class CommercialTaskReasonsTest extends TestCase
     }
   }
 
+  public function testOtherAsksForAShortWrittenReasonThatJoinsTheList(): void
+  {
+    self::assertSame('Ya no le interesa', CommercialTaskReasons::cleanWritten("  YA no   <b>le</b> interesa!!. "));
+    self::assertSame('Se mudó de ciudad', CommercialTaskReasons::cleanWritten('se MUDÓ de ciudad'));
+    self::assertSame('Negocio realizado', CommercialTaskReasons::resolveOther($this->settings, 'cierre', 'Negocio realizado', 'lo que sea', [], 1), 'Sin Otro, el elegido.');
+
+    $desist = CommercialTaskReasons::desistOptions($this->settings, $this->db);
+    $new = CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', 'Otro', '  se MUDÓ   de ciudad ', $desist, 7);
+    self::assertSame('Se mudó de ciudad', $new);
+    $list = CommercialTaskReasons::read($this->settings)['desistimiento'];
+    self::assertSame(['Se mudó de ciudad', 'Otro'], array_slice($list, -2), 'Queda en la lista, antes de Otro.');
+    self::assertContains('Se mudó de ciudad', CommercialTaskReasons::desistOptions($this->settings, $this->db));
+
+    // Igual a una que ya está (sin importar mayúsculas, tildes ni signos): se usa esa y no se duplica.
+    self::assertSame('Se mudó de ciudad', CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', 'Otro', 'se mudo de ciudad.', CommercialTaskReasons::desistOptions($this->settings, $this->db), 7));
+    self::assertSame('Falta de respuesta del cliente', CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', 'Otro', 'FALTA DE RESPUESTA DEL CLIENTE', CommercialTaskReasons::desistOptions($this->settings, $this->db), 7), 'También las del glosario.');
+    self::assertSame('Encontró otro inmueble', CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', 'Otro', 'encontro otro inmueble', CommercialTaskReasons::desistOptions($this->settings, $this->db), 7));
+    self::assertCount(count($list), CommercialTaskReasons::read($this->settings)['desistimiento'], 'Nada duplicado.');
+
+    // En cierre va a la lista de cierre.
+    self::assertSame('Cliente viajó al exterior', CommercialTaskReasons::resolveOther($this->settings, 'cierre', 'Otro', 'cliente viajó al exterior', CommercialTaskReasons::options($this->settings, 'cierre'), 7));
+    self::assertContains('Cliente viajó al exterior', CommercialTaskReasons::options($this->settings, 'cierre'));
+    self::assertNotContains('Cliente viajó al exterior', CommercialTaskReasons::options($this->settings, 'desistimiento'));
+
+    foreach (['', '   ', 'otro', 'uno dos tres cuatro cinco seis'] as $bad) {
+      try {
+        CommercialTaskReasons::resolveOther($this->settings, 'cierre', 'Otro', $bad, [], 7);
+        self::fail('Debe pedir el motivo escrito: ' . $bad);
+      } catch (\InvalidArgumentException $exception) {
+        self::assertStringContainsString('palabras', $exception->getMessage());
+      }
+    }
+  }
+
   public function testPickOnlyAcceptsReasonsFromItsList(): void
   {
     self::assertSame('Ingresos insuficientes', CommercialTaskReasons::pick($this->settings, 'rechazo_estudio', ' Ingresos insuficientes '));

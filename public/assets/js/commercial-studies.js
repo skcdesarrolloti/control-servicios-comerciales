@@ -571,6 +571,18 @@
     var field = event.target;
     if (!(field instanceof Element)) return;
     if (field.matches("[data-cst-response]")) syncResponse(field.closest("form"));
+    // «Otro» en la razón de desistir: pide escribirla (el servidor la limpia y, si es nueva, la agrega a la lista).
+    if (field.matches("[data-cst-reason]")) {
+      var other = field.closest("form").querySelector("[data-cst-other]");
+      if (other) {
+        var active = field.value.trim().toLowerCase() === "otro";
+        var input = other.querySelector("input");
+        other.hidden = !active;
+        input.disabled = !active;
+        input.required = active;
+        if (active) input.focus();
+      }
+    }
     if (field.matches("[data-cst-doc]")) addFiles(field);
     if (field.matches("[data-cst-close-task]")) showError(field.closest("form"), "");
     if (field.matches("[data-cst-property-filter]")) {

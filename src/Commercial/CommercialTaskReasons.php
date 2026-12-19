@@ -202,6 +202,79 @@ final class CommercialTaskReasons
     return $out !== [] ? array_values($out) : self::DESIST_GLOSSARY_FALLBACK;
   }
 
+  /** Opción que pide escribir el motivo (OTHER_MAX_WORDS palabras como máximo). */
+  public const OTHER = 'Otro';
+  public const OTHER_MAX_WORDS = 5;
+
+  public static function isOther(string $reason): bool
+  {
+    return mb_strtolower(trim($reason), 'UTF-8') === mb_strtolower(self::OTHER, 'UTF-8');
+  }
+
+  /**
+   * Motivo escrito, limpio para quedar como opción: sin etiquetas ni símbolos raros, un solo espacio entre palabras, sin
+   * puntuación en los extremos y solo la primera letra en mayúscula («  ya NO   le interesa. » → «Ya no le interesa»).
+   */
+  public static function cleanWritten(mixed $value): string
+  {
+    $text = is_scalar($value) ? strip_tags((string) $value) : '';
+    $text = (string) preg_replace('/[^\p{L}\p{N}\s\/,.\-]/u', ' ', $text);
+    $text = trim((string) preg_replace('/\s+/u', ' ', $text), " .,-/");
+    if ($text === '') {
+      return '';
+    }
+    $text = mb_strtolower($text, 'UTF-8');
+    return mb_strtoupper(mb_substr($text, 0, 1, 'UTF-8'), 'UTF-8') . mb_substr($text, 1, null, 'UTF-8');
+  }
+
+  /**
+   * Si se eligió «Otro», el motivo escrito (hasta OTHER_MAX_WORDS palabras), limpio. Si ya existe una opción igual (sin
+   * importar mayúsculas, tildes ni signos) se usa esa; si no, se agrega a su lista de Configuración, antes de «Otro», para
+   * que la próxima vez se pueda elegir. Cualquier otro motivo se devuelve igual.
+   * @param list<string> $offered Opciones que se ofrecieron (en desistimiento, también las del glosario).
+   * @throws \InvalidArgumentException Si falta el texto o es demasiado largo.
+   */
+  public static function resolveOther(Settings $settings, string $list, string $reason, mixed $written, array $offered, int $userId): string
+  {
+    if (!self::isOther($reason)) {
+      return $reason;
+    }
+    $text = self::cleanWritten($written);
+    if ($text === '' || self::isOther($text)) {
+      throw new \InvalidArgumentException('Elegiste «Otro»: escribe cuál es el motivo (hasta ' . self::OTHER_MAX_WORDS . ' palabras).');
+    }
+    if (count(explode(' ', $text)) > self::OTHER_MAX_WORDS || mb_strlen($text, 'UTF-8') > self::MAX_LABEL) {
+      throw new \InvalidArgumentException('El motivo escrito puede tener hasta ' . self::OTHER_MAX_WORDS . ' palabras.');
+    }
+    $lists = self::read($settings);
+    $key = self::compareKey($text);
+    foreach (array_merge($offered, $lists[$list] ?? []) as $option) {
+      if (self::compareKey($option) === $key) {
+        return $option;
+      }
+    }
+    $current = $lists[$list] ?? [];
+    if (isset(self::LISTS[$list]) && count($current) < self::MAX_ITEMS) {
+      $others = array_values(array_filter($current, [self::class, 'isOther']));
+      $lists[$list] = array_merge(array_values(array_filter($current, static fn(string $option): bool => !self::isOther($option))), [$text], $others);
+      try {
+        $settings->set(self::SETTING, $lists, $userId);
+        $settings->refresh();
+      } catch (\Throwable $exception) {
+        // Si no se pudo guardar en la lista, el motivo queda igual en la tarea.
+        error_log('[motivos:otro] ' . $exception->getMessage());
+      }
+    }
+    return $text;
+  }
+
+  /** Clave para comparar motivos: minúsculas, sin tildes, solo letras y números. */
+  private static function compareKey(string $text): string
+  {
+    $text = strtr(mb_strtolower($text, 'UTF-8'), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+    return (string) preg_replace('/[^a-z0-9]/', '', $text);
+  }
+
   /** Lista de la que sale el motivo al cerrar con este resultado: Desistido pide uno de desistimiento. */
   public static function closureList(string $status): string
   {

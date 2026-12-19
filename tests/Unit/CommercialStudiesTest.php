@@ -587,7 +587,17 @@ final class CommercialStudiesTest extends TestCase
     $id = $this->create()['id'];
     $this->approve($id);
     $this->db->insert('wp_jet_cct_contrato_mandato', ['_ID' => 650, 'estado' => 'Enviado', 'id_esignatures' => 'esig-650', 'id_estudio_aseguradora' => (string) $id]);
-    $result = $this->service()->desist($id, ['motivo' => 'El propietario desistió', 'confirmar' => '1']);
+    try {
+      $this->service()->desist($id, ['motivo' => 'Otro', 'motivo_otro' => '', 'confirmar' => '1']);
+      self::fail('Con Otro hay que escribir el motivo.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('escribe cuál es el motivo', $exception->getMessage());
+    }
+    // Con Otro, el motivo escrito queda limpio en el estudio y en la tarea, y nuevo en Motivos de desistimiento.
+    $result = $this->service()->desist($id, ['motivo' => 'Otro', 'motivo_otro' => '  el FIADOR   se retiró ', 'confirmar' => '1']);
+    self::assertSame('El fiador se retiró', $this->row('jet_cct_estudios_aseguradoras', $id)['razon_desistido']);
+    self::assertSame('El fiador se retiró', $this->row('jet_cct_tickets', 700)['motivo_cierre']);
+    self::assertContains('El fiador se retiró', \SCM\Commercial\CommercialTaskReasons::options(new Settings($this->db), 'desistimiento'));
     self::assertStringContainsString('No se pudo anular la firma del mandato #650 en eSignatures', $result['message']);
     self::assertSame('Enviado', $this->row('jet_cct_contrato_mandato', 650)['estado']);
   }

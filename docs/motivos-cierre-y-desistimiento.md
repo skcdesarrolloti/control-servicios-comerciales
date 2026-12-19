@@ -17,6 +17,10 @@ Al desistir se ofrecen además, antes de *Otro*, todas las opciones de la lista 
 
 Motivos de cierre conserva todas sus opciones, incluidas *El cliente desistió* y *El propietario desistió*.
 
+### Otro: escribir el motivo
+
+Al cerrar (cualquier resultado), al cerrar como Desistido, al responder un estudio como desistido y en Desistir negocio, elegir **Otro** abre el campo *¿Cuál es el motivo?* (obligatorio, máximo 5 palabras). El servidor lo limpia (`CommercialTaskReasons::resolveOther`): quita símbolos y espacios de más y deja solo la primera letra en mayúscula («  YA no   le interesa. » → «Ya no le interesa»). Si ya existe una opción igual, sin importar mayúsculas, tildes ni signos (también las del glosario de WordPress), se usa esa; si no, se agrega a su lista de Configuración (Motivos de cierre o Motivos de desistimiento), antes de *Otro*, para elegirla la próxima vez. La tarea y el estudio quedan con el motivo escrito, no con «Otro».
+
 ## Dónde se desiste un negocio
 
 1. **Cerrar tarea → resultado Desistido** (venta, arriendo o cualquier tarea). Al elegir Desistido, el formulario cambia la lista a *Motivo del desistimiento*. También desde Responder, eligiendo Desistido en *Cerrar tarea*.

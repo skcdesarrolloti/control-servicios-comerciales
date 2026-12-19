@@ -1142,6 +1142,7 @@ final class CommercialApiController
     // Desistido (arriendo o venta) se explica con un motivo de desistimiento; los demás cierres, con uno de cierre.
     $list = \SCM\Commercial\CommercialTaskReasons::closureList($status);
     $reason = $list === 'desistimiento' ? $this->desistReason($input['motivo_cierre'] ?? '') : $this->taskReason($list, $input['motivo_cierre'] ?? '');
+    $reason = $this->writtenReason($list, $reason, $input['motivo_otro'] ?? '');
     $history = self::withReason($reason, $message);
     $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
     $this->ensureWorkflowSucceeded($result);
@@ -1202,6 +1203,22 @@ final class CommercialApiController
   {
     try {
       return \SCM\Commercial\CommercialTaskReasons::pickDesist($this->settings, $this->db, $value);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /**
+   * Con «Otro», el motivo que escribió la persona (limpio y, si es nuevo, agregado a su lista de Configuración); si no,
+   * el elegido. Error 422 si falta el texto o pasa de cinco palabras.
+   */
+  private function writtenReason(string $list, string $reason, mixed $written): string
+  {
+    $offered = $list === 'desistimiento'
+      ? \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)
+      : \SCM\Commercial\CommercialTaskReasons::options($this->settings, $list);
+    try {
+      return \SCM\Commercial\CommercialTaskReasons::resolveOther($this->settings, $list, $reason, is_scalar($written) ? stripslashes((string) $written) : '', $offered, \SCM\Core\Auth::userId());
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
