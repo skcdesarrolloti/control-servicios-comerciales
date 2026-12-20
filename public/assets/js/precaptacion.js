@@ -403,6 +403,32 @@
     });
   });
 
+  // Trasladar una precaptación a otra persona (LegacyPanel::render_transfer_modal → Module::transfer).
+  document.addEventListener('submit', async function (event) {
+    var form = event.target.closest('[data-precap-transfer-form]');
+    if (!form) return;
+    event.preventDefault();
+    var button = form.querySelector('[type="submit"]');
+    var message = form.querySelector('[data-precaptaciones-form-message]');
+    button.disabled = true;
+    message.className = 'precaptaciones-precap-modal__message';
+    message.textContent = '';
+    try {
+      var response = await fetch(body.dataset.precapApi, {method:'POST', credentials:'same-origin', body:new FormData(form)});
+      var payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || 'No se pudo trasladar la precaptación.');
+      await window.PrecapUI.fire({icon:'success', title:'Precaptación trasladada', text:payload.data.message});
+      var modal = form.closest('.precaptaciones-precap-modal');
+      modal.hidden = true;
+      document.body.classList.remove('precaptaciones-precap-modal-open');
+      document.querySelector('[data-precaptaciones-filters]').dispatchEvent(new Event('submit', {bubbles:true, cancelable:true}));
+    } catch (error) {
+      message.className = 'precaptaciones-precap-modal__message is-error';
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
   // Pendientes por contactar y por determinar: aquí se abre con el botón del encabezado (al entrar al panel sale en el Inicio).
   var pendingDialog = document.querySelector("[data-precap-pending]");
   async function pendingPost(action, extra) {

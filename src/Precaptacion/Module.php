@@ -154,6 +154,24 @@ final class Module
     return $me !== '' && self::workflow()->responsible($row) === $me;
   }
 
+  /**
+   * Traslada la precaptación a otra persona para que la llame: cambia el responsable del proceso, no quien la registró.
+   * Solo abiertas y sin tarea, a un consultor/a de arriendo o de venta que pueda gestionar precaptaciones, con motivo.
+   * @throws \InvalidArgumentException Con el mensaje para la persona.
+   */
+  public static function transfer(array $row, string $target, string $reason): void
+  {
+    if (LegacyPanel::row_has_ticket(self::db()->table('jet_cct_precaptaciones'), $row)) throw new \InvalidArgumentException('Esta precaptación ya tiene tarea: se gestiona desde la tarea.');
+    $status = self::workflow()->ensure($row)['status'] ?? '';
+    if (in_array($status, ['cerrada', 'convertida'], true)) throw new \InvalidArgumentException('Solo se trasladan precaptaciones abiertas.');
+    $reason = trim(preg_replace('/\s+/u', ' ', $reason) ?? '');
+    if ($reason === '') throw new \InvalidArgumentException('Escribe el motivo del traslado.');
+    if (mb_strlen($reason) > 200) throw new \InvalidArgumentException('El motivo del traslado puede tener hasta 200 caracteres.');
+    if ($target === self::workflow()->responsible($row)) throw new \InvalidArgumentException('Esa persona ya es quien la llama.');
+    if (!LegacyPanel::is_transfer_target($target)) throw new \InvalidArgumentException('Elige un consultor/a activo de arriendo o de venta que pueda gestionar precaptaciones.');
+    self::workflow()->administrative($row, 'asignar', 'Traslado: ' . $reason, $target);
+  }
+
   public static function authorizeRecord(array $row): void
   {
     if ($row === []) throw new \InvalidArgumentException('Precaptación no encontrada.');
@@ -213,6 +231,19 @@ final class Module
       catch (\Throwable $exception) { self::rollback(); throw $exception; }
       self::commit();
       JsonResponse::success($result + ['message'=>sprintf('Se marcaron %s precaptaciones como no efectivas. Quedan %s de antes de 2026.', number_format($result['closed'], 0, ',', '.'), number_format($result['remaining'], 0, ',', '.'))]);
+    }
+    if ($action === 'precaptaciones_trasladar') {
+      // Trasladar: otra persona la llama (responsable del proceso); quien la registró sigue siendo su captador (id_empleado),
+      // así cuenta para ella en los informes y la sigue viendo en Mis precaptaciones.
+      if (!self::policy()->canAct('precaptacion_editar')) JsonResponse::error('No tienes permiso para trasladar precaptaciones.', 403);
+      self::db()->pdo()->beginTransaction();
+      $lock = self::db()->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+      $row = self::db()->getRow('SELECT * FROM `' . self::db()->table('jet_cct_precaptaciones') . '` WHERE _ID = ?' . $lock, [(int) ($input['id_precaptacion'] ?? 0)]) ?? [];
+      try { self::authorizeRecord($row); }
+      catch (\RuntimeException $exception) { self::rollback(); JsonResponse::error($exception->getMessage(), 403); }
+      self::transfer($row, trim((string) ($input['responsable'] ?? '')), (string) ($input['motivo'] ?? ''));
+      self::commit();
+      JsonResponse::success(['message'=>'Precaptación trasladada a ' . (self::employee((string) $input['responsable'])['nombre'] ?? 'la persona elegida') . '.']);
     }
     $repository = new Repository(self::db());
     if ($action === 'precaptacion_catalog_create') {

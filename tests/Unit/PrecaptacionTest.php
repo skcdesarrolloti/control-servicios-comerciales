@@ -801,4 +801,39 @@ final class PrecaptacionTest extends TestCase
     self::assertTrue(Module::taskAssigneeLocked(['_ID'=>1,'id_empleado'=>'101']), 'Con alcance de equipo, la propia también queda a su nombre.');
     self::assertFalse(Module::taskAssigneeLocked(['_ID'=>2,'id_empleado'=>'202']), 'La de otra persona se puede asignar.');
   }
+  public function testTransferChangesWhoCallsButTheRecordStaysWithWhoRegisteredIt(): void
+  {
+    $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'0'], ['_ID'=>1]);
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    self::assertStringContainsString('data-precaptaciones-modal-open="precaptaciones-traslado-modal-1"', $html);
+    self::assertStringContainsString('name="action" value="precaptaciones_trasladar"', $html);
+    self::assertMatchesRegularExpression('/<option value="202">Segundo consultor<\/option>/', $html, 'Se ofrecen los consultores/as que pueden gestionar precaptaciones.');
+    self::assertDoesNotMatchRegularExpression('/traslado-modal-1.*<option value="101">/s', substr($html, (int) strpos($html, 'id="precaptaciones-traslado-modal-1"'), 4000), 'No se ofrece a quien ya la llama.');
+
+    $row = $this->db->getRow('SELECT * FROM wp_jet_cct_precaptaciones WHERE _ID = 1');
+    foreach ([['202', ''], ['101', 'Es de venta'], ['999', 'Es de venta']] as [$target, $reason]) {
+      try { Module::transfer($row, $target, $reason); self::fail('Trasladó sin motivo, a sí mismo o a quien no puede gestionar precaptaciones.'); }
+      catch (\InvalidArgumentException $exception) { self::assertNotEmpty($exception->getMessage()); }
+    }
+    Module::transfer($row, '202', '  Es un inmueble   de venta ');
+    self::assertSame('202', Module::workflow()->get(1)['responsible_id'], 'La llama quien la recibió.');
+    self::assertSame('101', $this->db->getVar('SELECT id_empleado FROM wp_jet_cct_precaptaciones WHERE _ID = 1'), 'Sigue registrada por quien la ingresó.');
+    self::assertSame('Traslado: Es un inmueble de venta', Module::history()->latest(1)['result']);
+
+    // Quien la registró la sigue viendo (sin poder gestionarla) y ya no es un pendiente suyo.
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    self::assertStringContainsString('data-precaptaciones-row-id="1"', $html);
+    self::assertStringContainsString('Trasladada · la llama Segundo consultor', $html);
+    self::assertStringNotContainsString('data-precaptaciones-modal-open="precaptaciones-precap-modal-1"', $html);
+    self::assertStringNotContainsString('precaptaciones-traslado-modal-1', $html);
+    self::assertSame([], array_values(array_filter(LegacyPanel::pending_summary(false)['people'], static fn(array $p): bool => $p['id'] === '202')), 'En sus pendientes no aparece lo que llama otra persona.');
+
+    $_SESSION['scm_employee_id'] = '202';
+    Module::authorizeRecord($row);
+    self::assertStringContainsString('data-precaptaciones-modal-open="precaptaciones-precap-modal-1"', LegacyPanel::render_shortcode(['modo'=>'mis']), 'Quien la recibió la gestiona.');
+
+    Module::workflow()->administrative($row, 'cerrar', 'Duplicada');
+    try { Module::transfer($row, '101', 'Volver'); self::fail('Trasladó una cerrada.'); }
+    catch (\InvalidArgumentException $exception) { self::assertStringContainsString('abiertas', $exception->getMessage()); }
+  }
 }

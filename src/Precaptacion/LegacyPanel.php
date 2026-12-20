@@ -123,7 +123,7 @@ final class LegacyPanel
                         </div>
                         <p class="text-sm text-secondary mt-1 max-w-3xl"><?php echo $is_control
                             ? 'Las oportunidades de captación de todo el equipo: llama, registra el resultado, depura duplicadas y crea la tarea cuando la oportunidad lo merece.'
-                            : 'Solo las precaptaciones a tu cargo: llámalas, registra el resultado y crea la tarea cuando la oportunidad lo merece.'; ?></p>
+                            : 'Las precaptaciones a tu cargo y las que registraste: llama las tuyas, registra el resultado y crea la tarea cuando la oportunidad lo merece. Las que trasladaste las ves, pero las llama quien las recibió.'; ?></p>
                     </div>
                 </div>
                 <div class="precap-heading-actions">
@@ -195,6 +195,7 @@ final class LegacyPanel
                     <?php if (Module::policy()->canAct('precaptacion_editar') && !self::row_actions_locked($table, $row)) : ?>
                         <?php self::render_edit_modal($table, $row); ?>
                     <?php endif; ?>
+                    <?php if (self::can_transfer($table, $row)) self::render_transfer_modal($table, $row); ?>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
@@ -307,6 +308,8 @@ final class LegacyPanel
             foreach (array_merge([$row['proceso_responsable'] ?? ''], array_map(static fn(int $i) => $row['owner_' . $i] ?? '', array_keys($owners))) as $candidate) {
                 if (trim((string) $candidate) !== '') { $owner = trim((string) $candidate); break; }
             }
+            // En Mis precaptaciones, lo que se trasladó a otra persona se ve pero ya no es un pendiente de quien la registró.
+            if (!$is_control && $owner !== trim(\SCM\Core\Auth::employeeId())) continue;
             $rows[] = ['id'=>(int) $row['_ID'], 'estado'=>$state, 'proxima'=>(string) ($row['proxima'] ?? ''), 'responsable'=>$owner,
                 'antigua'=>self::registered_before_cutoff((string) ($row['registro'] ?? '')), 'categoria'=>trim((string) ($row['categoria'] ?? ''))];
         }
@@ -1012,6 +1015,11 @@ final class LegacyPanel
                         <span>informacion</span>
                     </button>
                 <?php endif; ?>
+                <?php if (self::can_transfer($table, $row)) : ?>
+                    <button class="precaptaciones__trasladar" type="button" data-precaptaciones-modal-open="precaptaciones-traslado-modal-<?php echo esc_attr((string) $id); ?>" data-scm-tip="Trasladar" data-scm-tip-detail="Pasa la precaptación a otra persona para que la llame. Quien la registró la sigue teniendo como suya.">
+                        <span class="material-symbols-outlined" aria-hidden="true">move_up</span>Trasladar
+                    </button>
+                <?php endif; ?>
             </td>
             <td><?php echo self::render_evidence($table, $row); ?></td>
             <td class="precap-dates"><div class="precap-date-group"><div><small>Registro</small></div><div><time><?php echo esc_html(self::registration_date($table, $row)); ?></time></div></div><div class="precap-date-group"><div><small>Última respuesta</small></div><div><time><?php echo esc_html(self::response_date($table, $row)); ?></time></div></div></td>
@@ -1021,7 +1029,7 @@ final class LegacyPanel
             <td><?php echo esc_html(self::row_value($table, $row, ['barrio', 'sector'])); ?></td>
             <td><span class="precap-property-badge"><?php echo esc_html(self::row_value($table, $row, ['tipo_inmueble', 'tipo_de_inmueble'])); ?></span></td>
             <td><span class="precap-category-badge"><?php echo esc_html(self::row_value($table, $row, ['categoria', 'categoria_inmueble'])); ?></span></td>
-            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php $callers = Module::history()->callers((int) $id); $first_contact = self::first_contact((int) $id); if ($first_contact): ?><small class="precap-history-note">Contactó: <?php echo esc_html(self::caller_label($first_contact)); ?></small><?php elseif ($callers['call']): ?><small class="precap-history-note">Última llamada: <?php echo esc_html(self::caller_label($callers['call'])); ?></small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
+            <td class="precap-contact-cell"><?php [$state, $state_label] = self::contact_state($table, $row); $management = Module::history()->latest((int) $id); ?><span class="precap-contact-badge precap-contact-badge--<?php echo esc_attr($state); ?>"><?php echo esc_html($state_label); ?></span><?php if ($process): ?><small class="precap-history-note">Llamadas: <?php echo (int) $process['attempts']; ?> · Sin respuesta: <?php echo (int) $process['unanswered']; ?>/3</small><?php endif; ?><?php $callers = Module::history()->callers((int) $id); $first_contact = self::first_contact((int) $id); if ($first_contact): ?><small class="precap-history-note">Contactó: <?php echo esc_html(self::caller_label($first_contact)); ?></small><?php elseif ($callers['call']): ?><small class="precap-history-note">Última llamada: <?php echo esc_html(self::caller_label($callers['call'])); ?></small><?php endif; ?><?php $caller = Module::workflow()->responsible($row); $registrar = trim(self::row_value($table, $row, ['id_empleado', 'cct_author_id', 'captador_precat'])); if ($caller !== '' && $registrar !== '' && $caller !== $registrar): ?><small class="precap-history-note precap-transferred">Trasladada · la llama <?php echo esc_html(self::employee_name($caller)); ?></small><?php endif; ?><?php if (!$management && $state !== 'por_llamar'): ?><small class="precap-history-note">Estado histórico por verificar</small><?php endif; ?><?php if ($management && $management['next_contact_at'] && !$has_ticket && $state !== 'cerrada'): ?><small class="precap-history-note">Próxima llamada: <?php echo esc_html(self::format_date($management['next_contact_at'])); ?></small><?php endif; ?><p><?php echo esc_html(self::display_text(self::row_value($table, $row, ['resultado']))); ?></p></td>
             <td><?php echo esc_html(self::display_text($reason_value)); ?></td>
             <td><span class="precap-ticket-badge"><?php echo self::render_ticket($table, $row) ?: 'Sin tarea'; ?></span></td>
         </tr>
@@ -1274,6 +1282,102 @@ final class LegacyPanel
                     <div class="precaptaciones-precap-modal__footer">
                         <button class="precaptaciones-precap-modal__secondary" type="button" data-precaptaciones-modal-close>Cancelar</button>
                         <button class="precaptaciones-precap-modal__primary" type="submit">Guardar respuesta</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <?php
+    }
+
+    /** @var array{arriendo:list<array<string,mixed>>,venta:list<array<string,mixed>>}|null */
+    private static ?array $transfer_targets = null;
+
+    /**
+     * A quién se puede trasladar una precaptación: los mismos que reciben lo de un retirado (receivers): consultores/as
+     * activos de arriendo o de venta cuyo cargo puede gestionar precaptaciones.
+     * @return array{arriendo:list<array<string,mixed>>,venta:list<array<string,mixed>>}
+     */
+    public static function transfer_targets(): array
+    {
+        return self::$transfer_targets ??= self::receivers(self::staff_directory());
+    }
+
+    public static function is_transfer_target(string $id): bool
+    {
+        foreach (self::transfer_targets() as $people) {
+            foreach ($people as $person) if ((string) $person['id'] === $id) return true;
+        }
+        return false;
+    }
+
+    /** Se traslada lo abierto y sin tarea, si quien la ve puede gestionarla. */
+    private static function can_transfer(string $table, array $row): bool
+    {
+        return Module::policy()->canAct('precaptacion_editar') && Module::canHandle($row) && !self::row_actions_locked($table, $row)
+            && !self::row_has_ticket($table, $row) && !in_array(self::contact_state($table, $row)[0], ['cerrada', 'convertida'], true);
+    }
+
+    /**
+     * Trasladar: otra persona la llama (pasa a ser la responsable); quien la registró sigue como captador/a, la ve en Mis
+     * precaptaciones y le cuenta en los informes. Primero se ofrecen los consultores/as del negocio de la precaptación.
+     */
+    private static function render_transfer_modal(string $table, array $row): void
+    {
+        $id = (int) self::row_value($table, $row, ['_ID', 'id_precaptacion']);
+        $registrar = self::row_value($table, $row, ['id_empleado', 'cct_author_id', 'captador_precat']);
+        $current = Module::workflow()->responsible($row);
+        $category = self::normalize_words(self::row_value($table, $row, ['categoria', 'categoria_inmueble']));
+        $kind = str_contains($category, 'arriendo') && !str_contains($category, 'venta') ? 'arriendo' : (str_contains($category, 'venta') && !str_contains($category, 'arriendo') ? 'venta' : '');
+        $groups = self::transfer_targets();
+        if ($kind === 'arriendo') $groups = ['arriendo' => $groups['arriendo'], 'venta' => $groups['venta']];
+        else $groups = ['venta' => $groups['venta'], 'arriendo' => $groups['arriendo']];
+        $modal_id = 'precaptaciones-traslado-modal-' . $id;
+        $contact = self::row_value($table, $row, ['contacto', 'nombre_contacto', 'nombre_del_contacto']);
+        ?>
+        <div class="precaptaciones-precap-modal precap-edit-modal" id="<?php echo esc_attr($modal_id); ?>" role="dialog" aria-modal="true" aria-labelledby="<?php echo esc_attr($modal_id); ?>-title" hidden>
+            <div class="precaptaciones-precap-modal__backdrop" data-precaptaciones-modal-close></div>
+            <div class="precaptaciones-precap-modal__panel" role="document">
+                <div class="precaptaciones-precap-modal__header">
+                    <div class="precap-edit-title">
+                        <span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">move_up</span></span>
+                        <div>
+                            <p class="precaptaciones-precap-modal__eyebrow">Precaptación #<?php echo $id; ?><?php echo $contact !== '' ? ' · ' . esc_html($contact) : ''; ?></p>
+                            <h2 id="<?php echo esc_attr($modal_id); ?>-title">Trasladar precaptación</h2>
+                            <p class="precap-edit-lead">Pásala a quien debe llamarla, por ejemplo un inmueble de venta a un consultor/a de venta.</p>
+                        </div>
+                    </div>
+                    <button class="precaptaciones-precap-modal__close" type="button" data-precaptaciones-modal-close aria-label="Cerrar popup">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    </button>
+                </div>
+                <form class="precaptaciones-precap-modal__form precap-edit" data-precap-transfer-form>
+                    <input type="hidden" name="action" value="precaptaciones_trasladar">
+                    <input type="hidden" name="nonce" value="<?php echo esc_attr(Module::nonce()); ?>">
+                    <input type="hidden" name="id_precaptacion" value="<?php echo $id; ?>">
+                    <p class="precap-edit-note"><span class="material-symbols-outlined" aria-hidden="true">info</span><span>La registró <strong><?php echo esc_html(self::employee_name($registrar)); ?></strong>: sigue contando como suya en los informes y la sigue viendo en Mis precaptaciones. Hoy la llama <strong><?php echo esc_html(self::employee_name($current)); ?></strong>; desde el traslado la llama quien elijas, con su historial completo.</span></p>
+                    <div class="precap-edit-grid">
+                        <label><span>¿Quién la llama ahora? <b aria-hidden="true">*</b></span>
+                            <select class="precaptaciones__control" name="responsable" required>
+                                <option value="">Elige a quién</option>
+                                <?php foreach ($groups as $group => $people) : if ($people === []) continue; ?>
+                                    <optgroup label="<?php echo esc_attr('Consultores/as de ' . $group . ($group === $kind ? ' · la precaptación es de ' . $group : '')); ?>">
+                                        <?php foreach ($people as $person) : if ((string) $person['id'] === $current) continue; ?>
+                                            <option value="<?php echo esc_attr((string) $person['id']); ?>"><?php echo esc_html((string) $person['name']); ?></option>
+                                        <?php endforeach; ?>
+                                    </optgroup>
+                                <?php endforeach; ?>
+                            </select>
+                            <small>Categoría de la precaptación: <?php echo esc_html(self::row_value($table, $row, ['categoria', 'categoria_inmueble']) ?: 'sin categoría'); ?>.</small>
+                        </label>
+                        <label><span>Motivo del traslado <b aria-hidden="true">*</b></span>
+                            <input class="precaptaciones__control" type="text" name="motivo" maxlength="200" required autocomplete="off" placeholder="Ej.: es un inmueble de venta">
+                            <small>Queda en el historial de gestiones.</small>
+                        </label>
+                    </div>
+                    <div class="precaptaciones-precap-modal__message" data-precaptaciones-form-message aria-live="polite"></div>
+                    <div class="precaptaciones-precap-modal__footer">
+                        <button class="precaptaciones-precap-modal__secondary" type="button" data-precaptaciones-modal-close>Cancelar</button>
+                        <button class="precaptaciones-precap-modal__primary" type="submit">Trasladar</button>
                     </div>
                 </form>
             </div>
@@ -2345,6 +2449,11 @@ final class LegacyPanel
                 $where[] = '1=0';
             } else {
                 [$condition, $params] = self::responsible_condition($table, $me);
+                // También las que registró y trasladó a otra persona: siguen siendo suyas (solo las ve; las llama quien las recibió).
+                if (self::first_existing_column($table, ['id_empleado'])) {
+                    $condition = "({$condition} OR TRIM(COALESCE(`id_empleado`, '')) = %s)";
+                    $params[] = $me;
+                }
                 $where[] = $condition;
                 array_push($values, ...$params);
             }

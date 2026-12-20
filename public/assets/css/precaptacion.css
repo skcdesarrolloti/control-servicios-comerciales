@@ -280,3 +280,9 @@ section#precap-create.csg{max-width:none;margin:0;padding:0;font-size:14px}
 /* Enlaces y botones de ícono del resumen: sin el estilo general de botón del módulo. */
 .precap-pending-dialog .precap-plain-link{min-height:0;box-shadow:none;border:0;padding:0}
 .precap-pending-dialog button.precap-plain-link:not([data-precap-reassign-from]){background:transparent}
+
+/* Trasladar una precaptación (LegacyPanel::render_transfer_modal): botón de la fila y aviso en la celda del contacto. */
+.precaptaciones .precaptaciones__acciones .precaptaciones__trasladar{background:#e9edff;color:#0b2e67;border:1px solid #d9e2ff;align-items:center}
+.precaptaciones .precaptaciones__acciones .precaptaciones__trasladar:hover{background:#e1e8ff}
+.precaptaciones__trasladar .material-symbols-outlined{font-size:13px}
+.precap-history-note.precap-transferred{color:#735c00;font-weight:600}
