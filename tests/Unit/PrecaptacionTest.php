@@ -839,6 +839,8 @@ final class PrecaptacionTest extends TestCase
   public function testSeeTaskOpensItsWindowInThePanelInsteadOfANewTab(): void
   {
     $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'77'], ['_ID'=>1]);
+    // El script del panel se imprime una vez por petición: otra prueba pudo imprimirlo ya.
+    (new \ReflectionProperty(LegacyPanel::class, 'assets_printed'))->setValue(null, false);
     $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
     self::assertMatchesRegularExpression('/<a class="precaptaciones__ticket-boton" href="[^"]+" data-precap-open-task="77"[^>]*>Ver tarea<\/a>/', $html);
     self::assertDoesNotMatchRegularExpression('/data-precap-open-task="77"[^>]*target="_blank"/', $html);
