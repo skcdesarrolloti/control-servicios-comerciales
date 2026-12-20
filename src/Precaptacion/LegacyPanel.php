@@ -1247,7 +1247,7 @@ final class LegacyPanel
                         <label data-precap-step="motivo" hidden><span>¿Por qué no avanza? <b aria-hidden="true">*</b></span><select class="precaptaciones__control" name="motivo_cierre"><option value="">Selecciona el motivo</option><?php foreach (Workflow::reasons() as $reason): ?><option><?php echo esc_html($reason); ?></option><?php endforeach; ?></select><small>Es la razón que ve el informe en «¿Por qué no avanzan?».</small></label>
                         <label data-precap-step="otro" hidden><span>¿Cuál es el motivo? <b aria-hidden="true">*</b></span><input class="precaptaciones__control" type="text" name="motivo_otro" maxlength="60" autocomplete="off" placeholder="Escríbelo en máximo <?php echo (int) \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS; ?> palabras"><small>Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</small></label>
                         <label data-precap-step="next" hidden><span>Próxima llamada <b aria-hidden="true">*</b></span><input class="precaptaciones__control" type="datetime-local" name="proximo_contacto" value="<?php echo esc_attr(str_replace(' ', 'T', substr((string) ($latest['next_contact_at'] ?? ''), 0, 16))); ?>"><small>Queda en el calendario y en Pendientes.</small></label>
-                        <label data-precap-step="assign" data-precaptaciones-asignar-ticket hidden><span>Asignar la tarea a</span><?php self::render_ticket_employee_select('id_empleado_2', (string) $employee_id); ?></label>
+                        <label data-precap-step="assign" data-precaptaciones-asignar-ticket hidden><span>Asignar la tarea a</span><?php self::render_task_assignee('id_empleado_2', $row); ?></label>
                     </div>
 
                     <?php if ($is_pph) : ?>
@@ -1321,7 +1321,7 @@ final class LegacyPanel
                     <div class="precaptaciones-precap-modal__grid">
                         <label class="precaptaciones-precap-modal__wide">
                             <span>Asignar a</span>
-                            <?php self::render_ticket_employee_select('asignado', Module::workflow()->responsible($row)); ?>
+                            <?php self::render_task_assignee('asignado', $row); ?>
                         </label>
 
                         <label>
@@ -1510,6 +1510,25 @@ final class LegacyPanel
         }
 
         return $cache = '';
+    }
+
+    /**
+     * A quién va la tarea de la precaptación. Si es de quien está en sesión (o no ve todo el equipo), queda a su nombre y
+     * no se puede cambiar (Module::taskAssigneeLocked, que el servidor vuelve a aplicar); si no, se elige y empieza en el
+     * responsable de la precaptación.
+     */
+    private static function render_task_assignee(string $name, array $row): void
+    {
+        if (Module::taskAssigneeLocked($row)) {
+            $me = \SCM\Core\Auth::employeeId();
+            ?>
+            <input type="hidden" name="<?php echo esc_attr($name); ?>" value="<?php echo esc_attr($me); ?>">
+            <span class="precap-assign-fixed"><span class="material-symbols-outlined" aria-hidden="true">lock</span><strong><?php echo esc_html(self::employee_name($me)); ?></strong></span>
+            <small>La precaptación es tuya: la tarea queda a tu cargo.</small>
+            <?php
+            return;
+        }
+        self::render_ticket_employee_select($name, Module::workflow()->responsible($row));
     }
 
     private static function render_ticket_employee_select(string $name, string $selected): void
@@ -4469,6 +4488,25 @@ final class LegacyPanel
                 font-weight: 600;
                 gap: 6px;
                 min-width: 0;
+            }
+            .precap-assign-fixed {
+                align-items: center;
+                background: #f2f3ff;
+                border: 1px solid rgba(208, 198, 174, .4);
+                border-radius: 12px;
+                color: #001944;
+                display: flex;
+                font-size: 13px;
+                gap: 8px;
+                min-height: 42px;
+                padding: 8px 12px;
+            }
+            .precap-assign-fixed .material-symbols-outlined {
+                color: #4b5d8c;
+                font-size: 18px;
+            }
+            .precap-assign-fixed strong {
+                font-weight: 500;
             }
             .precap-edit-grid label[hidden] {
                 display: none;

@@ -781,4 +781,24 @@ final class PrecaptacionTest extends TestCase
       self::assertNotSame(Workflow::REASON_IN_PROGRESS, $reason, 'En proceso no es un motivo de cierre.');
     }
   }
+  public function testTheTaskOfYourOwnPrecaptacionStaysYoursAndOnlyTheTeamViewChoosesForOthers(): void
+  {
+    // Cargo 9 sin alcance de equipo: su precaptación (responsable 101) y la tarea queda a su nombre, sin poder cambiarla.
+    self::assertTrue(Module::taskAssigneeLocked(['_ID'=>1,'id_empleado'=>'101']));
+    $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'0'], ['_ID'=>1]);
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    $form = substr($html, (int) strpos($html, 'id="precaptaciones-precap-modal-1"'));
+    $form = substr($form, 0, (int) strpos($form, '</form>'));
+    self::assertStringContainsString('<input type="hidden" name="id_empleado_2" value="101">', $form);
+    self::assertStringNotContainsString('<select class="precaptaciones__control" name="id_empleado_2">', $form);
+    self::assertStringContainsString('La precaptación es tuya', $form);
+
+    $settings = new Settings($this->db);
+    $permissions = $settings->get('commercial_permissions', []);
+    $permissions['9']['scope_all'] = ['precaptacion'];
+    $settings->set('commercial_permissions', $permissions);
+    Module::init($this->db, new Settings($this->db), new Csrf('fixture-secret'), []);
+    self::assertTrue(Module::taskAssigneeLocked(['_ID'=>1,'id_empleado'=>'101']), 'Con alcance de equipo, la propia también queda a su nombre.');
+    self::assertFalse(Module::taskAssigneeLocked(['_ID'=>2,'id_empleado'=>'202']), 'La de otra persona se puede asignar.');
+  }
 }

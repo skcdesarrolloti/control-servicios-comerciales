@@ -143,6 +143,17 @@ final class Module
     return $me !== '' && self::workflow()->responsible($row) === $me;
   }
 
+  /**
+   * La tarea de una precaptación propia es de quien la tiene: no se puede asignar a otra persona. Solo quien ve todo el
+   * equipo (administradores, canSeeAll) elige a quién va la tarea de una precaptación ajena.
+   */
+  public static function taskAssigneeLocked(array $row): bool
+  {
+    $me = Auth::employeeId();
+    if (!self::policy()->canManage() && !self::policy()->canSeeAll('precaptacion')) return true;
+    return $me !== '' && self::workflow()->responsible($row) === $me;
+  }
+
   public static function authorizeRecord(array $row): void
   {
     if ($row === []) throw new \InvalidArgumentException('Precaptación no encontrada.');
@@ -288,6 +299,7 @@ final class Module
           if (($row['merece_ticket'] ?? '') !== 'Si') wp_send_json_error(['message'=>'Guarda primero un resultado que merezca tarea.'], 409);
           $latest = self::history()->latest((int) $row['_ID']);
           if (!$latest || $latest['outcome'] !== 'contactado' || (self::workflow()->get((int) $row['_ID'])['status'] ?? '') !== 'pendiente_tarea') throw new \InvalidArgumentException('Registra un contacto confirmado y aprueba la creación de tarea primero.');
+          if (self::taskAssigneeLocked($row)) $input['asignado'] = Auth::employeeId();
           $assigned = self::employee((string) ($input['asignado'] ?? $input['id_empleado'] ?? Auth::employeeId()));
           if (($assigned['activo'] ?? '') !== 'Si') wp_send_json_error(['message'=>'Selecciona un funcionario activo.'], 422);
           // Preserve the existing medium/origin while deriving identity from the saved record.
