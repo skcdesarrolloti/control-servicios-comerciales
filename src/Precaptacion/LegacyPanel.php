@@ -4170,11 +4170,12 @@ final class LegacyPanel
                 font-weight: 800;
                 line-height: 1.2;
             }
+            /* Enlace a la tarea: texto oscuro sobre la píldora dorada (precaptacion.css), con contraste suficiente. */
             .precaptaciones__ticket-boton {
                 align-items: center;
-                background: #061d49;
+                background: transparent;
                 border-radius: 8px;
-                color: #fff !important;
+                color: #001944 !important;
                 display: inline-flex;
                 font-size: 13px;
                 font-weight: 900;
@@ -4186,8 +4187,9 @@ final class LegacyPanel
             }
             .precaptaciones__ticket-boton:hover,
             .precaptaciones__ticket-boton:focus {
-                background: #0a2b6f;
-                color: #fff !important;
+                background: transparent;
+                color: #001944 !important;
+                text-decoration: underline !important;
             }
             .precaptaciones-lightbox[hidden] {
                 display: none;
