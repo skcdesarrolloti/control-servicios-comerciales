@@ -247,7 +247,6 @@ final class Module
       if (!self::policy()->canAct($permission)) JsonResponse::error('No tienes permiso para realizar esta acción.', 403);
       if ($action === 'precaptaciones_actualizar') {
         if (!in_array($input['merece_ticket'] ?? '', ['Si','No','Seguir llamando'], true)) throw new \InvalidArgumentException('Indica si merece tarea o si debes seguir llamando.');
-        if (in_array(Repository::normalizeName((string) ($input['razones'] ?? '')), ['ticket creado','tarea creada'], true)) throw new \InvalidArgumentException('La razón Tarea creada se asigna al crear la tarea.');
         if (($input['tipo_gestion'] ?? '') !== 'administrativa' && $input['merece_ticket'] === 'Si' && !self::policy()->canAct('precaptacion_ticket')) JsonResponse::error('No tienes permiso para crear tareas desde precaptación.', 403);
         $input['fecha'] = time();
       }
@@ -275,8 +274,10 @@ final class Module
             wp_send_json_error(['message'=>'Otra gestión se guardó mientras editabas. Recarga el listado antes de continuar.'], 409);
           }
           // Preserve omitted contact fields, rather than erasing them on partial requests.
-          foreach (['contacto','correo','celular','razones','resultado'] as $field) $input[$field] = $input[$field] ?? $row[$field] ?? '';
+          foreach (['contacto','correo','celular','resultado'] as $field) $input[$field] = $input[$field] ?? $row[$field] ?? '';
           $management = self::workflow()->apply($row, $input);
+          // La razón no se elige: sale del resultado (Workflow::reasonFor), para que el informe nunca la vea contradecir la gestión.
+          $input['razones'] = Workflow::reasonFor((string) ($input['tipo_gestion'] ?? ''), $management, self::workflow()->get((int) $row['_ID'])['closure_reason'] ?? null, (string) ($row['razones'] ?? ''));
           $input['contactado'] = $management['outcome'] === 'contactado' ? 'Si' : 'No';
           $input['merece_ticket'] = $management['merit'];
         }

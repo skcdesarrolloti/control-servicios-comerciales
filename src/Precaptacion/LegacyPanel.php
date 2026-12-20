@@ -1175,19 +1175,25 @@ final class LegacyPanel
         $contacto = self::row_value($table, $row, ['contacto', 'nombre_contacto', 'nombre_del_contacto']);
         $correo = self::row_value($table, $row, ['correo', 'email']);
         $celular = self::row_value($table, $row, ['celular', 'celular_precat', 'telefono']);
-        $indicativo = self::row_value($table, $row, ['indicativo', 'codigo_pais', 'pais_indicativo']);
-        $razones = self::row_value($table, $row, ['razones', 'razones_precap', 'razon']);
         $resultado = self::row_value($table, $row, ['resultado']);
         $merece_ticket = self::row_value($table, $row, ['merece_ticket']);
+        $process = Module::workflow()->get((int) $id) ?? [];
+        $unanswered = (int) ($process['unanswered'] ?? 0);
+        $latest = Module::history()->latest((int) $id);
+        $can_ticket = Module::policy()->canAct('precaptacion_ticket');
         $modal_id = 'precaptaciones-precap-modal-' . $id;
         ?>
-        <div class="precaptaciones-precap-modal" id="<?php echo esc_attr($modal_id); ?>" role="dialog" aria-modal="true" aria-labelledby="<?php echo esc_attr($modal_id); ?>-title" hidden>
+        <div class="precaptaciones-precap-modal precap-edit-modal" id="<?php echo esc_attr($modal_id); ?>" role="dialog" aria-modal="true" aria-labelledby="<?php echo esc_attr($modal_id); ?>-title" hidden>
             <div class="precaptaciones-precap-modal__backdrop" data-precaptaciones-modal-close></div>
             <div class="precaptaciones-precap-modal__panel" role="document">
                 <div class="precaptaciones-precap-modal__header">
-                    <div>
-                        <p class="precaptaciones-precap-modal__eyebrow">Precaptacion #<?php echo esc_html((string) $id); ?></p>
-                        <h2 id="<?php echo esc_attr($modal_id); ?>-title">Editar resultado</h2>
+                    <div class="precap-edit-title">
+                        <span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">phone_in_talk</span></span>
+                        <div>
+                            <p class="precaptaciones-precap-modal__eyebrow">Precaptación #<?php echo esc_html((string) $id); ?><?php echo $contacto !== '' ? ' · ' . esc_html($contacto) : ''; ?></p>
+                            <h2 id="<?php echo esc_attr($modal_id); ?>-title">Editar resultado</h2>
+                            <p class="precap-edit-lead">Responde en orden: qué hiciste, si contestó y qué sigue. Solo aparece lo que hace falta.</p>
+                        </div>
                     </div>
                     <button class="precaptaciones-precap-modal__close" type="button" data-precaptaciones-modal-close aria-label="Cerrar popup">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
@@ -1196,93 +1202,78 @@ final class LegacyPanel
                     </button>
                 </div>
 
-                <form class="precaptaciones-precap-modal__form" data-precaptaciones-precap-form data-precap-unanswered="<?php echo (int) (Module::workflow()->get((int) $id)['unanswered'] ?? 0); ?>">
+                <form class="precaptaciones-precap-modal__form precap-edit" data-precaptaciones-precap-form data-precap-unanswered="<?php echo $unanswered; ?>" data-precap-merit="<?php echo esc_attr($merece_ticket); ?>">
                     <input type="hidden" name="action" value="precaptaciones_actualizar">
                     <input type="hidden" name="nonce" value="<?php echo esc_attr(wp_create_nonce('precaptaciones_actualizar')); ?>">
                     <input type="hidden" name="id_precaptacion" value="<?php echo esc_attr((string) $id); ?>">
-                    <input type="hidden" name="gestion_version" value="<?php echo (int) (Module::history()->latest((int) $id)['id'] ?? 0); ?>">
+                    <input type="hidden" name="gestion_version" value="<?php echo (int) ($latest['id'] ?? 0); ?>">
                     <input type="hidden" name="id_pph" value="<?php echo esc_attr($id_pph); ?>">
                     <input type="hidden" name="id_empleado" value="<?php echo esc_attr((string) $employee_id); ?>">
                     <input type="hidden" name="fecha" value="<?php echo esc_attr((string) time()); ?>">
                     <input type="hidden" name="origen" value="<?php echo esc_attr($origen); ?>">
                     <input type="hidden" name="bandera" value="<?php echo esc_attr($bandera); ?>">
 
-                    <div class="precaptaciones-precap-modal__grid">
-                        <label class="precaptaciones-precap-modal__wide"><span>Tipo de gestión</span><select class="precaptaciones__control" name="tipo_gestion" required><option value="llamada">Llamada realizada</option><option value="administrativa">Actualizar datos (no consume intento)</option></select><small>Solo las llamadas sin respuesta consumen los 3 intentos. Al tercer intento se cierra automáticamente.</small></label>
-                        <label>
-                            <span>Contacto</span>
-                            <input class="precaptaciones__control" type="text" name="contacto" value="<?php echo esc_attr($contacto); ?>" autocomplete="name">
-                        </label>
+                    <fieldset class="precap-edit-step">
+                        <legend><span class="precap-edit-num">1</span>¿Qué hiciste?</legend>
+                        <div class="precap-chips">
+                            <label class="precap-chip"><input type="radio" name="tipo_gestion" value="llamada" required checked><span>Llamé al propietario</span></label>
+                            <label class="precap-chip"><input type="radio" name="tipo_gestion" value="administrativa"><span>Solo corregir sus datos</span></label>
+                        </div>
+                        <p class="precap-edit-help">Corregir datos no cuenta como llamada ni gasta intentos.</p>
+                    </fieldset>
 
-                        <label>
-                            <span>Correo</span>
-                            <input class="precaptaciones__control" type="email" name="correo" value="<?php echo esc_attr($correo); ?>" autocomplete="email">
-                        </label>
+                    <fieldset class="precap-edit-step" data-precap-step="outcome">
+                        <legend><span class="precap-edit-num">2</span>¿Contestó?</legend>
+                        <div class="precap-chips">
+                            <label class="precap-chip"><input type="radio" name="resultado_contacto" value="contactado" required><span>Sí, hablé con el propietario</span></label>
+                            <label class="precap-chip"><input type="radio" name="resultado_contacto" value="no_contesto"><span>No contestó</span></label>
+                        </div>
+                        <p class="precap-edit-help">Llamadas sin respuesta seguidas: <strong><?php echo $unanswered; ?> de 3</strong>. Al tercer intento sin respuesta se cierra sola.</p>
+                    </fieldset>
 
-                        <label>
-                            <span>Celular</span>
-                            <input class="precaptaciones__control" type="tel" name="celular" value="<?php echo esc_attr($celular); ?>" autocomplete="tel">
-                        </label>
+                    <p class="precap-edit-note precap-edit-note--warn" data-precap-step="third" hidden><span class="material-symbols-outlined" aria-hidden="true">info</span>Es el tercer intento sin respuesta: al guardar, la precaptación se cierra como «<?php echo esc_html(Workflow::REASONS[0]); ?>».</p>
 
-                        <label>
-                            <span>Razones</span>
-                            <select class="precaptaciones__control" name="razones">
-                                <option value="">Elige una opcion</option>
-                                <?php self::render_select_options(self::editable_reason_options($table), $razones, false); ?>
-                            </select>
-                        </label>
+                    <fieldset class="precap-edit-step" data-precap-step="merit" hidden>
+                        <legend><span class="precap-edit-num">3</span>¿Qué sigue?</legend>
+                        <div class="precap-chips">
+                            <?php if ($can_ticket) : ?><label class="precap-chip"><input type="radio" name="merece_ticket" value="Si" data-precaptaciones-merece-ticket required><span>Merece tarea</span></label><?php endif; ?>
+                            <label class="precap-chip"><input type="radio" name="merece_ticket" value="Seguir llamando" data-precaptaciones-merece-ticket><span>Seguir llamando</span></label>
+                            <label class="precap-chip"><input type="radio" name="merece_ticket" value="No" data-precaptaciones-merece-ticket><span>No avanza</span></label>
+                        </div>
+                        <p class="precap-edit-help"><?php echo $can_ticket ? 'Con «Merece tarea», al guardar se abre la creación de la tarea: créala de una vez, el informe mide los días de la precaptación a la tarea.' : '«No avanza» cierra la precaptación con su motivo.'; ?></p>
+                    </fieldset>
 
-                        <label class="precaptaciones-precap-modal__wide">
-                            <span>Resultado</span>
-                            <textarea class="precaptaciones__control" name="resultado" rows="5" placeholder="Describe todas las observaciones encontradas."><?php echo esc_textarea($resultado); ?></textarea>
-                        </label>
-
-                        <label>
-                            <span>Resultado del contacto</span>
-                            <select class="precaptaciones__control" name="resultado_contacto" required>
-                                <option value="">Selecciona una opción</option>
-                                <option value="contactado">Contestó</option>
-                                <option value="no_contesto">No contestó</option>
-                                <option value="por_llamar">Sin llamada realizada</option>
-                            </select>
-                            <small>Guardar una gestión no significa que la persona haya contestado.</small>
-                        </label>
-
-                        <label data-precap-closure-reason><span>Motivo de cierre</span><select class="precaptaciones__control" name="motivo_cierre"><option value="">Selecciona el motivo</option><?php foreach (Workflow::reasons() as $reason): ?><option><?php echo esc_html($reason); ?></option><?php endforeach; ?></select><small>Obligatorio al descartar una oportunidad contactada.</small></label>
-                        <label data-precap-closure-other hidden><span>¿Cuál es el motivo?</span><input class="precaptaciones__control" type="text" name="motivo_otro" maxlength="60" disabled autocomplete="off" placeholder="Escríbelo en máximo <?php echo (int) \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS; ?> palabras"><small>Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</small></label>
-                        <label data-precap-next-contact>
-                            <span>Próxima llamada</span>
-                            <input class="precaptaciones__control" type="datetime-local" name="proximo_contacto" value="<?php echo esc_attr(str_replace(' ', 'T', substr((string) (Module::history()->latest((int) $id)['next_contact_at'] ?? ''), 0, 16))); ?>">
-                            <small>Obligatoria si seleccionas Seguir llamando.</small>
-                        </label>
-
-                        <label>
-                            <span>¿Merece tarea o seguir llamando?</span>
-                            <select class="precaptaciones__control" name="merece_ticket" data-precaptaciones-merece-ticket>
-                                <option value="">Elige una opcion</option>
-                                <?php self::render_select_options(Module::policy()->canAct('precaptacion_ticket') ? ['Si', 'No', 'Seguir llamando'] : ['No', 'Seguir llamando'], $merece_ticket); ?>
-                            </select>
-                        </label>
-
-                        <?php if ($is_pph) : ?>
-                            <div class="precaptaciones-precap-modal__pph-note precaptaciones-precap-modal__wide" data-precaptaciones-pph-note>
-                                <strong>Club PPH:</strong> usa <strong>Seguir llamando</strong> para continuar la gestión. Los puntos por inmueble no efectivo requieren que el contacto haya contestado y que selecciones <strong>No</strong>. Se registran una sola vez.
-                            </div>
-                        <?php endif; ?>
-
-                        <label class="precaptaciones-precap-modal__asignar" data-precaptaciones-asignar-ticket>
-                            <span>Asignar a</span>
-                            <?php self::render_ticket_employee_select('id_empleado_2', (string) $employee_id); ?>
-                        </label>
+                    <div class="precap-edit-grid">
+                        <label data-precap-step="motivo" hidden><span>¿Por qué no avanza? <b aria-hidden="true">*</b></span><select class="precaptaciones__control" name="motivo_cierre"><option value="">Selecciona el motivo</option><?php foreach (Workflow::reasons() as $reason): ?><option><?php echo esc_html($reason); ?></option><?php endforeach; ?></select><small>Es la razón que ve el informe en «¿Por qué no avanzan?».</small></label>
+                        <label data-precap-step="otro" hidden><span>¿Cuál es el motivo? <b aria-hidden="true">*</b></span><input class="precaptaciones__control" type="text" name="motivo_otro" maxlength="60" autocomplete="off" placeholder="Escríbelo en máximo <?php echo (int) \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS; ?> palabras"><small>Si es nuevo, se agrega a la lista para elegirlo la próxima vez.</small></label>
+                        <label data-precap-step="next" hidden><span>Próxima llamada <b aria-hidden="true">*</b></span><input class="precaptaciones__control" type="datetime-local" name="proximo_contacto" value="<?php echo esc_attr(str_replace(' ', 'T', substr((string) ($latest['next_contact_at'] ?? ''), 0, 16))); ?>"><small>Queda en el calendario y en Pendientes.</small></label>
+                        <label data-precap-step="assign" data-precaptaciones-asignar-ticket hidden><span>Asignar la tarea a</span><?php self::render_ticket_employee_select('id_empleado_2', (string) $employee_id); ?></label>
                     </div>
+
+                    <?php if ($is_pph) : ?>
+                        <p class="precap-edit-note" data-precaptaciones-pph-note><span class="material-symbols-outlined" aria-hidden="true">workspace_premium</span><span><strong>Club PPH:</strong> usa «Seguir llamando» para continuar la gestión. Los puntos por inmueble no efectivo se registran una sola vez, cuando el propietario contestó y eliges «No avanza».</span></p>
+                    <?php endif; ?>
+
+                    <label class="precap-edit-notes">
+                        <span><span data-precap-notes-label>Notas de la llamada</span> <b aria-hidden="true">*</b></span>
+                        <textarea class="precaptaciones__control" name="resultado" rows="4" required placeholder="Qué dijo el propietario, qué acordaron o qué datos cambiaste."></textarea>
+                        <?php if (trim($resultado) !== '') : ?><small>Última nota: <?php echo esc_html(self::display_text($resultado)); ?></small><?php endif; ?>
+                    </label>
+
+                    <details class="precap-edit-contact" data-precap-contact>
+                        <summary><span class="material-symbols-outlined" aria-hidden="true">contact_phone</span>Datos del contacto <small>Ábrelo si hay que corregirlos</small></summary>
+                        <div class="precap-edit-grid">
+                            <label><span>Contacto</span><input class="precaptaciones__control" type="text" name="contacto" value="<?php echo esc_attr($contacto); ?>" autocomplete="name"></label>
+                            <label><span>Correo</span><input class="precaptaciones__control" type="email" name="correo" value="<?php echo esc_attr($correo); ?>" autocomplete="email"></label>
+                            <label><span>Celular</span><input class="precaptaciones__control" type="tel" name="celular" value="<?php echo esc_attr($celular); ?>" autocomplete="tel"></label>
+                        </div>
+                    </details>
 
                     <div class="precaptaciones-precap-modal__message" data-precaptaciones-form-message aria-live="polite"></div>
 
                     <div class="precaptaciones-precap-modal__footer">
                         <button class="precaptaciones-precap-modal__secondary" type="button" data-precaptaciones-modal-close>Cancelar</button>
-                        <button class="precaptaciones-precap-modal__primary" type="submit">
-                            Guardar respuesta
-                        </button>
+                        <button class="precaptaciones-precap-modal__primary" type="submit">Guardar respuesta</button>
                     </div>
                 </form>
             </div>
@@ -1408,18 +1399,6 @@ final class LegacyPanel
         }
 
         return self::distinct_values($table, $column);
-    }
-
-    private static function editable_reason_options(string $table): array
-    {
-        $options = array_merge(
-            ['Precaptacion duplicada', 'Precaptacion sin informacion'],
-            self::distinct_values_for_candidates($table, ['razones', 'razones_precap', 'razon'])
-        );
-
-        return array_values(array_filter($options, static function ($option): bool {
-            return strtolower(remove_accents(trim((string) $option))) !== 'ticket creado';
-        }));
     }
 
     private static function render_select_options(array $options, string $selected, bool $include_selected = true): void
@@ -3890,43 +3869,46 @@ final class LegacyPanel
                 color: #b91c1c;
                 display: inline-flex;
             }
+            /* Tabla en tarjeta con el estilo de Inmuebles (encabezado claro, filas con línea suave). */
             .precaptaciones__tabla-wrap {
-                border: 1px solid var(--precaptaciones-borde);
-                border-radius: 8px;
-                box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+                background: #fff;
+                border: 1px solid #e9edff;
+                border-radius: 16px;
                 overflow-x: auto;
                 width: 100%;
             }
             .precaptaciones__tabla {
                 border-collapse: collapse;
-                color: #0f172a;
-                font-size: 14px;
+                color: #001944;
+                font-size: 13px;
                 min-width: 920px;
                 table-layout: fixed;
                 width: 100%;
             }
             .precaptaciones__tabla th {
-                background: var(--precaptaciones-azul);
-                color: #fff;
-                font-weight: 800;
-                padding: 13px 12px;
-                text-align: left;
+                background: #f2f3ff;
+                color: #4b5d8c;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: .05em;
+                padding: 12px;
+                text-align: center;
+                text-transform: uppercase;
                 vertical-align: middle;
             }
             .precaptaciones__tabla td {
                 background: #fff;
-                border-bottom: 1px solid var(--precaptaciones-borde);
-                border-right: 1px solid #eef2f7;
+                border-bottom: 1px solid #e9edff;
                 padding: 12px;
                 text-align: center;
                 vertical-align: middle;
                 word-break: break-word;
             }
-            .precaptaciones__tabla tbody tr:nth-child(even) td {
-                background: #f8fafc;
+            .precaptaciones__tabla tbody tr:last-child td {
+                border-bottom: 0;
             }
             .precaptaciones__tabla tbody tr:hover td {
-                background: #fff8df;
+                background: #f7f8ff;
             }
             .precaptaciones__tabla th:nth-child(1),
             .precaptaciones__tabla td:nth-child(1) {
@@ -4216,63 +4198,72 @@ final class LegacyPanel
             body.precaptaciones-precap-modal-open {
                 overflow: hidden;
             }
+            /* Popups de precaptación con el diseño del panel (tokens de tailwind.config.cjs, como Inmuebles y Llamadas). */
             .precaptaciones-precap-modal__backdrop {
-                background: rgba(15, 23, 42, .62);
+                background: rgba(0, 25, 68, .45);
                 inset: 0;
                 position: absolute;
             }
             .precaptaciones-precap-modal__panel {
                 background: #fff;
-                border-radius: 12px;
-                box-shadow: 0 24px 80px rgba(15, 23, 42, .28);
-                max-height: min(760px, calc(100vh - 36px));
-                max-width: 880px;
+                border: 1px solid #e9edff;
+                border-radius: 24px;
+                box-shadow: 0 25px 60px -15px rgba(0, 25, 68, .35);
+                max-height: min(780px, calc(100vh - 36px));
+                max-width: 820px;
                 overflow: auto;
                 position: relative;
-                width: min(880px, 100%);
+                width: min(820px, 100%);
             }
             .precaptaciones-precap-modal__header {
                 align-items: flex-start;
-                background: #f8fafc;
-                border-bottom: 1px solid var(--precaptaciones-borde);
+                background: #faf8ff;
+                border-bottom: 1px solid #e9edff;
                 display: flex;
                 gap: 16px;
                 justify-content: space-between;
-                padding: 18px 22px;
+                padding: 20px 24px;
             }
             .precaptaciones-precap-modal__eyebrow {
-                color: #64748b;
-                font-size: 13px;
-                font-weight: 800;
-                margin: 0 0 4px;
+                color: #4b5d8c;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: .05em;
+                margin: 0 0 2px;
+                text-transform: uppercase;
             }
             .precaptaciones-precap-modal__header h2 {
-                color: var(--precaptaciones-azul);
-                font-size: 24px;
-                font-weight: 900;
+                color: #001944;
+                font-size: 20px;
+                font-weight: 700;
                 letter-spacing: 0;
-                line-height: 1.2;
+                line-height: 1.25;
                 margin: 0;
             }
             .precaptaciones-precap-modal__close {
                 align-items: center;
-                background: #fff;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                color: #334155;
+                background: #f2f3ff;
+                border: 1px solid #e9edff;
+                border-radius: 12px;
+                color: #4b5d8c;
                 cursor: pointer;
                 display: inline-flex;
-                height: 44px;
+                flex: 0 0 40px;
+                height: 40px;
                 justify-content: center;
                 padding: 0;
-                width: 44px;
+                width: 40px;
+            }
+            .precaptaciones-precap-modal__close:hover {
+                background: #e1e8ff;
+                color: #001944;
             }
             .precaptaciones-precap-modal__close svg {
-                height: 20px;
-                width: 20px;
+                height: 18px;
+                width: 18px;
             }
             .precaptaciones-precap-modal__form {
-                padding: 22px;
+                padding: 24px;
             }
             .precaptaciones-precap-modal__grid {
                 display: grid;
@@ -4280,90 +4271,291 @@ final class LegacyPanel
                 grid-template-columns: repeat(3, minmax(0, 1fr));
             }
             .precaptaciones-precap-modal__grid label {
-                color: #1e293b;
+                color: #4b5d8c;
                 display: flex;
                 flex-direction: column;
-                font-size: 14px;
-                font-weight: 800;
-                gap: 8px;
+                font-size: 12px;
+                font-weight: 600;
+                gap: 6px;
                 min-width: 0;
             }
             .precaptaciones-precap-modal__wide {
                 grid-column: 1 / -1;
             }
+            .precaptaciones-precap-modal .precaptaciones__control {
+                background: #f2f3ff;
+                border: 1px solid rgba(208, 198, 174, .4);
+                border-radius: 12px;
+                color: #001944;
+                font-size: 13px;
+                font-weight: 400;
+                min-height: 42px;
+            }
+            .precaptaciones-precap-modal .precaptaciones__control:focus {
+                background: #fff;
+                border-color: #735c00;
+                box-shadow: 0 0 0 1px #735c00;
+                outline: none;
+            }
             .precaptaciones-precap-modal textarea.precaptaciones__control {
                 line-height: 1.5;
-                min-height: 132px;
+                min-height: 104px;
                 resize: vertical;
             }
-            .precaptaciones-precap-modal__asignar {
-                display: none !important;
-            }
-            .precaptaciones-precap-modal__asignar.is-visible {
-                display: flex !important;
-            }
             .precaptaciones-precap-modal__pph-note {
-                background: #fff8df;
-                border: 1px solid #ffe29a;
-                border-radius: 8px;
-                color: #442c00;
-                font-size: 14px;
-                font-weight: 700;
-                line-height: 1.45;
+                background: #fff8e1;
+                border: 1px solid rgba(248, 207, 74, .55);
+                border-radius: 12px;
+                color: #574500;
+                font-size: 13px;
+                font-weight: 500;
+                line-height: 1.5;
                 padding: 12px 14px;
             }
             .precaptaciones-precap-modal__message {
-                border-radius: 8px;
+                border-radius: 12px;
                 display: none;
-                font-size: 14px;
-                font-weight: 700;
+                font-size: 13px;
+                font-weight: 600;
                 margin-top: 16px;
                 padding: 12px 14px;
             }
             .precaptaciones-precap-modal__message.is-success {
-                background: #ecfdf5;
-                color: #047857;
+                background: #effdf7;
+                color: #00664f;
                 display: block;
             }
             .precaptaciones-precap-modal__message.is-error {
-                background: #fef2f2;
-                color: #b91c1c;
+                background: #ffdad6;
+                color: #93000a;
                 display: block;
             }
             .precaptaciones-precap-modal__footer {
                 align-items: center;
-                border-top: 1px solid var(--precaptaciones-borde);
+                border-top: 1px solid #e9edff;
                 display: flex;
                 gap: 12px;
                 justify-content: flex-end;
-                margin: 22px -22px -22px;
-                padding: 16px 22px;
+                margin: 24px -24px -24px;
+                padding: 16px 24px;
             }
             .precaptaciones-precap-modal__primary,
             .precaptaciones-precap-modal__secondary {
                 align-items: center;
-                border-radius: 8px;
+                border-radius: 12px;
                 cursor: pointer;
                 display: inline-flex;
-                font-size: 14px;
-                font-weight: 900;
+                font-size: 13px;
+                font-weight: 600;
                 justify-content: center;
-                min-height: 44px;
-                padding: 11px 18px;
+                min-height: 42px;
+                padding: 10px 18px;
             }
             .precaptaciones-precap-modal__primary {
-                background: var(--precaptaciones-azul);
+                background: #735c00;
                 border: 0;
                 color: #fff;
+            }
+            .precaptaciones-precap-modal__primary:hover {
+                background: #5c4a00;
             }
             .precaptaciones-precap-modal__primary[disabled] {
                 cursor: wait;
                 opacity: .72;
             }
             .precaptaciones-precap-modal__secondary {
+                background: #f2f3ff;
+                border: 1px solid rgba(208, 198, 174, .3);
+                color: #001944;
+            }
+            .precaptaciones-precap-modal__secondary:hover {
+                background: #e9edff;
+            }
+            /* Editar resultado: preguntas numeradas con burbujas (precap-chip) y los campos que piden sus respuestas. */
+            .precap-edit-title {
+                align-items: flex-start;
+                display: flex;
+                gap: 14px;
+                min-width: 0;
+            }
+            .precap-edit-lead {
+                color: #4b5d8c;
+                font-size: 13px;
+                line-height: 1.5;
+                margin: 4px 0 0;
+            }
+            .precap-edit {
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+            }
+            .precap-edit-step {
                 background: #fff;
-                border: 1px solid #cbd5e1;
-                color: #334155;
+                border: 1px solid #e9edff;
+                border-radius: 16px;
+                margin: 0;
+                min-width: 0;
+                padding: 16px 18px;
+            }
+            .precap-edit-step legend {
+                align-items: center;
+                color: #001944;
+                display: flex;
+                float: left;
+                font-size: 14px;
+                font-weight: 600;
+                gap: 10px;
+                margin: 0 0 12px;
+                padding: 0;
+                width: 100%;
+            }
+            .precap-edit-step legend + * {
+                clear: both;
+            }
+            .precap-edit-num {
+                align-items: center;
+                background: #0b2e67;
+                border-radius: 999px;
+                color: #fff;
+                display: inline-flex;
+                flex: 0 0 24px;
+                font-size: 12px;
+                font-weight: 700;
+                height: 24px;
+                justify-content: center;
+            }
+            .precap-edit .precap-chip {
+                cursor: pointer;
+                display: inline-flex;
+                margin: 0;
+                position: relative;
+            }
+            .precap-edit .precap-chip input {
+                height: 1px;
+                min-height: 0;
+                opacity: 0;
+                padding: 0;
+                pointer-events: none;
+                position: absolute;
+                width: 1px;
+            }
+            .precap-edit .precap-chip input:disabled + span {
+                cursor: not-allowed;
+                opacity: .5;
+            }
+            .precap-edit-help {
+                color: #4b5d8c;
+                font-size: 12px;
+                line-height: 1.5;
+                margin: 10px 0 0;
+            }
+            .precap-edit-help strong {
+                color: #001944;
+            }
+            .precap-edit-grid {
+                display: grid;
+                gap: 14px 16px;
+                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            }
+            .precap-edit-grid:not(:has(> label:not([hidden]))) {
+                display: none;
+            }
+            .precap-edit-grid label,
+            .precap-edit-notes {
+                color: #4b5d8c;
+                display: flex;
+                flex-direction: column;
+                font-size: 12px;
+                font-weight: 600;
+                gap: 6px;
+                min-width: 0;
+            }
+            .precap-edit-grid label[hidden] {
+                display: none;
+            }
+            .precap-edit-grid label b,
+            .precap-edit-notes b {
+                color: #ba1a1a;
+            }
+            .precap-edit-grid small,
+            .precap-edit-notes small {
+                color: #4b5d8c;
+                font-size: 11px;
+                font-weight: 400;
+                line-height: 1.45;
+                overflow-wrap: anywhere;
+            }
+            .precap-edit-note {
+                align-items: flex-start;
+                background: #fff8e1;
+                border: 1px solid rgba(248, 207, 74, .55);
+                border-radius: 12px;
+                color: #574500;
+                display: flex;
+                font-size: 13px;
+                gap: 10px;
+                line-height: 1.5;
+                margin: 0;
+                padding: 12px 14px;
+            }
+            .precap-edit-note[hidden] {
+                display: none;
+            }
+            .precap-edit-note .material-symbols-outlined {
+                font-size: 20px;
+            }
+            .precap-edit-note--warn {
+                background: #fff0ed;
+                border-color: #f7c5bb;
+                color: #9c2b1b;
+            }
+            .precap-edit-contact {
+                background: #faf8ff;
+                border: 1px solid #e9edff;
+                border-radius: 16px;
+                padding: 0 18px;
+            }
+            .precap-edit-contact summary {
+                align-items: center;
+                color: #001944;
+                cursor: pointer;
+                display: flex;
+                font-size: 13px;
+                font-weight: 600;
+                gap: 8px;
+                list-style: none;
+                min-height: 48px;
+            }
+            .precap-edit-contact summary::-webkit-details-marker {
+                display: none;
+            }
+            .precap-edit-contact summary::after {
+                color: #4b5d8c;
+                content: "expand_more";
+                font-family: "Material Symbols Outlined";
+                font-size: 20px;
+                margin-left: auto;
+            }
+            .precap-edit-contact[open] summary::after {
+                content: "expand_less";
+            }
+            .precap-edit-contact summary small {
+                color: #4b5d8c;
+                font-size: 11px;
+                font-weight: 400;
+            }
+            .precap-edit-contact summary .material-symbols-outlined {
+                color: #735c00;
+                font-size: 20px;
+            }
+            .precap-edit-contact[open] {
+                padding-bottom: 18px;
+            }
+            .precap-edit .precaptaciones-precap-modal__message {
+                margin-top: 0;
+            }
+            .precap-edit .precaptaciones-precap-modal__footer {
+                margin-top: 8px;
             }
             @media (max-width: 1024px) {
                 .precaptaciones__filtros-grid {
@@ -4439,28 +4631,47 @@ final class LegacyPanel
                     if (firstInput) firstInput.focus();
                     syncTicketField(modal);
                 };
+                // Respuestas del formulario Editar resultado. Al tercer intento sin respuesta se cierra (Workflow::apply).
+                const precapEditState = (form) => {
+                    const checked = (name) => { const input = form.querySelector('[name="' + name + '"]:checked'); return input ? input.value : ''; };
+                    const admin = checked('tipo_gestion') === 'administrativa';
+                    const outcome = admin ? '' : checked('resultado_contacto');
+                    const third = outcome === 'no_contesto' && Number(form.dataset.precapUnanswered || 0) >= 2;
+                    return { admin: admin, outcome: outcome, third: third, merit: outcome === 'contactado' ? checked('merece_ticket') : '' };
+                };
                 const syncTicketField = (scope) => {
-                    const select = scope.querySelector('[data-precaptaciones-merece-ticket]');
-                    const assign = scope.querySelector('[data-precaptaciones-asignar-ticket]');
-                    if (!select || !assign) return;
-                    const form = scope.querySelector('[data-precaptaciones-precap-form]') || scope;
-                    const type = form.querySelector('[name="tipo_gestion"]');
-                    const outcome = form.querySelector('[name="resultado_contacto"]');
-                    const administrative = type?.value === 'administrativa';
-                    if (outcome) { outcome.disabled = administrative; if (administrative) outcome.value = 'por_llamar'; }
-                    const noAnswer = outcome?.value === 'no_contesto';
-                    const third = noAnswer && Number(form.dataset.precapUnanswered || 0) >= 2;
-                    if (noAnswer) select.value = third ? 'No' : 'Seguir llamando';
-                    if (administrative && !select.value) select.value = 'No';
-                    select.disabled = administrative || noAnswer;
-                    assign.classList.toggle('is-visible', !administrative && select.value === 'Si');
-                    const next = scope.querySelector('[name="proximo_contacto"]');
-                    if (next) { next.required = !administrative && !third && select.value === 'Seguir llamando'; next.disabled = administrative || third; }
-                    const closeReason = scope.querySelector('[name="motivo_cierre"]');
-                    if (closeReason) { closeReason.required = !administrative && !noAnswer && select.value === 'No'; closeReason.closest('label').hidden = !closeReason.required; }
-                    // «Otro» pide escribir el motivo (máximo cinco palabras; el servidor lo limpia y, si es nuevo, lo agrega a la lista).
-                    const closeOther = scope.querySelector('[name="motivo_otro"]');
-                    if (closeOther) { const other = !!closeReason && closeReason.required && closeReason.value.trim().toLowerCase() === 'otro'; closeOther.required = other; closeOther.disabled = !other; closeOther.closest('label').hidden = !other; }
+                    // Editar resultado: tres preguntas (qué hiciste, si contestó, qué sigue) y solo los campos que esas respuestas piden.
+                    const form = scope && (scope.matches && scope.matches('[data-precaptaciones-precap-form]') ? scope : scope.querySelector('[data-precaptaciones-precap-form]'));
+                    if (!form) return;
+                    const state = precapEditState(form);
+                    const reason = form.querySelector('[name="motivo_cierre"]');
+                    const show = {
+                        outcome: !state.admin,
+                        third: state.third,
+                        merit: state.outcome === 'contactado',
+                        motivo: state.merit === 'No',
+                        otro: state.merit === 'No' && (reason ? reason.value : '').trim().toLowerCase() === 'otro',
+                        next: (state.outcome === 'contactado' && state.merit === 'Seguir llamando') || (state.outcome === 'no_contesto' && !state.third),
+                        assign: state.merit === 'Si'
+                    };
+                    form.querySelectorAll('[data-precap-step]').forEach((step) => {
+                        const on = Boolean(show[step.dataset.precapStep]);
+                        step.hidden = !on;
+                        step.querySelectorAll('input, select, textarea').forEach((field) => { field.disabled = !on; });
+                    });
+                    form.querySelectorAll('[name="resultado_contacto"]').forEach((radio) => { radio.required = show.outcome; });
+                    form.querySelectorAll('[name="merece_ticket"]').forEach((radio) => { radio.required = show.merit; });
+                    if (reason) reason.required = show.motivo;
+                    const other = form.querySelector('[name="motivo_otro"]');
+                    if (other) other.required = show.otro;
+                    const next = form.querySelector('[name="proximo_contacto"]');
+                    if (next) next.required = show.next;
+                    const contact = form.querySelector('[data-precap-contact]');
+                    if (contact && state.admin) contact.open = true;
+                    const notes = form.querySelector('[data-precap-notes-label]');
+                    if (notes) notes.textContent = state.admin ? '¿Qué datos corregiste?' : 'Notas de la llamada';
+                    const submit = form.querySelector('button[type="submit"]');
+                    if (submit && !submit.disabled) submit.textContent = state.admin ? 'Guardar datos' : (state.merit === 'Si' ? 'Guardar y crear la tarea' : 'Guardar respuesta');
                 };
                 const showNotice = (type, title, text) => {
                     if (window.PrecapUI && typeof window.PrecapUI.fire === "function") {
@@ -4474,9 +4685,9 @@ final class LegacyPanel
                     return Promise.resolve({ isConfirmed: true });
                 };
                 const confirmPphPoints = (form) => {
-                    const select = form.querySelector("[data-precaptaciones-merece-ticket]");
                     const isPph = Boolean(form.querySelector("[data-precaptaciones-pph-note]"));
-                    if (!isPph || !select || select.value !== "No" || form.querySelector('[name="resultado_contacto"]')?.value !== 'contactado') {
+                    const state = precapEditState(form);
+                    if (!isPph || state.merit !== "No" || state.outcome !== "contactado") {
                         return Promise.resolve(true);
                     }
 
@@ -5039,7 +5250,7 @@ final class LegacyPanel
                 });
 
                 document.addEventListener("change", (event) => {
-                    if (event.target.matches("[data-precaptaciones-merece-ticket], [name=tipo_gestion], [name=resultado_contacto], [name=motivo_cierre]")) {
+                    if (event.target.matches("[data-precaptaciones-precap-form] [name=merece_ticket], [data-precaptaciones-precap-form] [name=tipo_gestion], [data-precaptaciones-precap-form] [name=resultado_contacto], [data-precaptaciones-precap-form] [name=motivo_cierre]")) {
                         syncTicketField(event.target.closest(".precaptaciones-precap-modal"));
                     }
                     const filterForm = event.target.closest("[data-precaptaciones-filters]");
@@ -5159,7 +5370,19 @@ final class LegacyPanel
                         const response = await fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
-                            body: (() => { const data = new FormData(form); data.set('merece_ticket', form.querySelector('[name="merece_ticket"]').value); data.set('resultado_contacto', form.querySelector('[name="resultado_contacto"]').value); return data; })()
+                            body: (() => {
+                                // Lo que el servidor exige aunque la pregunta no se muestre: actualizar datos no es una llamada y conserva
+                                // lo que ya se había decidido; «No contestó» sigue llamando o, al tercer intento, cierra.
+                                const data = new FormData(form);
+                                const state = precapEditState(form);
+                                if (state.admin) {
+                                    data.set('resultado_contacto', 'por_llamar');
+                                    data.set('merece_ticket', ['Si', 'No', 'Seguir llamando'].includes(form.dataset.precapMerit) ? form.dataset.precapMerit : 'No');
+                                } else if (state.outcome === 'no_contesto') {
+                                    data.set('merece_ticket', state.third ? 'No' : 'Seguir llamando');
+                                }
+                                return data;
+                            })()
                         });
                         const payload = await response.json();
                         if (!payload.success) {

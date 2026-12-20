@@ -177,6 +177,23 @@ final class Workflow
         return $data;
     }
 
+    /** Razón que queda en la precaptación mientras sigue en gestión (los informes la excluyen: no es un resultado). */
+    public const REASON_IN_PROGRESS = 'En proceso';
+    public const REASON_NO_ANSWER = 'No contestó';
+
+    /**
+     * La razón de la precaptación (`razones`, la que leen los informes de Reportes gerenciales) sale del resultado de la
+     * gestión, no de una lista aparte: así nunca contradice lo que se respondió. Cerrada → su motivo de cierre; no contestó
+     * → «No contestó»; contestó y sigue (tarea por crear o seguir llamando) → «En proceso». Actualizar datos la conserva.
+     * @param array{state:string,outcome:string} $management Lo que devolvió apply().
+     */
+    public static function reasonFor(string $event, array $management, ?string $closureReason, string $current): string
+    {
+        if ($event === 'administrativa') return $current;
+        if ($management['state'] === 'cerrada' && trim((string) $closureReason) !== '') return trim((string) $closureReason);
+        return $management['outcome'] === 'no_contesto' ? self::REASON_NO_ANSWER : self::REASON_IN_PROGRESS;
+    }
+
     public function administrative(array $row, string $action, string $reason, ?string $responsible = null): void
     {
         if (trim($reason) === '') throw new \InvalidArgumentException('Indica el motivo de la acción.');

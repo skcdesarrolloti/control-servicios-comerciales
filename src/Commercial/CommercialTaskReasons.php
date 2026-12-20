@@ -113,9 +113,24 @@ final class CommercialTaskReasons
       'Información no verificable',
       'Otro',
     ],
-    // Sin «Sin contacto: 3 intentos agotados», que lo pone el sistema (SCM\Precaptacion\Workflow::REASONS[0]).
+    // Sin «Sin contacto: 3 intentos agotados», que lo pone el sistema (SCM\Precaptacion\Workflow::REASONS[0]). El motivo queda
+    // también como razón de la precaptación, que leen los informes: los de la antigua lista «Razones» van con su texto de
+    // siempre, que Reportes reconoce (no desea inmobiliaria, otro intermediario, arrendado…). bin/add-precaptacion-reasons.php
+    // los agrega a una lista ya guardada.
     'precaptacion' => [
       'No interesado',
+      'No desea inmobiliaria',
+      'Otro intermediario',
+      'Directo',
+      'Exclusivo de una inmobiliaria',
+      'Se encuentra arrendado',
+      'Ya lo vendieron',
+      'Ya no se encuentra disponible',
+      'Ellos nos avisan',
+      'Cuando tenga clientes llama',
+      'No entrega documentos',
+      'Son inmobiliaria',
+      'Inmueble ya está aquí',
       'Teléfono inválido',
       'Duplicada',
       'Sin información',
@@ -301,6 +316,28 @@ final class CommercialTaskReasons
       }
     }
     return $text;
+  }
+
+  /**
+   * La lista con los motivos de $wanted que le faltan (sin distinguir mayúsculas ni tildes), puestos antes de «Otro».
+   * @param list<string> $current
+   * @param list<string> $wanted
+   * @return array{0:list<string>,1:list<string>} [lista resultante, motivos agregados]
+   */
+  public static function withMissing(array $current, array $wanted): array
+  {
+    $keys = array_map([self::class, 'compareKey'], $current);
+    $added = [];
+    foreach ($wanted as $reason) {
+      $key = self::compareKey($reason);
+      if (!self::isOther($reason) && !in_array($key, $keys, true)) {
+        $added[] = $reason;
+        $keys[] = $key;
+      }
+    }
+    $others = array_values(array_filter($current, [self::class, 'isOther']));
+    $rest = array_values(array_filter($current, static fn(string $option): bool => !self::isOther($option)));
+    return [array_merge($rest, $added, $others), $added];
   }
 
   /** Clave para comparar motivos: minúsculas, sin tildes, solo letras y números. */

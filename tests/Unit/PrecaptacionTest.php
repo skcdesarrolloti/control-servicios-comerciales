@@ -242,7 +242,7 @@ final class PrecaptacionTest extends TestCase
     self::assertStringContainsString('precap-contact-badge--seguimiento', $html);
     self::assertStringContainsString('data-precaptaciones-modal-open="precaptaciones-detalle-modal-1"', $html);
     self::assertStringContainsString('data-precaptaciones-modal-open="precaptaciones-precap-modal-1"', $html);
-    self::assertStringContainsString('name="resultado_contacto" required', $html);
+    self::assertStringContainsString('name="resultado_contacto" value="contactado" required', $html);
     self::assertFalse(LegacyPanel::row_has_ticket('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'0']));
     self::assertTrue(LegacyPanel::row_has_ticket('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'0','tiene_ticket'=>'Si']));
     $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'123'], ['_ID'=>1]);
@@ -741,5 +741,44 @@ final class PrecaptacionTest extends TestCase
     self::assertSame('Ya vendió el inmueble', Module::workflow()->get(1)['closure_reason']);
     self::assertContains('Ya vendió el inmueble', \SCM\Precaptacion\Workflow::reasons(), 'Queda para elegirlo la próxima vez.');
     self::assertSame('Otro', \SCM\Precaptacion\Workflow::reasons()[count(\SCM\Precaptacion\Workflow::reasons()) - 1]);
+  }
+  public function testEditResultAsksInOrderAndHasNoSeparateReasonList(): void
+  {
+    $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'0','razones'=>'No contestó'], ['_ID'=>1]);
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    $form = substr($html, (int) strpos($html, 'id="precaptaciones-precap-modal-1"'));
+    $form = substr($form, 0, (int) strpos($form, '</form>'));
+    self::assertStringContainsString('¿Qué hiciste?', $form);
+    self::assertStringContainsString('name="tipo_gestion" value="llamada" required checked', $form);
+    self::assertLessThan(strpos($form, '¿Qué sigue?'), strpos($form, '¿Contestó?'), 'Primero si contestó, después qué sigue.');
+    self::assertStringNotContainsString('name="razones"', $form, 'La razón sale del resultado: no hay una lista aparte que lo contradiga.');
+    self::assertStringContainsString('data-precap-step="motivo"', $form);
+    self::assertStringContainsString('name="resultado" rows="4" required', $form);
+    self::assertStringContainsString('scm-head-icon', $form);
+    self::assertStringNotContainsString('slate-', $form);
+  }
+
+  public function testTheReasonTheReportReadsFollowsTheManagementResult(): void
+  {
+    $closed = ['state'=>'cerrada','outcome'=>'contactado'];
+    self::assertSame('No desea inmobiliaria', Workflow::reasonFor('llamada', $closed, 'No desea inmobiliaria', 'No contestó'));
+    self::assertSame('Sin contacto: 3 intentos agotados', Workflow::reasonFor('llamada', ['state'=>'cerrada','outcome'=>'no_contesto'], Workflow::REASONS[0], ''));
+    self::assertSame('No contestó', Workflow::reasonFor('llamada', ['state'=>'no_contesto','outcome'=>'no_contesto'], null, 'En proceso'));
+    self::assertSame('En proceso', Workflow::reasonFor('llamada', ['state'=>'seguimiento','outcome'=>'contactado'], null, 'No contestó'), 'Contestó: ya no puede decir «No contestó».');
+    self::assertSame('En proceso', Workflow::reasonFor('llamada', ['state'=>'pendiente_tarea','outcome'=>'contactado'], null, ''));
+    self::assertSame('Arrendado', Workflow::reasonFor('administrativa', ['state'=>'cerrada','outcome'=>'por_llamar'], 'Otro', 'Arrendado'), 'Corregir datos no cambia la razón.');
+  }
+
+  public function testOldReasonsAreAddedToTheSavedListBeforeOther(): void
+  {
+    [$list, $added] = \SCM\Commercial\CommercialTaskReasons::withMissing(['No interesado', 'Visto bueno de gerencia', 'Otro'], ['no desea INMOBILIARIA', 'Ya lo vendieron', 'No interesado', 'Otro']);
+    self::assertSame(['no desea INMOBILIARIA', 'Ya lo vendieron'], $added);
+    self::assertSame(['No interesado', 'Visto bueno de gerencia', 'no desea INMOBILIARIA', 'Ya lo vendieron', 'Otro'], $list);
+    [$same, $none] = \SCM\Commercial\CommercialTaskReasons::withMissing($list, ['Ya lo vendieron', 'Ya lo véndieron']);
+    self::assertSame([], $none);
+    self::assertSame($list, $same);
+    foreach (\SCM\Commercial\CommercialTaskReasons::DEFAULTS['precaptacion'] as $reason) {
+      self::assertNotSame(Workflow::REASON_IN_PROGRESS, $reason, 'En proceso no es un motivo de cierre.');
+    }
   }
 }
