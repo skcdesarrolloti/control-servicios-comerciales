@@ -204,22 +204,6 @@ final class Module
       JsonResponse::success($result + ['message'=>sprintf('Se marcaron %s precaptaciones como no efectivas. Quedan %s de antes de 2026.', number_format($result['closed'], 0, ',', '.'), number_format($result['remaining'], 0, ',', '.'))]);
     }
     $repository = new Repository(self::db());
-    if (in_array($action, ['precaptaciones_reabrir','precaptaciones_asignar','precaptaciones_cerrar'], true)) {
-      if (!self::policy()->canManage()) JsonResponse::error('Esta acción requiere acceso administrativo.', 403);
-      self::db()->pdo()->beginTransaction();
-      $lock = self::db()->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-      $row = self::db()->getRow('SELECT * FROM `' . self::db()->table('jet_cct_precaptaciones') . '` WHERE _ID = ?' . $lock, [(int) ($input['id_precaptacion'] ?? 0)]) ?? [];
-      self::authorizeRecord($row);
-      if (LegacyPanel::row_has_ticket(self::db()->table('jet_cct_precaptaciones'), $row)) throw new \InvalidArgumentException('Gestiona el registro desde su tarea vinculada.');
-      $responsible = (string) ($input['responsable'] ?? '');
-      if ($action === 'precaptaciones_asignar' && (self::employee($responsible)['activo'] ?? '') !== 'Si') throw new \InvalidArgumentException('Selecciona un funcionario activo.');
-      $cargo = (string) (self::employee($responsible)['id_cargo'] ?? '');
-      $permissions = self::policy()->permissions();
-      if ($action === 'precaptaciones_asignar' && isset($permissions[$cargo]) && !in_array($cargo, self::policy()->adminCargoIds(), true) && (!in_array('precaptacion', $permissions[$cargo]['views'], true) || !in_array('precaptacion_editar', $permissions[$cargo]['actions'], true))) throw new \InvalidArgumentException('Ese cargo no tiene permisos para gestionar precaptaciones.');
-      self::workflow()->administrative($row, substr($action, strlen('precaptaciones_')), (string) ($input['motivo'] ?? ''), $responsible);
-      if ($action === 'precaptaciones_reabrir') self::db()->update(self::db()->table('jet_cct_precaptaciones'), ['merece_ticket'=>'','contactado'=>'No'], ['_ID'=>$row['_ID']]);
-      self::commit(); JsonResponse::success(['message'=>'Proceso actualizado correctamente.']);
-    }
     if ($action === 'precaptacion_catalog_create') {
       if (!self::policy()->canAct('precaptacion_catalogos')) JsonResponse::error('No tienes permiso para crear barrios o inmobiliarias.', 403);
       $result = $repository->createCatalog((string) ($input['kind'] ?? ''), $input);
