@@ -6,6 +6,7 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\CommercialTicketsRepository;
+use SCM\Views\CommercialDashboardView;
 
 /** La auditoría de tareas atrasadas reparte por consultor/a las mismas tareas que cuenta el resumen del plazo. */
 final class CommercialOverdueAdvisorsTest extends TestCase
@@ -32,5 +33,23 @@ final class CommercialOverdueAdvisorsTest extends TestCase
   public function testNoOverdueTasksGivesEmptyList(): void
   {
     self::assertSame([], CommercialTicketsRepository::overdueAdvisors([['id_empleado' => '7', 'scm_sla_is_overdue' => '0']]));
+  }
+
+  public function testDrawerSaysWhatFiltersLimitItAndOffersTheWholeTeam(): void
+  {
+    $render = new \ReflectionMethod(CommercialDashboardView::class, 'renderSideDrawer');
+    $summary = ['porcentaje_cumplimiento' => 0, 'atrasados' => 40];
+    $advisors = [['id' => '1223', 'name' => 'Ciro Castillo', 'initials' => 'CC', 'count' => 40]];
+    $filters = ['tab' => 'abiertos', 'id_empleado' => '1223', 'sla_filter' => 'atrasado'];
+
+    $html = (string) $render->invoke(null, $summary, $advisors, 'https://panel.test', $filters, true);
+    self::assertStringContainsString('Consultor/a: Ciro Castillo', $html);
+    self::assertStringContainsString('Ver todo el equipo', $html);
+
+    $own = (string) $render->invoke(null, $summary, $advisors, 'https://panel.test', $filters, false);
+    self::assertStringNotContainsString('Ver todo el equipo', $own, 'Quien solo ve lo suyo no puede quitar su filtro.');
+
+    $all = (string) $render->invoke(null, $summary, $advisors, 'https://panel.test', ['tab' => 'abiertos', 'sla_filter' => 'atrasado'], true);
+    self::assertStringNotContainsString('data-scm-drawer-filters', $all, '«¿A tiempo?» no limita el resumen, así que no cuenta como filtro.');
   }
 }

@@ -1948,7 +1948,7 @@ final class CommercialDashboardView
       <?php echo self::renderHomeQuickAccessGrid($tabCounts, $baseUrl, $policy); ?>
 
       <!-- Lateral Drawer / Auditoría de Atrasados -->
-      <?php echo self::renderSideDrawer($slaSummary, $overdueAdvisors, $baseUrl, $filters); ?>
+      <?php echo self::renderSideDrawer($slaSummary, $overdueAdvisors, $baseUrl, $filters, $policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inicio')); ?>
 
       <!-- Modales de Asesoría / Popups de Avisos Pendientes -->
       <?php echo self::renderHomeAdvisoryModals($slaSummary, $properties, $signs, $baseUrl, $filters, $userName); ?>
@@ -3291,12 +3291,34 @@ final class CommercialDashboardView
     return (string) ob_get_clean();
   }
 
-  /** @param array<string,mixed> $slaSummary @param array<int,array<string,mixed>> $overdueAdvisors @param array<string,mixed> $filters */
-  private static function renderSideDrawer(array $slaSummary, array $overdueAdvisors, string $baseUrl, array $filters): string
+  /** @param array<string,mixed> $slaSummary @param array<int,array<string,mixed>> $overdueAdvisors @param array<string,mixed> $filters @param bool $seesTeam Si puede ver todo el equipo (solo entonces se ofrece quitar los filtros). */
+  private static function renderSideDrawer(array $slaSummary, array $overdueAdvisors, string $baseUrl, array $filters, bool $seesTeam = false): string
   {
     $taskCompliancePct = max(0, min(100, (int) ($slaSummary['porcentaje_cumplimiento'] ?? 0)));
     $taskOverdue = (int) ($slaSummary['atrasados'] ?? 0);
     $gap = max(0, 85 - $taskCompliancePct);
+    // Los filtros de la lista también limitan la auditoría (el de «¿A tiempo?» no: el resumen cuenta antes de aplicarlo).
+    $filterLabels = [
+      'busqueda' => 'Búsqueda', 'ticket_id' => 'Tarea', 'id_empleado' => 'Consultor/a', 'tema' => 'Tema', 'medio' => 'Medio',
+      'barrio' => 'Zona', 'solicitante' => 'Cliente', 'celular' => 'Celular', 'correo' => 'Correo',
+      'fecha_desde' => 'Desde', 'fecha_hasta' => 'Hasta', 'estado' => 'Estado',
+    ];
+    $activeFilters = [];
+    foreach ($filterLabels as $key => $label) {
+      $value = trim((string) ($filters[$key] ?? ''));
+      if ($value === '') {
+        continue;
+      }
+      if ($key === 'id_empleado') {
+        foreach ($overdueAdvisors as $advisor) {
+          if ((string) ($advisor['id'] ?? '') === $value) {
+            $value = (string) ($advisor['name'] ?? $value);
+            break;
+          }
+        }
+      }
+      $activeFilters[] = $label . ': ' . $value;
+    }
 
     ob_start();
 ?>
@@ -3319,6 +3341,20 @@ final class CommercialDashboardView
 
       <!-- Contenido Drawer -->
       <div class="p-space-lg overflow-y-auto space-y-space-md flex-1">
+        <?php if ($activeFilters !== [] && $seesTeam): ?>
+          <div class="p-space-sm rounded-2xl bg-surface-container-low border border-outline-variant/40 flex items-start justify-between gap-space-sm" data-scm-drawer-filters>
+            <div class="flex items-start gap-2 min-w-0">
+              <span class="material-symbols-outlined text-[18px] text-primary mt-0.5" aria-hidden="true">filter_alt</span>
+              <div class="min-w-0">
+                <span class="block font-label-md text-label-md font-semibold text-on-surface">Filtrado</span>
+                <span class="block font-body-sm text-body-sm text-secondary break-words"><?php echo esc_html(implode(' · ', $activeFilters)); ?></span>
+              </div>
+            </div>
+            <a href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'abiertos'])); ?>" data-commercial-filter-link class="shrink-0 px-2.5 py-1 rounded-lg bg-primary text-white font-label-sm text-label-sm font-semibold cursor-pointer" onclick="document.getElementById('side-drawer').classList.add('translate-x-full')">
+              Ver todo el equipo
+            </a>
+          </div>
+        <?php endif; ?>
         <div class="bg-error-container/40 p-space-md rounded-2xl space-y-1">
           <div class="flex items-center justify-between font-label-md text-label-md text-on-error-container font-semibold">
             <span>Meta de Cumplimiento: 85%</span>
@@ -3502,7 +3538,7 @@ final class CommercialDashboardView
 
       <!-- Drawer Auditoría -->
       <?php if (!empty($slaSummary) && !$isMyTasks): ?>
-        <?php echo self::renderSideDrawer($slaSummary, $overdueAdvisors, $baseUrl, $filters); ?>
+        <?php echo self::renderSideDrawer($slaSummary, $overdueAdvisors, $baseUrl, $filters, $policy instanceof CommercialAccessPolicy && $policy->canSeeAll($bucket)); ?>
       <?php endif; ?>
     </div>
 <?php
