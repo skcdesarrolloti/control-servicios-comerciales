@@ -87,10 +87,13 @@ final class CommercialTicketsRepository
         WHERE {$whereSql}
         ORDER BY {$orderSql}";
     $summary = null;
+    $overdueAdvisors = [];
 
     if ($effectiveBucket === 'abiertos') {
       $allRows = $this->decorateCommercialSla($this->enrichPropertyData($this->db->getResults($selectSql, $args)));
       $summary = $this->sla->summary($allRows);
+      // La auditoría de atrasadas reparte las mismas tareas que cuenta el resumen, con los mismos filtros.
+      $overdueAdvisors = self::overdueAdvisors($allRows);
       $slaFilter = trim((string) ($filters['sla_filter'] ?? ''));
       if (in_array($slaFilter, ['atrasado', 'al_dia'], true)) {
         $allRows = array_values(array_filter($allRows, static function (array $row) use ($slaFilter): bool {
@@ -141,9 +144,45 @@ final class CommercialTicketsRepository
     ];
     if (is_array($summary)) {
       $payload['sla_summary'] = $summary;
+      $payload['overdue_advisors'] = $overdueAdvisors;
     }
 
     return $payload;
+  }
+
+  /**
+   * Tareas atrasadas agrupadas por responsable (id_empleado), de más a menos.
+   *
+   * @param array<int,array<string,mixed>> $rows Tareas ya decoradas con el SLA.
+   * @return array<int,array{id:string,name:string,initials:string,count:int}>
+   */
+  public static function overdueAdvisors(array $rows): array
+  {
+    $advisors = [];
+    foreach ($rows as $row) {
+      if ((string) ($row['scm_sla_is_overdue'] ?? '') !== '1') {
+        continue;
+      }
+      $empId = trim((string) ($row['id_empleado'] ?? ''));
+      $empName = trim((string) ($row['nombre_empleado'] ?? '')) ?: 'Sin asignar';
+      $key = $empId !== '' ? 'id:' . $empId : 'name:' . $empName;
+      if (!isset($advisors[$key])) {
+        $parts = preg_split('/\s+/', $empName) ?: [];
+        $initials = '';
+        foreach (array_slice($parts, 0, 2) as $part) {
+          $initials .= mb_substr((string) $part, 0, 1, 'UTF-8');
+        }
+        $advisors[$key] = [
+          'id' => $empId,
+          'name' => $empName,
+          'initials' => mb_strtoupper($initials !== '' ? $initials : '?', 'UTF-8'),
+          'count' => 0,
+        ];
+      }
+      $advisors[$key]['count']++;
+    }
+    usort($advisors, static fn(array $a, array $b): int => $b['count'] <=> $a['count']);
+    return $advisors;
   }
 
   /**
@@ -910,34 +949,7 @@ final class CommercialTicketsRepository
       $signs
     );
 
-    $overdueAdvisors = [];
-    foreach ($openSlaRows as $row) {
-      if (($row['scm_sla_status'] ?? '') === 'atrasado') {
-        $empId = trim((string) ($row['id_empleado'] ?? ''));
-        $empName = trim((string) ($row['nombre_empleado'] ?? 'Sin asignar')) ?: 'Sin asignar';
-        if (!isset($overdueAdvisors[$empName])) {
-          $parts = preg_split('/\s+/', $empName);
-          $initials = '';
-          if (!empty($parts[0])) {
-            $initials .= mb_substr($parts[0], 0, 1, 'UTF-8');
-          }
-          if (!empty($parts[1])) {
-            $initials .= mb_substr($parts[1], 0, 1, 'UTF-8');
-          }
-          if ($initials === '') {
-            $initials = 'KY';
-          }
-          $overdueAdvisors[$empName] = [
-            'id' => $empId,
-            'name' => $empName,
-            'initials' => mb_strtoupper($initials, 'UTF-8'),
-            'count' => 0,
-          ];
-        }
-        $overdueAdvisors[$empName]['count']++;
-      }
-    }
-    uasort($overdueAdvisors, static fn(array $a, array $b): int => (int) ($b['count'] ?? 0) <=> (int) ($a['count'] ?? 0));
+    $overdueAdvisors = self::overdueAdvisors($openSlaRows);
 
     return [
       'generated_at' => time(),
@@ -953,7 +965,7 @@ final class CommercialTicketsRepository
       'signs' => $signs,
       'alerts' => $alerts,
       'priority_tasks' => $this->priorityOpenTasksFromRows($openSlaRows, 6),
-      'overdue_advisors' => array_values($overdueAdvisors),
+      'overdue_advisors' => $overdueAdvisors,
       'highlight_quotas' => $this->highlightQuotas($policy),
       'missing_appraisal' => $this->missingAppraisal($policy),
     ];

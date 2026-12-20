@@ -3325,7 +3325,7 @@ final class CommercialDashboardView
             <span class="text-error font-bold">Actual: <?php echo esc_html((string) $taskCompliancePct); ?>%</span>
           </div>
           <p class="font-body-sm text-body-sm text-on-surface-variant">
-            El indicador general presenta una desviación de <?php echo esc_html((string) $gap); ?> puntos porcentuales. <?php echo esc_html((string) $taskOverdue); ?> clientes esperan respuesta hace más de 48 horas laborales.
+            El indicador general presenta una desviación de <?php echo esc_html((string) $gap); ?> puntos porcentuales. <?php echo esc_html((string) $taskOverdue); ?> <?php echo $taskOverdue === 1 ? 'tarea abierta está fuera' : 'tareas abiertas están fuera'; ?> del plazo de atención.
           </p>
         </div>
 
@@ -3407,7 +3407,10 @@ final class CommercialDashboardView
     $bucketCounts = is_array($result['bucket_counts'] ?? null) ? $result['bucket_counts'] : [];
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $slaSummary = is_array($result['sla_summary'] ?? null) ? $result['sla_summary'] : (is_array($homeDashboard['sla_summary'] ?? null) ? $homeDashboard['sla_summary'] : []);
-    $overdueAdvisors = is_array($homeDashboard['overdue_advisors'] ?? null) ? $homeDashboard['overdue_advisors'] : [];
+    // Los consultores salen de las mismas tareas que el resumen (con los filtros de la lista), para que cuadren.
+    $overdueAdvisors = is_array($result['sla_summary'] ?? null)
+      ? (is_array($result['overdue_advisors'] ?? null) ? $result['overdue_advisors'] : [])
+      : (is_array($homeDashboard['overdue_advisors'] ?? null) ? $homeDashboard['overdue_advisors'] : []);
 
     $bucketTotal = (int) ($result['bucket_total'] ?? array_sum(array_intersect_key($counts, array_flip($bucketDef['statuses']))));
     $visibleTotal = isset($pagination['total']) ? (int) $pagination['total'] : $bucketTotal;
