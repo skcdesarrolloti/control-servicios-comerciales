@@ -1287,6 +1287,21 @@
     }).then(function (ok) { if (ok) action(); });
   }
 
+  // Abre una tarea en su ventana del panel. Las páginas en iframe del mismo panel (Precaptación) la piden con postMessage
+  // ({type: "scm-open-task", pk}) en vez de abrirla en otra pestaña.
+  window.SCMOpenCase = function (ticketPk) {
+    var pk = String(ticketPk || "");
+    if (!caseModal || !/^[1-9][0-9]{0,17}$/.test(pk)) return false;
+    currentCasePk = pk;
+    lastFocused = document.activeElement;
+    showCaseModal(true);
+    loadCase(pk, false);
+    return true;
+  };
+  window.addEventListener("message", function (event) {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== "scm-open-task") return;
+    window.SCMOpenCase(event.data.pk);
+  });
   // La hoja de cierre (commercial-mandates.js) recarga la tarea abierta al cerrar su ventana si se guardó algo.
   window.SCMCommercialReloadCase = function (ticketPk) {
     if (caseModal && caseModal.classList.contains("open")) loadCase(String(ticketPk), true);

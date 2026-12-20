@@ -403,6 +403,18 @@
     });
   });
 
+  // «Ver tarea»: la abre el panel en la ventana de la tarea (commercial-dashboard.js, SCMOpenCase). Fuera del panel, el
+  // enlace sigue en esta misma pestaña.
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('[data-precap-open-task]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var parentPanel = null;
+    try { parentPanel = window.parent !== window && typeof window.parent.SCMOpenCase === 'function' ? window.parent : null; } catch (_error) { parentPanel = null; }
+    if (!parentPanel) return;
+    event.preventDefault();
+    window.parent.postMessage({type: 'scm-open-task', pk: link.dataset.precapOpenTask}, window.location.origin);
+  });
+
   // Trasladar una precaptación a otra persona (LegacyPanel::render_transfer_modal → Module::transfer).
   document.addEventListener('submit', async function (event) {
     var form = event.target.closest('[data-precap-transfer-form]');

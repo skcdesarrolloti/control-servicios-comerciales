@@ -836,4 +836,13 @@ final class PrecaptacionTest extends TestCase
     try { Module::transfer($row, '101', 'Volver'); self::fail('Trasladó una cerrada.'); }
     catch (\InvalidArgumentException $exception) { self::assertStringContainsString('abiertas', $exception->getMessage()); }
   }
+  public function testSeeTaskOpensItsWindowInThePanelInsteadOfANewTab(): void
+  {
+    $this->db->update('wp_jet_cct_precaptaciones', ['id_ticket_asignado'=>'77'], ['_ID'=>1]);
+    $html = LegacyPanel::render_shortcode(['modo'=>'mis']);
+    self::assertMatchesRegularExpression('/<a class="precaptaciones__ticket-boton" href="[^"]+" data-precap-open-task="77"[^>]*>Ver tarea<\/a>/', $html);
+    self::assertDoesNotMatchRegularExpression('/data-precap-open-task="77"[^>]*target="_blank"/', $html);
+    self::assertStringNotContainsString('window.open("about:blank"', $html, 'Crear la tarea tampoco abre otra pestaña.');
+    self::assertStringContainsString('openTaskInPanel(payload.data.ticket_id)', $html);
+  }
 }

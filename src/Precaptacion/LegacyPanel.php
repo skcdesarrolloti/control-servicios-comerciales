@@ -1791,8 +1791,10 @@ final class LegacyPanel
             $ticket_url = \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $assigned_ticket_id);
 
             return sprintf(
-                '<a class="precaptaciones__ticket-boton" href="%s" target="_blank" rel="noopener">Ver tarea</a>',
-                esc_url($ticket_url)
+                // Se abre en la ventana de la tarea del panel (precaptacion.js → SCMOpenCase), no en otra pestaña.
+                '<a class="precaptaciones__ticket-boton" href="%s" data-precap-open-task="%d" data-scm-tip="Ver tarea" data-scm-tip-detail="Abre la tarea aquí mismo, en su ventana.">Ver tarea</a>',
+                esc_url($ticket_url),
+                (int) $assigned_ticket_id
             );
         }
 
@@ -4822,6 +4824,16 @@ final class LegacyPanel
                     const submit = form.querySelector('button[type="submit"]');
                     if (submit && !submit.disabled) submit.textContent = state.admin ? 'Guardar datos' : (state.merit === 'Si' ? 'Guardar y crear la tarea' : 'Guardar respuesta');
                 };
+                // Abre una tarea en la ventana de tareas del panel que contiene esta página (commercial-dashboard.js, SCMOpenCase).
+                const openTaskInPanel = (taskId) => {
+                    try {
+                        if (window.parent === window || typeof window.parent.SCMOpenCase !== "function") return false;
+                    } catch (frameError) {
+                        return false;
+                    }
+                    window.parent.postMessage({ type: "scm-open-task", pk: String(taskId || "") }, window.location.origin);
+                    return true;
+                };
                 const showNotice = (type, title, text) => {
                     if (window.PrecapUI && typeof window.PrecapUI.fire === "function") {
                         return window.PrecapUI.fire({
@@ -5429,7 +5441,6 @@ final class LegacyPanel
                         const button = ticketForm.querySelector("button[type='submit']");
                         const message = ticketForm.querySelector("[data-precaptaciones-ticket-message]");
                         const originalText = button ? button.textContent : "";
-                        let ticketWindow = null;
                         if (button) {
                             button.disabled = true;
                             button.textContent = "Creando tarea...";
@@ -5438,16 +5449,6 @@ final class LegacyPanel
                             message.className = "precaptaciones-precap-modal__message";
                             message.textContent = "";
                         }
-                        try {
-                            ticketWindow = window.open("about:blank", "_blank", "noopener");
-                            if (ticketWindow && ticketWindow.document) {
-                                ticketWindow.document.write("<p style=\"font-family:Arial,sans-serif;padding:24px;\">Creando tarea...</p>");
-                                ticketWindow.document.close();
-                            }
-                        } catch (popupError) {
-                            ticketWindow = null;
-                        }
-
                         try {
                             const response = await fetch(window.Precaptaciones.ajaxUrl, {
                                 method: "POST",
@@ -5463,24 +5464,18 @@ final class LegacyPanel
                                 message.textContent = payload.data.message || "Tarea creada con exito.";
                             }
                             if (payload.data && payload.data.ticket_url) {
-                                if (ticketWindow && !ticketWindow.closed) {
-                                    ticketWindow.location.href = payload.data.ticket_url;
-                                } else {
-                                    window.open(payload.data.ticket_url, "_blank", "noopener");
-                                }
                                 await showNotice("success", "Tarea creada", payload.data.message || "Tarea creada con exito.");
                                 const panel = getPanel(ticketForm);
                                 forceCloseModal(ticketForm.closest(".precaptaciones-precap-modal"));
                                 fetchResults(panel, currentPage(panel));
+                                // La tarea nueva se abre en su ventana del panel; fuera del panel, en esta misma pestaña.
+                                if (!openTaskInPanel(payload.data.ticket_id)) window.location.href = payload.data.ticket_url;
                                 return;
                             }
                             const panel = getPanel(ticketForm);
                             forceCloseModal(ticketForm.closest(".precaptaciones-precap-modal"));
                             fetchResults(panel, currentPage(panel));
                         } catch (error) {
-                            if (ticketWindow && !ticketWindow.closed) {
-                                ticketWindow.close();
-                            }
                             if (message) {
                                 message.className = "precaptaciones-precap-modal__message is-error";
                                 message.textContent = error.message || "No se pudo crear la tarea.";
