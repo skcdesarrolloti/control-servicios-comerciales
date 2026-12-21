@@ -27,6 +27,7 @@ final class CommercialHighlightsTest extends TestCase
 
   protected function setUp(): void
   {
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
     if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $pdo = new PDO('sqlite::memory:');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

@@ -156,6 +156,68 @@ final class CommercialCallsService
 
   public const NEIGHBORHOOD_NEEDED = 'Escribe el barrio (si le sirve cualquier zona, escribe «Sin preferencia»).';
 
+  /** Barrio de quien no tiene preferencia: le sirve cualquier zona. */
+  public const ANY_NEIGHBORHOOD = 'Sin preferencia';
+
+  /** Barrios que se pueden guardar como pedidos en una solicitud. */
+  public const MAX_NEIGHBORHOODS = 15;
+
+  /**
+   * Barrios que pidió o acepta quien busca en arriendo o venta (columna barrios_pedidos, separados por coma): el barrio de la
+   * solicitud y los otros que le sirven. El barrio de un inmueble con código no se cuenta solo, porque es el del anuncio y no
+   * una preferencia. «Sin preferencia» reemplaza a los demás.
+   * @param array<string,mixed> $input otros_barrios[]: nombres del catálogo de barrios
+   * @param list<string> $catalog
+   */
+  public static function requestedNeighborhoods(array $input, string $main, bool $fromProperty, array $catalog, string $saved = ''): string
+  {
+    $any = MedioResolver::key(self::ANY_NEIGHBORHOOD);
+    if (!$fromProperty && MedioResolver::key($main) === $any) {
+      return self::ANY_NEIGHBORHOOD;
+    }
+    $allowed = [$any => self::ANY_NEIGHBORHOOD];
+    foreach (array_merge($catalog, self::neighborhoodList($saved)) as $name) {
+      $allowed += [MedioResolver::key((string) $name) => trim((string) $name)];
+    }
+    $chosen = !$fromProperty && $main !== '' ? [MedioResolver::key($main) => $main] : [];
+    $others = $input['otros_barrios'] ?? [];
+    foreach (is_array($others) ? $others : [$others] as $value) {
+      $value = is_scalar($value) ? trim((string) $value) : '';
+      if ($value === '') {
+        continue;
+      }
+      $key = MedioResolver::key($value);
+      if (!isset($allowed[$key])) {
+        throw new \InvalidArgumentException('El barrio «' . mb_substr($value, 0, 60) . '» no está en la lista: elige los otros barrios del buscador.');
+      }
+      if ($key === $any) {
+        return self::ANY_NEIGHBORHOOD;
+      }
+      $chosen += [$key => $allowed[$key]];
+    }
+    if (count($chosen) > self::MAX_NEIGHBORHOODS) {
+      throw new \InvalidArgumentException('Elige máximo ' . self::MAX_NEIGHBORHOODS . ' barrios; si le sirve cualquiera, marca «Sin preferencia».');
+    }
+    return implode(', ', $chosen);
+  }
+
+  /** @return list<string> Los barrios de la columna barrios_pedidos. */
+  public static function neighborhoodList(mixed $saved): array
+  {
+    return array_values(array_unique(array_filter(array_map('trim', explode(',', is_scalar($saved) ? (string) $saved : '')), static fn(string $name): bool => $name !== '')));
+  }
+
+  /**
+   * Los otros barrios que se marcan en el formulario: los pedidos sin el barrio de la solicitud (que va en su campo), salvo
+   * que ese sea el del inmueble.
+   * @return list<string>
+   */
+  public static function otherNeighborhoods(mixed $saved, string $main, bool $fromProperty): array
+  {
+    $key = MedioResolver::key($main);
+    return array_values(array_filter(self::neighborhoodList($saved), static fn(string $name): bool => $fromProperty || MedioResolver::key($name) !== $key));
+  }
+
   /** Lista de Configuración › Motivos con el propósito del cliente (para qué quiere el inmueble). */
   public const PURPOSE_LIST = 'proposito';
 
@@ -583,7 +645,7 @@ final class CommercialCallsService
       return $contact + [
         'tema_ayuda' => $taskValue('tema_ayuda'), 'comisionista' => '', 'cliente_inmediato' => '', 'mes_inmueble' => '',
         'tipo_inmueble' => $taskValue('tipo_inmueble'), 'destinacion' => $taskValue('destinacion'), 'uso' => $taskValue('uso'),
-        'id_inmueble' => (int) $taskValue('id_inmueble') > 0 ? $taskValue('id_inmueble') : '', 'barrio' => $taskValue('barrio'),
+        'id_inmueble' => (int) $taskValue('id_inmueble') > 0 ? $taskValue('id_inmueble') : '', 'barrio' => $taskValue('barrio'), 'barrios_pedidos' => $taskValue('barrios_pedidos'),
         'presupuesto' => $taskValue('presupuesto'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
         'descripcion' => $note !== '' ? $note : 'Mismo interés de la tarea #' . (int) $same['_ID'] . '.',
         'merece_ticket' => 'Si', 'id_empleado' => $taskValue('id_empleado'), 'id_ticket' => (string) (int) $same['_ID'],
@@ -614,7 +676,8 @@ final class CommercialCallsService
     [$budget, $description] = self::budget($input, $description, $offer);
     // Arriendo, venta y captación: tipo, destinación y barrio son obligatorios (con código vienen del inmueble).
     $detailed = $offer || $listing;
-    $barrio = $this->neighborhood($offer && $code > 0 ? (string) $code : '', $text('barrio'));
+    $ownBarrio = $offer ? $this->propertyNeighborhood((string) $code) : '';
+    $barrio = $ownBarrio !== '' ? $ownBarrio : $this->neighborhood('', $text('barrio'));
     if ($detailed && $barrio === '') {
       throw new \InvalidArgumentException(self::NEIGHBORHOOD_NEEDED);
     }
@@ -629,6 +692,7 @@ final class CommercialCallsService
       'uso' => $offer ? $this->listed('uso', $input, 'uso') : '',
       'id_inmueble' => $offer && $code > 0 ? (string) $code : '',
       'barrio' => $barrio,
+      'barrios_pedidos' => $offer ? self::requestedNeighborhoods($input, $barrio, $ownBarrio !== '', $options['barrios']) : '',
       'presupuesto' => $budget,
       'precio' => '',
       'factores_importantes' => implode(', ', $factors),
@@ -792,14 +856,17 @@ final class CommercialCallsService
    * Datos para el formulario de la tarea.
    * @return array<string,mixed>
    */
-  public function taskData(int $id, string $barrio = ''): array
+  public function taskData(int $id, string $barrio = '', string $requested = ''): array
   {
     $this->requireAct('llamadas_tarea', 'No tienes permiso para crear tareas desde llamadas.');
     $call = $this->accessible($id);
     $this->assertTaskPossible($call);
     // El barrio: el del inmueble si la llamada tiene código; si no, el de la llamada o el que se escogió al registrarla.
     $call['barrio'] = $this->neighborhood(trim((string) ($call['id_inmueble'] ?? '')), trim((string) ($call['barrio'] ?? '')) ?: $barrio);
-    return ['call' => $call, 'factores' => self::factors($call['factores_importantes'] ?? ''), 'responsable' => $this->repository->employeeNames()[trim((string) ($call['id_empleado'] ?? ''))] ?? '', 'barrios' => $this->options()['barrios']];
+    // Los otros barrios que le sirven: los de la llamada o los que se marcaron al registrarla (si aún falta la columna).
+    $fromProperty = $this->propertyNeighborhood((string) ($call['id_inmueble'] ?? '')) !== '';
+    $others = self::otherNeighborhoods(trim((string) ($call['barrios_pedidos'] ?? '')) ?: $requested, (string) $call['barrio'], $fromProperty);
+    return ['call' => $call, 'otros_barrios' => $others, 'factores' => self::factors($call['factores_importantes'] ?? ''), 'responsable' => $this->repository->employeeNames()[trim((string) ($call['id_empleado'] ?? ''))] ?? '', 'barrios' => $this->options()['barrios']];
   }
 
   /** @return array<string,mixed>|null El inmueble más reciente con ese código. */
@@ -812,9 +879,15 @@ final class CommercialCallsService
   /** Barrio de la solicitud: si hay inmueble con barrio manda el suyo; si no, el escogido (texto corto). */
   private function neighborhood(string $code, string $chosen): string
   {
-    $property = $code !== '' && $code !== '0' ? $this->findProperty($code) : null;
-    $own = is_array($property) ? trim((string) ($property['barrio'] ?? '')) : '';
+    $own = $this->propertyNeighborhood($code);
     return $own !== '' ? $own : mb_substr(trim(strip_tags($chosen)), 0, 120);
+  }
+
+  /** El barrio del inmueble con ese código; vacío sin código o si el inmueble no lo tiene. */
+  private function propertyNeighborhood(string $code): string
+  {
+    $property = (int) trim($code) > 0 ? $this->findProperty($code) : null;
+    return is_array($property) ? trim((string) ($property['barrio'] ?? '')) : '';
   }
 
   /**
@@ -946,6 +1019,8 @@ final class CommercialCallsService
     }
     if ($offer) {
       $place['proposito'] = $this->purpose($input, trim((string) ($call['proposito'] ?? '')));
+      $fromProperty = is_array($property) && trim((string) ($property['barrio'] ?? '')) !== '';
+      $place['barrios_pedidos'] = self::requestedNeighborhoods($input, $place['barrio'], $fromProperty, $options['barrios'], (string) ($call['barrios_pedidos'] ?? ''));
     }
     return array_filter($place, static fn(string $value): bool => $value !== '') + [
       'cct_status' => 'publish', 'cct_author_id' => $me, 'cct_created' => $now, 'cct_modified' => $now,

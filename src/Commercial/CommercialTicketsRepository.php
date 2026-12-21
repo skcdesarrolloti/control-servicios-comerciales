@@ -2443,7 +2443,13 @@ final class CommercialTicketsRepository
     $neighborhood = trim((string) ($filters['barrio'] ?? ''));
     if ($neighborhood !== '') {
       $propertiesTable = $this->db->table('jet_cct_inmuebles');
-      $where[] = "(TRIM(COALESCE(t.`barrio`, '')) = ? OR EXISTS (
+      // También las que piden ese barrio entre varios (barrios_pedidos, separados por coma).
+      $requested = '';
+      if ($this->schema->columnExists($this->db->table('jet_cct_tickets'), 'barrios_pedidos')) {
+        $requested = "CONCAT(', ', COALESCE(t.`barrios_pedidos`, ''), ',') LIKE ? OR ";
+        $args[] = '%, ' . $this->db->escapeLike($neighborhood) . ',%';
+      }
+      $where[] = "({$requested}TRIM(COALESCE(t.`barrio`, '')) = ? OR EXISTS (
         SELECT 1 FROM `{$propertiesTable}` ip
          WHERE TRIM(COALESCE(ip.`barrio`, '')) = ?
            AND (

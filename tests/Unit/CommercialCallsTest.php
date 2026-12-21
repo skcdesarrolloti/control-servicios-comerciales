@@ -1426,6 +1426,40 @@ final class CommercialCallsTest extends TestCase
     self::assertStringContainsString('list="ccl-barrios"', CommercialCallsView::form($this->service()->formData([]), $this->service()->options()));
   }
 
+  public function testClientCanAcceptOtherNeighborhoodsInTheCallAndInTheTask(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_barrios (_ID INTEGER PRIMARY KEY, barrio TEXT)');
+    foreach (['Belén', 'El Poblado', 'Laureles'] as $name) $this->db->insert('wp_jet_cct_barrios', ['barrio' => $name]);
+
+    // Sin código: el barrio de la solicitud y los otros, sin repetir.
+    $free = $this->create(['barrio' => 'Laureles', 'otros_barrios' => ['belen', 'Belén', 'Laureles']]);
+    self::assertSame('Laureles, Belén', $this->row($free)['barrios_pedidos']);
+    self::assertSame('Laureles', $this->row($free)['barrio']);
+    self::assertSame(['Belén'], $this->service()->taskData($free)['otros_barrios'], 'El formulario de la tarea trae los otros ya marcados.');
+
+    // Con código: el barrio del inmueble es el del anuncio y no cuenta como pedido.
+    $withCode = $this->create(['celular' => '3011112222', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016', 'otros_barrios' => ['El Poblado']]);
+    self::assertSame(['Laureles', 'El Poblado'], [$this->row($withCode)['barrio'], $this->row($withCode)['barrios_pedidos']]);
+    $task = $this->service()->createTask($this->taskInput($withCode, ['celular_solicitante' => '3011112222', 'id_inmueble' => '84016', 'otros_barrios' => ['El Poblado', 'Belén']]));
+    self::assertSame('El Poblado, Belén', $this->db->getVar('SELECT barrios_pedidos FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]));
+    $adOnly = $this->create(['celular' => '3011113333', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016']);
+    self::assertSame('', (string) $this->row($adOnly)['barrios_pedidos'], 'Sin otra preferencia no se inventa una.');
+
+    // «Sin preferencia» reemplaza a los demás; captación no lleva barrios pedidos.
+    $any = $this->create(['celular' => '3011114444', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016', 'otros_barrios' => ['Belén', 'Sin preferencia']]);
+    self::assertSame('Sin preferencia', $this->row($any)['barrios_pedidos']);
+    $listing = $this->create(['celular' => '3011115555', 'tema_ayuda' => 'Captacion', 'oferta' => 'Venta', 'otros_barrios' => ['Belén']]);
+    self::assertSame('', (string) $this->row($listing)['barrios_pedidos']);
+
+    $form = CommercialCallsView::form($this->service()->formData([]), $this->service()->options());
+    self::assertStringContainsString('name="otros_barrios[]" multiple', $form);
+    self::assertStringContainsString('<option value="Belén" selected>', CommercialCallsView::taskForm($this->service()->taskData($this->create(['celular' => '3011116666', 'otros_barrios' => ['Belén']])), $this->service()->options()));
+    self::assertSame(['Belén'], CommercialCallsSmartFill::validate(['barrio' => 'Laureles', 'otros_barrios' => ['belen', 'Laureles', 'Marte']], $this->service()->options())['otros_barrios']);
+
+    $this->expectExceptionMessage('no está en la lista');
+    $this->create(['celular' => '3011117777', 'otros_barrios' => ['Marte']]);
+  }
+
   public function testListingShowsOneRowPerPersonWithItsRequestCount(): void
   {
     $first = $this->create(['medio' => 'Referido']);

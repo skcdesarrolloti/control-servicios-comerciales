@@ -101,6 +101,7 @@
     // Uso y factores describen a quien busca en arriendo o venta: no salen en captación ni en avalúo.
     var visible = { codigo: offer, presupuesto: offer, factores: offer, cliente: offer, captacion: listing, precio: listing, detalle: offer };
     form.querySelectorAll("[data-ccl-topic-field]").forEach(function (node) { node.hidden = !visible[node.getAttribute("data-ccl-topic-field")]; });
+    syncOthers(form);
     // Tipo, destinación y barrio: obligatorios en arriendo, venta y captación (con código vienen del inmueble).
     form.querySelectorAll("[data-ccl-needed]").forEach(function (field) {
       // data-ccl-needed="oferta": solo arriendo y venta (código, presupuesto); sin valor, también captación.
@@ -184,11 +185,39 @@
     else field.removeAttribute("title");
   }
 
+  // Otros barrios que le sirven al cliente. «Sin preferencia» va sola: la última elección manda.
+  var ANY_PLACE = "Sin preferencia";
+  function othersSelect(form) { return form.querySelector('select[name="otros_barrios[]"]'); }
+  function otherPlaces(form) {
+    var select = othersSelect(form);
+    return select && !select.closest("[hidden]") ? Array.prototype.map.call(select.selectedOptions, function (option) { return option.value; }) : [];
+  }
+  function keepAnyPlaceAlone(select) {
+    var chosen = Array.prototype.filter.call(select.options, function (option) { return option.selected; });
+    var any = chosen.filter(function (option) { return option.value === ANY_PLACE; })[0];
+    if (any && chosen.length > 1) {
+      if (select._anyPlace) any.selected = false;
+      else chosen.forEach(function (option) { if (option !== any) option.selected = false; });
+      if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(select);
+    }
+    select._anyPlace = Array.prototype.some.call(select.options, function (option) { return option.selected && option.value === ANY_PLACE; });
+  }
+  // Si ya dijo que le sirve cualquier barrio no se preguntan otros; con inmueble se aclara que el barrio es el del anuncio.
+  function syncOthers(form) {
+    var box = form.querySelector("[data-ccl-others]");
+    if (!box) return;
+    var main = form.elements.barrio;
+    var any = !!main && !main.readOnly && lower(main.value).trim() === lower(ANY_PLACE);
+    if (any) box.hidden = true;
+    othersSelect(form).disabled = any || !!linkedTask(form);
+    box.querySelector("[data-ccl-others-hint]").hidden = !(main && main.readOnly);
+  }
+
   // Llenado inteligente: dictado con el reconocimiento de voz del navegador y la IA del servidor para completar el formulario.
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var listening = null;
   // Primero lo que cambia qué campos se ven (motivo, código, presupuesto), luego el resto.
-  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "descripcion", "proposito", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
+  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "otros_barrios", "descripcion", "proposito", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
 
   function smartStatus(box, text, state) {
     var status = box.querySelector("[data-ccl-smart-status]");
@@ -350,6 +379,13 @@
       form.querySelectorAll('[name="factores_importantes[]"]').forEach(function (box) { box.checked = val.indexOf(box.value) >= 0; });
       return true;
     }
+    if (name === "otros_barrios") {
+      var places = othersSelect(form);
+      if (!places) return false;
+      Array.prototype.forEach.call(places.options, function (option) { option.selected = val.indexOf(option.value) >= 0; });
+      if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(places);
+      return true;
+    }
     var field = form.elements[name];
     if (!field || field.readOnly || field.disabled) return false;
     field.value = val;
@@ -428,8 +464,8 @@
       });
       box.textContent = result.resumen + (filled.length ? ". Se llenó " + filled.join(", ") + "; revisa y completa lo que falte." : ". No trae datos para llenar: complétalos a mano.");
       box.dataset.state = "ok";
-      autoDescription(form, false);
-      autoSubject(form);
+      // Con el barrio del inmueble ya fijo: descripción, asunto y otros barrios.
+      syncForm();
     }).catch(function (error) {
       box.textContent = error.message;
       box.dataset.state = "error";
@@ -467,6 +503,9 @@
     if (value(form, "precio") && (topic === "Captacion" || topic === "Recaptacion")) parts.push("Precio esperado: $" + value(form, "precio") + ".");
     var purpose = value(form, "proposito") === "Otro" ? value(form, "proposito_otro").trim() : value(form, "proposito");
     if (seeking && purpose) parts.push("Propósito: " + purpose + ".");
+    var places = seeking ? otherPlaces(form) : [];
+    if (places.indexOf(ANY_PLACE) >= 0) parts.push("Le sirve cualquier barrio.");
+    else if (places.length) parts.push("También le sirve en: " + listText(places) + ".");
     var factors = Array.prototype.map.call(form.querySelectorAll('[name="factores_importantes[]"]:checked, [name="factores[]"]:checked'), function (box) { return lower(box.value === "Otro" ? value(form, "factores_otro").trim() : box.value); }).filter(Boolean);
     if (factors.length) parts.push("Le importa: " + listText(factors) + ".");
     return parts.join(" ");
@@ -549,6 +588,7 @@
       autoDescription(form, false);
       var box = form.querySelector("[data-ccl-pph]");
       if (box && form.elements.medio) box.hidden = form.elements.medio.value !== form.getAttribute("data-pph-medio");
+      if (box && form.elements.tarjeta_pph) form.elements.tarjeta_pph.required = !box.hidden && value(form, "id") === "0";
       var month = form.querySelector("[data-ccl-month]");
       if (month) {
         month.hidden = value(form, "cliente_inmediato") !== "No";
@@ -618,11 +658,64 @@
       result.dataset.state = "error";
     });
   }
+  // Campos obligatorios sin llenar: cada uno queda en rojo con su mensaje y arriba sale la lista de lo que falta. Se revisa
+  // campo por campo: form.querySelector(":invalid") devuelve antes el <fieldset> que lo contiene, que no muestra ningún aviso.
+  function fieldBox(field) { return field.closest("[data-ccl-factors]") || field.closest(".ccl-field"); }
+  function fieldName(box, field) {
+    var title = box && box.querySelector("legend, label, span");
+    return (title ? title.textContent : field.name).replace(/\*/g, "").trim();
+  }
+  function clearMissing(box) {
+    if (!box || !box.classList.contains("ccl-missing")) return;
+    box.classList.remove("ccl-missing");
+    var text = box.querySelector("[data-ccl-missing]");
+    if (text) text.remove();
+    box.querySelectorAll('[aria-invalid="true"]').forEach(function (field) { field.removeAttribute("aria-invalid"); field.removeAttribute("aria-describedby"); });
+  }
+  function showMissing(form) {
+    form.querySelectorAll(".ccl-missing").forEach(clearMissing);
+    var bad = Array.prototype.filter.call(form.elements, function (field) { return field.willValidate && !field.validity.valid; });
+    var errorBox = form.querySelector("[data-ccl-error]");
+    if (!bad.length) return false;
+    var names = [];
+    bad.forEach(function (field, index) {
+      var box = fieldBox(field);
+      var name = fieldName(box, field);
+      if (names.indexOf(name) < 0) names.push(name);
+      if (!box || box.classList.contains("ccl-missing")) return;
+      var text = document.createElement("small");
+      text.id = "ccl-missing-" + index;
+      text.className = "ccl-field-error";
+      text.setAttribute("data-ccl-missing", "");
+      text.textContent = field.validity.customError ? field.validationMessage
+        : !field.validity.valueMissing ? (field.type === "email" ? "Escribe un correo válido." : field.validationMessage)
+          : field.tagName === "SELECT" ? "Elige una opción." : "Este dato es obligatorio.";
+      box.classList.add("ccl-missing");
+      box.append(text);
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", text.id);
+    });
+    if (errorBox) {
+      errorBox.textContent = (names.length === 1 ? "Falta completar o corregir: " : "Faltan " + names.length + " datos por completar o corregir: ") + names.join(", ") + ".";
+      errorBox.hidden = false;
+    }
+    // Lo escondido no se puede enfocar: se va al primero que se ve; si no hay, queda el aviso de arriba.
+    var first = bad.filter(function (field) { return field.getClientRects().length > 0; })[0];
+    if (first) {
+      first.focus({ preventScroll: true });
+      // Solo se desplaza el cuerpo del popup: scrollIntoView movería también la ventana que lo contiene.
+      var body = form.querySelector(".ccl-modal-body");
+      var target = (fieldBox(first) || first).getBoundingClientRect();
+      if (body) body.scrollTop += target.top - body.getBoundingClientRect().top - Math.max(90, body.clientHeight / 3);
+    }
+    notify("warning", names.length === 1 ? "Falta: " + names[0] : "Faltan " + names.length + " datos obligatorios");
+    return true;
+  }
   async function submit(form, action, done) {
     var button = form.querySelector('[type="submit"]');
     if (form._saving) return;
-    var invalid = form.querySelector(":invalid");
-    if (invalid) { invalid.reportValidity(); return; }
+    syncForm();
+    if (showMissing(form)) return;
     var errorBox = form.querySelector("[data-ccl-error]");
     if (errorBox) errorBox.hidden = true;
     form._saving = true;
@@ -736,7 +829,7 @@
         // El barrio escogido pasa a la tarea aunque la tabla de llamadas no tenga esa columna.
         var back = historyReturn;
         historyReturn = "";
-        if (result.next === "task") open("commercial_calls_task_form", { id: result.id, barrio: value(saved, "barrio") });
+        if (result.next === "task") open("commercial_calls_task_form", { id: result.id, barrio: value(saved, "barrio"), otros_barrios: otherPlaces(saved).join(", ") });
         else if (back) open("commercial_calls_history", { id: back });
         else closeModal();
       });
@@ -754,6 +847,7 @@
   });
   document.addEventListener("input", function (event) {
     if (event.target.matches("[data-ccl-money]")) formatMoney(event.target);
+    if (event.target.closest("[data-ccl-modal]")) clearMissing(fieldBox(event.target));
     var checked = event.target.closest && event.target.closest(".ccl-smart-check");
     if (checked) checked.classList.remove("ccl-smart-check");
     // Si la persona escribe la descripción, deja de armarse sola; si la borra toda, vuelve a armarse.
@@ -770,6 +864,8 @@
       addShots(shotInput.closest("[data-ccl-smart]"), picked);
       return;
     }
+    clearMissing(fieldBox(event.target));
+    if (event.target.name === "otros_barrios[]") keepAnyPlaceAlone(event.target);
     syncForm();
     var form = event.target.form;
     if (!form) return;

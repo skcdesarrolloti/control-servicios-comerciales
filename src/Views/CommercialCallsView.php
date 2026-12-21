@@ -273,6 +273,7 @@ final class CommercialCallsView
       . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], '', false))
       . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], '') . '</div>'
       . self::needed(self::neighborhoodField('', $options['barrios'] ?? [], false))
+      . self::otherNeighborhoodsField($options['barrios'] ?? [], [])
       . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', $yesNo, '', false), 'oferta') . '</div>'
       . '<div data-ccl-budget-field hidden>' . self::input('presupuesto', 'Presupuesto', '', 'text', false, $money) . '</div>'
       . '</div>'
@@ -355,6 +356,24 @@ final class CommercialCallsView
       . '<datalist id="ccl-barrios">' . $options . '</datalist>';
   }
 
+  /**
+   * Otros barrios que le sirven a quien busca en arriendo o venta (varios, del catálogo). Se pregunta también cuando el
+   * barrio es el del inmueble consultado: ese es el del anuncio, no lo que el cliente pidió.
+   * @param list<string> $barrios
+   * @param list<string> $chosen
+   */
+  private static function otherNeighborhoodsField(array $barrios, array $chosen): string
+  {
+    $any = CommercialCallsService::ANY_NEIGHBORHOOD;
+    $options = '';
+    foreach (array_values(array_unique(array_merge([$any], $barrios, $chosen))) as $barrio) {
+      $options .= '<option value="' . self::e($barrio) . '"' . (in_array($barrio, $chosen, true) ? ' selected' : '') . '>' . self::e($barrio === $any ? $any . ' (le sirve cualquier zona)' : $barrio) . '</option>';
+    }
+    return '<div class="ccl-field ccl-field-wide" data-ccl-topic-field="cliente" data-ccl-others hidden><label for="ccl-otros-barrios">Otros barrios que le sirven</label>'
+      . '<select id="ccl-otros-barrios" name="otros_barrios[]" multiple data-placeholder="Buscar y agregar barrios…">' . $options . '</select>'
+      . '<p class="ccl-hint" data-ccl-others-hint hidden>El barrio de arriba es el del inmueble. Pregunta en cuáles más buscaría el cliente.</p></div>';
+  }
+
   /** Llenado inteligente: dictar o pegar lo que dijo el cliente y que la IA complete el formulario (commercial-calls.js). */
   private static function smartFill(): string
   {
@@ -407,6 +426,7 @@ final class CommercialCallsView
       // En captación no se pide el uso, solo la destinación.
       . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], $v('uso')) . '</div>'
       . self::needed(self::neighborhoodField($v('barrio'), $options['barrios'] ?? [], (int) $v('id_inmueble') > 0 && $v('barrio') !== ''))
+      . self::otherNeighborhoodsField($options['barrios'] ?? [], $data['otros_barrios'] ?? [])
       . '<div data-ccl-topic-field="cliente" hidden>' . self::purposeField($options['propositos'] ?? [], $v('proposito')) . '</div>'
       . '<div data-ccl-topic-field="precio" hidden>' . self::input('precio', 'Precio', CommercialCallsService::money($v('precio')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
       . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : (str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false), 'oferta') . '</div>'

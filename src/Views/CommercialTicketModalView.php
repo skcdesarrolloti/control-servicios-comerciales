@@ -143,6 +143,12 @@ final class CommercialTicketModalView
             · <span class="font-medium text-on-surface">Código Inmueble: #<?php echo esc_html($propertyCode); ?></span>
           <?php endif; ?>
         </p>
+        <?php $requestedPlaces = \SCM\Commercial\Calls\CommercialCallsService::neighborhoodList($ticket['barrios_pedidos'] ?? ''); ?>
+        <?php if ($requestedPlaces !== []): ?>
+          <p class="text-xs sm:text-sm text-secondary mt-1" data-purpose="requested-neighborhoods">
+            <span class="font-medium text-on-surface">Barrios que pide el cliente:</span> <?php echo esc_html(implode(', ', $requestedPlaces)); ?>
+          </p>
+        <?php endif; ?>
         <?php echo self::taskAttachments($ticket); ?>
       </div>
       <!-- Quick Action Buttons -->

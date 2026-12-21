@@ -68,6 +68,10 @@
 .ccl-card { display:flex; flex-direction:column; gap:6px; padding:12px; border-radius:12px; background:#fff8e6; }
 .ccl-repeat { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 14px; border-radius:12px; background:#e7f3ec; font-size:13px; color:#14532d; }
 .ccl-error { margin:0; padding:10px 14px; border-radius:12px; background:#fde8e6; color:#8c1d18; font-size:14px; font-weight:600; }
+.ccl-modal-body > .ccl-error { position:sticky; top:-18px; z-index:6; box-shadow:0 4px 12px rgba(140,29,24,.12); }
+.ccl-field-error { color:#b3261e; font-size:12px; font-weight:600; flex-basis:100%; }
+.ccl-field.ccl-missing input,.ccl-field.ccl-missing select,.ccl-field.ccl-missing textarea { border-color:#b3261e; box-shadow:0 0 0 1px #b3261e; }
+.ccl-checks.ccl-missing { padding:8px 10px; border:1px solid #b3261e; border-radius:10px; }
 .ccl-checks { display:flex; flex-wrap:wrap; gap:6px 16px; margin:0; padding:0; border:0; font-size:14px; }
 .ccl-checks legend { padding:0; margin-bottom:4px; font-size:13px; font-weight:600; color:#35425c; }
 .ccl-checks label { display:inline-flex; align-items:center; gap:6px; min-height:32px; }

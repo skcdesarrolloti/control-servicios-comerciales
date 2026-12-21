@@ -85,7 +85,7 @@ final class CommercialCallsApiController
         }
         $id = (int) ($pending['items'][0]['id'] ?? $id);
       }
-      return ['html' => CommercialCallsView::taskForm($this->service->taskData($id, is_scalar($input['barrio'] ?? null) ? (string) $input['barrio'] : ''), $this->service->options())];
+      return ['html' => CommercialCallsView::taskForm($this->service->taskData($id, is_scalar($input['barrio'] ?? null) ? (string) $input['barrio'] : '', is_scalar($input['otros_barrios'] ?? null) ? mb_substr((string) $input['otros_barrios'], 0, 2000) : ''), $this->service->options())];
     });
   }
 

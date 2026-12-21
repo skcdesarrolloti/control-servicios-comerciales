@@ -19,6 +19,17 @@ Uso y factores solo salen en arriendo y venta: en captación y avalúo no aplica
 
 El presupuesto es lo que dice el cliente: nunca se copia del precio del inmueble.
 
+Al guardar con algo sin llenar, arriba sale la lista de lo que falta y cada campo queda en rojo con su mensaje (`showMissing` en `commercial-calls.js`), en la llamada y en la tarea.
+
+## Otros barrios que le sirven
+
+En arriendo y venta, la llamada y la tarea permiten marcar varios barrios del catálogo en **Otros barrios que le sirven** (`otros_barrios[]`), también cuando el barrio de la solicitud es el del inmueble consultado y queda fijo. Es opcional.
+
+- `barrio` sigue siendo uno solo: el del inmueble o el que se escogió.
+- `barrios_pedidos` (llamada y tarea) guarda lo que el cliente pide o acepta, separado por comas. Sin código incluye el barrio de la solicitud; con código, solo los otros, porque el del inmueble es el del anuncio y no una preferencia.
+- **Sin preferencia** va sola: reemplaza a los demás.
+- Se ven en la ventana de la tarea (*Barrios que pide el cliente*) y el filtro Barrio de las tareas también los busca.
+
 ## Listas editables: propósito, uso y factores
 
 En Configuración › Actividades comerciales › **Motivos y listas** (`CommercialTaskReasons`). En todas, con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista.
@@ -38,4 +49,4 @@ Las tareas cerradas no cuentan: con todo cerrado, la llamada nueva sigue el fluj
 
 ## En el servidor
 
-`php bin/add-call-fields.php --aplicar` crea `barrio` y `proposito` en `cct_llamadas` y `proposito` en `tickets` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.
+`php bin/add-call-fields.php --aplicar` crea `barrio`, `proposito` y `barrios_pedidos` en `cct_llamadas`, y `proposito` y `barrios_pedidos` en `tickets` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.

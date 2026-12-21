@@ -21,8 +21,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
   $_SESSION = ['scm_logged_in' => true, 'scm_user_id' => (int) $employee, 'scm_employee_id' => $employee, 'scm_user_cargo' => $employee === '303' ? '13' : '9', 'scm_user' => 'Prueba', 'db' => $_SESSION['db'] ?? bin2hex(random_bytes(6))];
 }
 $db = Tests\Fixtures\CommercialCallsDatabase::create('sqlite:' . sys_get_temp_dir() . '/scm-calls-' . $_SESSION['db'] . '.sqlite');
+$db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_barrios (_ID INTEGER PRIMARY KEY, barrio TEXT UNIQUE)');
+$db->pdo()->exec("INSERT OR IGNORE INTO wp_jet_cct_barrios (barrio) VALUES ('Belén'), ('El Poblado'), ('Laureles')");
 // Función MySQL que usa la configuración de permisos del panel.
 $db->pdo()->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', array_map('strval', $parts)));
+// information_schema de MySQL, que el panel consulta para saber qué tablas y columnas existen.
+$db->pdo()->exec("ATTACH ':memory:' AS information_schema");
+$db->pdo()->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
+$db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_notas_ticket (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_ticket TEXT, id_empleado TEXT, fecha INTEGER, nombre TEXT, observacion TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT)');
+$db->pdo()->exec('CREATE TABLE information_schema.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT)');
+$db->pdo()->exec('CREATE TABLE information_schema.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT)');
+$db->pdo()->exec("INSERT INTO information_schema.TABLES SELECT 'panel', name FROM main.sqlite_master WHERE type = 'table'");
+$db->pdo()->exec("INSERT INTO information_schema.COLUMNS SELECT 'panel', t.name, c.name FROM main.sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table'");
 $settings = new SCM\Core\Settings($db);
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 $_SESSION['scm_csrf']['commercial_nonce'] = 'fixture';

@@ -66,8 +66,31 @@ async function fillCall(modal, values) {
     await modal.locator('[data-ccl-form]').waitFor();
     await modal.locator('[type="submit"]').click();
     assert.ok(await modal.locator('[data-ccl-form]').isVisible(), 'No debe guardar con campos vacíos');
+    // Lo que falta se ve: lista arriba y cada campo en rojo con su mensaje.
+    const missing = await modal.locator('[data-ccl-error]').innerText();
+    assert.ok(missing.includes('Celular') && missing.includes('Medio') && missing.includes('Motivo'), 'Dice qué falta: ' + missing);
+    assert.ok(await modal.locator('.ccl-field.ccl-missing [name="medio"]').isVisible(), 'Marca el campo que falta');
+    await page.screenshot({ path: 'output/calls-missing.png' });
+    await modal.locator('[name="medio"]').selectOption('Referido');
+    assert.equal(await modal.locator('.ccl-missing [name="medio"]').count(), 0, 'Al llenarlo deja de estar marcado');
     await fillCall(modal, { celular: '3001234567', cliente: 'Laura Prueba', email: 'laura@example.test', indicativo: '57', medio: 'Club PPH', tema_ayuda: 'Arriendo', tiene_codigo: 'No', comisionista: 'No', cliente_inmediato: 'No', merece_ticket: 'Si', id_empleado: '101', destinacion: 'Vivienda', barrio: 'Laureles', proposito: 'Para vivir', uso: 'Habitar' });
+    // Solo falta un factor: antes no se mostraba nada, porque el recuadro (fieldset) no avisa por su cuenta.
+    await modal.locator('[type="submit"]').click();
+    assert.ok(await modal.locator('[data-ccl-factors].ccl-missing').isVisible(), 'Marca los factores');
+    assert.ok((await modal.locator('[data-ccl-factors] [data-ccl-missing]').innerText()).includes('Marca al menos un factor'));
     await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
+    assert.equal(await modal.locator('[data-ccl-factors].ccl-missing').count(), 0);
+    // Otros barrios: «Sin preferencia» va sola y lo elegido sale en la descripción.
+    const others = modal.locator('[data-ccl-others]');
+    assert.ok(await others.isVisible(), 'Arriendo pregunta por otros barrios');
+    await others.locator('.scm-ms-input').fill('Sin pref');
+    await others.locator('.scm-ms-option').first().click();
+    assert.ok((await modal.locator('[name="descripcion"]').inputValue()).includes('Le sirve cualquier barrio'));
+    await others.locator('.scm-ms-input').fill('Poblado');
+    await others.locator('.scm-ms-option').first().click();
+    assert.deepEqual(await modal.locator('[name="otros_barrios[]"]').evaluate(node => Array.from(node.selectedOptions, option => option.value)), ['El Poblado']);
+    assert.ok((await modal.locator('[name="descripcion"]').inputValue()).includes('También le sirve en: El Poblado'));
+    await page.keyboard.press('Escape');
     assert.ok(await modal.locator('[data-ccl-pph]').isVisible(), 'Club PPH debe pedir la tarjeta');
     assert.ok(await modal.locator('[data-ccl-month]').isVisible(), 'Cliente no inmediato debe pedir el mes');
     await modal.locator('[name="mes_inmueble"]').selectOption('Enero');
@@ -119,6 +142,11 @@ async function fillCall(modal, values) {
     assert.equal(await modal.locator('[name="medio"]').count(), 0, 'La tarea no debe permitir cambiar el medio');
     assert.equal(await modal.locator('[name="solicitante"]').inputValue(), 'Laura Prueba');
     await page.screenshot({ path: 'output/calls-task-desktop.png' });
+    assert.deepEqual(await modal.locator('[data-ccl-task-form] [name="otros_barrios[]"]').evaluate(node => Array.from(node.selectedOptions, option => option.value)), ['El Poblado'], 'La tarea trae los otros barrios de la llamada');
+    await modal.locator('[name="solicitante"]').fill('');
+    await modal.locator('[type="submit"]').click();
+    assert.ok((await modal.locator('[data-ccl-error]').innerText()).includes('Nombre'), 'La tarea también dice qué falta');
+    await modal.locator('[name="solicitante"]').fill('Laura Prueba');
     await modal.locator('[name="asunto"]').fill('Busca apartamento');
     await modal.locator('[name="descripcion"]').fill('Quiere arrendar en enero');
     await modal.locator('[type="submit"]').click();
@@ -172,10 +200,10 @@ async function fillCall(modal, values) {
     // El contacto ya tiene su tarea abierta: se pregunta si es lo mismo o una solicitud diferente.
     await modal.locator('[name="misma_tarea"]').waitFor();
     await fillCall(modal, { misma_tarea: 'nueva', medio: 'Referido', tema_ayuda: 'Venta', comisionista: 'No', cliente_inmediato: 'Si', proposito: 'Para vivir', id_empleado: '101' });
-    await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     assert.ok(await modal.locator('[data-ccl-code-field]').isHidden(), 'El código se pide solo si lo tiene');
     assert.ok(await modal.locator('[name="tipo_inmueble"]').isHidden(), 'Tipo y destinación salen después de responder si tiene código');
     await fillCall(modal, { tiene_codigo: 'Si' });
+    await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     assert.ok(await modal.locator('[name="tipo_inmueble"]').isVisible(), 'Con la respuesta aparecen tipo y destinación');
     await modal.locator('[name="id_inmueble"]').fill('84016');
     await modal.locator('[name="id_inmueble"]').blur();
@@ -184,6 +212,10 @@ async function fillCall(modal, values) {
     assert.equal(await modal.locator('[name="destinacion"]').inputValue(), 'Vivienda', 'El código trae la destinación');
     assert.equal(await modal.locator('[name="barrio"]').inputValue(), 'Laureles', 'El código trae el barrio del inmueble');
     assert.ok(await modal.locator('[name="barrio"]').evaluate(node => node.readOnly), 'El barrio del inmueble queda fijo');
+    assert.ok(await modal.locator('[data-ccl-others-hint]').isVisible(), 'Con el barrio del inmueble se preguntan otros');
+    await modal.locator('[data-ccl-others] .scm-ms-input').fill('Bel');
+    await modal.locator('[data-ccl-others] .scm-ms-option').first().click();
+    assert.equal(await modal.locator('[data-ccl-others] .scm-ms-chip').count(), 1);
     assert.equal(await modal.locator('[name="presupuesto"]').inputValue(), '', 'El código no llena el presupuesto: es del cliente');
     // El uso del inmueble de prueba no está en la lista: se elige (es obligatorio).
     await modal.locator('[name="uso"]').selectOption('Habitar');
