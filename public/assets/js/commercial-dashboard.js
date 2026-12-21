@@ -404,14 +404,20 @@
               '<label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="oportunidad" value="Si" class="rounded border-outline-variant text-primary focus:ring-primary"> Es una oportunidad</label>' +
               '<label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="negociable" value="Si" class="rounded border-outline-variant text-primary focus:ring-primary"> El precio es negociable</label>' +
             "</div>" +
+            // Quien activa los destacados puede dejarlo activo de una vez (commercial_highlight_now), sin pasar por Por activar.
+            (data.can_activate ? '<label class="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low border border-surface-container text-xs cursor-pointer"><input type="checkbox" name="ya" value="Si" class="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary" data-highlight-now>' +
+              '<span><span class="block font-bold text-on-surface">Ya lo destaqué en el portal</span><span class="block text-secondary">Queda activo de una vez con tu cupo, sin pasar por Por activar.</span></span></label>' : "") +
             '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p>' +
           "</div>" +
           '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
             '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>' +
-            '<button type="submit" class="px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit' + (blocked ? " disabled" : "") + '><span class="material-symbols-outlined text-[15px]">star</span><span>Solicitar destacado</span></button>' +
+            '<button type="submit" class="px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit' + (blocked ? " disabled" : "") + '><span class="material-symbols-outlined text-[15px]">star</span><span data-highlight-submit-label>Solicitar destacado</span></button>' +
           "</footer></form>");
+      var now = dialog.querySelector("[data-highlight-now]");
+      if (now) now.addEventListener("change", function () { dialog.querySelector("[data-highlight-submit-label]").textContent = now.checked ? "Destacar ya" : "Solicitar destacado"; });
       highlightBind(dialog, button, function (body) {
-        return request("commercial_highlight_request", { codigo: code, portal: body.get("portal") || "", razon: body.get("razon") || "", oportunidad: body.get("oportunidad") || "No", negociable: body.get("negociable") || "No" });
+        var payload = { codigo: code, portal: body.get("portal") || "", razon: body.get("razon") || "", oportunidad: body.get("oportunidad") || "No", negociable: body.get("negociable") || "No" };
+        return request(body.get("ya") === "Si" ? "commercial_highlight_now" : "commercial_highlight_request", payload);
       });
     }).catch(function (err) { notify("error", (err && err.message) || "No se pudieron cargar tus cupos."); })
       .then(function () { button.disabled = false; });
@@ -946,6 +952,7 @@
     commercial_property_change_status: { title: "Cambiando el estado del inmueble", detail: "Guardamos el nuevo estado del inmueble. No cierres esta ventana.", icon: "image" },
     commercial_property_unpublish: { title: "Despublicando el inmueble", detail: "Retiramos el inmueble de la página web. No cierres esta ventana.", icon: "image" },
     commercial_highlight_request: { title: "Solicitando el destacado", detail: "Guardamos la solicitud del destacado. No cierres esta ventana.", icon: "image" },
+    commercial_highlight_now: { title: "Destacando el inmueble", detail: "Lo dejamos activo con tu cupo y avisamos. No cierres esta ventana.", icon: "image" },
   };
 
   function request(action, input, signal) {

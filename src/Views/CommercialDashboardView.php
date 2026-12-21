@@ -4877,6 +4877,11 @@ final class CommercialDashboardView
                       <span class="material-symbols-outlined text-[14px]">check_circle</span>
                       <span>Ya destacada</span>
                     </span>
+                  <?php elseif ($reqEstado === \SCM\Commercial\CommercialHighlights::CANCELLED): ?>
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-surface-container text-secondary" data-scm-tip="Cancelada sola" data-scm-tip-detail="El inmueble dejó de estar público y el cupo volvió a quedar libre.">
+                      <span class="material-symbols-outlined text-[14px]">block</span>
+                      <span>Cancelada</span>
+                    </span>
                   <?php else: ?>
                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-tertiary-fixed text-on-tertiary-fixed-variant">
                       <span class="material-symbols-outlined text-[14px]">hourglass_top</span>

@@ -560,6 +560,26 @@ final class CommercialAccessPolicy
     return in_array($action, $this->allowed('actions', array_values(array_diff(array_keys(self::ACTIONS), self::OPT_IN_ACTIONS))), true);
   }
 
+  /**
+   * Si un cargo (no el de la sesión) tiene la acción: lo usan los procesos sin sesión, como el agente de destacados, que
+   * no toma los cupos de quien activa los destacados. Misma regla que canAct.
+   */
+  public function cargoCanAct(string $cargo, string $action): bool
+  {
+    $cargo = trim($cargo);
+    if ($cargo === '' || !array_key_exists($action, self::ACTIONS)) {
+      return false;
+    }
+    if (in_array($cargo, $this->adminCargoIds(), true)) {
+      return true;
+    }
+    $permissions = $this->permissions();
+    if (!isset($permissions[$cargo])) {
+      return !in_array($action, self::OPT_IN_ACTIONS, true);
+    }
+    return in_array($action, $permissions[$cargo]['actions'], true);
+  }
+
   /** @return array<string,array{views:array<int,string>,actions:array<int,string>,subviews:array<string,array<int,string>>,scope_all:array<int,string>,actions_known:array<int,string>,subviews_known:array<int,string>}> */
   public function permissions(): array
   {

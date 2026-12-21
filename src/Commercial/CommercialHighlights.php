@@ -44,6 +44,11 @@ final class CommercialHighlights
   /** Ficha pública del inmueble en la web. */
   public const PUBLIC_PROPERTY_URL = 'https://sucasainmobiliaria.com.co/inmuebles/inmueble-';
 
+  /** Estado de la solicitud que se canceló sola porque el inmueble dejó de estar público (portales-sucasa solo mira 'pendiente'). */
+  public const CANCELLED = 'cancelada';
+  /** Estados del inmueble que cuentan como público. */
+  private const PUBLIC_STATES = ['Publico', 'Público', 'Publicado'];
+
   /** Razones que se ofrecen al solicitar (valor guardado => texto). */
   public const REASONS = ['Precio' => 'Precio', 'Ubicacion' => 'Ubicación', 'Fotos' => 'Fotos', 'Oportunidad' => 'Oportunidad', 'Rotacion' => 'Rotación'];
 
@@ -165,10 +170,11 @@ final class CommercialHighlights
 
   /**
    * Solicita destacar el inmueble en un portal. Lo valida todo en el servidor dentro de una transacción con candado, para
-   * que dos solicitudes a la vez no gasten el mismo último cupo.
+   * que dos solicitudes a la vez no gasten el mismo último cupo. $note se agrega al historial del inmueble (el agente de
+   * destacados deja ahí por qué lo eligió) y sin $notify no se avisa por cada solicitud (el agente manda un resumen).
    * @return array{message:string,request_id:int}
    */
-  public function request(string $code, string $portal, string $reason, bool $opportunity, bool $negotiable, string $employeeId, string $employeeName): array
+  public function request(string $code, string $portal, string $reason, bool $opportunity, bool $negotiable, string $employeeId, string $employeeName, string $note = '', bool $notify = true): array
   {
     $employeeId = trim($employeeId);
     if (!isset(CommercialPropertiesRepository::PORTALS[$portal])) {
@@ -185,7 +191,7 @@ final class CommercialHighlights
 
     $requestId = 0;
     $property = [];
-    $this->locked(function () use ($code, $portal, $reason, $opportunity, $negotiable, $employeeId, $employeeName, $info, $label, &$requestId, &$property): void {
+    $this->locked(function () use ($code, $portal, $reason, $opportunity, $negotiable, $employeeId, $employeeName, $info, $label, $note, &$requestId, &$property): void {
       $property = $this->property($code, true);
       if ($property === null) {
         throw new \InvalidArgumentException('Inmueble no encontrado.');
@@ -227,9 +233,12 @@ final class CommercialHighlights
       ]);
       $requestId = (int) $this->db->lastInsertId();
       $this->db->update($this->db->table('jet_cct_inmuebles'), ['marcado_destacado' => 'Si', 'fecha_destacado' => $now], ['_ID' => (int) $property['_ID']]);
-      $this->history($propCode, $employeeId, $employeeName, 'Se solicitó destacar el inmueble en ' . $label . '. Razón: ' . self::REASONS[$reason] . '.', $now);
+      $this->history($propCode, $employeeId, $employeeName, 'Se solicitó destacar el inmueble en ' . $label . '. Razón: ' . self::REASONS[$reason] . '.' . (trim($note) !== '' ? ' ' . trim($note) : ''), $now);
     });
 
+    if (!$notify) {
+      return ['message' => 'Solicitud de destacado en ' . $label . ' creada.', 'request_id' => $requestId];
+    }
     $this->notify(self::REQUESTED_EVENT, $property, $label, $employeeName, [
       'Razón' => self::REASONS[$reason],
       '¿Oportunidad?' => $opportunity ? 'Sí' : 'No',
@@ -239,6 +248,69 @@ final class CommercialHighlights
       self::REASONS[$reason] . ' · Oportunidad: ' . ($opportunity ? 'Sí' : 'No') . ' · Negociable: ' . ($negotiable ? 'Sí' : 'No'),
     ]);
     return ['message' => 'Solicitud de destacado en ' . $label . ' enviada. El encargado la activa en el portal.', 'request_id' => $requestId];
+  }
+
+  /**
+   * Destacar ya: quien activa los destacados (permiso destacados_administrar) lo destaca en el portal y lo deja marcado
+   * en un paso, con su propio cupo, sin pasar por Por activar. Es solicitar sin avisos y activar enseguida.
+   */
+  public function highlightNow(string $code, string $portal, string $reason, bool $opportunity, bool $negotiable, string $employeeId, string $employeeName): string
+  {
+    $request = $this->request($code, $portal, $reason, $opportunity, $negotiable, $employeeId, $employeeName, 'Lo destacó directamente quien activa los destacados.', false);
+    return $this->complete($request['request_id'], $employeeId, $employeeName);
+  }
+
+  /**
+   * Cancela solas las solicitudes pendientes de inmuebles que dejaron de estar públicos (arrendados, vendidos…): ya no se
+   * pueden destacar y le ocupaban el cupo a quien las pidió. Quedan en estado 'cancelada' (no se borran), con su
+   * constancia en el historial del inmueble. Con $dryRun solo dice cuáles cancelaría.
+   * @return list<array{id:int,codigo:string,portal:string,label:string,estado_inmueble:string,solicitado_por_id:string,solicitado_por_nombre:string}>
+   */
+  public function cancelNonPublic(bool $dryRun = false): array
+  {
+    $requests = $this->db->table('skc_destacado_solicitudes');
+    $rows = $this->db->getResults("SELECT s.`id`, s.`codigo_inmueble`, s.`portal`, s.`solicitado_por_id`, s.`solicitado_por_nombre`, TRIM(COALESCE(i.`estado`, '')) AS estado_inmueble
+        FROM `{$requests}` s LEFT JOIN `" . $this->db->table('jet_cct_inmuebles') . "` i ON i.`codigo` = s.`codigo_inmueble`
+       WHERE s.`estado` = 'pendiente' AND NOT " . self::publicSql() . ' ORDER BY s.`id`');
+    $done = [];
+    foreach ($rows as $row) {
+      $id = (int) $row['id'];
+      $code = (string) ($row['codigo_inmueble'] ?? '');
+      $portal = (string) ($row['portal'] ?? '');
+      $label = (string) (CommercialPropertiesRepository::PORTALS[$portal]['label'] ?? $portal);
+      $state = trim((string) ($row['estado_inmueble'] ?? '')) ?: 'sin registro';
+      $requesterId = trim((string) ($row['solicitado_por_id'] ?? ''));
+      $requesterName = trim((string) ($row['solicitado_por_nombre'] ?? ''));
+      $cancelled = $dryRun;
+      $cancel = function () use ($requests, $id, $code, $label, $state, $requesterId, $requesterName, &$cancelled): void {
+        $now = time();
+        if ($this->db->update($requests, ['estado' => self::CANCELLED, 'completado_por_id' => '', 'completado_por_nombre' => 'Sistema', 'completed_at' => date('Y-m-d H:i:s', $now)], ['id' => $id, 'estado' => 'pendiente']) === 0) {
+          return;
+        }
+        $cancelled = true;
+        $property = $this->property($code, true);
+        if ($property === null) {
+          return;
+        }
+        if ((int) $this->db->getVar("SELECT COUNT(*) FROM `{$requests}` WHERE `codigo_inmueble` = ? AND `estado` = 'pendiente'", [self::codeOf($property)]) === 0) {
+          $this->db->update($this->db->table('jet_cct_inmuebles'), ['marcado_destacado' => 'No'], ['_ID' => (int) $property['_ID']]);
+        }
+        $this->history(self::codeOf($property), $requesterId, $requesterName, 'Se canceló sola la solicitud de destacado en ' . $label . ' porque el inmueble pasó a ' . $state . '. El cupo quedó libre.', $now);
+      };
+      if (!$dryRun) {
+        $this->locked($cancel);
+      }
+      if ($cancelled) {
+        $done[] = ['id' => $id, 'codigo' => $code, 'portal' => $portal, 'label' => $label, 'estado_inmueble' => $state, 'solicitado_por_id' => $requesterId, 'solicitado_por_nombre' => $requesterName];
+      }
+    }
+    return $done;
+  }
+
+  /** Condición SQL "el inmueble está público" (para que las solicitudes de inmuebles que ya no lo están no ocupen cupo). */
+  public static function publicSql(string $alias = 'i'): string
+  {
+    return 'TRIM(COALESCE(' . $alias . ".`estado`, '')) IN ('" . implode("', '", self::PUBLIC_STATES) . "')";
   }
 
   /** Cancela una solicitud pendiente propia y deja el inmueble sin la marca de solicitado si ya no le queda ninguna. */
@@ -505,13 +577,14 @@ final class CommercialHighlights
     }
   }
 
+  /** Pendientes de la persona en el portal; las de inmuebles que ya no están públicos no ocupan cupo. */
   private function pendingBy(string $portal, string $employeeId): int
   {
     $column = CommercialPropertiesRepository::PORTALS[$portal]['property_column'];
     return (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . '` s
          LEFT JOIN `' . $this->db->table('jet_cct_inmuebles') . "` i ON i.`codigo` = s.`codigo_inmueble`
-        WHERE s.`solicitado_por_id` = ? AND s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si'",
+        WHERE s.`solicitado_por_id` = ? AND s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
       [$employeeId, $portal]
     );
   }
@@ -524,7 +597,7 @@ final class CommercialHighlights
     $active = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
     $pending = (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON i.`codigo` = s.`codigo_inmueble`
-        WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si'",
+        WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
       [$portal]
     );
     return $active + $pending;
@@ -563,7 +636,7 @@ final class CommercialHighlights
   /** @param array<string,mixed> $property */
   private static function isPublic(array $property): bool
   {
-    return in_array(trim((string) ($property['estado'] ?? '')), ['Publico', 'Público', 'Publicado'], true);
+    return in_array(trim((string) ($property['estado'] ?? '')), self::PUBLIC_STATES, true);
   }
 
   /** Transacción con candado del destacado (en MySQL, GET_LOCK) para que los cupos no se crucen entre dos solicitudes. */

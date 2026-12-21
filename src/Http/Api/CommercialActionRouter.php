@@ -390,6 +390,7 @@ final class CommercialActionRouter
       'commercial_property_detail' => 'propertyDetail',
       'commercial_highlight_options' => 'highlightOptions',
       'commercial_highlight_request' => 'requestHighlight',
+      'commercial_highlight_now' => 'highlightNow',
       'commercial_highlight_cancel_request' => 'cancelHighlightRequest',
       'commercial_highlight_release' => 'releaseHighlight',
       'commercial_highlight_complete' => 'completeHighlight',

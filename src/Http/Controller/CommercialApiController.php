@@ -2674,7 +2674,8 @@ final class CommercialApiController
     $this->verify($input);
     $this->authorizeHighlights();
     try {
-      JsonResponse::ok((new CommercialHighlights($this->db, $this->settings))->options(trim((string) ($input['codigo'] ?? '')), trim(Auth::employeeId())));
+      // can_activate: quien activa los destacados ve también «Destacar ya» (sin pasar por Por activar).
+      JsonResponse::ok((new CommercialHighlights($this->db, $this->settings))->options(trim((string) ($input['codigo'] ?? '')), trim(Auth::employeeId())) + ['can_activate' => $this->canAdministerHighlights()]);
     } catch (\InvalidArgumentException $error) {
       JsonResponse::error($error->getMessage(), 422);
     }
@@ -2701,6 +2702,34 @@ final class CommercialApiController
       JsonResponse::error($error->getMessage(), 422);
     }
     JsonResponse::ok($result);
+  }
+
+  /**
+   * Destacar ya: quien activa los destacados (destacados_administrar) ya lo destacó en el portal y lo deja marcado en un
+   * paso, con su cupo y sin solicitud por activar.
+   * @param array<string,mixed> $input
+   */
+  public function highlightNow(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlights();
+    $this->authorizeHighlightAdmin();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    $yes = static fn($value): bool => in_array(strtolower(trim((string) $value)), ['si', 'sí', '1', 'true'], true);
+    try {
+      $message = (new CommercialHighlights($this->db, $this->settings))->highlightNow(
+        trim((string) ($input['codigo'] ?? '')),
+        trim((string) ($input['portal'] ?? '')),
+        trim((string) ($input['razon'] ?? '')),
+        $yes($input['oportunidad'] ?? ''),
+        $yes($input['negociable'] ?? ''),
+        $employeeId,
+        $employeeName
+      );
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
   }
 
   /** @param array<string,mixed> $input */

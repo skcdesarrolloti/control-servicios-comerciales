@@ -442,7 +442,8 @@ final class CommercialHighlightsAdmin
     foreach (CommercialPropertiesRepository::PORTALS as $key => $info) {
       $inactive[] = "(s.`portal` = '{$key}' AND COALESCE(i.`{$info['property_column']}`, 'No') <> 'Si')";
     }
-    $where = ["s.`estado` = 'pendiente'", '(' . implode(' OR ', $inactive) . ')'];
+    // Las de inmuebles que ya no están públicos no se pueden activar: se cancelan solas (CommercialHighlights::cancelNonPublic).
+    $where = ["s.`estado` = 'pendiente'", '(' . implode(' OR ', $inactive) . ')', CommercialHighlights::publicSql()];
     $args = [];
     if ($filters['portal'] !== '') {
       $where[] = 's.`portal` = ?';
@@ -570,7 +571,7 @@ final class CommercialHighlightsAdmin
         $used[$key][(string) ($row['holder'] ?? '')] = (int) $row['total'];
       }
       foreach ($this->db->getResults("SELECT TRIM(s.`solicitado_por_id`) AS holder, COUNT(*) AS total FROM `{$requests}` s LEFT JOIN `{$inmuebles}` i ON i.`codigo` = s.`codigo_inmueble`
-          WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$info['property_column']}`, 'No') <> 'Si' GROUP BY TRIM(s.`solicitado_por_id`)", [$key]) as $row) {
+          WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$info['property_column']}`, 'No') <> 'Si' AND " . CommercialHighlights::publicSql() . ' GROUP BY TRIM(s.`solicitado_por_id`)', [$key]) as $row) {
         $pending[$key][(string) ($row['holder'] ?? '')] = (int) $row['total'];
       }
     }
