@@ -9,12 +9,14 @@ use PHPUnit\Framework\TestCase;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\FollowUp\ContactLog;
 use SCM\Commercial\FollowUp\FollowUpEngine;
+use SCM\Commercial\FollowUp\FollowUpIncidents;
 use SCM\Commercial\FollowUp\FollowUpPolicy;
 use SCM\Commercial\FollowUp\FollowUpRunner;
 use SCM\Commercial\FollowUp\TaskEventReader;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\BusinessHoursClock;
+use SCM\Views\CommercialFollowUpView;
 
 /** Alertas de seguimiento de arriendo: reloj laboral, reglas, alertas sin duplicados y avisos. */
 final class CommercialFollowUpTest extends TestCase
@@ -47,7 +49,7 @@ final class CommercialFollowUpTest extends TestCase
       'calendario_actividades' => 'id INTEGER PRIMARY KEY, id_ticket INTEGER, fecha_fin TEXT, estado TEXT, creado_en TEXT',
       'wp_jet_cct_funcionarios' => '_ID INTEGER PRIMARY KEY, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, ficha TEXT',
       'wp_jet_cct_confi_sistema' => '_ID INTEGER PRIMARY KEY, funcion TEXT, valor TEXT, departamento TEXT, imagen TEXT, fecha INTEGER, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT',
-      'wp_scm_followup_incidents' => "id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, UNIQUE (id_tarea, regla, ciclo)",
+      'wp_scm_followup_incidents' => "id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo)",
     ] as $table => $columns) {
       $pdo->exec("CREATE TABLE {$table} ({$columns})");
     }
@@ -234,6 +236,77 @@ final class CommercialFollowUpTest extends TestCase
     $this->task(2, '2026-12-21 08:05');
     $this->db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID' => 1, 'id_ticket' => '2', 'fecha' => self::at('2026-12-21 09:00'), 'estado' => 'Aprobado', 'fecha_respuesta' => self::at('2026-12-21 10:00')]);
     self::assertArrayNotHasKey('estancamiento', $this->controls(2, '2026-12-30 10:00'), 'Aprobado: sigue la entrega.');
+  }
+
+  /** @param array<string,mixed> $grants */
+  private function policy(string $employee, array $grants): \SCM\Commercial\CommercialAccessPolicy
+  {
+    $_SESSION = ['scm_logged_in' => true, 'scm_user_id' => (int) $employee, 'scm_employee_id' => $employee, 'scm_user_cargo' => '9', 'scm_user' => 'Prueba'];
+    $settings = new Settings($this->db);
+    $settings->set('commercial_permissions', ['9' => $grants + ['actions' => ['ver_ticket'], 'scope' => []]]);
+    return new \SCM\Commercial\CommercialAccessPolicy(new Settings($this->db), $this->db, ['13']);
+  }
+
+  public function testListingRespectsScopeAndSeparatesOldDelays(): void
+  {
+    $this->task(1, '2026-11-03 09:00');
+    $this->run_('2026-12-21 08:00');
+    $this->task(2, '2026-12-21 08:05', ['solicitante' => '<b>Ana</b>']);
+    $this->task(3, '2026-12-21 08:05', ['id_empleado' => '202', 'nombre_empleado' => 'Consultor Dos']);
+    $this->run_('2026-12-21 10:30');
+    $now = self::at('2026-12-21 10:30');
+
+    $own = CommercialFollowUpView::page(['tab' => 'seguimiento'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now);
+    self::assertStringContainsString('Mis alertas', $own);
+    self::assertStringContainsString('data-commercial-open-case="2"', $own);
+    self::assertStringNotContainsString('data-commercial-open-case="3"', $own, 'Las de otra persona no salen.');
+    self::assertStringNotContainsString('data-commercial-open-case="1"', $own, 'Los atrasos anteriores van en su propia píldora.');
+    self::assertStringContainsString('&lt;b&gt;Ana&lt;/b&gt;', $own);
+    self::assertStringNotContainsString('data-follow-up-decide', $own);
+    $old = CommercialFollowUpView::page(['sg_nivel' => 'anteriores'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now);
+    self::assertStringContainsString('data-commercial-open-case="1"', $old);
+
+    $boss = $this->policy('303', ['views' => ['seguimiento'], 'scope' => ['seguimiento' => 'all'], 'actions' => ['ver_ticket', 'seguimiento_supervisar']]);
+    $team = CommercialFollowUpView::page(['sg_empleado' => '202'], $this->db, new Settings($this->db), $boss, 'https://panel.test/public', $now);
+    self::assertStringContainsString('data-commercial-open-case="3"', $team);
+    self::assertStringNotContainsString('data-commercial-open-case="2"', $team);
+    self::assertStringContainsString('data-follow-up-decide', $team);
+    self::assertSame([], (new FollowUpIncidents($this->db))->listing([], '', 0)['rows'], 'Si no se sabe quién es, no ve nada.');
+  }
+
+  public function testSupervisionDecidesButNeverOnItsOwnTasks(): void
+  {
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:05');
+    $this->run_('2026-12-21 09:10');
+    $incidents = new FollowUpIncidents($this->db);
+    $id = (int) $this->incident(1, 'gestion')['id'];
+    $now = self::at('2026-12-21 09:12');
+    try {
+      $incidents->decide($id, 'revisada', 'La llamo ya mismo', '101', $now);
+      self::fail('El responsable no puede revisarse.');
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString('otra persona', $exception->getMessage());
+    }
+    $incidents->decide($id, 'revisada', 'Acordamos llamar antes de las 10', '303', $now);
+    self::assertSame('abierta', $this->incident(1, 'gestion')['estado'], 'Revisada sigue pendiente hasta que se atienda.');
+    $incidents->decide($id, FollowUpIncidents::FALSE_ALARM, 'La atendió en la oficina', '303', $now);
+    $this->run_('2026-12-21 11:30');
+    self::assertSame(['falsa_alarma', 2], [$this->incident(1, 'gestion')['estado'], (int) $this->incident(1, 'gestion')['nivel']], 'Una falsa alarma no vuelve a escalar.');
+    $this->expectExceptionMessage('ya no está pendiente');
+    $incidents->decide($id, 'revisada', 'Otra vez', '303', $now);
+  }
+
+  public function testPermissionsMenuAndSettingsAreConnected(): void
+  {
+    $policy = \SCM\Commercial\CommercialAccessPolicy::class;
+    self::assertArrayHasKey('seguimiento', $policy::SCOPED_VIEWS);
+    self::assertContains('seguimiento_supervisar', $policy::OPT_IN_ACTIONS);
+    self::assertContains('seguimiento', \SCM\Commercial\CommercialSettingsService::SECTIONS);
+    $dashboard = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js');
+    self::assertStringContainsString('contact: "commercial_ticket_contact"', $dashboard);
+    self::assertStringContainsString('"avisos", "seguimiento"]', $dashboard);
+    self::assertContains('seguimiento_escalamiento', \SCM\Commercial\CommercialInternalNotifications::events());
   }
 
   public function testSimulationSavesAndSendsNothing(): void

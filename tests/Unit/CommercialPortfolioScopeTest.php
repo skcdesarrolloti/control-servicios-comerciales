@@ -258,10 +258,10 @@ final class CommercialPortfolioScopeTest extends TestCase
   {
     [, $policy] = $this->adminWithTasks();
     $html = CommercialDashboardView::renderTabs(array_keys(CommercialAccessPolicy::VIEWS), 'inicio', [], [], 'http://x', [], $policy);
-    $menu = substr($html, (int) strpos($html, 'data-commercial-menu-section="portafolio"'), 9000);
+    $menu = substr($html, (int) strpos($html, 'data-commercial-menu-section="portafolio"'), 11000);
 
     self::assertSame(1, substr_count($menu, 'data-commercial-portfolio-heading'));
-    $positions = array_map(static fn(string $text): int => (int) strpos($menu, $text), ['Mis precaptaciones', '>Pendientes<', 'Inmuebles por vencer', 'Avisos pendientes']);
+    $positions = array_map(static fn(string $text): int => (int) strpos($menu, $text), ['Mis precaptaciones', '>Pendientes<', 'Mis alertas', 'Inmuebles por vencer', 'Avisos pendientes']);
     $sorted = $positions;
     sort($sorted);
     self::assertSame($sorted, $positions, 'Mis precaptaciones queda fuera del subtítulo Pendientes.');

@@ -70,6 +70,16 @@ final class FollowUpPolicy
     return $this->clock;
   }
 
+  /** @return array{rules:list<array{key:string,title:string,help:string,limits:array{0:int,1:int,2:int}}>,horario:array<string,mixed>} Para Configuración. */
+  public function view(): array
+  {
+    $rules = [];
+    foreach (self::RULES as $key => [$title, $help]) {
+      $rules[] = ['key' => $key, 'title' => $title, 'help' => $help, 'limits' => $this->limits[$key]];
+    }
+    return ['rules' => $rules, 'horario' => $this->clock->schedule()];
+  }
+
   public function version(): int
   {
     return max(1, (int) ($this->stored['version'] ?? 1));

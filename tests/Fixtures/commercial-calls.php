@@ -25,6 +25,9 @@ $db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_barrios (_ID INTEGER PRI
 $db->pdo()->exec("INSERT OR IGNORE INTO wp_jet_cct_barrios (barrio) VALUES ('Belén'), ('El Poblado'), ('Laureles')");
 // Función MySQL que usa la configuración de permisos del panel.
 $db->pdo()->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', array_map('strval', $parts)));
+if ((int) $db->getVar("SELECT COUNT(*) FROM pragma_table_info('wp_jet_cct_tickets') WHERE name = 'fecha_actualizacion'") === 0) {
+  $db->pdo()->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN fecha_actualizacion INTEGER');
+}
 // information_schema de MySQL, que el panel consulta para saber qué tablas y columnas existen.
 $db->pdo()->exec("ATTACH ':memory:' AS information_schema");
 $db->pdo()->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
@@ -57,8 +60,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   exit;
 }
 $policy = new SCM\Commercial\CommercialAccessPolicy($settings, $db, ['13']);
+// ?ventana_tarea=ID: la ventana real de la tarea, para probar Registrar gestión.
+if (isset($_GET['ventana_tarea'])) {
+  $task = $db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = ?', [(int) $_GET['ventana_tarea']]);
+  echo SCM\Views\CommercialTicketModalView::render(['ticket' => $task, 'timeline' => []], $policy, []);
+  exit;
+}
+// ?tab=seguimiento: Alertas de seguimiento con tres tareas atrasadas (tools/check-commercial-follow-up.cjs).
+$followUp = ($_GET['tab'] ?? '') === 'seguimiento';
+if ($followUp) {
+  $db->pdo()->exec("CREATE TABLE IF NOT EXISTS wp_scm_followup_incidents (id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo))");
+  if ((int) $db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents') === 0) {
+    $settings->set(SCM\Commercial\FollowUp\FollowUpPolicy::SETTING, ['desde' => time() - 30 * 86400]);
+    foreach ([[901, 'gestion', 3, 'Laura Prueba', '101', 'Consultora Uno'], [902, 'cotizacion', 2, 'Pedro Prueba', '202', 'Consultor Dos'], [903, 'seguimiento', 1, 'Marta Prueba', '101', 'Consultora Uno']] as [$id, $rule, $level, $client, $owner, $name]) {
+      $db->insert('wp_jet_cct_tickets', ['_ID' => $id, 'fecha' => time() - 3 * 86400, 'tema_ayuda' => 'Arriendo', 'estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', 'solicitante' => $client, 'id_empleado' => $owner, 'nombre_empleado' => $name]);
+      $db->insert('wp_scm_followup_incidents', ['id_tarea' => $id, 'regla' => $rule, 'ciclo' => 'creacion', 'id_empleado' => $owner, 'nivel' => $level, 'estado' => 'abierta', 'inicio' => time() - 3 * 86400, 'limite' => time() - 2 * 86400, 'abierta_en' => time(), 'actualizada_en' => time(), 'politica' => 1]);
+    }
+  }
+}
 $html = SCM\Views\CommercialDashboardView::render([
-  'bucket' => 'llamadas',
+  'bucket' => $followUp ? 'seguimiento' : 'llamadas',
+  'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL) : '',
   'policy' => $policy,
   'visible_views' => array_values(array_filter(array_keys(SCM\Commercial\CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $view === 'llamadas' || $policy->canManage())),
   'calls_html' => SCM\Views\CommercialCallsView::page($_GET, new SCM\Commercial\Calls\CommercialCallsService($db, $settings, $policy, $config), $policy),

@@ -26,6 +26,7 @@ final class CommercialAccessPolicy
     'postergados' => 'Tareas postergadas',
     'cerrados' => 'Tareas cerradas',
     'mis_tickets' => 'Mis tareas',
+    'seguimiento' => 'Alertas de seguimiento',
     'todas' => 'Todas las tareas',
     'actualizaciones' => 'Actualizaciones de inmuebles',
     'avisos' => 'Avisos en fachada',
@@ -45,6 +46,7 @@ final class CommercialAccessPolicy
     'cerrar' => 'Cerrar tareas',
     'cambiar_estado' => 'Cambiar el estado comercial de la tarea',
     'reasignar' => 'Trasladar tareas a otro funcionario',
+    'seguimiento_supervisar' => 'Alertas de seguimiento: marcarlas como revisadas o como falsa alarma (supervisión; nunca las de sus propias tareas)',
     'tarea_editar_datos' => 'Editar datos de la tarea: asunto, descripción, tema, prioridad y datos del cliente (nombre, correo, celular y país, que también corrigen su llamada y la ficha del cliente; cambiar el responsable además pide Trasladar tareas)',
     'tarea_agendar' => 'Agendar eventos de la tarea en el calendario comercial: citas con el cliente y eventos internos de cualquier categoría (además necesita la pestaña Calendario)',
     'calendario_crear_pasado' => 'Calendario: crear eventos en horas o días ya pasados (para registrar lo que se hizo sin agendarlo; al cliente no se le avisa)',
@@ -119,7 +121,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
+  public const OPT_IN_ACTIONS = ['seguimiento_supervisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -223,7 +225,7 @@ final class CommercialAccessPolicy
   /** Grupos del menú del encabezado, en el mismo orden, para la configuración de accesos. */
   public const VIEW_GROUPS = [
     'General' => ['inicio', 'calendario'],
-    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'reportes_comerciales'],
+    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'seguimiento', 'reportes_comerciales'],
     'Inventario' => ['inmuebles'],
     'Promoción' => ['promocion'],
     'Comunicación y herramientas' => ['notificaciones', 'herramientas'],
@@ -243,6 +245,7 @@ final class CommercialAccessPolicy
     'mandatos' => ['Solo sus mandatos', 'Mandatos de todo el equipo'],
     'cierres' => ['Solo sus hojas de cierre', 'Hojas de cierre de todo el equipo'],
     'club_pph' => ['Solo sus aliados', 'Aliados de todo el equipo'],
+    'seguimiento' => ['Solo las alertas de sus tareas', 'Alertas de todo el equipo'],
     'actualizaciones' => ['Solo sus inmuebles', 'Inmuebles de todo el equipo'],
     'avisos' => ['Solo sus avisos', 'Avisos de todo el equipo'],
     'abiertos' => ['Solo sus tareas', 'Tareas de todo el equipo'],

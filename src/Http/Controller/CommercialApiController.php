@@ -110,6 +110,8 @@ final class CommercialApiController
       $html = \SCM\Views\CommercialQuotesView::page($input, new \SCM\Commercial\Quotes\CommercialQuotesService(new \SCM\Commercial\Quotes\CommercialQuotesRepository($this->db), $this->settings, $this->policy), $this->policy);
     } elseif ($bucket === 'estudios') {
       $html = \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $this->policy), $this->policy);
+    } elseif ($bucket === 'seguimiento') {
+      $html = \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'cierres') {
       $html = \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $this->policy));
     } elseif ($bucket === 'club_pph') {
@@ -989,6 +991,54 @@ final class CommercialApiController
       $this->workflow->saveNote($ticketPk, $message),
       'Nota guardada.'
     );
+  }
+
+  /**
+   * Registrar gestión: lo que el consultor/a hizo por fuera del panel (llamó, escribió, atendió) o que no hay oferta
+   * compatible. Queda como nota interna y es lo que detiene las alertas de seguimiento (ContactLog, TaskEventReader).
+   * @param array<string,mixed> $input
+   */
+  public function contactLog(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('responder', 'No tienes permiso para registrar gestiones.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      $note = ($input['tipo'] ?? '') === 'sin_oferta' ? \SCM\Commercial\FollowUp\ContactLog::noOffer($input) : \SCM\Commercial\FollowUp\ContactLog::contact($input);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    if ($this->taskRow($ticketPk) === []) {
+      JsonResponse::error('La tarea ya no existe.', 404);
+    }
+    $this->tickets->addInternalNote($ticketPk, esc_html($note));
+    $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(), ['_ID' => $ticketPk]);
+    JsonResponse::success(['message' => 'Gestión registrada.', 'refresh' => true]);
+  }
+
+  /**
+   * Decisión de supervisión sobre una alerta de seguimiento, con su constancia en la tarea.
+   * @param array<string,mixed> $input
+   */
+  public function followUpDecide(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('seguimiento_supervisar', 'No tienes permiso para revisar alertas de seguimiento.');
+    if (!$this->policy->canSeeAll('seguimiento')) {
+      JsonResponse::error('Para revisar alertas necesitas ver las de todo el equipo.', 403);
+    }
+    $decision = (string) ($input['decision'] ?? '');
+    $note = stripslashes((string) ($input['nota'] ?? ''));
+    try {
+      $row = (new \SCM\Commercial\FollowUp\FollowUpIncidents($this->db))->decide((int) ($input['id'] ?? 0), $decision, $note, trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $control = \SCM\Commercial\FollowUp\FollowUpPolicy::RULES[$row['regla']][0] ?? $row['regla'];
+    $this->tickets->addInternalNote($row['id_tarea'], esc_html('Alerta de seguimiento (' . $control . ') ' . ($decision === 'revisada' ? 'revisada por supervisión' : 'marcada como falsa alarma') . ': ' . trim(wp_strip_all_tags($note, true))));
+    JsonResponse::success(['message' => $decision === 'revisada' ? 'Revisión guardada.' : 'Alerta quitada.']);
   }
 
   /** @param array<string,mixed> $input */

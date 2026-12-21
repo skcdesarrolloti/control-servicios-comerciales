@@ -1,0 +1,76 @@
+// Alertas de seguimiento con base SQLite aislada (tests/Fixtures/commercial-calls.php?tab=seguimiento). Servir el repositorio
+// en 127.0.0.1:8774 y ejecutar: node tools/check-commercial-follow-up.cjs RUTA_A_NODE_MODULES
+const path = require('node:path');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playwright') : 'playwright');
+const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, channel: process.env.SCM_BROWSER_CHANNEL || 'msedge' });
+  try {
+    fs.mkdirSync('output', { recursive: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(endpoint + '?tab=seguimiento');
+    await page.locator('[data-commercial-follow-up]').waitFor();
+    assert.equal(await page.locator('[data-commercial-follow-up] h1').innerText(), 'Alertas de seguimiento');
+    assert.equal(await page.locator('[data-follow-up-row]').count(), 3);
+    assert.ok((await page.locator('[data-follow-up-row]').first().innerText()).includes('En supervisión'), 'Primero lo más grave');
+    assert.equal(await page.locator('[data-commercial-dropdown-menu="comerciales"] [data-commercial-tab="seguimiento"]').count(), 2, 'Menú: equipo y Mis alertas');
+    await page.screenshot({ path: 'output/follow-up.png' });
+
+    // Registrar gestión en la ventana de la tarea: pide lo que falta, cambia los campos y queda como nota interna.
+    let saved = '';
+    await page.route(endpoint, async route => {
+      const body = route.request().postData() || '';
+      if (body.includes('commercial_ticket_detail')) {
+        const html = await (await page.request.get(endpoint + '?ventana_tarea=902')).text();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { html } }) });
+      }
+      const response = await route.fetch();
+      if (body.includes('commercial_ticket_contact')) saved = await response.text();
+      return route.fulfill({ response });
+    });
+    await page.locator('[data-commercial-open-case="902"]').click();
+    await page.locator('[data-commercial-open-workflow="contact"]').click();
+    const form = page.locator('[data-commercial-workflow-form="contact"]');
+    await form.locator('[name="canal"]').waitFor();
+    await form.locator('[name="tipo"]').selectOption('sin_oferta');
+    assert.ok(await form.locator('[name="canal"]').isHidden() && await form.locator('[name="informado"]').isVisible(), 'Sin oferta pide la constancia');
+    await form.locator('[name="tipo"]').selectOption('contacto');
+    await form.locator('[name="canal"]').selectOption('Llamada');
+    await form.locator('[name="resultado"]').selectOption('El cliente respondió');
+    await page.screenshot({ path: 'output/follow-up-contact.png' });
+    await form.locator('[type="submit"]').click();
+    assert.equal(saved, '', 'Si el cliente respondió, hay que escribir qué dijo');
+    await form.locator('[name="detalle"]').fill('Quiere verlo el jueves');
+    await form.locator('[type="submit"]').click();
+    for (let i = 0; i < 60 && saved === ''; i++) await page.waitForTimeout(100);
+    assert.ok(saved.includes('Gestión registrada') || saved.includes('Gesti\\u00f3n registrada'), saved);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto(endpoint + '?tab=seguimiento');
+
+    await page.locator('[data-follow-up-decide]').first().click();
+    await page.locator('.swal2-popup').waitFor();
+    await page.locator('.swal2-confirm').click();
+    await page.locator('.swal2-validation-message').waitFor();
+    assert.ok((await page.locator('.swal2-validation-message').innerText()).includes('Escribe qué acordaron'));
+    await page.screenshot({ path: 'output/follow-up-review.png' });
+    await page.locator('[name="follow-up-decision"][value="falsa_alarma"]').check();
+    await page.locator('#follow-up-note').fill('La atendió en la oficina');
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-follow-up-row]').length === 2 && !document.querySelector('.swal2-popup'));
+
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await phone.goto(endpoint + '?tab=seguimiento&as=101');
+    await phone.locator('[data-commercial-follow-up]').waitFor();
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Sin desborde en móvil');
+    assert.deepEqual(errors, []);
+    console.log('Alertas de seguimiento: listado, menú, revisión y móvil OK.');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -87,6 +87,111 @@ final class FollowUpIncidents
     return $closed;
   }
 
+  public const PER_PAGE = 50;
+
+  /**
+   * Filtros del listado: nivel ('' todas, 1, 2, 3 o 'anteriores'), control, consultor/a y búsqueda.
+   * @param array<string,mixed> $input
+   * @return array{nivel:string,control:string,empleado:string,q:string}
+   */
+  public static function filters(array $input): array
+  {
+    $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) $input[$key]), 0, 80) : '';
+    return [
+      'nivel' => in_array($text('sg_nivel'), ['1', '2', '3', 'anteriores'], true) ? $text('sg_nivel') : '',
+      'control' => isset(FollowUpPolicy::RULES[$text('sg_control')]) ? $text('sg_control') : '',
+      'empleado' => $text('sg_empleado'),
+      'q' => $text('sg_q'),
+    ];
+  }
+
+  /**
+   * Alertas abiertas. Los atrasos que venían de antes de activar las alertas van aparte ('anteriores').
+   * @param array<string,mixed> $input
+   * @param string|null $employee id_empleado de quien solo ve lo suyo (vacío: no se sabe quién es y no ve nada); null, todo el equipo
+   * @return array{rows:list<array<string,mixed>>,total:int,counts:array<int|string,int>,employees:array<int|string,string>,filters:array{nivel:string,control:string,empleado:string,q:string},page:int,pages:int}
+   */
+  public function listing(array $input, ?string $employee, int $since): array
+  {
+    $this->ensureTable();
+    $filters = self::filters($input);
+    $empty = ['rows' => [], 'total' => 0, 'counts' => [], 'employees' => [], 'filters' => $filters, 'page' => 1, 'pages' => 1];
+    if ($employee === '') {
+      return $empty;
+    }
+    $from = "`{$this->table}` i INNER JOIN `" . $this->db->table('jet_cct_tickets') . '` t ON t.`_ID` = i.`id_tarea`';
+    $scope = 'i.`estado` = ?';
+    $args = [self::OPEN];
+    if ($employee !== null) {
+      $scope .= ' AND i.`id_empleado` = ?';
+      $args[] = $employee;
+    }
+    $employees = [];
+    foreach ($employee === null ? $this->db->getResults("SELECT DISTINCT i.`id_empleado`, t.`nombre_empleado` FROM {$from} WHERE {$scope} ORDER BY t.`nombre_empleado` ASC", $args) : [] as $row) {
+      if (trim((string) $row['id_empleado']) !== '') $employees[(string) $row['id_empleado']] = (string) $row['nombre_empleado'];
+    }
+    if ($filters['control'] !== '') {
+      $scope .= ' AND i.`regla` = ?';
+      $args[] = $filters['control'];
+    }
+    if ($employee === null && $filters['empleado'] !== '') {
+      $scope .= ' AND i.`id_empleado` = ?';
+      $args[] = $filters['empleado'];
+    }
+    if ($filters['q'] !== '') {
+      $number = ltrim($filters['q'], '#');
+      $scope .= ctype_digit($number) ? ' AND i.`id_tarea` = ?' : ' AND t.`solicitante` LIKE ?';
+      $args[] = ctype_digit($number) ? (int) $number : '%' . $this->db->escapeLike($filters['q']) . '%';
+    }
+    $counts = ['' => 0, '1' => 0, '2' => 0, '3' => 0, 'anteriores' => 0];
+    foreach ($this->db->getResults("SELECT i.`nivel`, CASE WHEN i.`inicio` < ? THEN 1 ELSE 0 END AS `anterior`, COUNT(*) AS `n` FROM {$from} WHERE {$scope} GROUP BY i.`nivel`, `anterior`", array_merge([$since], $args)) as $row) {
+      if ((int) $row['anterior'] === 1) {
+        $counts['anteriores'] += (int) $row['n'];
+      } else {
+        $counts[(string) (int) $row['nivel']] += (int) $row['n'];
+        $counts[''] += (int) $row['n'];
+      }
+    }
+    $scope .= $filters['nivel'] === 'anteriores' ? ' AND i.`inicio` < ?' : ' AND i.`inicio` >= ?';
+    $args[] = $since;
+    if (in_array($filters['nivel'], ['1', '2', '3'], true)) {
+      $scope .= ' AND i.`nivel` = ?';
+      $args[] = (int) $filters['nivel'];
+    }
+    $total = $counts[$filters['nivel']];
+    $pages = max(1, (int) ceil($total / self::PER_PAGE));
+    $page = min($pages, max(1, (int) ($input['sg_page'] ?? 1)));
+    $rows = $this->db->getResults("SELECT i.*, t.`solicitante`, t.`estado_comercial`, t.`nombre_empleado` FROM {$from} WHERE {$scope} ORDER BY i.`nivel` DESC, i.`limite` ASC, i.`id` ASC LIMIT " . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args);
+    return ['rows' => $rows, 'total' => $total, 'counts' => $counts, 'employees' => $employees, 'filters' => $filters, 'page' => $page, 'pages' => $pages];
+  }
+
+  /**
+   * Decisión de supervisión sobre una alerta: revisada (sigue abierta hasta que se atienda) o falsa alarma (se quita y ese
+   * mismo ciclo no vuelve a avisar). Nadie decide sobre sus propias tareas.
+   * @return array{id_tarea:int,regla:string}
+   */
+  public function decide(int $id, string $decision, string $note, string $reviewer, int $now): array
+  {
+    $this->ensureTable();
+    if (!in_array($decision, ['revisada', self::FALSE_ALARM], true)) {
+      throw new \InvalidArgumentException('Elige si ya la revisaste o si es una falsa alarma.');
+    }
+    $note = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags($note))), 0, 500);
+    if (mb_strlen($note) < 5) {
+      throw new \InvalidArgumentException('Escribe qué acordaron o qué pasó.');
+    }
+    $row = $this->db->getRow("SELECT * FROM `{$this->table}` WHERE `id` = ? LIMIT 1", [$id]);
+    if ($row === null || $row['estado'] !== self::OPEN) {
+      throw new \InvalidArgumentException('Esta alerta ya no está pendiente. Actualiza la página.');
+    }
+    if ($reviewer === '' || $reviewer === (string) $row['id_empleado']) {
+      throw new \InvalidArgumentException('La revisión la hace otra persona, no el responsable de la tarea.');
+    }
+    $data = ['decision' => $decision, 'decision_nota' => $note, 'decision_por' => $reviewer, 'decision_en' => $now, 'actualizada_en' => $now];
+    $this->db->update($this->table, $decision === self::FALSE_ALARM ? $data + ['estado' => self::FALSE_ALARM, 'resuelta_en' => $now] : $data, ['id' => $id]);
+    return ['id_tarea' => (int) $row['id_tarea'], 'regla' => (string) $row['regla']];
+  }
+
   private function resolve(int $id, int $at, string $evidence, int $now): void
   {
     $this->db->update($this->table, ['estado' => self::RESOLVED, 'resuelta_en' => $at, 'evidencia' => mb_substr($evidence, 0, 40), 'actualizada_en' => $now], ['id' => $id]);

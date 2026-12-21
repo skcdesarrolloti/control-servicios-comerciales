@@ -33,6 +33,7 @@
     reply: "commercial_ticket_reply",
     note: "commercial_ticket_note",
     follow_up: "commercial_ticket_follow_up",
+    contact: "commercial_ticket_contact",
     postpone: "commercial_ticket_postpone",
     resume_date: "commercial_ticket_resume_date",
     activate: "commercial_ticket_activate",
@@ -932,6 +933,7 @@
     commercial_ticket_reply: { title: "Enviando la respuesta", detail: "Guardamos la respuesta con sus adjuntos y se la enviamos al cliente. No cierres esta ventana.", icon: "image" },
     commercial_ticket_note: { title: "Guardando la nota", detail: SAVING, icon: "pdf" },
     commercial_ticket_follow_up: { title: "Guardando el seguimiento", detail: SAVING, icon: "pdf" },
+    commercial_ticket_contact: { title: "Registrando la gestión", detail: "Guardamos la gestión en la tarea.", icon: "pdf" },
     commercial_ticket_postpone: { title: "Postergando la tarea", detail: SAVING, icon: "pdf" },
     commercial_ticket_resume_date: { title: "Guardando la fecha para retomar", detail: SAVING, icon: "pdf" },
     commercial_ticket_activate: { title: "Retomando la tarea", detail: SAVING, icon: "pdf" },
@@ -1005,7 +1007,7 @@
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
-    return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos"].indexOf(tab) >= 0 ? "comerciales" : tab;
+    return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos", "seguimiento"].indexOf(tab) >= 0 ? "comerciales" : tab;
   }
 
   function setActiveTab(tab) {

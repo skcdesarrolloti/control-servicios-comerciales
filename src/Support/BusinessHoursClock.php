@@ -54,6 +54,12 @@ final class BusinessHoursClock
     return $out['semana'] === [] ? null : $out;
   }
 
+  /** @return array{semana:list<array{0:string,1:string}>,sabado:list<array{0:string,1:string}>} */
+  public function schedule(): array
+  {
+    return $this->schedule;
+  }
+
   /** @return list<array{0:int,1:int}> Franjas laborales de ese día (vacío en domingo o festivo). */
   private function windows(DateTimeImmutable $day): array
   {

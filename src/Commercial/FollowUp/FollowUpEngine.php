@@ -18,7 +18,7 @@ final class FollowUpEngine
   /** Avances del cliente o del negocio: repetir intentos sin respuesta no cuenta como avance. */
   private const PROGRESS = ['respuesta', 'cita', 'visita', 'estudio', 'decision'];
 
-  public const LEVELS = [0 => 'A tiempo', 1 => 'Por vencer', 2 => 'Vencida', 3 => 'Escalada'];
+  public const LEVELS = [0 => 'A tiempo', 1 => 'Por vencer', 2 => 'Vencida', 3 => 'En supervisión'];
 
   public function __construct(private FollowUpPolicy $policy)
   {

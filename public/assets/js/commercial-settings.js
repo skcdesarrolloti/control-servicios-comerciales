@@ -455,6 +455,43 @@
         return { topics: topics };
       },
     },
+    // Alertas de seguimiento de arriendo (FollowUpPolicy): plazos en minutos de horario laboral y las franjas del horario.
+    seguimiento: {
+      title: "Alertas de seguimiento",
+      html: function (settings) {
+        var hours = settings.horario || {};
+        function windowRow(day, index, label) {
+          var pair = (hours[day] || [])[index] || ["", ""];
+          function time(part, value) { return '<input type="time" class="px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" name="horario:' + day + ":" + index + ":" + part + '" value="' + esc(value) + '" aria-label="' + esc(label) + (part ? " hasta" : " desde") + '">'; }
+          return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(label) + '</td><td class="py-2 px-2 text-right">' + time(0, pair[0]) + '</td><td class="py-2 px-2 text-right">' + time(1, pair[1]) + "</td></tr>";
+        }
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("Cuánto puede tardar la atención de una tarea de <strong>arriendo</strong>, en <strong>minutos de horario laboral</strong>. Primero avisa al consultor/a, después marca la tarea como vencida y por último avisa a los marcados en Notificaciones internas › Tarea de arriendo sin atender a tiempo.") +
+          tableHtml(["Control", "Aviso previo", "Límite", "Avisa a supervisión"], (settings.rules || []).map(function (rule) {
+            return '<tr><td class="py-2 px-2"><span class="block font-medium text-on-surface">' + esc(rule.title) + '</span><span class="block text-[11px] text-secondary">' + esc(rule.help) + "</span></td>" +
+              rule.limits.map(function (value, index) { return '<td class="py-2 px-2 text-right">' + numberField("plazo:" + rule.key + ":" + index, value, index ? 1 : 0, 60000) + "</td>"; }).join("") + "</tr>";
+          })) +
+          '<p class="text-[11px] text-secondary">60 = 1 hora · 480 = un día de trabajo · 0 en Aviso previo = sin aviso previo.</p>' +
+          '<h4 class="text-sm font-bold text-on-surface">Horario laboral</h4>' +
+          intro("Domingos y festivos no cuentan. Deja una franja vacía si no se trabaja.") +
+          tableHtml(["Días", "Desde", "Hasta"], [windowRow("semana", 0, "Lunes a viernes, mañana"), windowRow("semana", 1, "Lunes a viernes, tarde"), windowRow("sabado", 0, "Sábado")]) + "</form>";
+      },
+      collect: function (form) {
+        var limits = {}, hours = { semana: [], sabado: [] }, windows = {};
+        form.querySelectorAll("input[name]").forEach(function (input) {
+          var parts = input.name.split(":");
+          if (parts[0] === "plazo") (limits[parts[1]] = limits[parts[1]] || [])[Number(parts[2])] = Number(input.value);
+          else (windows[parts[1] + ":" + parts[2]] = windows[parts[1] + ":" + parts[2]] || [])[Number(parts[3])] = input.value;
+        });
+        Object.keys(windows).forEach(function (key) {
+          var pair = windows[key];
+          if (!pair[0] && !pair[1]) return;
+          if (!pair[0] || !pair[1]) throw new Error("Completa las dos horas de cada franja o déjala vacía.");
+          hours[key.split(":")[0]].push(pair);
+        });
+        return { plazos: limits, horario: hours };
+      },
+    },
     // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
     // queda en su columna para las estadísticas.
     motivos: {
@@ -1771,7 +1808,7 @@
   // Grupos del menú Configuración (los mismos del menú principal): cada uno abre un solo popup con una pestaña por
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
-    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
+    actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"], ["seguimiento", "Alertas de seguimiento"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },

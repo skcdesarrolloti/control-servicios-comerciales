@@ -315,6 +315,10 @@ final class CommercialTicketModalView
                   <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">reply</span>
                   <span>Responder</span>
                 </button>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="contact">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">phone_in_talk</span>
+                  <span>Registrar gestión</span>
+                </button>
               <?php endif; ?>
               <?php if ($policy->canAct('seguimiento')): ?>
                 <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="follow_up">
@@ -527,6 +531,7 @@ final class CommercialTicketModalView
       <div class="commercial-workflow-stack space-y-4" data-commercial-workflow-stack hidden>
         <?php if ($policy->canAct('responder')): ?>
           <?php echo self::replyForm($pk, $requester, $status, $propertyCode, $guides, $policy->canAct('cerrar') && !$isClosed); ?>
+          <?php echo self::contactForm($pk); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('agregar_nota')): ?>
           <?php echo self::messageForm($pk, 'note', 'Agregar nota interna privada', 'Esta nota sólo será visible para el equipo interno y auditoría.', 'observacion', 'Escribe los detalles internos confidenciales de la tarea…', 'Guardar nota interna'); ?>
@@ -976,6 +981,48 @@ final class CommercialTicketModalView
           <span class="material-symbols-outlined text-[15px]">send</span>
           <span>Enviar respuesta</span>
         </button>
+      </div>
+    </form>
+<?php
+    return (string) ob_get_clean();
+  }
+
+  /** Registrar gestión: lo que se hizo por fuera del panel o que no hay oferta (commercial-follow-up.js cambia los campos). */
+  private static function contactForm(int $pk): string
+  {
+    $select = static function (string $name, string $label, array $options): string {
+      $html = '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">' . $label . ' <em class="text-rose-600">*</em></span><select name="' . $name . '" required class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none"><option value="">Elige una opción</option>';
+      foreach ($options as $option) {
+        $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
+      }
+      return $html . '</select></label>';
+    };
+    ob_start();
+?>
+    <form class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card space-y-3.5 commercial-workflow-form" data-commercial-workflow-form="contact" hidden>
+      <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+        <div>
+          <h3 class="text-sm font-bold text-[#061D49]">Registrar gestión</h3>
+          <p class="text-xs text-secondary">Lo que ya hiciste por fuera del panel: una llamada, un WhatsApp o una visita del cliente. Así no te llegan alertas de algo que ya atendiste. El cliente no lo ve.</p>
+        </div>
+        <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario"><span class="material-symbols-outlined text-[16px]">close</span></button>
+      </div>
+      <input type="hidden" name="ticket_pk" value="<?php echo esc_attr((string) $pk); ?>">
+      <label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué vas a registrar? <em class="text-rose-600">*</em></span>
+        <select name="tipo" required class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none"><option value="contacto">Contacté al cliente</option><option value="sin_oferta">No hay oferta compatible con lo que busca</option></select>
+      </label>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" data-contact-part="contacto">
+        <?php echo $select('canal', '¿Por dónde?', \SCM\Commercial\FollowUp\ContactLog::CHANNELS), $select('resultado', '¿Qué pasó?', array_keys(\SCM\Commercial\FollowUp\ContactLog::RESULTS)); ?>
+      </div>
+      <div class="space-y-1">
+        <label class="block text-xs font-semibold text-on-surface" for="commercial-contact-detail-<?php echo $pk; ?>">Detalle</label>
+        <textarea id="commercial-contact-detail-<?php echo $pk; ?>" name="detalle" rows="3" maxlength="<?php echo \SCM\Commercial\FollowUp\ContactLog::MAX_DETAIL; ?>" placeholder="Ej.: le interesa el apartamento, quiere verlo el jueves en la tarde" class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-3 placeholder-secondary/60 outline-none transition"></textarea>
+      </div>
+      <label class="flex items-start gap-2 text-xs text-on-surface" data-contact-part="sin_oferta" style="display:none"><input type="checkbox" name="informado" value="Si" disabled class="mt-0.5"><span>Ya le avisé al cliente que por ahora no tenemos lo que busca. <em class="text-rose-600">*</em></span></label>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
+        <span class="text-xs text-rose-600 mr-auto font-medium" data-commercial-form-message aria-live="polite"></span>
+        <button type="button" class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold transition-colors cursor-pointer" data-commercial-close-workflow>Cancelar</button>
+        <button type="submit" class="px-5 py-2 bg-[#061D49] hover:bg-[#1E3C76] text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer">Guardar gestión</button>
       </div>
     </form>
 <?php

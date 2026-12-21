@@ -39,12 +39,22 @@ Lo que se hace por fuera del panel (una llamada, un WhatsApp desde el celular) h
 
 Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ahí avisa todo lo que empiece a contar, también en tareas viejas.
 
+## Dónde se ve y se usa
+
+- **Actividades comerciales › Alertas de seguimiento** (todo el equipo) y **Mi portafolio › Pendientes › Mis alertas** (solo las de la persona): por vencer, vencidas, en supervisión y atrasos anteriores.
+- **Registrar gestión**, en la ventana de la tarea (permiso Responder): lo que se hizo por fuera del panel o que no hay oferta compatible. Queda como nota interna.
+- **Revisar**, para supervisión: *Ya la revisé* (la alerta sigue hasta que se atienda) o *Falsa alarma* (se quita). Siempre con una nota, que queda en la tarea. Nadie revisa sus propias tareas.
+- **Configuración › Actividades comerciales › Alertas de seguimiento**: plazos y horario laboral.
+
+Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción `seguimiento_supervisar`, que hay que marcar. A los cargos que ya tienen permisos guardados hay que marcarles también la pestaña.
+
 ## Ponerlo en marcha
 
 1. Crear en Meta las dos plantillas de abajo.
 2. Marcar a los de supervisión en Notificaciones internas.
-3. Mirar qué avisaría, sin enviar nada: `php bin/follow-up-worker.php --simular --desde=2026-12-14`
-4. Programar el cron cada 5 minutos: `*/5 * * * * /usr/bin/php /home/u350704768/public_html/dashboard-comercial/bin/follow-up-worker.php`
+3. En Permisos, marcar **Alertas de seguimiento** a los consultores/as y, a supervisión, con todo el equipo y la acción de revisar.
+4. Mirar qué avisaría, sin enviar nada: `php bin/follow-up-worker.php --simular --desde=2026-12-14`
+5. Programar el cron cada 5 minutos: `*/5 * * * * /usr/bin/php /home/u350704768/public_html/dashboard-comercial/bin/follow-up-worker.php`
 
 Sin el cron no se envía nada. La primera corrida crea la tabla `wp_scm_followup_incidents` y fija la fecha de activación.
 
@@ -100,6 +110,7 @@ Botón `Revisar tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/das
 | `src/Commercial/FollowUp/ContactLog.php` | Gestión registrada y sin oferta (notas internas) |
 | `src/Commercial/FollowUp/FollowUpIncidents.php` | Una alerta por tarea, control y ciclo |
 | `src/Commercial/FollowUp/FollowUpRunner.php` | La revisión completa y la simulación |
+| `src/Views/CommercialFollowUpView.php`, `public/assets/js/commercial-follow-up.js` | La pantalla, Revisar y Registrar gestión |
 | `bin/follow-up-worker.php` | Cron |
 
 Los contactos se reconocen con las mismas reglas de Reportes (`reportes/backend/DemandaArriendo.php`, `tipoHistorial`), para que las cifras coincidan.

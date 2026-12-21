@@ -60,7 +60,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'seguimiento', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -137,6 +137,8 @@ final class CommercialSettingsService
       'tiempos' => ['topics' => $topics],
       // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons).
       'motivos' => ['lists' => CommercialTaskReasons::read($this->settings), 'titles' => CommercialTaskReasons::LISTS],
+      // Alertas de seguimiento de arriendo: plazos en minutos de horario laboral y el horario (FollowUpPolicy).
+      'seguimiento' => \SCM\Commercial\FollowUp\FollowUpPolicy::from($this->settings)->view(),
       'cotizaciones' => \SCM\Commercial\Quotes\CommercialQuotesService::settingsFrom($this->settings),
       'estudios' => $section === 'estudios' ? \SCM\Commercial\Studies\CommercialStudiesService::settingsView($this->settings, new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db)) : [],
       'respuestas' => $section === 'respuestas' ? $this->replyGuideSettings() : [],
@@ -329,6 +331,9 @@ final class CommercialSettingsService
       case 'motivos':
         CommercialTaskReasons::save($this->settings, is_array($data['lists'] ?? null) ? $data['lists'] : [], Auth::userId());
         return 'Motivos guardados.';
+      case 'seguimiento':
+        \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId());
+        return 'Alertas de seguimiento guardadas.';
       case 'cotizaciones':
         \SCM\Commercial\Quotes\CommercialQuotesService::saveSettings($this->settings, $data, Auth::userId());
         return 'Textos de las cotizaciones guardados.';
