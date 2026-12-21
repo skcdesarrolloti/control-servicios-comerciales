@@ -51,6 +51,29 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await form.locator('[type="submit"]').click();
     for (let i = 0; i < 60 && saved === ''; i++) await page.waitForTimeout(100);
     assert.ok(saved.includes('Gestión registrada') || saved.includes('Gesti\\u00f3n registrada'), saved);
+
+    // Sugerir barrios: propone los cercanos con inmuebles, exige la respuesta y el medio, y solo lo aceptado entra a la tarea.
+    await page.keyboard.press('Escape');
+    await page.goto(endpoint + '?tab=seguimiento');
+    await page.locator('[data-commercial-open-case="902"]').click();
+    await page.locator('[data-commercial-neighborhoods]').click();
+    await page.locator('[data-neighborhood-row]').first().waitFor();
+    assert.equal(await page.locator('[data-neighborhood-row]').count(), 2);
+    assert.ok((await page.locator('[data-neighborhood-row]').first().innerText()).includes('El Poblado'), 'Primero el más cercano');
+    await page.locator('.swal2-confirm').click();
+    assert.ok((await page.locator('.swal2-validation-message').innerText()).includes('al menos un barrio'));
+    await page.locator('[data-neighborhood-row]').nth(0).getByText('Lo acepta').click();
+    await page.locator('[data-neighborhood-row]').nth(1).getByText('No le sirve').click();
+    await page.locator('.swal2-confirm').click();
+    assert.ok((await page.locator('.swal2-validation-message').innerText()).includes('por dónde'));
+    await page.locator('[data-neighborhood-channel]').selectOption('WhatsApp');
+    await page.screenshot({ path: 'output/neighborhoods.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: 'output/neighborhoods-mobile.png' });
+    assert.ok(await page.locator('.swal2-popup').evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Sin desborde en móvil');
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => (document.querySelector('[data-purpose="requested-neighborhoods"]') || {}).textContent?.includes('Belén, El Poblado'));
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 

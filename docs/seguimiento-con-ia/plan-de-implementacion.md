@@ -7,7 +7,8 @@
 > - **Hecho:** varios barrios por cliente y aviso de campos obligatorios ([llamadas-registro-y-tarea.md](../llamadas-registro-y-tarea.md)); alertas de seguimiento con su pantalla, Registrar gestión y Configuración ([alertas-de-seguimiento.md](../alertas-de-seguimiento.md)).
 > - **Hecho también:** presupuesto mínimo y máximo con administración, ayuda de la IA en las alertas y cierre y postergación de arriendo con códigos y soporte ([motivos-cierre-y-desistimiento.md](../motivos-cierre-y-desistimiento.md)).
 > - **Hecho, en prueba solo con el funcionario 1:** encuesta al cliente (Etapa 4). Cómo quedó, con su plantilla definitiva `scm_encuesta_calidad_v1`: [encuesta-de-calidad.md](../encuesta-de-calidad.md).
-> - **Pendiente:** barrios sugeridos por el sistema y muestra aleatoria de encuestas sin respuesta.
+> - **Hecho:** barrios sugeridos por el sistema, con cálculo fijo y sin IA ([llamadas-registro-y-tarea.md](../llamadas-registro-y-tarea.md#sugerir-barrios)).
+> - **Pendiente:** muestra aleatoria de encuestas sin respuesta y vista de demanda por barrio.
 > - **Decidido:** alertas permanentes para todas las tareas de arriendo abiertas; escalan a gerencia, gerencia comercial y captación y actualización; la encuesta la responde el solicitante y la revisan gerencia comercial y gerencia.
 > - **Cambió al implementar:** los eventos se leen de las tablas que ya existen (`TaskEventReader`), sin la tabla `wp_scm_task_events`; el número de búsqueda es el de la tarea, porque trasladar no crea otra.
 >

@@ -23,6 +23,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
 $db = Tests\Fixtures\CommercialCallsDatabase::create('sqlite:' . sys_get_temp_dir() . '/scm-calls-' . $_SESSION['db'] . '.sqlite');
 $db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_barrios (_ID INTEGER PRIMARY KEY, barrio TEXT UNIQUE)');
 $db->pdo()->exec("INSERT OR IGNORE INTO wp_jet_cct_barrios (barrio) VALUES ('Belén'), ('El Poblado'), ('Laureles')");
+$db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::NEIGHBORHOODS);
+// Sugerir barrios (?ventana_tarea=902): pide Belén y hay dos barrios cercanos con inmuebles que cumplen.
+if (isset($_GET['tab']) && $_GET['tab'] === 'seguimiento' && (int) $db->getVar("SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE codigo = '90001'") === 0) {
+  foreach (['ciudad', 'ruta_asignada', 'latitud', 'longitud'] as $column) $db->pdo()->exec("ALTER TABLE wp_jet_cct_barrios ADD COLUMN $column TEXT");
+  foreach ([['Belén', '10.4100', '-75.5350'], ['El Poblado', '10.4170', '-75.5350'], ['Laureles', '10.4100', '-75.5170']] as [$place, $lat, $lng]) $db->update('wp_jet_cct_barrios', ['ciudad' => 'Cartagena', 'latitud' => $lat, 'longitud' => $lng], ['barrio' => $place]);
+  foreach ([['90001', 'El Poblado', '1700000'], ['90002', 'El Poblado', '1900000'], ['90003', 'Laureles', '1500000']] as [$code, $place, $rent]) {
+    $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => 'Apartamento', 'tipo_negocio' => 'Arriendo', 'destinacion' => 'Vivienda', 'precio_arriendo' => $rent, 'barrio' => $place, 'ciudad' => 'Cartagena', 'estado' => 'Publicado', 'cct_modified' => date('Y-m-d H:i:s')]);
+  }
+}
 // Función MySQL que usa la configuración de permisos del panel.
 $db->pdo()->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', array_map('strval', $parts)));
 if ((int) $db->getVar("SELECT COUNT(*) FROM pragma_table_info('wp_jet_cct_tickets') WHERE name = 'fecha_actualizacion'") === 0) {
@@ -87,7 +96,7 @@ if ($followUp) {
   if ((int) $db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents') === 0) {
     $settings->set(SCM\Commercial\FollowUp\FollowUpPolicy::SETTING, ['desde' => time() - 30 * 86400]);
     foreach ([[901, 'gestion', 3, 'Laura Prueba', '101', 'Consultora Uno'], [902, 'cotizacion', 2, 'Pedro Prueba', '202', 'Consultor Dos'], [903, 'seguimiento', 1, 'Marta Prueba', '101', 'Consultora Uno']] as [$id, $rule, $level, $client, $owner, $name]) {
-      $db->insert('wp_jet_cct_tickets', ['_ID' => $id, 'fecha' => time() - 3 * 86400, 'tema_ayuda' => 'Arriendo', 'estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', 'solicitante' => $client, 'id_empleado' => $owner, 'nombre_empleado' => $name]);
+      $db->insert('wp_jet_cct_tickets', ['_ID' => $id, 'fecha' => time() - 3 * 86400, 'tema_ayuda' => 'Arriendo', 'estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', 'solicitante' => $client, 'id_empleado' => $owner, 'nombre_empleado' => $name, 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Belén', 'barrios_pedidos' => 'Belén', 'presupuesto' => '2000000', 'incluye_administracion' => 'Si']);
       $db->insert('wp_scm_followup_incidents', ['id_tarea' => $id, 'regla' => $rule, 'ciclo' => 'creacion', 'id_empleado' => $owner, 'nivel' => $level, 'estado' => 'abierta', 'inicio' => time() - 3 * 86400, 'limite' => time() - 2 * 86400, 'abierta_en' => time(), 'actualizada_en' => time(), 'politica' => 1]);
     }
   }

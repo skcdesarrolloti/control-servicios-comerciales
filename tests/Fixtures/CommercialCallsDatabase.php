@@ -18,6 +18,9 @@ final class CommercialCallsDatabase
   /** Encuestas de calidad: la crean las pruebas que la usan. */
   public const SURVEYS = "CREATE TABLE IF NOT EXISTS wp_scm_quality_surveys (id INTEGER PRIMARY KEY, id_tarea INTEGER, accion TEXT, id_empleado TEXT, fecha INTEGER, estado TEXT, interno TEXT, enviada_en INTEGER DEFAULT 0, vence INTEGER DEFAULT 0, respondida_en INTEGER DEFAULT 0, respuesta TEXT, comentario TEXT DEFAULT '', contraste TEXT, revisar INTEGER DEFAULT 0, conclusion TEXT DEFAULT '', conclusion_nota TEXT DEFAULT '', conclusion_por TEXT DEFAULT '', conclusion_en INTEGER DEFAULT 0)";
 
+  /** Barrios sugeridos (NeighborhoodSuggester), que en MySQL crea su propia tabla. */
+  public const NEIGHBORHOODS = "CREATE TABLE IF NOT EXISTS wp_scm_neighborhood_suggestions (id INTEGER PRIMARY KEY, id_tarea INTEGER, id_barrio INTEGER, barrio TEXT, motivo TEXT DEFAULT '', inmuebles INTEGER DEFAULT 0, desde INTEGER DEFAULT 0, id_empleado TEXT DEFAULT '', fecha INTEGER, estado TEXT DEFAULT 'sugerido', canal TEXT DEFAULT '', detalle TEXT DEFAULT '', respondida_por TEXT DEFAULT '', respondida_en INTEGER DEFAULT 0, UNIQUE (id_tarea, id_barrio))";
+
   private const TABLES = [
     'jet_cct_confi_sistema' => ['funcion', 'valor', 'imagen', 'departamento'],
     'jet_cct_cargos' => ['nombre_cargo'],
@@ -29,7 +32,7 @@ final class CommercialCallsDatabase
     'jet_cct_cct_llamadas' => ['id_ticket', 'id_inmueble', 'id_empleado', 'sucursal', 'merece_ticket', 'cliente', 'celular', 'email', 'tipo_inmueble', 'medio', 'presupuesto', 'destinacion', 'uso', 'factores_importantes', 'precio', 'tema_ayuda', 'observacion', 'descripcion', 'id_pph', 'tarjeta_pph', 'nombre_pph', 'celular_wsp', 'id_cliente', 'indicativo', 'cliente_inmediato', 'mes_inmueble', 'comisionista', 'usuario_wsp', 'barrio', 'proposito', 'barrios_pedidos', 'presupuesto_minimo', 'incluye_administracion'],
     'jet_cct_tickets' => ['id_creador', 'id_cliente', 'id_inmueble', 'nombre_empleado', 'correo_empleado', 'celular_empleado', 'asunto', 'descripcion', 'empleado', 'prioridad', 'tema_ayuda', 'departamento', 'estado', 'estado_comercial', 'medio', 'tipo_inmueble', 'destinacion', 'uso', 'factores', 'presupuesto', 'precio', 'solicitante', 'correo_solicitante', 'celular_solicitante', 'sucursal', 'id_empleado', 'id_llamada', 'id_solicitante', 'tuvo_seguimiento', 'tuvo_reporte', 'id_pph', 'tarjeta_pph', 'nombre_pph', 'bandera', 'celular_wsp', 'indicativo', 'creador_por', 'usuario_wsp', 'barrio', 'direccion', 'inmueble', 'proposito', 'barrios_pedidos', 'presupuesto_minimo', 'incluye_administracion'],
     'jet_cct_historial_del_ticket' => ['id_ticket', 'nombre', 'correo', 'celular', 'respuesta', 'id_empleado', 'fue_editada', 'imagen', 'archivos'],
-    'jet_cct_inmuebles' => ['codigo', 'tipo_inmueble', 'destinacion', 'uso', 'precio_arriendo', 'precio_venta', 'barrio', 'ciudad', 'estado', 'direccion'],
+    'jet_cct_inmuebles' => ['codigo', 'tipo_inmueble', 'destinacion', 'uso', 'precio_arriendo', 'precio_venta', 'barrio', 'ciudad', 'estado', 'direccion', 'tipo_negocio', 'precio_admin', 'latitud', 'longitud', 'id_funcionario'],
     'jet_cct_historial_del_inmueble' => ['reporte_realizado_por_his', 'fecha_his', 'id_del_inmueble_his', 'observacion_his', 'id_inmueble', 'funcionario', 'observacion', 'id_empleado', 'id_ticket', 'tipo_de_reporte_his', 'tipo_reporte'],
   ];
 

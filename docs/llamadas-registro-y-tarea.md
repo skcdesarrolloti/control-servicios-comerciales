@@ -34,6 +34,17 @@ En arriendo y venta, la llamada y la tarea permiten marcar varios barrios del ca
 - **Sin preferencia** va sola: reemplaza a los demás.
 - Se ven en la ventana de la tarea (*Barrios que pide el cliente*) y el filtro Barrio de las tareas también los busca.
 
+## Sugerir barrios
+
+En la ventana de las tareas de arriendo y venta abiertas, **Sugerir barrios** (`NeighborhoodSuggester`, permiso Responder) propone hasta 5 barrios para ofrecerle al cliente. Es un cálculo, sin IA.
+
+- **Cuáles:** los del catálogo a 3 km o menos en línea recta de los que pide, o en su misma ruta, con inmuebles publicados y con la actualización al día, del tipo y destinación que busca y dentro de su presupuesto. Si el presupuesto incluye la administración, se suma al canon.
+- **Desde dónde:** los barrios que pide el cliente. Si no ha dicho ninguno, el del inmueble por el que preguntó, y se avisa. Con «Sin preferencia», donde haya más opciones.
+- **Qué se guarda:** cada barrio sugerido y lo que respondió el cliente (*Lo acepta*, *No le sirve* o *No respondió*), por dónde, quién lo registró y cuándo (`wp_scm_neighborhood_suggestions`, se crea sola). Solo lo aceptado pasa a **Barrios que pide el cliente**; con «Sin preferencia» no cambia.
+- Queda como *Gestión registrada* en las notas internas, así que también cuenta como contacto para las alertas de seguimiento.
+- No le escribe al cliente: el mensaje se copia y lo envía el consultor/a.
+- Necesita que los barrios tengan coordenadas o ruta en **Configuración › Inmuebles › Ubicaciones**. Sin coordenadas en el catálogo se usan las de sus inmuebles.
+
 ## Listas editables: propósito, uso y factores
 
 En Configuración › Actividades comerciales › **Motivos y listas** (`CommercialTaskReasons`). En todas, con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista.

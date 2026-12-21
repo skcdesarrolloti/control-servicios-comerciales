@@ -312,6 +312,8 @@ final class CommercialActionRouter
       'commercial_ticket_note' => 'addNote',
       'commercial_ticket_follow_up' => 'followUp',
       'commercial_ticket_contact' => 'contactLog',
+      'commercial_ticket_neighborhoods' => 'neighborhoods',
+      'commercial_ticket_neighborhoods_answer' => 'neighborhoodsAnswer',
       'commercial_follow_up_decide' => 'followUpDecide',
       'commercial_follow_up_help' => 'followUpHelp',
       'commercial_quality_review' => 'qualityReview',

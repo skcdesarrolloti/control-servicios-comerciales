@@ -1029,6 +1029,54 @@ final class CommercialApiController
   }
 
   /**
+   * Sugerir barrios: los cercanos con inmuebles que cumplen lo que busca el cliente (NeighborhoodSuggester).
+   * @param array<string,mixed> $input
+   */
+  public function neighborhoods(array $input): never
+  {
+    [$task, $suggester] = $this->neighborhoodTask($input);
+    try {
+      JsonResponse::success($suggester->suggest($task, trim(\SCM\Core\Auth::employeeId()), time()));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /**
+   * Lo que respondió el cliente sobre los barrios sugeridos; queda también como gestión registrada.
+   * @param array<string,mixed> $input
+   */
+  public function neighborhoodsAnswer(array $input): never
+  {
+    [$task, $suggester] = $this->neighborhoodTask($input);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      $note = $suggester->answer($task, $input, trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
+    JsonResponse::success(['message' => 'Respuestas guardadas.']);
+  }
+
+  /**
+   * @param array<string,mixed> $input
+   * @return array{0:array<string,mixed>,1:\SCM\Commercial\Neighborhoods\NeighborhoodSuggester}
+   */
+  private function neighborhoodTask(array $input): array
+  {
+    $this->verify($input);
+    $this->authorize('responder', 'No tienes permiso para sugerir barrios al cliente.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->taskRow($ticketPk);
+    if ($task === []) {
+      JsonResponse::error('La tarea ya no existe.', 404);
+    }
+    return [$task, new \SCM\Commercial\Neighborhoods\NeighborhoodSuggester($this->db, $this->settings)];
+  }
+
+  /**
    * Conclusión de gerencia sobre la encuesta de un cliente. No deja nota en la tarea: el consultor/a no debe ver la respuesta.
    * @param array<string,mixed> $input
    */
