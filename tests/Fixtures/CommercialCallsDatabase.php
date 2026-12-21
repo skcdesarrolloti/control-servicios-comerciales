@@ -15,6 +15,9 @@ use SCM\Core\Settings;
  */
 final class CommercialCallsDatabase
 {
+  /** Encuestas de calidad: la crean las pruebas que la usan. */
+  public const SURVEYS = "CREATE TABLE IF NOT EXISTS wp_scm_quality_surveys (id INTEGER PRIMARY KEY, id_tarea INTEGER, accion TEXT, id_empleado TEXT, fecha INTEGER, estado TEXT, interno TEXT, enviada_en INTEGER DEFAULT 0, vence INTEGER DEFAULT 0, respondida_en INTEGER DEFAULT 0, respuesta TEXT, comentario TEXT DEFAULT '', contraste TEXT, revisar INTEGER DEFAULT 0, conclusion TEXT DEFAULT '', conclusion_nota TEXT DEFAULT '', conclusion_por TEXT DEFAULT '', conclusion_en INTEGER DEFAULT 0)";
+
   private const TABLES = [
     'jet_cct_confi_sistema' => ['funcion', 'valor', 'imagen', 'departamento'],
     'jet_cct_cargos' => ['nombre_cargo'],

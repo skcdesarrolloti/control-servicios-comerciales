@@ -1007,7 +1007,7 @@
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
-    return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos", "seguimiento"].indexOf(tab) >= 0 ? "comerciales" : tab;
+    return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos", "seguimiento", "calidad"].indexOf(tab) >= 0 ? "comerciales" : tab;
   }
 
   function setActiveTab(tab) {

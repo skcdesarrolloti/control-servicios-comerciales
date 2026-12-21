@@ -6,7 +6,8 @@
 >
 > - **Hecho:** varios barrios por cliente y aviso de campos obligatorios ([llamadas-registro-y-tarea.md](../llamadas-registro-y-tarea.md)); alertas de seguimiento con su pantalla, Registrar gestión y Configuración ([alertas-de-seguimiento.md](../alertas-de-seguimiento.md)).
 > - **Hecho también:** presupuesto mínimo y máximo con administración, ayuda de la IA en las alertas y cierre y postergación de arriendo con códigos y soporte ([motivos-cierre-y-desistimiento.md](../motivos-cierre-y-desistimiento.md)).
-> - **Pendiente:** encuesta al cliente (Etapa 4) y barrios sugeridos por el sistema.
+> - **Hecho, en prueba solo con el funcionario 1:** encuesta al cliente (Etapa 4). Cómo quedó, con su plantilla definitiva `scm_encuesta_calidad_v1`: [encuesta-de-calidad.md](../encuesta-de-calidad.md).
+> - **Pendiente:** barrios sugeridos por el sistema y muestra aleatoria de encuestas sin respuesta.
 > - **Decidido:** alertas permanentes para todas las tareas de arriendo abiertas; escalan a gerencia, gerencia comercial y captación y actualización; la encuesta la responde el solicitante y la revisan gerencia comercial y gerencia.
 > - **Cambió al implementar:** los eventos se leen de las tablas que ya existen (`TaskEventReader`), sin la tabla `wp_scm_task_events`; el número de búsqueda es el de la tarea, porque trasladar no crea otra.
 >
@@ -589,6 +590,8 @@ Ejemplos: `{{1}}` Royner Guardo · `{{2}}` 1686 · `{{3}}` Jocabeth Cantillo · 
 Botón `Revisar`. URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686`.
 
 ### 3. `skc_calidad_atencion_v1` (al cliente, encuesta)
+
+> **Reemplazada** por `scm_encuesta_calidad_v1`: ver [encuesta-de-calidad.md](../encuesta-de-calidad.md). No crear esta.
 
 ```text
 SKC SuCasa Inmobiliaria quiere conocer su experiencia con la solicitud {{1}}.

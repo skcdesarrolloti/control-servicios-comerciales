@@ -46,6 +46,18 @@ if (isset($_GET['enlace_tarea'])) {
   echo SCM\Support\PublicTaskAccess::reference((int) $_GET['enlace_tarea']);
   exit;
 }
+if (isset($_GET['e'])) {
+  // Encuesta pública real (public/encuesta.php). ?e=prueba crea una y abre su enlace firmado.
+  session_write_close();
+  $db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::SURVEYS);
+  if ($_GET['e'] === 'prueba') {
+    $db->insert('wp_scm_quality_surveys', ['id_tarea' => 901, 'accion' => 'cierre', 'id_empleado' => '101', 'fecha' => time() - 900, 'estado' => 'enviada', 'interno' => json_encode(['resultado' => 'otra', 'motivo' => 'precio', 'pausa' => '', 'texto' => 'Arrendó con otra inmobiliaria · Recibió una mejor oferta económica', 'alertas' => 1]), 'enviada_en' => time() - 60, 'vence' => time() + 86400]);
+    header('Location: ?e=' . SCM\Support\PublicSurveyAccess::reference((int) $db->lastInsertId(), time() + 86400));
+    exit;
+  }
+  (new SCM\Http\Controller\PublicSurveyPageController($db, $settings, new SCM\Support\FileRateLimiter(sys_get_temp_dir() . '/scm-calls-limits-' . getmypid())))->handle($_GET, $_POST, (string) $_SERVER['REQUEST_METHOD'], '127.0.0.1');
+  exit;
+}
 if (isset($_GET['t'])) {
   // Vista pública real (public/tarea.php) sobre la base de prueba.
   session_write_close();
@@ -68,6 +80,8 @@ if (isset($_GET['ventana_tarea'])) {
 }
 // ?tab=seguimiento: Alertas de seguimiento con tres tareas atrasadas (tools/check-commercial-follow-up.cjs).
 $followUp = ($_GET['tab'] ?? '') === 'seguimiento';
+$quality = ($_GET['tab'] ?? '') === 'calidad';
+if ($quality) $db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::SURVEYS);
 if ($followUp) {
   $db->pdo()->exec("CREATE TABLE IF NOT EXISTS wp_scm_followup_incidents (id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo))");
   if ((int) $db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents') === 0) {
@@ -79,7 +93,8 @@ if ($followUp) {
   }
 }
 $html = SCM\Views\CommercialDashboardView::render([
-  'bucket' => $followUp ? 'seguimiento' : 'llamadas',
+  'bucket' => $followUp ? 'seguimiento' : ($quality ? 'calidad' : 'llamadas'),
+  'quality_html' => $quality ? SCM\Views\CommercialQualityView::page($_GET, $db, $policy, SCM_BASE_URL, null, '') : '',
   'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL, null, '') : '',
   'policy' => $policy,
   'visible_views' => array_values(array_filter(array_keys(SCM\Commercial\CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $view === 'llamadas' || $policy->canManage())),

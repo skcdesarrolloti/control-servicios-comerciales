@@ -46,13 +46,15 @@ try {
     exit(0);
   }
   $result = $runner->run($now);
+  // Encuestas de las tareas que se postergaron o se cerraron (QualitySurvey), también solo en horario laboral.
+  $surveys = $result['abierto'] ? (new \SCM\Commercial\Quality\QualitySurvey(\SCM\Core\App::db()))->dispatch(new \SCM\Commercial\Calls\CommercialCallsNotifier(\SCM\Core\App::db(), \SCM\Core\App::settings()), $now) : 0;
   // La ayuda de la IA se prepara después de avisar: si falla, los avisos ya salieron.
   if ($result['abierto']) {
     $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant(\SCM\Core\App::db(), \SCM\Commercial\MiniMaxChat::fromConfig($scmConfig ?? []));
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $trial = \SCM\Commercial\FollowUp\FollowUpTrial::EMPLOYEE;
-  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

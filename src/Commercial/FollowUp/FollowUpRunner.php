@@ -91,8 +91,10 @@ final class FollowUpRunner
       throw new \InvalidArgumentException($row === null ? 'No existe la tarea ' . $task . '.' : 'No hay un funcionario activo con id_empleado ' . $employee . '.');
     }
     $policy = FollowUpPolicy::from($this->settings);
-    $start = $now - 3600;
-    $notice = ['nivel' => 2, 'motivo' => 'PRUEBA. ' . self::reason(['regla' => 'gestion', 'inicio' => $start], $policy, $now), 'limite' => self::moment($now, $now), 'accion' => FollowUpPolicy::RULES['gestion'][2], 'clave' => 'prueba.' . $now];
+    // Con la hora real en que se creó la tarea (campo fecha), contando solo horario laboral.
+    $start = max(1, (int) $row['fecha']);
+    $limit = $policy->clock()->addMinutes($start, $policy->limits('gestion')[1]);
+    $notice = ['nivel' => 2, 'motivo' => 'PRUEBA. ' . self::reason(['regla' => 'gestion', 'inicio' => $start], $policy, $now), 'limite' => self::moment($limit, $now), 'accion' => FollowUpPolicy::RULES['gestion'][2], 'clave' => 'prueba.' . $now];
     $notifier = $this->notifier ?? new CommercialCallsNotifier($this->db, $this->settings);
     $mine = ['id_empleado' => (string) $person['id_empleado'], 'nombre_empleado' => (string) $person['nombre'], 'correo_empleado' => (string) $person['correo'], 'celular_empleado' => (string) $person['celular']];
     $notifier->followUpAlert($task, $mine + $row, $notice);

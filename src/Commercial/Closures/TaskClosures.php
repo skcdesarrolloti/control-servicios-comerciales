@@ -232,6 +232,12 @@ final class TaskClosures
       // Sin token del formulario (cierres desde el estudio) se usa uno propio: la clave única no admite repetidos.
       'token' => preg_match('/^[a-f0-9]{32}$/D', $token) === 1 ? $token : bin2hex(random_bytes(16)),
     ]);
+    // La encuesta al cliente la decide el sistema, no quien cierra. Si falla, el cierre queda igual.
+    try {
+      (new \SCM\Commercial\Quality\QualitySurvey($this->db))->capture($task, $row, $now);
+    } catch (\Throwable $exception) {
+      error_log('[encuesta:captura] ' . $exception->getMessage());
+    }
   }
 
   /**

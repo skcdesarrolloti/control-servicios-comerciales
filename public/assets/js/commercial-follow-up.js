@@ -39,6 +39,28 @@
     }).then(function (answer) { if (answer.isConfirmed) window.location.reload(); });
   }
 
+  // Encuestas de calidad: conclusión de gerencia sobre lo que respondió el cliente.
+  function reviewSurvey(button) {
+    if (!window.Swal) return;
+    var option = function (value, title, help, checked) {
+      return '<label class="flex items-start gap-2 p-3 rounded-xl bg-surface-container-low cursor-pointer"><input type="radio" name="quality-finding" value="' + value + '"' + (checked ? " checked" : "") + ' class="mt-1"><span class="text-sm"><strong class="block text-on-surface">' + title + '</strong><span class="text-secondary">' + help + "</span></span></label>";
+    };
+    window.Swal.fire({
+      title: "Encuesta de la tarea #" + button.getAttribute("data-quality-task"),
+      html: '<div class="space-y-3 text-left">' + option("corroborada", "Sí hubo una falla nuestra", "Lo que dice el cliente se confirma con la tarea.", false) + option("descartada", "No hubo falla", "La tarea muestra que sí se atendió bien.", false) +
+        option("inconclusa", "No se puede saber", "No hay cómo confirmarlo.", true) +
+        '<label class="block text-xs font-semibold text-secondary">Qué encontraste y qué se va a hacer *<textarea id="quality-note" rows="3" maxlength="600" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface font-normal"></textarea></label>' +
+        '<p class="text-xs text-secondary">Solo la ve quien revisa encuestas. No queda en la tarea ni cambia pagos.</p></div>',
+      showCancelButton: true, confirmButtonText: "Guardar", cancelButtonText: "Cancelar", confirmButtonColor: "#735c00", showLoaderOnConfirm: true, focusConfirm: false,
+      preConfirm: function () {
+        var note = document.getElementById("quality-note").value.trim();
+        if (note.length < 5) { window.Swal.showValidationMessage("Escribe qué encontraste y qué se va a hacer."); return false; }
+        return send({ id: button.getAttribute("data-quality-review"), decision: document.querySelector('[name="quality-finding"]:checked').value, nota: note }, "commercial_quality_review")
+          .catch(function (error) { window.Swal.showValidationMessage(error.message); return false; });
+      },
+    }).then(function (answer) { if (answer.isConfirmed) window.location.reload(); });
+  }
+
   // ¿Qué hago?: la IA resume la tarea y sugiere el siguiente paso. Nunca envía nada: el mensaje se copia y se revisa.
   function help(button) {
     if (!window.Swal) return;
@@ -89,6 +111,8 @@
   document.addEventListener("click", function (event) {
     var button = event.target.closest("[data-follow-up-decide]");
     if (button) decide(button);
+    var survey = event.target.closest("[data-quality-review]");
+    if (survey) reviewSurvey(survey);
     var helper = event.target.closest("[data-follow-up-help]");
     if (helper) help(helper);
   });

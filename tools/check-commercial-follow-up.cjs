@@ -10,7 +10,8 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
   const browser = await chromium.launch({ headless: true, channel: process.env.SCM_BROWSER_CHANNEL || 'msedge' });
   try {
     fs.mkdirSync('output', { recursive: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -120,6 +121,28 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await page.locator('#follow-up-note').fill('La atendió en la oficina');
     await page.locator('.swal2-confirm').click();
     await page.waitForFunction(() => document.querySelectorAll('[data-follow-up-row]').length === 2 && !document.querySelector('.swal2-popup'));
+
+    // Encuesta al cliente en el celular y su revisión en el panel (mismo navegador: comparte la base de prueba).
+    const client = await context.newPage();
+    await client.setViewportSize({ width: 390, height: 844 });
+    await client.goto(endpoint + '?e=prueba');
+    await client.locator('fieldset').first().waitFor();
+    assert.ok(await client.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'La encuesta cabe en el celular');
+    await client.screenshot({ path: 'output/survey.png', fullPage: true });
+    for (const [name, value] of Object.entries({ resultado: 'busca', motivo: 'servicio', respuesta: 'no', opciones: 'si', seguimiento: 'no', influencia: 'negativa' })) await client.locator('[name="' + name + '"][value="' + value + '"]').check();
+    await client.locator('[name="comentario"]').fill('Escribí dos veces y nadie contestó.');
+    await client.locator('button[type="submit"]').click();
+    await client.getByText('¡Recibido!').waitFor();
+    await client.close();
+    await page.goto(endpoint + '?tab=calidad');
+    await page.locator('[data-quality-row]').first().waitFor();
+    assert.ok((await page.locator('[data-quality-row]').first().innerText()).includes('No coincide con lo registrado'));
+    await page.screenshot({ path: 'output/quality.png' });
+    await page.locator('[data-quality-review]').first().click();
+    await page.locator('[name="quality-finding"][value="corroborada"]').check();
+    await page.locator('#quality-note').fill('No hay contacto en la tarea');
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-quality-row]').length === 0 && !document.querySelector('.swal2-popup'));
 
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await phone.goto(endpoint + '?tab=seguimiento&as=101');

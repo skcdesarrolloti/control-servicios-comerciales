@@ -27,6 +27,7 @@ final class CommercialAccessPolicy
     'cerrados' => 'Tareas cerradas',
     'mis_tickets' => 'Mis tareas',
     'seguimiento' => 'Alertas de seguimiento',
+    'calidad' => 'Encuestas de calidad',
     'todas' => 'Todas las tareas',
     'actualizaciones' => 'Actualizaciones de inmuebles',
     'avisos' => 'Avisos en fachada',
@@ -127,7 +128,7 @@ final class CommercialAccessPolicy
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
    * administrativo las ven siempre.
    */
-  public const OPT_IN_VIEWS = ['promocion', 'reportes_comerciales'];
+  public const OPT_IN_VIEWS = ['promocion', 'reportes_comerciales', 'calidad'];
 
   /**
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
@@ -225,7 +226,7 @@ final class CommercialAccessPolicy
   /** Grupos del menú del encabezado, en el mismo orden, para la configuración de accesos. */
   public const VIEW_GROUPS = [
     'General' => ['inicio', 'calendario'],
-    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'seguimiento', 'reportes_comerciales'],
+    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'seguimiento', 'calidad', 'reportes_comerciales'],
     'Inventario' => ['inmuebles'],
     'Promoción' => ['promocion'],
     'Comunicación y herramientas' => ['notificaciones', 'herramientas'],
@@ -273,6 +274,7 @@ final class CommercialAccessPolicy
     'reportes_comerciales.motivos_cierre' => 'Tareas y estudios de todo el equipo',
     'anadir_aviso' => 'Formulario de registro',
     'mis_tickets' => 'Siempre sus tareas, también para administradores',
+    'calidad' => 'Respuestas de los clientes de todo el equipo (gerencia y gerencia comercial), menos las de sus propias tareas',
     'todas' => 'Tareas de todo el equipo: solo con todo el equipo en Abiertas, Postergadas y Cerradas',
     'inmuebles.publicos' => 'Todo el inventario',
     'inmuebles.pendientes' => 'Todo el inventario',

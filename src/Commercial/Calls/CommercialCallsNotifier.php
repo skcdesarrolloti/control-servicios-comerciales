@@ -43,6 +43,9 @@ final class CommercialCallsNotifier
   public const TEMPLATE_FOLLOW_UP_ALERT = 'scm_seguimiento_alerta_v1';
   public const TEMPLATE_FOLLOW_UP_ESCALATED = 'scm_seguimiento_escalamiento_v1';
   public const EVENT_FOLLOW_UP_ESCALATED = 'seguimiento_escalamiento';
+  /** Encuesta al cliente al postergar o cerrar (QualitySurvey). No nombra al consultor/a: llega como un canal aparte. */
+  public const TEMPLATE_SURVEY = 'scm_encuesta_calidad_v1';
+  public const EVENT_SURVEY_REVIEW = 'encuesta_por_revisar';
   public const EVENT_POSTPONED = 'tarea_postergada';
   public const EVENT_CLOSED = 'tarea_cerrada';
   public const EVENT_REOPENED = 'tarea_reabierta';
@@ -351,6 +354,44 @@ final class CommercialCallsNotifier
     foreach (self::byWhatsApp($people) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_FOLLOW_UP,
         [$person['nombre'], $author, (string) $id, $client, $text], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
+    }
+  }
+
+  /**
+   * Invitación a la encuesta: correo y WhatsApp al cliente, salvo el canal que haya bloqueado. El enlace es solo para él.
+   * @param array<string,mixed> $task
+   * @return bool Si había por dónde enviarla.
+   */
+  public function surveyInvitation(int $id, array $task, string $reference, int $survey): bool
+  {
+    $client = $this->clientPreferences($task);
+    $email = trim((string) ($task['correo_solicitante'] ?? ''));
+    $byEmail = !$this->blocked($client, 'email') && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+    $byWhatsApp = !$this->blocked($client, 'whatsapp') && self::phone(self::clientPhone($task), (string) ($task['indicativo'] ?? '') ?: '57') !== '';
+    $name = trim((string) ($task['solicitante'] ?? '')) ?: 'cliente';
+    if ($byEmail) {
+      $this->send($email, '¿Cómo fue su atención?', '¿Cómo fue su atención?',
+        '<p>Estimado/a <strong>' . EmailTemplate::e($name) . '</strong>, queremos saber cómo le fue con nosotros en su tarea <strong>#' . $id . '</strong>.</p><p>Son preguntas cortas. Sus respuestas llegan al equipo de calidad y no las ve su consultor/a. Responder es voluntario.</p>',
+        $this->buttons(rtrim((string) SCM_BASE_URL, '/') . '/encuesta.php?e=' . $reference, 'Responder la encuesta'), 'encuesta:' . $survey);
+    }
+    if ($byWhatsApp) {
+      $this->whatsappTo(self::clientPhone($task), (string) ($task['indicativo'] ?? ''), self::TEMPLATE_SURVEY, [$name, (string) $id], $reference, 'encuesta:' . $survey . ':whatsapp');
+    }
+    return $byEmail || $byWhatsApp;
+  }
+
+  /** A gerencia: un solo correo cuando hay una encuesta por revisar, sin contar qué respondió el cliente. */
+  public function surveyToReview(int $id, string $responsible): void
+  {
+    $trial = \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($this->repository->database());
+    $emails = [];
+    foreach ($trial ?? $this->internal->recipients(self::EVENT_SURVEY_REVIEW, 'correo') as $person) {
+      if (($trial !== null || $person['id'] !== trim($responsible)) && filter_var($person['correo'], FILTER_VALIDATE_EMAIL) !== false) $emails[] = $person['correo'];
+    }
+    if ($emails !== []) {
+      $this->send($emails, 'Encuesta por revisar: tarea #' . $id, 'Encuesta por revisar',
+        '<p>Un cliente respondió la encuesta de la tarea <strong>#' . $id . '</strong> y hay algo por revisar: no coincide con lo que se registró o señaló la atención.</p><p>Sus respuestas están en <strong>Encuestas de calidad</strong>.</p>',
+        [['url' => rtrim((string) SCM_BASE_URL, '/') . '/index.php?tab=calidad', 'label' => 'Ver encuestas']], 'encuesta:revisar:' . $id . ':' . date('YmdHi'));
     }
   }
 

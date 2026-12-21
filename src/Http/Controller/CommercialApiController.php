@@ -112,6 +112,8 @@ final class CommercialApiController
       $html = \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $this->policy), $this->policy);
     } elseif ($bucket === 'seguimiento') {
       $html = \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
+    } elseif ($bucket === 'calidad') {
+      $html = \SCM\Views\CommercialQualityView::page($input, $this->db, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'cierres') {
       $html = \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $this->policy));
     } elseif ($bucket === 'club_pph') {
@@ -1024,6 +1026,24 @@ final class CommercialApiController
     $this->tickets->addInternalNote($ticketPk, esc_html($note));
     $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(), ['_ID' => $ticketPk]);
     JsonResponse::success(['message' => 'Gestión registrada.', 'refresh' => true]);
+  }
+
+  /**
+   * Conclusión de gerencia sobre la encuesta de un cliente. No deja nota en la tarea: el consultor/a no debe ver la respuesta.
+   * @param array<string,mixed> $input
+   */
+  public function qualityReview(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canView('calidad')) {
+      JsonResponse::error('No tienes permiso para revisar encuestas.', 403);
+    }
+    try {
+      (new \SCM\Commercial\Quality\QualitySurvey($this->db))->review((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), stripslashes((string) ($input['nota'] ?? '')), trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    JsonResponse::success(['message' => 'Revisión guardada.']);
   }
 
   /**
