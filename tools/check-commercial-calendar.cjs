@@ -134,9 +134,17 @@ async function closeSwal(page) {
     }
     if (section === 'plan_mercadeo') {
       assert(await page.locator('[data-plan-row]').count() === 14, 'El plan empieza con 001 a 014');
+      const needs = page.locator('[data-plan-needs]');
+      assert((await needs.innerText()).includes('2 clientes'), 'Las dos tareas que buscan lo mismo van juntas');
+      await page.screenshot({ path: 'output/config-necesidades.png', fullPage: false });
+      await needs.locator('[data-need-add]').first().click();
+      // La base de esta página vive en memoria por pedido: que se guarde lo cubre DemandNeedsTest; aquí, que avisa sin cerrar la ventana.
+      await page.locator('[data-config-status-text]:has-text("015")').waitFor();
+      assert(await page.locator('[data-config-pane="plan_mercadeo"] [data-plan-row]').count() > 0, 'La ventana sigue abierta con el plan');
+      const before = await page.locator('[data-plan-row]').count();
       await page.locator('[data-plan-add]').click();
-      assert(await page.locator('[data-plan-row]').count() === 15, 'Agregar número suma una fila');
-      await page.locator('[data-plan-row]').last().locator('[data-plan-code]').fill('015');
+      assert(await page.locator('[data-plan-row]').count() === before + 1, 'Agregar número suma una fila');
+      await page.locator('[data-plan-row]').last().locator('[data-plan-code]').fill('099');
       await page.screenshot({ path: 'output/config-plan-mercadeo.png', fullPage: false });
     }
     await page.locator('.swal2-confirm').click();

@@ -62,7 +62,13 @@ final class MarketingOrigin
   /** Configuración › Promoción › Plan de Mercadeo: el plan, los marcados y todos los funcionarios activos. @return array<string,mixed> */
   public static function settingsView(Settings $settings, Database $db): array
   {
-    return self::plan($settings) + ['funcionarios' => self::employees($db)];
+    try {
+      $needs = (new DemandNeeds($db))->overview();
+    } catch (\Throwable $exception) {
+      error_log('[mercadeo:necesidades] ' . $exception->getMessage());
+      $needs = ['abiertas' => [], 'por_ficha' => []];
+    }
+    return self::plan($settings) + ['funcionarios' => self::employees($db), 'necesidades' => $needs['abiertas'], 'clientes' => $needs['por_ficha']];
   }
 
   /**

@@ -43,6 +43,8 @@ final class CommercialCallsNotifier
   public const TEMPLATE_FOLLOW_UP_ALERT = 'scm_seguimiento_alerta_v1';
   public const TEMPLATE_FOLLOW_UP_ESCALATED = 'scm_seguimiento_escalamiento_v1';
   public const EVENT_FOLLOW_UP_ESCALATED = 'seguimiento_escalamiento';
+  public const TEMPLATE_DEMAND_NEED = 'scm_demanda_sin_oferta_v1';
+  public const EVENT_DEMAND_NEED = 'demanda_sin_oferta';
   /** Encuesta al cliente al postergar o cerrar (QualitySurvey). No nombra al consultor/a: llega como un canal aparte. */
   public const TEMPLATE_SURVEY = 'scm_encuesta_calidad_v1';
   public const EVENT_SURVEY_REVIEW = 'encuesta_por_revisar';
@@ -440,6 +442,30 @@ final class CommercialCallsNotifier
     foreach (self::byWhatsApp($people) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_FOLLOW_UP_ESCALATED,
         [$person['nombre'], (string) $id, $client, $owner, $notice['motivo']], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
+    }
+  }
+
+  /**
+   * Cliente sin un inmueble que le sirva (DemandNeeds): a los marcados en Notificaciones internas (gerencia y Mercadeo), en
+   * un solo correo y un WhatsApp a cada uno, con lo que busca. El consultor/a no lo recibe: él lo registró.
+   * @param array<string,mixed> $task
+   * @param list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}>|null $only Durante la prueba, solo esa persona.
+   */
+  public function demandNeed(int $id, array $task, string $summary, ?array $only = null): void
+  {
+    $e = static fn($value): string => EmailTemplate::e((string) $value);
+    $owner = trim((string) ($task['nombre_empleado'] ?? '')) ?: 'Sin asignar';
+    $key = 'mercadeo:necesidad:' . $id;
+    $people = $only ?? array_values(array_filter($this->staff($task, self::EVENT_DEMAND_NEED), static fn(array $person): bool => $person['copia']));
+    $emails = $this->copies($people);
+    if ($emails !== []) {
+      $this->send($emails, 'Cliente sin inmueble que le sirva: tarea #' . $id, 'Necesidad para Mercadeo',
+        '<p>En la tarea comercial <strong>#' . $id . '</strong>, a cargo de <strong>' . $e($owner) . '</strong>, no tenemos un inmueble que le sirva al cliente.</p>'
+        . '<p><strong>Busca:</strong> ' . $e($summary) . '.</p><p>Revísala para agregarla al plan de Mercadeo (Configuración › Promoción › Plan de Mercadeo).</p>',
+        $this->buttons(self::panelUrl($id), 'Ver tarea'), $key);
+    }
+    foreach (self::byWhatsApp($people) as $person) {
+      $this->whatsappTo($person['celular'], '57', self::TEMPLATE_DEMAND_NEED, [$person['nombre'], (string) $id, $owner, $summary], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
     }
   }
 

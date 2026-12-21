@@ -1158,12 +1158,24 @@
         function row(item) {
           item = item || { codigo: "", descripcion: "", activa: true };
           return '<tr data-plan-row><td class="py-2 px-2"><input type="text" maxlength="10" data-plan-code value="' + esc(item.codigo) + '" aria-label="Número" placeholder="015" class="w-20 ' + field + '"></td>' +
-            '<td class="py-2 px-2"><input type="text" maxlength="120" data-plan-description value="' + esc(item.descripcion) + '" aria-label="Qué inmueble busca" placeholder="Qué inmueble busca" class="w-full ' + field + '"></td>' +
+            '<td class="py-2 px-2"><input type="text" maxlength="120" data-plan-description value="' + esc(item.descripcion) + '" aria-label="Qué inmueble busca" placeholder="Qué inmueble busca" class="w-full ' + field + '">' + (clients[item.codigo] ? '<span class="block text-[11px] text-secondary mt-1">' + clients[item.codigo] + (clients[item.codigo] === 1 ? " cliente lo busca" : " clientes lo buscan") + "</span>" : "") + "</td>" +
             '<td class="py-2 px-2 text-center"><input type="checkbox" data-plan-active aria-label="Activo"' + (item.activa ? " checked" : "") + "></td></tr>";
         }
         var people = (settings.personas || []).map(String);
+        var clients = settings.clientes || {};
+        var needs = settings.necesidades || [];
+        // Necesidades de clientes (DemandNeeds): tareas en búsqueda o sin oferta, agrupadas por lo que buscan.
+        var needsHtml = '<section class="space-y-2" data-plan-needs><h4 class="text-sm font-bold text-on-surface">Clientes sin un inmueble que les sirva (' + needs.length + ")</h4>" +
+          (needs.length ? intro("Tareas de arriendo y venta que pasaron a <strong>En búsqueda</strong> o donde se registró que no hay oferta compatible, agrupadas por lo que buscan. <strong>Agregar al plan</strong> crea el número siguiente con esa descripción y se guarda de una vez.") +
+            needs.map(function (need) {
+              return '<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl border border-surface-container bg-surface-container-lowest"><div class="min-w-0"><p class="text-sm font-semibold text-on-surface">' + esc(need.resumen) + '</p><p class="text-[11px] text-secondary">' +
+                need.tareas.map(function (task) { return "#" + esc(task.id) + " " + esc(task.cliente) + " (" + esc(task.consultor) + ")"; }).join(" · ") + "</p></div>" +
+                '<div class="flex items-center gap-2 shrink-0"><span class="px-2 py-0.5 rounded-full bg-surface-container text-xs font-semibold text-on-surface">' + need.tareas.length + (need.tareas.length === 1 ? " cliente" : " clientes") + '</span><button type="button" class="px-3 py-1.5 rounded-xl bg-primary text-white text-xs font-semibold" data-need-add="' + esc(need.clave) + '">Agregar al plan</button></div></div>';
+            }).join("") : '<p class="text-sm text-secondary">Ahora no hay clientes en búsqueda sin un inmueble que les sirva.</p>') + "</section>";
         return '<form data-config-form class="text-left space-y-4">' +
           intro("La lista de inmuebles que busca Mercadeo (001 a 014 del plan). En cada tarea de <strong>captación</strong>, Mercadeo marca si el inmueble lo consiguió, con su número, la campaña y quién de Mercadeo lo consiguió (permiso <strong>Origen de Mercadeo</strong>). Desactiva un número cuando se consiga o cambie el plan: las tareas que ya lo tienen lo conservan.") +
+          needsHtml +
+          '<h4 class="text-sm font-bold text-on-surface">Números del plan</h4>' +
           tableHtml(["Número", "Qué inmueble busca", "Activo"], (settings.fichas || []).map(row)) +
           '<button type="button" class="px-3 py-1.5 rounded-xl bg-surface-container text-on-surface text-xs font-semibold" data-plan-add>Agregar número</button>' +
           '<label class="block text-xs font-semibold text-secondary">Personas de Mercadeo<select multiple name="personas" data-placeholder="Busca a quién…" class="mt-1 w-full font-normal ' + field + '">' + (settings.funcionarios || []).map(function (person) {
@@ -1173,6 +1185,23 @@
       },
       bind: function (pane) {
         pane.addEventListener("click", function (event) {
+          var need = event.target.closest("[data-need-add]");
+          if (need) {
+            need.disabled = true;
+            request("commercial_settings_save", { section: "plan_mercadeo", payload: JSON.stringify({ op: "agregar_necesidad", clave: need.getAttribute("data-need-add") }) }).then(function (data) {
+              // El aviso va dentro de la ventana (el general la cerraría).
+              var box = pane.closest(".swal2-popup") && pane.closest(".swal2-popup").querySelector("[data-config-status]");
+              if (box) { box.querySelector("[data-config-status-text]").textContent = " " + (data.message || "Agregado al plan."); box.hidden = false; }
+              return loadSection("plan_mercadeo").then(function (settings) {
+                var form = pane.querySelector("[data-config-form]");
+                if (form) form.outerHTML = sections.plan_mercadeo.html(settings);
+              });
+            }).catch(function (error) {
+              need.disabled = false;
+              need.insertAdjacentHTML("afterend", '<span class="block text-xs text-rose-700">' + esc(error.message) + "</span>");
+            });
+            return;
+          }
           if (!event.target.closest("[data-plan-add]")) return;
           var template = pane.querySelector("[data-plan-template]");
           var body = pane.querySelector("[data-plan-row]") ? pane.querySelector("[data-plan-row]").parentNode : pane.querySelector("tbody");

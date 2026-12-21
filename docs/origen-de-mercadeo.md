@@ -26,3 +26,33 @@ Cuatro columnas de `wp_jet_cct_tickets`: `mercadeo_origen` (Si/No), `mercadeo_fi
 1. `php bin/add-marketing-origin-fields.php --aplicar` (crea las cuatro columnas; sin ellas el formulario avisa que faltan y no guarda).
 2. En Permisos, marcar **Origen de Mercadeo** a los cargos de Mercadeo.
 3. En Configuración › Promoción › Plan de Mercadeo, escribir qué busca cada número y marcar a las personas de Mercadeo.
+
+## Clientes sin un inmueble que les sirva (necesidades para Mercadeo)
+
+Una tarea de **arriendo** o de **venta** que pasa a **En busqueda**, o en la que el consultor/a usa *Registrar gestión › No hay oferta compatible*, es una necesidad para Mercadeo (`SCM\Commercial\Marketing\DemandNeeds`, tabla `wp_scm_demand_needs`, una fila por tarea; tema 6 del expediente). `bin/follow-up-worker.php` la detecta en la siguiente revisión (cada 5 minutos, en horario laboral) y:
+
+1. **Avisa** una sola vez a los marcados en **Configuración › Notificaciones internas › Cliente sin un inmueble que le sirva** (gerencia y Mercadeo): un correo para todos y un WhatsApp a cada uno, con lo que busca el cliente. El consultor/a no lo recibe.
+2. **La lista** en **Plan de Mercadeo › Clientes sin un inmueble que les sirva**, agrupada por lo que buscan (tipo, negocio y barrios), con cuántos clientes lo piden.
+3. **Agregar al plan** crea el número siguiente (015, 016…) con esa descripción y se guarda de una vez; la tabla del plan muestra cuántos clientes busca cada número. Cuando Mercadeo consigue el inmueble, marca ese número en el Origen de Mercadeo de la captación.
+
+La necesidad se cierra sola si la tarea se cierra o sale de la búsqueda. Mientras las alertas de seguimiento estén en prueba (`FollowUpTrial::EMPLOYEE`), solo cuentan las tareas de esa persona y el aviso le llega solo a ella.
+
+### Plantilla de WhatsApp: `scm_demanda_sin_oferta_v1`
+
+Categoría **Utilidad**, idioma `es_CO`, sin encabezado, pie `SKC SuCasa Inmobiliaria`, botón con URL dinámica.
+
+```text
+Hola *{{1}}.*
+
+En la tarea *#{{2}}*, a cargo de *{{3}}*, no tenemos un inmueble que le sirva al cliente.
+
+*Busca:* {{4}}.
+
+Revísala para agregarla al plan de Mercadeo.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos: `{{1}}` Royner Guardo · `{{2}}` 1686 · `{{3}}` Jocabeth Cantillo · `{{4}}` Apartamento en arriendo · Manga, Crespo · Hasta $2.500.000
+
+Botón `Ver tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686`.

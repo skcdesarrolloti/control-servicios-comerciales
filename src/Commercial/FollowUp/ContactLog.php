@@ -16,7 +16,8 @@ final class ContactLog
   public const RESULTS = ['El cliente respondió' => true, 'No respondió' => false, 'Buzón o apagado' => false, 'Número errado' => false];
   public const MAX_DETAIL = 600;
   private const CONTACT = 'Gestión registrada: ';
-  private const NO_OFFER = 'Sin oferta compatible: ';
+  /** Así empieza la nota de «No hay oferta compatible» (DemandNeeds la busca). */
+  public const NO_OFFER = 'Sin oferta compatible: ';
 
   /** @param array<string,mixed> $input canal, resultado, detalle */
   public static function contact(array $input): string

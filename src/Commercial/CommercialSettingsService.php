@@ -343,6 +343,10 @@ final class CommercialSettingsService
         $survey = \SCM\Surveys\SurveySettings::save($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL, $data, trim(Auth::employeeId()), time());
         return ['apagada' => 'Encuesta apagada: no se le envía a nadie.', 'prueba' => 'Encuesta en prueba, solo con el funcionario elegido.', 'activa' => 'Encuesta activa para todos, desde ahora.'][$survey->mode()];
       case 'plan_mercadeo':
+        if (($data['op'] ?? '') === 'agregar_necesidad') {
+          $code = (new \SCM\Commercial\Marketing\DemandNeeds($this->db))->addToPlan($this->settings, (string) ($data['clave'] ?? ''), Auth::userId());
+          return 'Se agregó al plan como el número ' . $code . '.';
+        }
         $count = \SCM\Commercial\Marketing\MarketingOrigin::saveSettings($this->settings, $this->db, $data, Auth::userId());
         return 'Plan de Mercadeo guardado (' . $count . ' números).';
       case 'cotizaciones':

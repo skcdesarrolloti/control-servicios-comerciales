@@ -63,6 +63,22 @@ Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ah
 
 Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción `seguimiento_supervisar`, que hay que marcar. A los cargos que ya tienen permisos guardados hay que marcarles también la pestaña.
 
+## Recuperación comercial (tema 4)
+
+Cuando una alerta ya está **vencida** o **en supervisión** y otra persona (no el responsable) hace algo con el cliente, es una **intervención de recuperación** (`RecoveryInterventions`). Cuenta la primera de cada alerta, entre su límite y el momento en que se resolvió:
+
+| En la tarea | Se envía como |
+|---|---|
+| Responder al cliente | mensaje |
+| Trasladarla a otro consultor/a | reasignación |
+| Registrar gestión (llamada, WhatsApp, correo, presencial) | llamada o mensaje |
+| Seguimiento | seguimiento |
+| Cotización | propuesta |
+
+Lo del propio responsable no cuenta (es su trabajo normal), ni las alertas o avisos. Solo tareas de **Arriendo** o **Venta**: «Arriendo o venta» no la recibe Reportes.
+
+`bin/follow-up-worker.php` la guarda en `wp_scm_recovery_interventions` y la envía a Reportes (`POST reportes/tickets/intervenciones/registrar`, con `REPORTES_API_TOKEN` del `.env`, sin textos ni datos del cliente). Reportes la verifica con el mismo registro de la tarea y la cuenta en la recuperación (meta del 7 %): en arriendo, en los eventos de la búsqueda; en venta, en `recuperacion_mensual`. Si Reportes no responde, se reintenta (hasta 8 veces); si la rechaza (por ejemplo, la tarea ya terminó en Entregado), queda rechazada con el motivo. Sin el token no se envía nada y quedan pendientes.
+
 ## Ponerlo en marcha
 
 1. Crear en Meta las dos plantillas de abajo.
