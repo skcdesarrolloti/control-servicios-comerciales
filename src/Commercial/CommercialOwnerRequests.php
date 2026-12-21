@@ -13,8 +13,8 @@ use SCM\Support\EmailTemplate;
 /**
  * Solicitudes del propietario sobre sus inmuebles (CCT solicitudes_actualizacion), creadas desde el menú del propietario
  * (actores/propietario): actualización, cambio de precio, publicar de nuevo y retirar de la promoción. Se atienden
- * haciendo la acción sobre el inmueble (actualizar, publicar o despublicar), que cierra las pendientes de ese tipo, o se
- * cierran sin cambios con una respuesta para el propietario.
+ * haciendo la acción sobre el inmueble (actualizar, publicar o despublicar), que cierra las que atiende y lleva en su aviso
+ * la respuesta escrita en el mismo formulario, o se cierran sin cambios con una respuesta para el propietario.
  *
  * Las columnas tipo_solicitud, precio_solicitado, respuesta e id_empleado_atendio las crea
  * bin/add-owner-request-fields.php; sin ellas toda solicitud cuenta como actualización y se cierra sin respuesta guardada.
@@ -32,8 +32,13 @@ final class CommercialOwnerRequests
   ];
   /** Estado con el que queda cada tipo al atenderse con su acción. */
   public const DONE = ['actualizacion' => 'Actualizado', 'precio' => 'Actualizado', 'publicar' => 'Publicado', 'retirar' => 'Retirado'];
-  /** Qué acción del inmueble atiende cada tipo. */
-  public const ATTENDED_BY = ['actualizar' => ['actualizacion', 'precio'], 'publicar' => ['publicar'], 'despublicar' => ['retirar']];
+  /**
+   * Qué tipos atiende cada acción del inmueble. Despublicar atiende también las de actualización y precio: el inmueble ya
+   * no se promociona, así que no queda nada por actualizar. Editar un borrador solo las atiende si se escribe la respuesta
+   * (answerAfterEditing).
+   */
+  public const ATTENDED_BY = ['actualizar' => ['actualizacion', 'precio'], 'editar' => ['actualizacion', 'precio'], 'publicar' => ['publicar'], 'despublicar' => ['retirar', 'actualizacion', 'precio']];
+  private const MAX_ANSWER = 2000;
 
   /** @var list<string>|null */
   private ?array $columns = null;
@@ -114,31 +119,93 @@ final class CommercialOwnerRequests
         ORDER BY s.`_ID` ' . ($state === 'pendientes' ? 'ASC' : 'DESC') . ' LIMIT 200',
       array_merge([self::PENDING], $args)
     );
+    if ($state === 'pendientes') {
+      // Un borrador de Negocio desistido también se despublica: la vista necesita saberlo para ofrecerlo.
+      $properties = new CommercialPropertiesRepository($this->db);
+      foreach ($rows as &$row) {
+        $row['inmueble_desistido'] = in_array(trim((string) ($row['inmueble_estado'] ?? '')), CommercialPropertiesRepository::STATUSES_PENDING, true) && $properties->isDesistedDraft((string) ($row['id_inmueble'] ?? ''));
+      }
+      unset($row);
+    }
     return ['rows' => $rows, 'counts' => $counts, 'estado' => $state];
   }
 
-  /**
-   * La acción sobre el inmueble atendió sus solicitudes pendientes de ese tipo (actualizar, publicar o despublicar).
-   * Las del propietario se enteran por el aviso de la propia acción. Devuelve cuántas cerró.
-   */
-  public function attend(string $code, string $action, string $employeeId): int
+  /** La respuesta escrita para el propietario, sin etiquetas y con su largo máximo. */
+  public static function cleanAnswer(mixed $answer): string
   {
-    $types = self::ATTENDED_BY[$action] ?? [];
-    $code = trim($code);
-    if ($types === [] || $code === '' || !$this->has('id_inmueble') || !$this->has('estado')) return 0;
-    // Atender las solicitudes nunca debe tumbar la acción del inmueble que ya se hizo.
-    $closed = 0;
+    return is_scalar($answer) ? mb_substr(trim(strip_tags((string) $answer)), 0, self::MAX_ANSWER) : '';
+  }
+
+  /** La respuesta en el correo de la acción que atendió la solicitud (actualizar, publicar o despublicar); '' si no se escribió. */
+  public static function answerHtml(string $answer): string
+  {
+    return $answer === '' ? '' : '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;"><b>Respuesta a su solicitud:</b><br>' . nl2br(EmailTemplate::e($answer)) . '</p>';
+  }
+
+  /**
+   * Solicitudes pendientes de un inmueble que la acción deja atendidas, para mostrarlas y responderlas en su formulario.
+   * Sin alcance de equipo, solo las de la persona.
+   * @return list<array<string,mixed>>
+   */
+  public function pendingFor(string $code, string $action, bool $canSeeAll): array
+  {
     try {
-      foreach ($this->db->getResults('SELECT * FROM `' . $this->db->table(self::TABLE) . '` WHERE TRIM(CAST(`id_inmueble` AS CHAR)) = ? AND TRIM(`estado`) = ?', [$code, self::PENDING]) as $row) {
-        $type = self::type($row);
-        if (!in_array($type, $types, true)) continue;
-        $this->db->update($this->db->table(self::TABLE), $this->only(['estado' => self::DONE[$type], 'fecha_actualizacion' => time(), 'id_empleado_atendio' => $employeeId, 'cct_modified' => date('Y-m-d H:i:s')]), ['_ID' => (int) $row['_ID']]);
-        $closed++;
+      $employeeId = trim(Auth::employeeId());
+      return array_values(array_filter($this->attendedRows($code, $action), static fn(array $row): bool => $canSeeAll || ($employeeId !== '' && trim((string) ($row['id_funcionario'] ?? '')) === $employeeId)));
+    } catch (\Throwable $error) {
+      error_log('[solicitudes-propietario] No se pudieron consultar las solicitudes del inmueble #' . $code . ': ' . $error->getMessage());
+      return [];
+    }
+  }
+
+  /**
+   * La acción sobre el inmueble (actualizar, publicar o despublicar) atendió sus solicitudes pendientes. El propietario se
+   * entera por el aviso de la propia acción, que lleva la respuesta si se escribió. Devuelve cuántas cerró.
+   */
+  public function attend(string $code, string $action, string $employeeId, string $answer = ''): int
+  {
+    return count($this->closeAttended($code, $action, $employeeId, $answer));
+  }
+
+  /**
+   * Editar un borrador no avisa al propietario ni atiende sus solicitudes, salvo que se escriba la respuesta: entonces
+   * quedan atendidas y la respuesta le llega por correo. Devuelve cuántas cerró.
+   */
+  public function answerAfterEditing(string $code, string $employeeId, string $answer): int
+  {
+    if ($answer === '') return 0;
+    $closed = $this->closeAttended($code, 'editar', $employeeId, $answer);
+    // Un solo correo aunque hubiera varias solicitudes del inmueble.
+    if ($closed !== []) $this->notifyClosed($closed[0], $answer);
+    return count($closed);
+  }
+
+  /** @return list<array<string,mixed>> Las solicitudes que cerró. */
+  private function closeAttended(string $code, string $action, string $employeeId, string $answer): array
+  {
+    // Atender las solicitudes nunca debe tumbar la acción del inmueble que ya se hizo.
+    $closed = [];
+    try {
+      foreach ($this->attendedRows($code, $action) as $row) {
+        $this->db->update($this->db->table(self::TABLE), $this->only(['estado' => $action === 'despublicar' ? self::DONE['retirar'] : self::DONE[self::type($row)], 'fecha_actualizacion' => time(), 'id_empleado_atendio' => $employeeId, 'cct_modified' => date('Y-m-d H:i:s')] + ($answer !== '' ? ['respuesta' => $answer] : [])), ['_ID' => (int) $row['_ID']]);
+        $closed[] = $row;
       }
     } catch (\Throwable $error) {
       error_log('[solicitudes-propietario] No se pudieron atender las solicitudes del inmueble #' . $code . ': ' . $error->getMessage());
     }
     return $closed;
+  }
+
+  /** @return list<array<string,mixed>> Pendientes del inmueble de los tipos que atiende la acción. */
+  private function attendedRows(string $code, string $action): array
+  {
+    $types = self::ATTENDED_BY[$action] ?? [];
+    $code = trim($code);
+    if ($types === [] || $code === '' || !$this->has('id_inmueble') || !$this->has('estado')) return [];
+    return array_values(array_filter(
+      $this->db->getResults('SELECT * FROM `' . $this->db->table(self::TABLE) . '` WHERE TRIM(CAST(`id_inmueble` AS CHAR)) = ? AND TRIM(`estado`) = ? ORDER BY `_ID`', [$code, self::PENDING]),
+      static fn(array $row): bool => in_array(self::type($row), $types, true)
+    ));
   }
 
   /**
@@ -148,9 +215,8 @@ final class CommercialOwnerRequests
    */
   public function close(int $id, string $answer, bool $canSeeAll): array
   {
-    $answer = trim(strip_tags($answer));
+    $answer = self::cleanAnswer($answer);
     if ($answer === '') throw new \InvalidArgumentException('Escribe la respuesta para el propietario.');
-    $answer = mb_substr($answer, 0, 2000);
     $row = $id > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table(self::TABLE) . '` WHERE `_ID` = ?', [$id]) : null;
     if (!$row) throw new \InvalidArgumentException('No se encontró la solicitud.');
     $employeeId = trim(Auth::employeeId());
@@ -174,7 +240,7 @@ final class CommercialOwnerRequests
     $code = trim((string) ($row['id_inmueble'] ?? ''));
     $label = self::TYPES[self::type($row)];
     $body = $p('Respondimos su solicitud de <b>' . $e(mb_strtolower($label, 'UTF-8')) . '</b> del inmueble <b>#' . $e($code) . '</b>.')
-      . $p($e($answer))
+      . $p(nl2br($e($answer)))
       . ($line !== '' ? $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') : '')
       . $p('En su <b>menú de propietario</b> puede ver sus solicitudes y la información de sus inmuebles.')
       . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');

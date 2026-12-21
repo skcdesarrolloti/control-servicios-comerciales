@@ -263,6 +263,8 @@
             '<div class="min-w-0"><h3 class="text-base font-bold text-[#061D49]" id="scm-unpublish-title">Despublicar inmueble #' + escapeHtml(code) + '</h3>' +
             '<p class="text-xs text-secondary mt-1 leading-relaxed">Sale del sitio web y los portales lo retiran en su próxima sincronización. Se avisa al propietario y al consultor/a del inmueble.</p></div></header>' +
           '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
+            // Lo que pidió el propietario y su respuesta (CommercialOwnerRequestsView::answerBlock, ya escapado en el servidor).
+            (data.solicitudes_html || "") +
             '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Cómo queda el inmueble? *</legend><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">' + states + "</div></fieldset>" +
             '<label class="block text-xs font-bold text-on-surface">Motivo de la despublicación *<select name="motivo" required class="mt-1.5 ' + field + '"><option value="">Selecciona el motivo</option>' + reasons + "</select></label>" +
             // Arrendado, Vendido o un motivo que dice que fue con otra inmobiliaria: con cuál (opcional; si no está, se escribe y queda en el catálogo).

@@ -7,17 +7,19 @@ namespace SCM\Views;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialOwnerRequests;
 use SCM\Commercial\CommercialPropertiesRepository;
+use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\CommercialPropertyUnpublishService;
 
 /**
  * Inmuebles › Solicitudes del propietario: lo que los propietarios piden desde su menú (actualización, cambio de precio,
- * publicar de nuevo, retirar de la promoción). Cada solicitud se atiende con la acción del inmueble (la misma de su
- * tarjeta), que la cierra sola, o se cierra con una respuesta para el propietario. Estilo de Inmuebles.
+ * publicar de nuevo, retirar de la promoción). Cada solicitud se atiende con un solo botón, Atender: el popup muestra lo
+ * que pide y sus salidas (la acción del inmueble, la misma de su tarjeta, con la respuesta en su propio formulario; o solo
+ * responder). Estilo de Inmuebles.
  */
 final class CommercialOwnerRequestsView
 {
   private const INPUT = 'w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all';
-  private const BUTTON = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/40 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap';
+  private const OPTION = 'w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left border border-surface-container bg-surface-container-lowest hover:bg-surface-container-low hover:border-primary aria-expanded:border-primary aria-expanded:bg-surface-container-low transition-all cursor-pointer';
 
   /**
    * @param array{rows:list<array<string,mixed>>,counts:array{pendientes:int,atendidas:int},estado:string} $listing
@@ -86,8 +88,6 @@ final class CommercialOwnerRequestsView
                 $code = trim((string) ($row['id_inmueble'] ?? ''));
                 $kind = CommercialOwnerRequests::type($row);
                 $propertyState = trim((string) ($row['inmueble_estado'] ?? ''));
-                $published = in_array($propertyState, CommercialPropertiesRepository::STATUSES_PUBLIC, true);
-                $draft = in_array($propertyState, CommercialPropertiesRepository::STATUSES_PENDING, true);
                 $date = is_numeric($row['fecha'] ?? null) && (int) $row['fecha'] > 0 ? date('Y-m-d', (int) $row['fecha']) : substr((string) ($row['cct_created'] ?? ''), 0, 10);
                 $price = trim((string) ($row['precio_solicitado'] ?? ''));
               ?>
@@ -108,18 +108,26 @@ final class CommercialOwnerRequestsView
                 <td class="px-4 py-3 text-on-surface"><?php echo $e(trim((string) ($row['consultor_nombre'] ?? '')) ?: 'Sin asignar'); ?></td>
                 <td class="px-4 py-3">
                   <?php if ($state === 'pendientes'): ?>
-                    <div class="flex flex-wrap gap-1.5">
-                      <?php if (in_array($kind, ['actualizacion', 'precio'], true) && $published && $can('inmueble_actualizar')): ?>
-                        <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="actualizar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Actualizar inmueble" data-scm-tip-detail="Haz el cambio que pide el propietario. Al guardar, la solicitud queda atendida."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit_note</span>Actualizar</button>
-                      <?php elseif (in_array($kind, ['actualizacion', 'precio'], true) && $draft && $can('inmueble_editar')): ?>
-                        <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="editar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Editar inmueble" data-scm-tip-detail="El inmueble está en borrador: corrígelo y luego cierra la solicitud con una respuesta."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>Editar</button>
-                      <?php elseif ($kind === 'publicar' && ($draft || \SCM\Commercial\CommercialPropertyEntryService::isRepublishState($propertyState)) && $can('inmueble_publicar')): ?>
-                        <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="publicar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Publicar inmueble" data-scm-tip-detail="Revisa la información y publícalo. Al publicarlo, la solicitud queda atendida."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>Publicar</button>
-                      <?php elseif ($kind === 'retirar' && in_array($propertyState, CommercialPropertyUnpublishService::PUBLISHED, true) && $can('inmueble_despublicar')): ?>
-                        <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-unpublish="<?php echo $e($code); ?>" data-scm-tip="Despublicar" data-scm-tip-detail="Quita el inmueble del portal con su estado y motivo. Al despublicarlo, la solicitud queda atendida."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">unpublished</span>Despublicar</button>
+                    <?php $actions = self::actions($kind, $code, $propertyState, !empty($row['inmueble_desistido']), $can); ?>
+                    <button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap" data-commercial-owner-request-open="<?php echo $e($id); ?>" data-request-label="<?php echo $e('Inmueble #' . $code . ($propertyState !== '' ? ' · ' . $propertyState : '')); ?>"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">task_alt</span>Atender</button>
+                    <template data-commercial-owner-request-template>
+                      <?php echo self::requestCard($row); ?>
+                      <?php if ($actions !== []): ?>
+                      <p class="text-xs font-bold text-on-surface">¿Qué vas a hacer?</p>
+                      <div class="grid gap-2">
+                        <?php foreach ($actions as $action): ?>
+                        <button type="button" class="<?php echo self::OPTION; ?>" <?php echo $action['attr']; ?> data-commercial-owner-request-action>
+                          <span class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]" aria-hidden="true"><?php echo $e($action['icon']); ?></span></span>
+                          <span><span class="block text-xs font-bold text-on-surface"><?php echo $e($action['label']); ?></span><span class="block text-xs text-secondary"><?php echo $e($action['detail']); ?></span></span>
+                        </button>
+                        <?php endforeach; ?>
+                        <button type="button" class="<?php echo self::OPTION; ?>" data-commercial-owner-request-reply aria-expanded="false">
+                          <span class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">reply</span></span>
+                          <span><span class="block text-xs font-bold text-on-surface">Solo responder</span><span class="block text-xs text-secondary">Ya estaba hecho o no procede: no se cambia el inmueble y la solicitud queda cerrada.</span></span>
+                        </button>
+                      </div>
                       <?php endif; ?>
-                      <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-owner-request-close="<?php echo $e($id); ?>" data-request-label="<?php echo $e(CommercialOwnerRequests::TYPES[$kind] . ' · inmueble #' . $code); ?>" data-scm-tip="Responder y cerrar" data-scm-tip-detail="Si ya estaba hecho o no procede: escribe la respuesta y le llega al propietario por correo."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">reply</span>Responder</button>
-                    </div>
+                    </template>
                   <?php else: ?>
                     <span class="inline-block px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold"><?php echo $e(trim((string) ($row['estado'] ?? ''))); ?></span>
                     <?php if (is_numeric($row['fecha_actualizacion'] ?? null) && (int) $row['fecha_actualizacion'] > 0): ?><span class="block text-secondary mt-1"><?php echo $e(date('Y-m-d', (int) $row['fecha_actualizacion'])); ?></span><?php endif; ?>
@@ -132,24 +140,78 @@ final class CommercialOwnerRequestsView
         </div>
       <?php endif; ?>
 
-      <dialog data-commercial-owner-request-dialog class="rounded-3xl p-0 w-[min(520px,92vw)] border border-surface-container shadow-xl backdrop:bg-inverse-surface/40">
+      <dialog data-commercial-owner-request-dialog aria-labelledby="scm-owner-request-title" class="m-auto rounded-3xl p-0 w-[min(560px,92vw)] max-h-[92vh] overflow-y-auto border border-surface-container shadow-xl backdrop:bg-inverse-surface/40">
         <form method="dialog" class="p-6 space-y-4" data-commercial-owner-request-form>
           <div class="flex items-start gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined" aria-hidden="true">reply</span></div>
-            <div><h2 class="text-base font-bold text-on-surface">Responder y cerrar la solicitud</h2><p class="text-xs text-secondary" data-commercial-owner-request-label></p></div>
+            <div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined" aria-hidden="true">contact_mail</span></div>
+            <div><h2 id="scm-owner-request-title" class="text-base font-bold text-on-surface" data-commercial-owner-request-title>Atender la solicitud</h2><p class="text-xs text-secondary" data-commercial-owner-request-label></p></div>
           </div>
-          <label class="block text-xs font-bold text-on-surface">Respuesta para el propietario *
-            <textarea name="respuesta" rows="4" maxlength="2000" required class="mt-1.5 <?php echo self::INPUT; ?>" placeholder="Por ejemplo: el precio ya estaba actualizado en la página."></textarea>
-          </label>
-          <p class="text-xs text-secondary">Le llega por correo y la solicitud queda cerrada. Si vas a hacer el cambio, mejor usa el botón de la acción: al guardar se cierra sola.</p>
-          <p class="text-xs text-error" data-commercial-owner-request-error hidden></p>
+          <div class="space-y-3" data-commercial-owner-request-body></div>
+          <div class="space-y-1.5" data-commercial-owner-request-answer hidden>
+            <label class="block text-xs font-bold text-on-surface">Respuesta para el propietario *
+              <textarea name="respuesta" rows="4" maxlength="2000" class="mt-1.5 <?php echo self::INPUT; ?>" placeholder="Por ejemplo: el precio ya estaba actualizado en la página."></textarea>
+            </label>
+            <p class="text-xs text-secondary">Le llega por correo y la ve en su menú de propietario.</p>
+          </div>
+          <p class="text-xs text-error" role="alert" data-commercial-owner-request-error hidden></p>
           <div class="flex justify-end gap-2">
             <button type="button" value="cancel" data-commercial-owner-request-cancel class="px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold border border-outline-variant/30 cursor-pointer">Cancelar</button>
-            <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold cursor-pointer"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>Enviar y cerrar</button>
+            <span data-commercial-owner-request-submit hidden><button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold cursor-pointer"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>Enviar y cerrar</button></span>
           </div>
         </form>
       </dialog>
     </div>
     <?php return (string) ob_get_clean();
+  }
+
+  /**
+   * Las salidas de una solicitud según lo que pide, el estado del inmueble y los permisos; primero la que la resuelve.
+   * @param \Closure(string):bool $can
+   * @return list<array{icon:string,label:string,detail:string,attr:string}>
+   */
+  private static function actions(string $kind, string $code, string $state, bool $desisted, \Closure $can): array
+  {
+    $published = in_array($state, CommercialPropertiesRepository::STATUSES_PUBLIC, true);
+    $draft = in_array($state, CommercialPropertiesRepository::STATUSES_PENDING, true);
+    $operation = static fn(string $name): string => 'data-commercial-property-operation="' . $name . '" data-property-code="' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '"';
+    $change = in_array($kind, ['actualizacion', 'precio'], true);
+    $actions = [];
+    if ($change && $published && $can('inmueble_actualizar')) $actions[] = ['icon' => 'edit_note', 'label' => 'Actualizar el inmueble', 'detail' => 'Haz el cambio y escribe la respuesta en el mismo formulario.', 'attr' => $operation('actualizar')];
+    if ($change && $draft && $can('inmueble_editar')) $actions[] = ['icon' => 'edit', 'label' => 'Editar el borrador', 'detail' => 'Corrige el inmueble y escribe la respuesta en el mismo formulario para cerrar la solicitud.', 'attr' => $operation('editar')];
+    if ($kind === 'publicar' && ($draft || CommercialPropertyEntryService::isRepublishState($state)) && $can('inmueble_publicar')) $actions[] = ['icon' => 'public', 'label' => 'Publicar el inmueble', 'detail' => 'Revisa la información, escribe la respuesta y publícalo.', 'attr' => $operation('publicar')];
+    if ($kind !== 'publicar' && $can('inmueble_despublicar') && CommercialPropertyUnpublishService::canUnpublishState($state, static fn(): bool => $desisted)) $actions[] = ['icon' => 'unpublished', 'label' => 'Despublicar el inmueble', 'detail' => 'Ya no se promociona (arrendado, vendido, desistido…). Dices el motivo y respondes ahí mismo.', 'attr' => 'data-commercial-property-unpublish="' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '"'];
+    return $actions;
+  }
+
+  /** Lo que pide el propietario, en una tarjeta (popup Atender y formularios de la acción). @param array<string,mixed> $row */
+  private static function requestCard(array $row): string
+  {
+    $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $price = trim((string) ($row['precio_solicitado'] ?? ''));
+    $owner = trim((string) ($row['propietario_nombre'] ?? '')) ?: (trim((string) ($row['propietario'] ?? '')) ?: 'Propietario');
+    return '<div class="rounded-2xl bg-surface-container-low border border-surface-container px-4 py-3 text-xs text-on-surface">'
+      . '<span class="inline-block px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">' . $e(CommercialOwnerRequests::TYPES[CommercialOwnerRequests::type($row)]) . '</span> <span class="text-secondary">Solicitud #' . (int) ($row['_ID'] ?? 0) . ' · ' . $e($owner) . '</span>'
+      . ($price !== '' ? '<span class="block mt-1.5 font-semibold">Precio pedido: ' . $e(is_numeric($price) ? '$ ' . number_format((float) $price, 0, ',', '.') : $price) . '</span>' : '')
+      . '<p class="mt-1.5 whitespace-pre-line">' . $e(trim((string) ($row['mensaje'] ?? ''))) . '</p></div>';
+  }
+
+  /**
+   * Bloque de los formularios de actualizar, editar, publicar y despublicar: las solicitudes del propietario que esa acción
+   * deja atendidas y la respuesta, que va en el mismo aviso. '' si no hay solicitudes.
+   * @param list<array<string,mixed>> $requests CommercialOwnerRequests::pendingFor
+   */
+  public static function answerBlock(array $requests, string $action): string
+  {
+    if ($requests === []) return '';
+    $several = count($requests) > 1;
+    $help = $action === 'editar'
+      ? 'Si la escribes, ' . ($several ? 'las solicitudes quedan atendidas' : 'la solicitud queda atendida') . ' y le llega por correo. Si la dejas vacía, ' . ($several ? 'siguen pendientes.' : 'sigue pendiente.')
+      : (['actualizar' => 'Al actualizar', 'publicar' => 'Al publicar', 'despublicar' => 'Al despublicar'][$action] ?? 'Al guardar') . ', ' . ($several ? 'las solicitudes quedan atendidas' : 'la solicitud queda atendida') . ' y esta respuesta va en el correo que recibe el propietario.';
+    return '<div class="mb-4 p-4 rounded-2xl border border-primary/30 bg-surface-container-lowest space-y-3" data-commercial-owner-request-block>'
+      . '<p class="flex items-center gap-2 text-xs font-bold text-on-surface"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">contact_mail</span>' . ($several ? 'El propietario hizo estas solicitudes' : 'El propietario hizo esta solicitud') . '</p>'
+      . implode('', array_map([self::class, 'requestCard'], $requests))
+      . '<label for="scm-owner-request-answer" class="block text-xs font-bold text-on-surface">Respuesta para el propietario <span class="font-normal text-secondary">(opcional)</span></label>'
+      . '<textarea id="scm-owner-request-answer" name="solicitud_respuesta" rows="3" maxlength="2000" class="' . self::INPUT . '" placeholder="Cuéntale qué se hizo con lo que pidió"></textarea>'
+      . '<p class="text-[11px] text-secondary">' . $help . '</p></div>';
   }
 }

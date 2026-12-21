@@ -1,7 +1,8 @@
 /**
- * Inmuebles › Solicitudes del propietario: "Responder y cerrar" abre un popup con la respuesta para el propietario y la
- * envía (commercial_owner_request_close). Las demás acciones (actualizar, publicar, despublicar, ficha) son los mismos
- * botones de la tarjeta del inmueble, que atiende commercial-dashboard.js. Delegado: sirve con el listado recargado.
+ * Inmuebles › Solicitudes del propietario: "Atender" abre un popup con lo que pide el propietario y sus salidas. Actualizar,
+ * editar, publicar y despublicar son los mismos botones de la tarjeta del inmueble, que atiende commercial-dashboard.js (la
+ * respuesta se escribe en ese formulario); "Solo responder" envía la respuesta y cierra la solicitud
+ * (commercial_owner_request_close). Delegado: sirve con el listado recargado.
  */
 (function () {
   "use strict";
@@ -14,6 +15,14 @@
   function dialogOf(node) {
     var root = node.closest("[data-commercial-owner-requests]");
     return root ? root.querySelector("[data-commercial-owner-request-dialog]") : null;
+  }
+
+  function showAnswer(dialog, visible) {
+    dialog.querySelector("[data-commercial-owner-request-answer]").hidden = !visible;
+    dialog.querySelector("[data-commercial-owner-request-submit]").hidden = !visible;
+    var reply = dialog.querySelector("[data-commercial-owner-request-reply]");
+    if (reply) reply.setAttribute("aria-expanded", String(visible));
+    if (visible) dialog.querySelector('[name="respuesta"]').focus();
   }
 
   async function close(id, answer) {
@@ -30,19 +39,28 @@
   }
 
   document.addEventListener("click", function (event) {
-    var button = event.target.closest && event.target.closest("[data-commercial-owner-request-close]");
+    var button = event.target.closest && event.target.closest("[data-commercial-owner-request-open]");
     if (button) {
       var dialog = dialogOf(button);
       if (!dialog) return;
-      current = Number(button.getAttribute("data-commercial-owner-request-close")) || 0;
-      dialog.querySelector("[data-commercial-owner-request-label]").textContent = "Solicitud #" + current + " · " + (button.getAttribute("data-request-label") || "");
-      var form = dialog.querySelector("[data-commercial-owner-request-form]");
-      form.reset();
+      current = Number(button.getAttribute("data-commercial-owner-request-open")) || 0;
+      dialog.querySelector("[data-commercial-owner-request-title]").textContent = "Atender la solicitud #" + current;
+      dialog.querySelector("[data-commercial-owner-request-label]").textContent = button.getAttribute("data-request-label") || "";
+      var body = dialog.querySelector("[data-commercial-owner-request-body]");
+      var template = button.parentNode.querySelector("[data-commercial-owner-request-template]");
+      body.replaceChildren(template ? template.content.cloneNode(true) : "");
+      dialog.querySelector("[data-commercial-owner-request-form]").reset();
       dialog.querySelector("[data-commercial-owner-request-error]").hidden = true;
       dialog.showModal();
-      form.elements.namedItem("respuesta").focus();
+      // Si no hay nada que hacer sobre el inmueble (o no tiene el permiso), solo queda responder.
+      showAnswer(dialog, !body.querySelector("[data-commercial-owner-request-action]"));
       return;
     }
+    var reply = event.target.closest && event.target.closest("[data-commercial-owner-request-reply]");
+    if (reply) { showAnswer(reply.closest("dialog"), true); return; }
+    // La acción del inmueble abre su propio formulario: este popup se cierra para no taparlo.
+    var action = event.target.closest && event.target.closest("[data-commercial-owner-request-action]");
+    if (action) { action.closest("dialog").close(); return; }
     var cancel = event.target.closest && event.target.closest("[data-commercial-owner-request-cancel]");
     if (cancel) { var open = cancel.closest("dialog"); if (open) open.close(); }
   });

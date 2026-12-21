@@ -104,6 +104,9 @@ final class CommercialPropertyOperationService
   {
     $request = $input['request_id'] ?? '';
     if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) throw new \InvalidArgumentException('Recarga el formulario antes de guardar.');
+    // Respuesta a la solicitud del propietario, escrita en este mismo formulario (al publicar llega en publish()).
+    $answer = CommercialOwnerRequests::cleanAnswer($input['solicitud_respuesta'] ?? '');
+    $attended = 0;
     $receipt = $this->receipts();
     $pdo = $this->db->pdo();
     $files = [];
@@ -138,7 +141,7 @@ final class CommercialPropertyOperationService
       if ($operation === 'actualizar') {
         $evidence = '';
         if ($storeEvidence) { $evidence = $storeEvidence()['url']; $files[] = $evidence; }
-        $this->recordUpdate($code, $propertyId, $data, $actor, $reason, $notes, $evidence, (int) $v('id_actualizacion'));
+        $attended = $this->recordUpdate($code, $propertyId, $data, $actor, $reason, $notes, $evidence, (int) $v('id_actualizacion'), $answer);
       }
       $pdo->commit();
     } catch (\Throwable $exception) {
@@ -147,8 +150,11 @@ final class CommercialPropertyOperationService
       if ($files) \SCM\Support\StoredFileService::fromRuntime()->removeImages($files);
       throw $exception;
     }
-    if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''));
-    return $this->result($operation, $code);
+    if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''), $attended > 0 ? $answer : '');
+    if ($operation === 'editar') $attended = (new CommercialOwnerRequests($this->db, $this->enqueue))->answerAfterEditing((string) $code, $actorId, $answer);
+    $result = $this->result($operation, $code);
+    if ($attended > 0) $result['message'] .= ' La solicitud del propietario quedó atendida.';
+    return $result;
   }
 
   /** @return array{id_inmueble:int,operacion:string,message:string} */
@@ -158,8 +164,8 @@ final class CommercialPropertyOperationService
     return ['id_inmueble'=>$code, 'operacion'=>$operation, 'message'=>$message];
   }
 
-  /** Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. */
-  private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId): void
+  /** Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. Devuelve cuántas solicitudes atendió. */
+  private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId, string $answer = ''): int
   {
     $now = time(); $date = date('Y-m-d H:i:s', $now);
     $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
@@ -174,16 +180,18 @@ final class CommercialPropertyOperationService
       'categoria_publicacion'=>(string) ($data['tipo_oferta_1'] ?? ''), 'tipo_publicacion'=>(string) ($data['tipo_inmueble_1'] ?? ''), 'destinacion_publicacion'=>(string) ($data['destinacion_1'] ?? '')]);
     if ($requestId > 0) $this->update('jet_cct_solicitudes_actualizacion', ['estado'=>'Actualizado', 'fecha_actualizacion'=>$now], ['_ID'=>$requestId]);
     // Las solicitudes del propietario de actualización o cambio de precio de este inmueble quedan atendidas.
-    (new CommercialOwnerRequests($this->db))->attend((string) $code, 'actualizar', $actorId);
+    return (new CommercialOwnerRequests($this->db))->attend((string) $code, 'actualizar', $actorId, $answer);
   }
 
   /**
    * Publicar (después de guardar los datos y las fotos): exige la portada, publica el inmueble y cierra la tarea.
+   * @param string $answer Respuesta a la solicitud del propietario de publicar de nuevo; va en su aviso.
    * @return array{id_inmueble:int,message:string}
    */
-  public function publish(int $code, bool $authorized = false): array
+  public function publish(int $code, bool $authorized = false, string $answer = ''): array
   {
     $pdo = $this->db->pdo();
+    $answer = CommercialOwnerRequests::cleanAnswer($answer); $attended = 0;
     $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = ''; $fromReceipt = false;
     // Revisión del valor por m² (fuera de la transacción: la revisión y sus avisos quedan aunque no se publique). Si se sale
     // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
@@ -236,7 +244,7 @@ final class CommercialPropertyOperationService
         'respuesta'=>'Cordial saludo, Señor (a) ' . EmailTemplate::e(trim((string) ($owner['nombre'] ?? ''))) . '. </br> </br> Me dirijo a usted con el fin de darle la bienvenida a nuestra inmobiliaria. </br> </br> Su inmueble código <b>' . $code . '</b> ha sido publicado en nuestra página web. </br> </br> Para nosotros es un placer administrar y promocionar su inmueble.']);
       $this->awardPphPoints($code, $task ? $taskId : 0, $actorId, $now);
       // Las solicitudes del propietario de publicar de nuevo este inmueble quedan atendidas.
-      (new CommercialOwnerRequests($this->db))->attend((string) $code, 'publicar', $actorId);
+      $attended = (new CommercialOwnerRequests($this->db))->attend((string) $code, 'publicar', $actorId, $answer);
       $pdo->commit();
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) $pdo->rollBack();
@@ -244,8 +252,8 @@ final class CommercialPropertyOperationService
     }
     try { $priceReview->markPublished($code, trim((string) ($actor['nombre'] ?? ''))); }
     catch (\Throwable $exception) { error_log('[inmueble:publicar] Revisión de precio: ' . $exception->getMessage()); }
-    $this->notify('publicar', $code, $actor, ($republish ? 'Publicado de nuevo (estaba ' . $previous . ') en la página web y los portales' : 'Publicado en la página web y los portales') . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''));
-    return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ($republish ? ' publicado de nuevo' : ' publicado') . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.'];
+    $this->notify('publicar', $code, $actor, ($republish ? 'Publicado de nuevo (estaba ' . $previous . ') en la página web y los portales' : 'Publicado en la página web y los portales') . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''), $attended > 0 ? $answer : '');
+    return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ($republish ? ' publicado de nuevo' : ' publicado') . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.' . ($attended > 0 ? ' La solicitud del propietario quedó atendida.' : '')];
   }
 
   /** Revisión del valor por m² con los mismos canales de los avisos de este servicio (en las pruebas, los capturados). */
@@ -286,9 +294,10 @@ final class CommercialPropertyOperationService
   /**
    * Avisos de actualizar y publicar: propietario (correo y WhatsApp, salvo que bloqueó el canal en su ficha), y el
    * consultor/a asignado, quien ingresó el inmueble y Notificaciones internas (correo y WhatsApp; quien lo hizo no
-   * recibe su propio WhatsApp). $detail: qué se actualizó, o cómo quedó la publicación.
+   * recibe su propio WhatsApp). $detail: qué se actualizó, o cómo quedó la publicación. $answer: la respuesta a la
+   * solicitud del propietario, en su correo.
    */
-  private function notify(string $operation, int $code, array $actor, string $detail): void
+  private function notify(string $operation, int $code, array $actor, string $detail, string $answer = ''): void
   {
     $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [$code]) ?? [];
     $consultant = $this->employee(trim($this->meta($code, 'id_empleado')) ?: (string) ($cct['id_funcionario'] ?? '')) ?? [];
@@ -317,7 +326,7 @@ final class CommercialPropertyOperationService
       if ($published) $buttons[] = ['url'=>PromotionTermsPdf::url(), 'label'=>'Términos y condiciones'];
       $buttons[] = ['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario'];
       $this->mail((string) $owner['correo'], $subject, 'Apreciado/a ' . $ownerName,
-        $intro . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('En su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
+        $intro . CommercialOwnerRequests::answerHtml($answer) . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('En su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
         $key . ':propietario', $buttons, $attachments);
     }
     if ((int) ($owner['bloqueo_whatsapp'] ?? 0) !== 1) {

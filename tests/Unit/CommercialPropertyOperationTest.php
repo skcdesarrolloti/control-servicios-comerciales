@@ -185,6 +185,27 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertCount(2, $this->whatsapps, 'Quien actualiza no recibe su propio WhatsApp.');
   }
 
+  public function testUpdatingAnswersTheOwnersRequestInTheSameEmail(): void
+  {
+    foreach (['mensaje','id_inmueble','id_funcionario','tipo_solicitud','respuesta','id_empleado_atendio'] as $column) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_solicitudes_actualizacion ADD COLUMN ' . $column . ' TEXT');
+    $this->db->insert('wp_jet_cct_solicitudes_actualizacion', ['mensaje'=>'El canon está en 2.400.000.','id_inmueble'=>(string) $this->code,'estado'=>'Esperando actualizacion','id_funcionario'=>'101','tipo_solicitud'=>'actualizacion']);
+    $this->makePublic();
+    $_SESSION['scm_user_cargo'] = '11';
+    $entry = $this->entry('actualizar');
+    $requests = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->pendingFor((string) $this->code, 'actualizar', true);
+    $html = CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry), $requests);
+    self::assertStringContainsString('El canon está en 2.400.000.', $html);
+    self::assertStringContainsString('name="solicitud_respuesta"', $html);
+    self::assertStringNotContainsString('name="solicitud_respuesta"', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)));
+
+    $result = $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('f',32),'observacion_actualizacion'=>'Precio','solicitud_respuesta'=>'Ya quedó con el nuevo canon.']));
+    self::assertStringContainsString('La solicitud del propietario quedó atendida.', $result['message']);
+    self::assertSame(['Actualizado','Ya quedó con el nuevo canon.'], array_values($this->db->getRow('SELECT estado, respuesta FROM wp_jet_cct_solicitudes_actualizacion WHERE _ID=1')));
+    $owner = array_values(array_filter($this->mails, static fn(array $mail): bool => $mail['to'] === 'owner@example.test'));
+    self::assertCount(1, $owner);
+    self::assertStringContainsString('Ya quedó con el nuevo canon.', $owner[0]['html']);
+  }
+
   public function testInternalCopiesGoByEmailOnlyUntilWhatsAppIsTurnedOn(): void
   {
     $this->makePublic();

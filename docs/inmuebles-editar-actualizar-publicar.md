@@ -53,6 +53,7 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 3. `jet_cct_actualizaciones`: id_inmueble, fecha, actualizaciones, observacion_actualizacion, empleado, id_empleado, evidencia_texto, evidencia_imagen, categoria_publicacion (tipo_oferta), tipo_publicacion (tipo_inmueble), destinacion_publicacion.
 4. CCT `inmuebles`: todos los campos + `fecha_actualizacion`, `id_propietario`, `id_funcionario`.
 5. Si `id_actualizacion` > 0: `jet_cct_solicitudes_actualizacion` → `estado` = Actualizado, `fecha_actualizacion`.
+   En el panel, las solicitudes pendientes del propietario se ven y se responden en el mismo formulario (`solicitud_respuesta`): actualizar y despublicar atienden las de actualización y precio, despublicar también las de retiro y publicar las de publicar de nuevo; la respuesta va en el correo de esa acción. Al editar un borrador solo quedan atendidas si se escribe la respuesta.
 6. Relaciones 941/658 y `funcion-agregar-inmueble` (ya cubierto por `save()`).
 7. Correos "Inmueble #X actualizado": propietario, `comercial_correo` (fijo en WP → aquí evento interno `inmueble_actualizado`) y consultor/a asignado.
 

@@ -97,6 +97,7 @@ final class CommercialPropertyUnpublishService
     $reason = $v('motivo');
     if (!in_array($reason, array_column($this->options()['motivos'], 'value'), true)) throw new \InvalidArgumentException('Elige el motivo de la despublicación.');
     $notes = mb_substr($v('informacion'), 0, 2000);
+    $answer = CommercialOwnerRequests::cleanAnswer($input['solicitud_respuesta'] ?? '');
     $asksAgency = in_array($state, self::AGENCY_STATES, true) || CompetitorAgencies::asked($reason);
     if ($asksAgency) {
       $typed = is_array($input['inmobiliaria'] ?? null) ? reset($input['inmobiliaria']) : ($input['inmobiliaria'] ?? '');
@@ -130,19 +131,19 @@ final class CommercialPropertyUnpublishService
         'tipo_publicacion'=>(string) ($property['tipo_inmueble'] ?? ''), 'categoria_publicacion'=>(string) ($property['tipo_negocio'] ?? ''), 'destinacion_publicacion'=>(string) ($property['destinacion'] ?? ''), CompetitorAgencies::COLUMN=>$agency];
       $columns = $this->columns('jet_cct_despublicaciones');
       if ($columns !== []) $this->db->insert($this->db->table('jet_cct_despublicaciones'), array_intersect_key($record, array_flip($columns)));
-      // Las solicitudes del propietario de retirar este inmueble de la promoción quedan atendidas.
-      (new CommercialOwnerRequests($this->db))->attend($code, 'despublicar', $employeeId);
+      // Las solicitudes del propietario de retirar o actualizar este inmueble quedan atendidas, con la respuesta si se escribió.
+      $attended = (new CommercialOwnerRequests($this->db))->attend($code, 'despublicar', $employeeId, $answer);
       if ($own) $pdo->commit();
     } catch (\Throwable $error) {
       if ($own) $pdo->rollBack();
       throw $error;
     }
-    $this->notify($property, $state, $reason, $notes, $employeeName, $agency);
-    return ['codigo'=>$code, 'estado'=>$state, 'message'=>'Inmueble #' . $code . ' despublicado como ' . $state . '. Los portales lo retiran en su próxima sincronización.'];
+    $this->notify($property, $state, $reason, $notes, $employeeName, $agency, $attended > 0 ? $answer : '');
+    return ['codigo'=>$code, 'estado'=>$state, 'message'=>'Inmueble #' . $code . ' despublicado como ' . $state . '. Los portales lo retiran en su próxima sincronización.' . ($attended > 0 ? ' La solicitud del propietario quedó atendida.' : '')];
   }
 
   /** Avisos (cola de shared-notifications): propietario, consultor/a del inmueble y funcionarios de Notificaciones internas. */
-  private function notify(array $property, string $state, string $reason, string $notes, string $by, string $agency = ''): void
+  private function notify(array $property, string $state, string $reason, string $notes, string $by, string $agency = '', string $answer = ''): void
   {
     $code = (string) $property['codigo'];
     $e = static fn(string $value): string => EmailTemplate::e($value);
@@ -162,7 +163,7 @@ final class CommercialPropertyUnpublishService
     if (filter_var((string) ($owner['correo'] ?? ''), FILTER_VALIDATE_EMAIL)) {
       $line = \SCM\Commercial\Calls\CommercialCallsNotifier::contactLine(['nombre_empleado'=>(string) ($consultant['nombre'] ?? ''), 'correo_empleado'=>(string) ($consultant['correo'] ?? ''), 'celular_empleado'=>(string) ($consultant['celular'] ?? '')]);
       $send((string) $owner['correo'], 'Inmueble #' . $code . ' despublicado', 'Apreciado/a ' . trim((string) ($owner['nombre'] ?? '')),
-        $p('Su inmueble <b>#' . $e($code) . '</b> fue despublicado de nuestra plataforma.') . $detail . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('Recuerde que en su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
+        $p('Su inmueble <b>#' . $e($code) . '</b> fue despublicado de nuestra plataforma.') . $detail . CommercialOwnerRequests::answerHtml($answer) . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('Recuerde que en su <b>menú de propietario</b> puede consultar la información de sus inmuebles (usuario y contraseña: su número de documento).') . $closing,
         $key . ':propietario', [['url'=>CommercialPropertyOwnerService::OWNER_PORTAL, 'label'=>'Entrar a mi menú de propietario']]);
     }
     // La inmobiliaria con la que se hizo el negocio va solo en el aviso interno.

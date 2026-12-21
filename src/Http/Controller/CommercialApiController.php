@@ -1679,13 +1679,31 @@ final class CommercialApiController
     return new \SCM\Commercial\CommercialPropertyOperationService($this->db, $this->settings, $service);
   }
 
+  /**
+   * Solicitudes del propietario que la acción deja atendidas, para mostrarlas en su formulario: solo a quien ve Inmuebles ›
+   * Solicitudes del propietario y con su alcance (todas o las de sus inmuebles).
+   * @return list<array<string,mixed>>
+   */
+  private function ownerRequestsFor(string $code, string $action): array
+  {
+    if (!$this->policy->canSubview('inmuebles', 'solicitudes_propietario')) return [];
+    return (new \SCM\Commercial\CommercialOwnerRequests($this->db))->pendingFor($code, $action, $this->policy->canSeeAll('inmuebles'));
+  }
+
+  /** La respuesta para el propietario escrita en el formulario de la acción; '' si la persona no puede atender esa solicitud. @param array<string,mixed> $input */
+  private function ownerRequestAnswer(array $input, string $code, string $action): string
+  {
+    $answer = \SCM\Commercial\CommercialOwnerRequests::cleanAnswer($input['solicitud_respuesta'] ?? '');
+    return $answer !== '' && $this->ownerRequestsFor($code, $action) !== [] ? $answer : '';
+  }
+
   /** Publicar inmueble (listado de Inmuebles): después de guardar los datos y las fotos, exige la portada y publica. */
   public function propertyPublish(array $input): never
   {
     $this->verify($input);
     try {
       $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar']));
-      JsonResponse::success($this->propertyOperations($service)->publish((int) ($input['codigo_operacion'] ?? 0)));
+      JsonResponse::success($this->propertyOperations($service)->publish((int) ($input['codigo_operacion'] ?? 0), false, $this->ownerRequestAnswer($input, (string) (int) ($input['codigo_operacion'] ?? 0), 'publicar')));
     } catch (\SCM\Commercial\PriceReview\PriceReviewRequired $exception) { JsonResponse::error($exception->getMessage(), 422, ['price_review'=>$exception->details]); }
     catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
@@ -1704,7 +1722,7 @@ final class CommercialApiController
       if ($scope === [] && $taskId > 0 && ($draft = $service->linkedDraftCode($service->task($taskId))) > 0 && $service->isEntered($draft)) { $operation = 'editar'; $code = $draft; }
       $operations = $operation === 'ingresar' ? null : $this->propertyOperations($service);
       if ($operations) $service->operationProperty($operation, $code, $scope === [] ? $taskId : 0);
-      JsonResponse::success(['html'=>\SCM\Views\CommercialPropertyEntryView::render($service, $scope === [] ? $taskId : 0, $operation, $code, $operations)]);
+      JsonResponse::success(['html'=>\SCM\Views\CommercialPropertyEntryView::render($service, $scope === [] ? $taskId : 0, $operation, $code, $operations, $scope === [] ? [] : $this->ownerRequestsFor((string) $code, $operation))]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
     } catch (\InvalidArgumentException $exception) {
@@ -1764,7 +1782,9 @@ final class CommercialApiController
         $storeEvidence = is_array($evidence) && (int) ($evidence['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
           ? static fn(): array => StoredFileService::fromRuntime()->storeNotificationMedia($evidence, 'image') : null;
         $taskId = (int) ($input['ticket_pk'] ?? 0);
-        JsonResponse::success($this->propertyOperations($service)->save($taskId, $operation, $taskId > 0 ? (int) ($input['codigo_adelantado'] ?? 0) : (int) ($service->scope()['code'] ?? 0), $input, $store, $storeEvidence));
+        $code = $taskId > 0 ? (int) ($input['codigo_adelantado'] ?? 0) : (int) ($service->scope()['code'] ?? 0);
+        $input['solicitud_respuesta'] = $taskId > 0 ? '' : $this->ownerRequestAnswer($input, (string) $code, $operation);
+        JsonResponse::success($this->propertyOperations($service)->save($taskId, $operation, $code, $input, $store, $storeEvidence));
       }
       JsonResponse::success($service->save((int) ($input['ticket_pk'] ?? 0), $input, $store));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
@@ -2584,7 +2604,8 @@ final class CommercialApiController
     try {
       $service = new \SCM\Commercial\CommercialPropertyUnpublishService($this->db, $this->policy, $this->settings);
       $property = $service->property((string) ($input['codigo'] ?? ''));
-      JsonResponse::success(['codigo'=>(string) $property['codigo'], 'estado'=>(string) ($property['estado'] ?? '')] + $service->options());
+      JsonResponse::success(['codigo'=>(string) $property['codigo'], 'estado'=>(string) ($property['estado'] ?? ''),
+        'solicitudes_html'=>\SCM\Views\CommercialOwnerRequestsView::answerBlock($this->ownerRequestsFor((string) $property['codigo'], 'despublicar'), 'despublicar')] + $service->options());
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
   }
@@ -2669,6 +2690,7 @@ final class CommercialApiController
       $file = $_FILES['evidencia'] ?? null;
       $store = is_array($file) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
         ? static fn(): array => StoredFileService::fromRuntime()->storeNotificationMedia($file, 'image') : null;
+      $input['solicitud_respuesta'] = $this->ownerRequestAnswer($input, trim((string) ($input['codigo'] ?? '')), 'despublicar');
       JsonResponse::success($service->unpublish((string) ($input['codigo'] ?? ''), $input, $store));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }

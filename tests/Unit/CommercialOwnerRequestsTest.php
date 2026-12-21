@@ -99,6 +99,41 @@ final class CommercialOwnerRequestsTest extends TestCase
     self::assertSame(['pendientes' => 1, 'atendidas' => 4], $this->service()->listing([], true)['counts']);
   }
 
+  public function testUnpublishingAlsoAttendsUpdateAndPriceRequestsWithTheAnswer(): void
+  {
+    self::assertSame(3, $this->service()->attend('86577', 'despublicar', '5', 'Lo retiramos: ya está arrendado.'));
+    $rows = $this->db->getResults('SELECT estado, respuesta FROM wp_jet_cct_solicitudes_actualizacion WHERE id_inmueble = ? ORDER BY _ID', ['86577']);
+    self::assertSame(['Retirado', 'Retirado', 'Retirado'], array_column($rows, 'estado'));
+    self::assertSame(['Lo retiramos: ya está arrendado.'], array_values(array_unique(array_column($rows, 'respuesta'))));
+    self::assertSame([], $this->mails, 'La respuesta va en el aviso de la despublicación, no en otro correo.');
+  }
+
+  public function testEditingADraftOnlyAttendsWhenTheAnswerIsWritten(): void
+  {
+    $this->db->insert('wp_jet_cct_solicitudes_actualizacion', ['mensaje' => 'Ya no está para arriendo.', 'id_inmueble' => '41298', 'estado' => CommercialOwnerRequests::PENDING, 'id_funcionario' => '5', 'id_propietario' => '418', 'tipo_solicitud' => 'actualizacion']);
+    self::assertSame(0, $this->service()->answerAfterEditing('41298', '5', ''));
+    self::assertSame([], $this->mails);
+    self::assertSame(1, $this->service()->answerAfterEditing('41298', '5', "Quedó corregido.\nGracias."));
+    self::assertSame('Actualizado', $this->db->getVar('SELECT estado FROM wp_jet_cct_solicitudes_actualizacion WHERE _ID = 6'));
+    self::assertSame(CommercialOwnerRequests::PENDING, $this->db->getVar('SELECT estado FROM wp_jet_cct_solicitudes_actualizacion WHERE _ID = 4'), 'La de publicar de nuevo sigue pendiente.');
+    self::assertCount(1, $this->mails);
+    self::assertStringContainsString("Quedó corregido.<br />\nGracias.", $this->mails[0]['html']);
+  }
+
+  public function testTheActionFormShowsOnlyTheRequestsItAttendsAndThePersonCanSee(): void
+  {
+    self::assertSame(['actualizacion', 'precio'], array_column($this->service()->pendingFor('86577', 'actualizar', false), 'tipo_solicitud'));
+    self::assertCount(3, $this->service()->pendingFor('86577', 'despublicar', false));
+    self::assertSame([], $this->service()->pendingFor('86956', 'actualizar', false), 'La de otro consultor/a no se muestra sin alcance de equipo.');
+    self::assertCount(1, $this->service()->pendingFor('86956', 'actualizar', true));
+
+    $block = CommercialOwnerRequestsView::answerBlock($this->service()->pendingFor('86956', 'despublicar', true), 'despublicar');
+    self::assertStringContainsString('Pintaron la fachada.', $block);
+    self::assertStringContainsString('name="solicitud_respuesta"', $block);
+    self::assertSame('', CommercialOwnerRequestsView::answerBlock([], 'actualizar'));
+    self::assertStringContainsString('&lt;b&gt;', CommercialOwnerRequestsView::answerBlock([['_ID' => 9, 'mensaje' => '<b>x</b>']], 'editar'), 'El mensaje del propietario va escapado.');
+  }
+
   public function testClosingAnswersTheOwnerAndOnlyForOwnProperties(): void
   {
     try { $this->service()->close(5, 'No aplica.', false); self::fail('Cerró la solicitud de otro consultor/a.'); } catch (CommercialSignAccessDenied) {}
@@ -128,16 +163,19 @@ final class CommercialOwnerRequestsTest extends TestCase
     $db->insert('wp_jet_cct_solicitudes_actualizacion', ['mensaje' => '[Retirar de la promoción] Lo vendí.', 'id_inmueble' => '86956', 'estado' => CommercialOwnerRequests::PENDING, 'id_funcionario' => '8']);
     self::assertSame('retirar', CommercialOwnerRequests::type(['mensaje' => '[Retirar de la promoción] Lo vendí.']));
     self::assertSame('precio', CommercialOwnerRequests::type(['mensaje' => '[Cambiar el precio] Nuevo precio: $ 2.000.000']));
-    self::assertSame(1, $this->service($db)->attend('86956', 'despublicar', '8'));
+    self::assertSame(2, $this->service($db)->attend('86956', 'despublicar', '8'), 'La de retirar y la de actualización que ya tenía.');
   }
 
   public function testTheListOffersTheActionThatAttendsEachRequest(): void
   {
     $html = CommercialOwnerRequestsView::render($this->service()->listing([], true), [], null, 'http://x');
     self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="86577"', $html);
-    self::assertStringContainsString('data-commercial-property-unpublish="86577"', $html);
+    // Actualización, precio y retiro de un inmueble público: también se pueden atender despublicándolo.
+    self::assertSame(3, substr_count($html, 'data-commercial-property-unpublish="86577"'));
+    self::assertStringNotContainsString('data-commercial-property-unpublish="41298"', $html, 'Publicar de nuevo no ofrece despublicar.');
     self::assertStringContainsString('data-commercial-property-operation="publicar" data-property-code="41298"', $html);
-    self::assertSame(5, substr_count($html, 'data-commercial-owner-request-close='), 'Toda solicitud se puede responder y cerrar.');
+    self::assertSame(5, substr_count($html, 'data-commercial-owner-request-open='), 'Un solo botón Atender por solicitud.');
+    self::assertSame(5, substr_count($html, 'data-commercial-owner-request-reply'), 'Toda solicitud se puede solo responder.');
     self::assertStringContainsString('Precio pedido: $ 2.300.000', $html);
     self::assertStringContainsString('Retirar de la promoción', $html);
     self::assertDoesNotMatchRegularExpression('/[\s"]slate-/', $html, 'Tokens del panel, no slate.');

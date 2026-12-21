@@ -1017,7 +1017,8 @@
       if (operation === "publicar") {
         root.querySelector("[data-property-save-status]").textContent = "Fotos guardadas. Publicando el inmueble…";
         loading("Datos y fotos guardados. Publicando el inmueble en la página web…");
-        done = (await post("commercial_property_publish", { ticket_pk: 0 })).message;
+        var ownerAnswer = form.elements.namedItem("solicitud_respuesta");
+        done = (await post("commercial_property_publish", { ticket_pk: 0, solicitud_respuesta: ownerAnswer ? ownerAnswer.value : "" })).message;
       } else if (operation) done = form._propertySaved.message + " Fotos y video guardados.";
       form.hidden = true;
       var result = root.querySelector("[data-property-result]"); result.replaceChildren();

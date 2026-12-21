@@ -77,6 +77,21 @@ final class CommercialPropertyUnpublishTest extends TestCase
     $this->service()->unpublish('900', ['estado'=>'Vendido','motivo'=>'Arrendado por SuCasa']);
   }
 
+  public function testAnswersTheOwnersUpdateRequestInTheSameNotice(): void
+  {
+    $this->db->pdo()->exec('DROP TABLE IF EXISTS wp_jet_cct_solicitudes_actualizacion');
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_solicitudes_actualizacion (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_modified TEXT, fecha_actualizacion INTEGER, mensaje TEXT, id_inmueble TEXT, estado TEXT, id_funcionario TEXT, tipo_solicitud TEXT, respuesta TEXT, id_empleado_atendio TEXT)');
+    $this->db->insert('wp_jet_cct_solicitudes_actualizacion', ['mensaje'=>'Ya no está para arriendo.','id_inmueble'=>'900','estado'=>'Esperando actualizacion','id_funcionario'=>'101','tipo_solicitud'=>'actualizacion']);
+
+    $result = $this->service()->unpublish('900', ['estado'=>'Desistido','motivo'=>'El propietario lo retiró','solicitud_respuesta'=>'Listo, <b>ya no</b> se promociona.']);
+    self::assertStringContainsString('La solicitud del propietario quedó atendida.', $result['message']);
+    self::assertSame(['Retirado','Listo, ya no se promociona.','101'], array_values($this->db->getRow('SELECT estado, respuesta, id_empleado_atendio FROM wp_jet_cct_solicitudes_actualizacion WHERE _ID=1')));
+    $owner = array_values(array_filter($this->mails, static fn(array $mail): bool => $mail['to'] === 'owner@example.test'));
+    self::assertCount(1, $owner, 'Un solo correo al propietario.');
+    self::assertStringContainsString('Listo, ya no se promociona.', $owner[0]['html']);
+    foreach ($this->mails as $mail) if (is_array($mail['to'])) self::assertStringNotContainsString('Respuesta a su solicitud', $mail['html']);
+  }
+
   public function testSoldOrRentedSaysWithWhichAgencyIfKnown(): void
   {
     $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_despublicaciones ADD COLUMN inmobiliaria_competencia TEXT');

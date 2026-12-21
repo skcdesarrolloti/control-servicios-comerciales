@@ -10,8 +10,10 @@ final class CommercialPropertyEntryView
   /**
    * @param string $operation ingresar (desde la tarea) o editar, actualizar y publicar el inmueble $code (desde el listado
    *   de Inmuebles con $taskId 0, o editar desde la tarea): el mismo formulario con todo lo guardado.
+   * @param list<array<string,mixed>> $ownerRequests Solicitudes del propietario que la operación deja atendidas: se
+   *   muestran con su campo de respuesta.
    */
-  public static function render(CommercialPropertyEntryService $service, int $taskId, string $operation = 'ingresar', int $code = 0, ?CommercialPropertyOperationService $operations = null): string
+  public static function render(CommercialPropertyEntryService $service, int $taskId, string $operation = 'ingresar', int $code = 0, ?CommercialPropertyOperationService $operations = null, array $ownerRequests = []): string
   {
     $task = $service->task($taskId); $definition = $service::definition(); $options = $service->options();
     $isOperation = $operation !== 'ingresar' && $code > 0;
@@ -67,7 +69,7 @@ final class CommercialPropertyEntryView
         <?php foreach ($steps as $index => [$title,$icon,$description]): ?>
           <section class="cpe-panel" id="cpe-panel-<?php echo $index; ?>" data-entry-panel="<?php echo $index; ?>"<?php echo $index ? ' hidden' : ''; ?> aria-label="<?php echo $e($title); ?>">
             <div class="cpe-panel-heading"><span class="cpe-icon"><span class="material-symbols-outlined" aria-hidden="true"><?php echo $icon; ?></span></span><div><span class="cpe-kicker">Sección <?php echo $index + 1; ?> de <?php echo count($steps); ?></span><h2><?php echo $e($description); ?></h2></div></div>
-            <?php if ($index === 0 && $isOperation): echo self::operationBlock($operation, $code, $operations, $e); ?>
+            <?php if ($index === 0 && $isOperation): echo CommercialOwnerRequestsView::answerBlock($ownerRequests, $operation), self::operationBlock($operation, $code, $operations, $e); ?>
             <?php elseif ($index === 0 && $draft > 0): // Con el código vinculado no hay nada que elegir: el modo y el código van ocultos (el título ya dice «Completar inmueble #»). ?><div class="cpe-mode-hidden" style="display:none"><input type="hidden" name="modo_ingreso" value="adelantado"><div data-property-reserved><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" value="<?php echo $e($draft); ?>" readonly data-property-linked-code><p class="csg-help">Código #<?php echo $e($draft); ?> vinculado a esta tarea. La información se guarda con ese código.</p></div></div>
             <?php elseif ($index === 0 && $canReserve): // Elegir «Ingresar desde cero» ya respondió la pregunta: inmueble nuevo (si después se reserva el código para el video, pasa a adelantado). ?><div class="cpe-mode-hidden" style="display:none"><input type="hidden" name="modo_ingreso" value="nuevo"><div data-property-reserved hidden><input id="cpe-reserved" name="codigo_adelantado" type="number" min="1" step="1"></div></div>
             <?php elseif ($index === 0): ?><div class="cpe-mode csg-grid"><div><label for="cpe-mode">¿Cómo deseas ingresar el inmueble?</label><select id="cpe-mode" name="modo_ingreso"><option value="nuevo">Nuevo inmueble · generar código</option><option value="adelantado">Completar un código adelantado</option></select></div><div data-property-reserved hidden><label for="cpe-reserved">Código adelantado *</label><input id="cpe-reserved" name="codigo_adelantado" type="number" min="1" step="1" inputmode="numeric"><p class="csg-help">Completa un inmueble en borrador asignado a tu usuario.</p></div></div><?php endif; ?>
