@@ -18,25 +18,22 @@ final class ReasonCategories
   public const SETTING = 'commercial_task_reason_categories';
   /** Listas de CommercialTaskReasons con categorías. */
   public const LISTS = ['cierre', 'desistimiento', 'postergacion'];
-  public const PAUSE_CATEGORIES = [
-    'cliente' => 'El cliente lo pidió', 'inventario' => 'Falta un inmueble', 'requisitos' => 'Documentos y estudio', 'inmueble' => 'Inmueble o propietario',
-    'interno' => 'Pendiente nuestro', 'contacto' => 'Sin respuesta', 'otros' => 'Otros',
-  ];
+  /** Las postergaciones van en las mismas categorías del documento que los cierres. */
   private const PAUSE_BY_CODE = [
-    'P01' => 'cliente', 'P02' => 'cliente', 'P03' => 'cliente', 'P04' => 'inventario', 'P05' => 'inventario', 'P06' => 'requisitos', 'P07' => 'requisitos', 'P08' => 'requisitos',
-    'P09' => 'inmueble', 'P10' => 'interno', 'P11' => 'inmueble', 'P12' => 'cliente', 'P13' => 'cliente', 'P14' => 'contacto',
+    'P01' => 'personal', 'P02' => 'personal', 'P03' => 'personal', 'P04' => 'inventario', 'P05' => 'inventario', 'P06' => 'requisitos', 'P07' => 'requisitos', 'P08' => 'requisitos',
+    'P09' => 'inmueble', 'P10' => 'precio', 'P11' => 'inmueble', 'P12' => 'personal', 'P13' => 'personal', 'P14' => 'contacto',
   ];
-  /** Dicen qué pasó, no por qué: no están en ClosureCatalog::REASONS. */
-  private const RESULTS = [
-    'Encontró otro inmueble' => 'competencia', 'El cliente ya encontró inmueble por su cuenta' => 'competencia',
-    'Negocio realizado' => 'negocio', CommercialTaskReasons::SALE_CLOSURE => 'negocio',
-    'Tarea duplicada' => 'interno', 'Trasladada a otro consultor/a o área' => 'interno', 'Error operativo / registro duplicado' => 'interno', CommercialTaskReasons::CHANGE_PROPERTY => 'interno',
-  ];
+  /** Textos que comparten código con otro pero van en otra categoría: la aprobación interna depende de nosotros. */
+  private const PAUSE_BY_TEXT = ['Esperando aprobación interna' => 'atencion'];
+  /** Categorías que se usaron antes de tomar las del documento => la que les corresponde ahora (lo ya guardado en Configuración). */
+  private const FORMER = ['competencia' => 'otros', 'negocio' => 'otros', 'interno' => 'otros', 'cliente' => 'personal'];
+  /** Lo que antes de las categorías del documento estaba en «Pendiente nuestro» de postergación. */
+  private const FORMER_PAUSE = ['interno' => 'atencion'];
 
   /** @return array<string,string> Categorías de una lista: clave => nombre. */
   public static function labels(string $list): array
   {
-    return $list === 'postergacion' ? self::PAUSE_CATEGORIES : ClosureCatalog::CATEGORIES;
+    return ClosureCatalog::CATEGORIES;
   }
 
   /** @return array<string,array<string,string>> Las elegidas en Configuración: lista => motivo (clave) => categoría. */
@@ -50,6 +47,7 @@ final class ReasonCategories
     $out = [];
     foreach (self::LISTS as $list) {
       foreach (is_array($raw[$list] ?? null) ? $raw[$list] : [] as $key => $category) {
+        if (is_string($category)) $category = ($list === 'postergacion' ? self::FORMER_PAUSE[$category] ?? null : null) ?? self::FORMER[$category] ?? $category;
         if (is_string($category) && isset(self::labels($list)[$category])) $out[$list][(string) $key] = $category;
       }
     }
@@ -65,12 +63,12 @@ final class ReasonCategories
   private static function automatic(string $list, string $reason): string
   {
     if ($list === 'postergacion') {
+      foreach (self::PAUSE_BY_TEXT as $text => $category) {
+        if (self::key($text) === self::key($reason)) return $category;
+      }
       return self::PAUSE_BY_CODE[ClosureCatalog::pauseCode($reason)] ?? 'otros';
     }
-    $key = self::key($reason);
-    foreach (self::RESULTS as $text => $category) {
-      if (self::key($text) === $key) return $category;
-    }
+    // Los que dicen qué pasó en vez de por qué (Encontró otro inmueble, Negocio realizado, Tarea duplicada…) quedan en Excepción.
     return ClosureCatalog::REASONS[ClosureCatalog::reasonCode($reason)][0] ?? 'otros';
   }
 

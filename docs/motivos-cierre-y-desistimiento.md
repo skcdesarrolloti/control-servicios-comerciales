@@ -19,7 +19,7 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 | Está repetida / Sigue en otra tarea | Duplicado / Trasladado | El número de la otra tarea |
 
 - **Soporte:** un mensaje del cliente, una gestión registrada de esta misma tarea o un archivo adjunto. Sin soporte se puede cerrar, pero queda **por confirmar**.
-- **Motivos:** todos los que ya había (*Motivos de desistimiento*, WordPress y *Motivos de cierre*), cada uno en su categoría, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). Solo no se repiten *Negocio realizado*, *Tarea duplicada* y *Trasladada…*, porque los pone sola la respuesta. «Encontró otro inmueble» va en *Se fue con otro* y nunca se toma como arriendo directo. Con *Motivo desconocido* (el cliente no quiso o no pudo decirlo) no se pregunta quién lo dijo, sino qué se intentó para saberlo.
+- **Motivos:** todos los que ya había (*Motivos de desistimiento*, WordPress y *Motivos de cierre*), cada uno en su categoría, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). «Encontró otro inmueble» va en *Excepción* y nunca se toma como arriendo directo. Con *Motivo desconocido* (el cliente no quiso o no pudo decirlo) no se pregunta quién lo dijo, sino qué se intentó para saberlo.
 - **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
 - Todo esto es interno; al cliente solo le llega la observación.
 
@@ -47,9 +47,9 @@ Motivos de cierre conserva todas sus opciones, incluidas *El cliente desistió* 
 
 Los motivos de cierre, desistimiento y postergación se eligen agrupados por categoría (`ReasonCategories`), en arriendo, venta y captación, y también al desistir un estudio o su negocio. **Reportes › Motivos de cierre** los suma por categoría y muestra la de cada motivo.
 
-- **Cerrar y desistir:** Lo que teníamos · Precio · Nuestra atención · Inmueble o propietario · Requisitos · Decisión del cliente · Contacto y zona · Se fue con otro · Negocio hecho · Cambio o registro interno · Otros.
-- **Postergar:** El cliente lo pidió · Falta un inmueble · Documentos y estudio · Inmueble o propietario · Pendiente nuestro · Sin respuesta · Otros.
-- Los motivos conocidos ya traen la suya. Uno nuevo, también el escrito con «Otro», queda en **Otros** hasta que se le elija una en **Configuración › Motivos y listas**.
+- Las tres listas (cerrar, desistir y postergar) usan las ocho del documento «Cierre, postergación y calidad de atención»: Inventario · Precio · Atención · Inmueble o propietario · Requisitos · Decisión personal · Contacto y zona · Excepción.
+- **Excepción** junta *Otro*, *Motivo desconocido* y los que dicen qué pasó en vez de por qué (*Encontró otro inmueble*, *Negocio realizado*, *Inmueble vendido*, *Tarea duplicada*, *Trasladada…*, *Error operativo / registro duplicado*, *Cambio de inmueble*…).
+- Los motivos conocidos ya traen la suya. Uno nuevo, también el escrito con «Otro», queda en **Excepción** hasta que se le elija una en **Configuración › Motivos y listas**. Lo que se había elegido con las categorías anteriores pasa solo a la del documento que le corresponde.
 - El reporte la calcula al leer: cambiar la categoría de un motivo reclasifica también lo anterior.
 
 ### Otro: escribir el motivo

@@ -40,11 +40,13 @@ final class ClosureCatalog
   /** Se cierra porque sigue en otra tarea: pide su número y no cuenta como pérdida. */
   public const LINKED = ['A01', 'A02'];
 
+  /**
+   * Las ocho categorías del documento, iguales para cerrar, desistir y postergar. «Excepción» (clave 'otros') junta Otro, Motivo
+   * desconocido, lo que la empresa agregue hasta que se le elija otra y los que dicen qué pasó en vez de por qué.
+   */
   public const CATEGORIES = [
-    'inventario' => 'Lo que teníamos', 'precio' => 'Precio', 'atencion' => 'Nuestra atención', 'inmueble' => 'Inmueble o propietario',
-    'requisitos' => 'Requisitos', 'personal' => 'Decisión del cliente', 'contacto' => 'Contacto y zona',
-    // Estas tres dicen qué pasó, no por qué: en arriendo no se ofrecen (reasonGroups); en venta y captación, sí.
-    'competencia' => 'Se fue con otro', 'negocio' => 'Negocio hecho', 'interno' => 'Cambio o registro interno', 'otros' => 'Otros',
+    'inventario' => 'Inventario', 'precio' => 'Precio', 'atencion' => 'Atención', 'inmueble' => 'Inmueble o propietario',
+    'requisitos' => 'Requisitos', 'personal' => 'Decisión personal', 'contacto' => 'Contacto y zona', 'otros' => 'Excepción',
   ];
 
   /** Código => [categoría, texto que se ofrece si ninguna opción de la lista lo cubre, textos que ya significan lo mismo]. */
@@ -77,11 +79,6 @@ final class ClosureCatalog
   public const UNKNOWN = 'M00';
   /** Se puede elegir en arriendo: en vez de quién lo dijo, pide qué se intentó averiguar. */
   public const UNKNOWN_LABEL = 'Motivo desconocido';
-  /**
-   * Son respuestas de «¿Qué pasó con el cliente?» (R01, A01, A02), que ponen ese motivo solas: no se ofrecen otra vez como motivo.
-   * Los demás motivos de la empresa se ofrecen todos, cada uno en su categoría.
-   */
-  private const OUTCOMES = ['Negocio realizado', 'Tarea duplicada', 'Trasladada a otro consultor/a o área'];
 
   /** Código de los motivos de postergación => textos que lo significan. */
   public const PAUSES = [
@@ -144,7 +141,7 @@ final class ClosureCatalog
 
   /**
    * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los que la empresa ya tenía (desistimiento de
-   * Configuración y WordPress, y los de cierre), menos las respuestas que ya ponen su motivo, y los del documento que falten.
+   * Configuración y WordPress, y los de cierre) y los del documento que falten.
    * «Motivo desconocido» y «Otro» van de últimos.
    * @param list<string> $configured CommercialTaskReasons::desistOptions
    * @param array<string,array<string,string>> $chosen Categorías elegidas en Configuración (ReasonCategories::chosen)
@@ -153,19 +150,18 @@ final class ClosureCatalog
    */
   public static function reasonGroups(array $configured, array $chosen = [], array $closing = []): array
   {
-    $skip = array_map([self::class, 'key'], self::OUTCOMES);
     $groups = array_fill_keys(array_keys(self::CATEGORIES), []);
     $covered = [];
     foreach ($configured as $reason) {
       $key = self::key($reason);
-      if (in_array($key, $skip, true) || $key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
+      if ($key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
       $code = self::reasonCode($reason);
       $covered[$code] = true;
       $groups[ReasonCategories::of('desistimiento', $reason, $chosen)][$key] = $reason;
     }
     foreach ($closing as $reason) {
       $key = self::key($reason);
-      if (in_array($key, $skip, true) || $key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
+      if ($key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
       $covered[self::reasonCode($reason)] = true;
       $category = ReasonCategories::of('cierre', $reason, $chosen);
       $groups[$category][$key] ??= $reason;

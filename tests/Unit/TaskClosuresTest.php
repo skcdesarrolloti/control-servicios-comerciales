@@ -94,12 +94,11 @@ final class TaskClosuresTest extends TestCase
     $offered = array_merge(...array_values($groups));
     self::assertContains('Se fue del país', $groups['otros'], 'Lo que la empresa agregó sigue saliendo.');
     self::assertContains('No consiguió codeudor', $groups['requisitos'], 'Lo que faltaba se agrega.');
-    self::assertContains('Encontró otro inmueble', $groups['competencia'], 'Los motivos que ya había se conservan, en su categoría.');
-    self::assertNotContains('Negocio realizado', $offered, 'Lo pone sola la respuesta «Arrendó con nosotros».');
+    self::assertContains('Encontró otro inmueble', $groups['otros'], 'Los motivos que ya había se conservan: dice qué pasó, no por qué, así que va en Excepción.');
     $withClosing = ClosureCatalog::reasonGroups($configured, [], CommercialTaskReasons::DEFAULTS['cierre']);
     self::assertContains('Presupuesto del cliente insuficiente', $withClosing['precio'], 'También los de la lista de cierre, con su texto.');
     self::assertNotContains('No le alcanzaba el presupuesto', $withClosing['precio'], 'Si ya hay uno de la empresa, no se agrega otro igual.');
-    self::assertContains('El cliente ya encontró inmueble por su cuenta', $withClosing['competencia']);
+    foreach (['El cliente ya encontró inmueble por su cuenta', 'Negocio realizado', 'Tarea duplicada', 'Trasladada a otro consultor/a o área'] as $kept) self::assertContains($kept, $withClosing['otros'], $kept);
     self::assertSame(count($offered), count(array_unique($offered)));
     self::assertSame(['Motivo desconocido', 'Otro'], array_slice($groups['otros'], -2));
     self::assertSame('Otro', array_slice(ClosureCatalog::pauseOptions(CommercialTaskReasons::DEFAULTS['postergacion']), -1)[0]);
