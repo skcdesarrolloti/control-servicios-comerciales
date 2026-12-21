@@ -39,6 +39,10 @@ final class CommercialCallsNotifier
   public const TEMPLATE_REOPENED = 'scm_tarea_comercial_reabierta_v1';
   /** A funcionarios cuando una tarea se posterga, se cierra o se reabre: una sola plantilla con el movimiento en una variable. */
   public const TEMPLATE_STAFF_MOVED = 'scm_tarea_comercial_movimiento_v1';
+  /** Alertas de seguimiento (FollowUpRunner): al consultor/a y, al escalar, a los marcados en Notificaciones internas. */
+  public const TEMPLATE_FOLLOW_UP_ALERT = 'scm_seguimiento_alerta_v1';
+  public const TEMPLATE_FOLLOW_UP_ESCALATED = 'scm_seguimiento_escalamiento_v1';
+  public const EVENT_FOLLOW_UP_ESCALATED = 'seguimiento_escalamiento';
   public const EVENT_POSTPONED = 'tarea_postergada';
   public const EVENT_CLOSED = 'tarea_cerrada';
   public const EVENT_REOPENED = 'tarea_reabierta';
@@ -347,6 +351,51 @@ final class CommercialCallsNotifier
     foreach (self::byWhatsApp($people) as $person) {
       $this->whatsappTo($person['celular'], '57', self::TEMPLATE_FOLLOW_UP,
         [$person['nombre'], $author, (string) $id, $client, $text], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
+    }
+  }
+
+  /**
+   * Alerta de seguimiento al responsable, siempre por correo y WhatsApp y con su enlace individual.
+   * @param array<string,mixed> $task
+   * @param array{nivel:int,motivo:string,limite:string,accion:string,clave:string} $notice
+   */
+  public function followUpAlert(int $id, array $task, array $notice): void
+  {
+    $e = static fn($value): string => EmailTemplate::e((string) $value);
+    $employee = trim((string) ($task['id_empleado'] ?? ''));
+    $name = trim((string) ($task['nombre_empleado'] ?? ''));
+    $client = trim((string) ($task['solicitante'] ?? '')) ?: 'Sin nombre';
+    $key = 'seguimiento:' . $id . ':' . $employee . ':' . $notice['clave'];
+    $this->send($task['correo_empleado'] ?? '', ($notice['nivel'] === 1 ? 'Por vencer' : 'Vencida') . ': atención de la tarea #' . $id . ' · ' . $client, 'Tarea por atender',
+      '<p>Estimado/a <strong>' . $e($name) . '</strong>, la tarea comercial <strong>#' . $id . '</strong> del cliente <strong>' . $e($client) . '</strong> necesita tu gestión.</p>'
+      . '<p><strong>Motivo:</strong> ' . $e($notice['motivo']) . '.<br><strong>Límite:</strong> ' . $e($notice['limite']) . '</p><p><strong>Qué hacer:</strong> ' . $e($notice['accion']) . '</p>',
+      $this->buttons(StaffTaskLink::url($id, $employee), 'Ver tarea'), $key);
+    $this->whatsappTo((string) ($task['celular_empleado'] ?? ''), '57', self::TEMPLATE_FOLLOW_UP_ALERT,
+      [$name, (string) $id, $client, $notice['motivo'], $notice['limite']], StaffTaskLink::reference($id, $employee), $key . ':whatsapp');
+  }
+
+  /**
+   * La tarea no se atendió a tiempo: un solo correo a los marcados en Notificaciones internas y el WhatsApp de cada uno.
+   * @param array<string,mixed> $task
+   * @param array{nivel:int,motivo:string,limite:string,accion:string,clave:string} $notice
+   */
+  public function followUpEscalated(int $id, array $task, array $notice): void
+  {
+    $e = static fn($value): string => EmailTemplate::e((string) $value);
+    $owner = trim((string) ($task['nombre_empleado'] ?? '')) ?: 'Sin asignar';
+    $client = trim((string) ($task['solicitante'] ?? '')) ?: 'Sin nombre';
+    $key = 'seguimiento:' . $id . ':supervision:' . $notice['clave'];
+    $people = array_values(array_filter($this->staff($task, self::EVENT_FOLLOW_UP_ESCALATED), static fn(array $person): bool => $person['copia']));
+    $emails = $this->copies($people);
+    if ($emails !== []) {
+      $this->send($emails, 'Sin atender a tiempo: tarea #' . $id . ' · ' . $client, 'Tarea por revisar',
+        '<p>La tarea comercial <strong>#' . $id . '</strong> del cliente <strong>' . $e($client) . '</strong>, a cargo de <strong>' . $e($owner) . '</strong>, necesita revisión.</p>'
+        . '<p><strong>Motivo:</strong> ' . $e($notice['motivo']) . '.</p><p>Puede faltar registrar una gestión que sí se hizo: revísala con el consultor/a antes de decidir.</p>',
+        $this->buttons(self::panelUrl($id), 'Ver tarea'), $key);
+    }
+    foreach (self::byWhatsApp($people) as $person) {
+      $this->whatsappTo($person['celular'], '57', self::TEMPLATE_FOLLOW_UP_ESCALATED,
+        [$person['nombre'], (string) $id, $client, $owner, $notice['motivo']], StaffTaskLink::reference($id, $person['id']), $key . ':whatsapp:' . $person['id']);
     }
   }
 

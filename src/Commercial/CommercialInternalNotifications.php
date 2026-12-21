@@ -37,6 +37,7 @@ final class CommercialInternalNotifications
         'tarea_postergada' => ['label' => 'Tarea postergada', 'description' => 'Hasta qué fecha y el motivo. El responsable lo recibe siempre que la posterga otra persona; nadie recibe aviso de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp'],
         'tarea_cerrada' => ['label' => 'Tarea cerrada', 'description' => 'El resultado del cierre (también Duplicado y Trasladado) y la observación. El responsable lo recibe siempre que la cierra otra persona; nadie recibe aviso de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp'],
         'tarea_reabierta' => ['label' => 'Tarea reabierta', 'description' => 'Una tarea postergada o cerrada que vuelve a gestión, con su estado y el motivo. El responsable lo recibe siempre que la reabre otra persona; nadie recibe aviso de lo que hace él mismo.', 'channel' => 'Correo y WhatsApp'],
+        'seguimiento_escalamiento' => ['label' => 'Tarea de arriendo sin atender a tiempo', 'description' => 'Marca a gerencia, gerencia comercial y captación y actualización: reciben la tarea cuando el consultor/a no contactó, no cotizó o no hizo seguimiento a tiempo, o cuando nadie la tiene asignada. El consultor/a recibe siempre sus avisos por correo y WhatsApp.', 'channel' => 'Correo y WhatsApp'],
       ],
     ],
     'precaptacion' => [

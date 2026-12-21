@@ -1,0 +1,45 @@
+<?php
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+require dirname(__DIR__) . '/bootstrap/app.php';
+
+// Alertas de seguimiento de las tareas de arriendo: si el cliente aún no recibe su primer contacto, su cotización o su
+// seguimiento, avisa al consultor/a y, si sigue igual, a supervisión (docs/alertas-de-seguimiento.md).
+//
+//   php bin/follow-up-worker.php --simular [--desde=AAAA-MM-DD]   muestra las alertas; no guarda ni envía nada
+//   php bin/follow-up-worker.php                                  revisa, guarda y avisa
+//
+// La primera corrida real fija desde cuándo se avisa: los atrasos anteriores se guardan, pero no se envían.
+// Cron cada 5 minutos:
+//   */5 * * * * /usr/bin/php /home/u350704768/public_html/dashboard-comercial/bin/follow-up-worker.php
+
+use SCM\Commercial\FollowUp\FollowUpEngine;
+use SCM\Commercial\FollowUp\FollowUpRunner;
+
+$options = getopt('', ['simular', 'desde:']);
+try {
+  $runner = new FollowUpRunner(\SCM\Core\App::db(), \SCM\Core\App::settings());
+  $now = time();
+  if (isset($options['simular'])) {
+    $from = isset($options['desde']) ? strtotime((string) $options['desde'] . ' 00:00:00') : $now - 7 * 86400;
+    if ($from === false) {
+      throw new InvalidArgumentException('La fecha va como AAAA-MM-DD.');
+    }
+    $rows = $runner->simulate($from, $now);
+    foreach ($rows as $row) {
+      echo sprintf("#%-7d %-10s %-28s %-12s %s\n", $row['tarea'], FollowUpEngine::LEVELS[$row['nivel']], mb_substr($row['responsable'], 0, 28), $row['avisa'], $row['motivo']);
+    }
+    echo PHP_EOL . 'Simulación con las tareas creadas desde ' . date('Y-m-d', $from) . ': ' . count($rows) . ' alertas. No se guardó ni se envió nada.' . PHP_EOL;
+    exit(0);
+  }
+  $lock = fopen(sys_get_temp_dir() . '/scm-follow-up-' . md5(__DIR__) . '.lock', 'c');
+  if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+    echo 'Ya hay una revisión en curso.' . PHP_EOL;
+    exit(0);
+  }
+  $result = $runner->run($now);
+  echo '[' . date('Y-m-d H:i') . '] ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+} catch (Throwable $error) {
+  fwrite(STDERR, $error->getMessage() . "\n");
+  exit(1);
+}

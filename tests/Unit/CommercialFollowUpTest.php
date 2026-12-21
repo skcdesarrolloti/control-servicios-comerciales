@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PDO;
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\Calls\CommercialCallsNotifier;
+use SCM\Commercial\FollowUp\ContactLog;
+use SCM\Commercial\FollowUp\FollowUpEngine;
+use SCM\Commercial\FollowUp\FollowUpPolicy;
+use SCM\Commercial\FollowUp\FollowUpRunner;
+use SCM\Commercial\FollowUp\TaskEventReader;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Support\BusinessHoursClock;
+
+/** Alertas de seguimiento de arriendo: reloj laboral, reglas, alertas sin duplicados y avisos. */
+final class CommercialFollowUpTest extends TestCase
+{
+  private Database $db;
+  /** @var list<array{para:mixed,asunto:string}> */
+  private array $emails = [];
+  /** @var list<array{telefono:string,plantilla:string,clave:string}> */
+  private array $whatsapps = [];
+  /** @var array<string,mixed> */
+  private array $previousSession;
+
+  protected function setUp(): void
+  {
+    require_once dirname(__DIR__, 2) . '/src/Core/Helpers.php';
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
+    $this->previousSession = $_SESSION ?? [];
+    $_SESSION = [];
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->sqliteCreateFunction('UNIX_TIMESTAMP', static fn(string $value): int => (int) strtotime($value));
+    $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
+    foreach ([
+      'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, fecha INTEGER, tema_ayuda TEXT, estado TEXT, estado_comercial TEXT, id_empleado TEXT, nombre_empleado TEXT, correo_empleado TEXT, celular_empleado TEXT, solicitante TEXT, asunto TEXT',
+      'wp_jet_cct_historial_del_ticket' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, nombre TEXT, id_empleado TEXT, respuesta TEXT, id_cotizacion_comercial TEXT, id_evento TEXT',
+      'wp_jet_cct_notas_ticket' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, observacion TEXT',
+      'wp_jet_cct_cotizacion_inmuebles' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER',
+      'wp_jet_cct_estudios_aseguradoras' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, estado TEXT, fecha_respuesta INTEGER',
+      'calendario_actividades' => 'id INTEGER PRIMARY KEY, id_ticket INTEGER, fecha_fin TEXT, estado TEXT, creado_en TEXT',
+      'wp_jet_cct_funcionarios' => '_ID INTEGER PRIMARY KEY, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, ficha TEXT',
+      'wp_jet_cct_confi_sistema' => '_ID INTEGER PRIMARY KEY, funcion TEXT, valor TEXT, departamento TEXT, imagen TEXT, fecha INTEGER, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT',
+      'wp_scm_followup_incidents' => "id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, UNIQUE (id_tarea, regla, ciclo)",
+    ] as $table => $columns) {
+      $pdo->exec("CREATE TABLE {$table} ({$columns})");
+    }
+    $pdo->exec("ATTACH ':memory:' AS information_schema");
+    $pdo->exec('CREATE TABLE information_schema.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT)');
+    $pdo->exec('CREATE TABLE information_schema.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT)');
+    $pdo->exec("INSERT INTO information_schema.TABLES SELECT 'panel', name FROM main.sqlite_master WHERE type = 'table'");
+    $pdo->exec("INSERT INTO information_schema.COLUMNS SELECT 'panel', t.name, c.name FROM main.sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table'");
+    $this->db = new Database($pdo);
+    foreach ([['101', 'Consultora Uno'], ['202', 'Consultor Dos'], ['303', 'Gerencia'], ['404', 'Gerencia Comercial']] as [$id, $name]) {
+      $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => $id, 'nombre' => $name, 'correo' => $id . '@example.test', 'celular' => '3000000' . $id, 'activo' => 'Si']);
+    }
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion' => Settings::FUNCTION_KEY, 'valor' => (string) json_encode(['internal_admin_notifications' => ['seguimiento_escalamiento' => ['303', '404']]])]);
+  }
+
+  protected function tearDown(): void
+  {
+    $_SESSION = $this->previousSession;
+  }
+
+  private static function at(string $local): int
+  {
+    return (new \DateTimeImmutable($local, new \DateTimeZone('America/Bogota')))->getTimestamp();
+  }
+
+  private function task(int $id, string $created, array $override = []): void
+  {
+    $this->db->insert('wp_jet_cct_tickets', $override + ['_ID' => $id, 'fecha' => self::at($created), 'tema_ayuda' => 'Arriendo', 'estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', 'id_empleado' => '101',
+      'nombre_empleado' => 'Consultora Uno', 'correo_empleado' => '101@example.test', 'celular_empleado' => '3000000101', 'solicitante' => 'Laura Prueba', 'asunto' => 'Busca apartamento']);
+  }
+
+  private function note(int $task, string $at, string $text): void
+  {
+    $this->db->insert('wp_jet_cct_notas_ticket', ['id_ticket' => (string) $task, 'fecha' => self::at($at), 'observacion' => $text]);
+  }
+
+  private function run_(string $at): array
+  {
+    $notifier = new CommercialCallsNotifier($this->db, new Settings($this->db),
+      function ($to, string $subject): void { $this->emails[] = ['para' => $to, 'asunto' => $subject]; },
+      function (string $phone, string $template, array $components, array $options): void { $this->whatsapps[] = ['telefono' => $phone, 'plantilla' => $template, 'clave' => $options['dedupe_key']]; });
+    return (new FollowUpRunner($this->db, new Settings($this->db), $notifier))->run(self::at($at));
+  }
+
+  /** @return array<string,array<string,mixed>> */
+  private function controls(int $task, string $at): array
+  {
+    $reader = new TaskEventReader($this->db);
+    $tasks = $reader->openTasks();
+    return (new FollowUpEngine(new FollowUpPolicy()))->evaluate(TaskEventReader::state($tasks[$task]), $reader->events($tasks)[$task], self::at($at));
+  }
+
+  /** @return array<string,mixed> */
+  private function incident(int $task, string $rule): array
+  {
+    return $this->db->getRow('SELECT * FROM wp_scm_followup_incidents WHERE id_tarea = ? AND regla = ? ORDER BY id DESC', [$task, $rule]) ?? [];
+  }
+
+  public function testClockCountsOnlyWorkingHours(): void
+  {
+    $clock = new BusinessHoursClock();
+    // Viernes 17:30 (el sábado se trabaja): gestión vence sábado 08:30 y cotización sábado 09:30.
+    self::assertSame(self::at('2026-12-19 08:30'), $clock->addMinutes(self::at('2026-12-18 17:30'), 60));
+    self::assertSame(self::at('2026-12-19 09:30'), $clock->addMinutes(self::at('2026-12-18 17:30'), 120));
+    self::assertSame(self::at('2026-12-18 18:00'), $clock->addMinutes(self::at('2026-12-18 17:30'), 30));
+    // Sábado 11:00 con lunes festivo (11 de enero de 2027, Reyes): 8 horas vencen el martes a las 17:00.
+    self::assertSame(self::at('2027-01-12 17:00'), $clock->addMinutes(self::at('2027-01-09 11:00'), 480));
+    self::assertSame(480, $clock->elapsedMinutes(self::at('2027-01-09 11:00'), self::at('2027-01-12 17:00')));
+    self::assertSame(60, $clock->elapsedMinutes(self::at('2026-12-21 11:00'), self::at('2026-12-21 14:00')), 'El almuerzo no cuenta.');
+    self::assertFalse($clock->isOpen(self::at('2026-12-20 10:00')), 'Domingo.');
+    self::assertFalse($clock->isOpen(self::at('2026-12-25 10:00')), 'Navidad.');
+    self::assertNull(BusinessHoursClock::validSchedule(['semana' => [['08:00', '07:00']], 'sabado' => []]));
+  }
+
+  public function testFirstContactAndQuoteAreMeasuredFromCreation(): void
+  {
+    $this->task(1, '2026-12-18 17:30');
+    self::assertSame([1, 0], [$this->controls(1, '2026-12-19 08:00')['gestion']['nivel'], $this->controls(1, '2026-12-19 08:00')['cotizacion']['nivel']]);
+    self::assertSame(1, $this->controls(1, '2026-12-19 08:30')['gestion']['nivel'], 'En el límite exacto aún no está vencida.');
+    self::assertSame(2, $this->controls(1, '2026-12-19 08:31')['gestion']['nivel']);
+
+    // Un contacto hecho exactamente en el límite cumple; un minuto después, cumple tarde.
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 1, 'id_ticket' => '1', 'fecha' => self::at('2026-12-19 08:30'), 'nombre' => 'Consultora Uno', 'id_empleado' => '101', 'respuesta' => 'Hola Laura']);
+    self::assertSame('cumplido', $this->controls(1, '2026-12-19 11:00')['gestion']['estado']);
+    $this->db->update('wp_jet_cct_historial_del_ticket', ['fecha' => self::at('2026-12-19 08:31')], ['_ID' => 1]);
+    self::assertSame('cumplido_tarde', $this->controls(1, '2026-12-19 11:00')['gestion']['estado']);
+    self::assertSame(2, $this->controls(1, '2026-12-19 11:00')['cotizacion']['nivel'], 'Contactar no es cotizar.');
+  }
+
+  public function testAutomaticMessagesAndInternalNotesAreNotAContact(): void
+  {
+    $this->task(1, '2026-12-21 08:00');
+    foreach ([['2026-12-21 08:00:30', 'Consultora Uno', '101'], ['2026-12-21 08:10', 'Sistema', '101'], ['2026-12-21 08:15', 'Portal', '']] as [$when, $name, $employee]) {
+      $this->db->insert('wp_jet_cct_historial_del_ticket', ['id_ticket' => '1', 'fecha' => self::at($when), 'nombre' => $name, 'id_empleado' => $employee, 'respuesta' => 'Gracias por escribirnos']);
+    }
+    $this->note(1, '2026-12-21 08:20', 'Revisé la tarea y luego la llamo.');
+    self::assertSame('activo', $this->controls(1, '2026-12-21 09:30')['gestion']['estado']);
+
+    $this->note(1, '2026-12-21 08:40', ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'No respondió']));
+    self::assertSame('cumplido', $this->controls(1, '2026-12-21 09:30')['gestion']['estado'], 'La llamada registrada sí cuenta.');
+    self::assertSame('creacion', $this->controls(1, '2026-12-21 09:30')['estancamiento']['ciclo'], 'Un intento sin respuesta no es un avance.');
+  }
+
+  public function testFollowUpAfterTheQuoteAndPauses(): void
+  {
+    $this->task(1, '2027-01-09 10:00');
+    $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['_ID' => 5, 'id_ticket' => '1', 'fecha' => self::at('2027-01-09 11:00')]);
+    self::assertSame(self::at('2027-01-12 17:00'), $this->controls(1, '2027-01-12 10:00')['seguimiento']['limite']);
+    $this->note(1, '2027-01-12 17:00', ContactLog::contact(['canal' => 'WhatsApp', 'resultado' => 'El cliente respondió', 'detalle' => 'Quiere verlo el jueves']));
+    $done = $this->controls(1, '2027-01-12 17:30');
+    self::assertSame('cumplido', $done['seguimiento']['estado']);
+    self::assertSame(self::at('2027-01-12 17:00'), $done['estancamiento']['inicio'], 'La respuesta del cliente es un avance y reinicia ese control.');
+
+    // Otra cotización no reinicia el seguimiento de la primera, y una cita por venir lo detiene.
+    $this->task(2, '2027-01-12 08:00');
+    foreach ([[6, '2027-01-12 09:00'], [7, '2027-01-12 11:00']] as [$id, $when]) $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['_ID' => $id, 'id_ticket' => '2', 'fecha' => self::at($when)]);
+    self::assertSame('c6', $this->controls(2, '2027-01-12 11:30')['seguimiento']['ciclo']);
+
+    // Postergada: el tiempo no corre; al volver, sigue desde donde iba.
+    $this->task(3, '2027-01-12 08:00');
+    $this->note(3, '2027-01-12 08:30', 'Estado comercial actualizado de "Nuevo" a "Postergado".');
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Postergado'], ['_ID' => 3]);
+    self::assertSame('pausado', $this->controls(3, '2027-01-14 10:00')['gestion']['estado']);
+    $this->note(3, '2027-01-15 08:00', 'La tarea volvió a "Nuevo" (antes "Postergado"): se cumplió la fecha para retomarla (15/01/2027).');
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Nuevo'], ['_ID' => 3]);
+    self::assertSame(self::at('2027-01-15 08:30'), $this->controls(3, '2027-01-15 08:10')['gestion']['limite']);
+  }
+
+  public function testRepeatedRunsAndATransferKeepOneAlertAndOneNotice(): void
+  {
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:30');
+    for ($i = 0; $i < 10; $i++) $this->run_('2026-12-21 09:40');
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_scm_followup_incidents WHERE regla = 'gestion'"));
+    self::assertCount(1, $this->emails, 'Gestión y cotización van en un solo aviso.');
+    self::assertSame(['101@example.test'], [$this->emails[0]['para']]);
+    self::assertSame([CommercialCallsNotifier::TEMPLATE_FOLLOW_UP_ALERT], array_column($this->whatsapps, 'plantilla'));
+
+    $this->db->update('wp_jet_cct_tickets', ['id_empleado' => '202', 'nombre_empleado' => 'Consultor Dos', 'correo_empleado' => '202@example.test'], ['_ID' => 1]);
+    $this->run_('2026-12-21 09:45');
+    self::assertSame(['202', self::at('2026-12-21 08:30')], [$this->incident(1, 'gestion')['id_empleado'], (int) $this->incident(1, 'gestion')['inicio']], 'El traslado no reinicia el plazo.');
+    self::assertCount(1, $this->emails);
+
+    // Dos horas sin gestión: un solo correo a los marcados y un WhatsApp a cada uno.
+    $this->run_('2026-12-21 10:35');
+    self::assertSame(['303@example.test', '404@example.test'], $this->emails[array_key_last($this->emails)]['para']);
+    self::assertSame(2, count(array_filter($this->whatsapps, static fn(array $sent): bool => $sent['plantilla'] === CommercialCallsNotifier::TEMPLATE_FOLLOW_UP_ESCALATED)));
+  }
+
+  public function testOldDelaysAreSavedButNotSentAndNewOnesInOldTasksAre(): void
+  {
+    $this->task(1, '2026-11-03 09:00');
+    self::assertSame(0, $this->run_('2026-12-21 09:00')['avisos'], 'El primer día no salen los atrasos viejos.');
+    self::assertSame(3, (int) $this->incident(1, 'gestion')['nivel'], 'Pero quedan guardados para verlos.');
+    $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['_ID' => 9, 'id_ticket' => '1', 'fecha' => self::at('2026-12-21 10:00')]);
+    self::assertSame(0, $this->run_('2026-12-21 10:05')['avisos']);
+    self::assertGreaterThan(0, $this->run_('2026-12-22 09:00')['avisos'], 'Lo que se atrasa desde ahora sí avisa, aunque la tarea sea vieja.');
+    self::assertStringContainsString('Seguimiento', FollowUpPolicy::RULES['seguimiento'][0]);
+  }
+
+  public function testClosingSuppressesNoticesAndNothingRunsOutsideWorkingHours(): void
+  {
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:05');
+    $this->task(2, '2026-12-21 08:05', ['tema_ayuda' => 'Venta']);
+    $this->task(3, '2026-12-21 08:05', ['tema_ayuda' => 'Captacion']);
+    self::assertFalse($this->run_('2026-12-21 13:00')['abierto'], 'A la hora de almuerzo no se revisa.');
+    self::assertSame([], $this->emails);
+    self::assertSame(1, $this->run_('2026-12-21 08:40')['tareas'], 'Solo arriendo.');
+    $sent = count($this->emails);
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Desistido', 'estado' => 'Cerrado'], ['_ID' => 1]);
+    self::assertGreaterThan(0, $this->run_('2026-12-21 15:00')['cerradas']);
+    self::assertCount($sent, $this->emails, 'Cerrada: ya no avisa.');
+    self::assertSame('resuelta', $this->incident(1, 'gestion')['estado']);
+  }
+
+  public function testTaskWithoutOwnerGoesToSupervisionAndAnApprovedStudyStopsTheClock(): void
+  {
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:05', ['id_empleado' => '', 'nombre_empleado' => '', 'correo_empleado' => '', 'celular_empleado' => '']);
+    $this->run_('2026-12-21 08:15');
+    self::assertSame(['303@example.test', '404@example.test'], $this->emails[0]['para']);
+
+    $this->task(2, '2026-12-21 08:05');
+    $this->db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID' => 1, 'id_ticket' => '2', 'fecha' => self::at('2026-12-21 09:00'), 'estado' => 'Aprobado', 'fecha_respuesta' => self::at('2026-12-21 10:00')]);
+    self::assertArrayNotHasKey('estancamiento', $this->controls(2, '2026-12-30 10:00'), 'Aprobado: sigue la entrega.');
+  }
+
+  public function testSimulationSavesAndSendsNothing(): void
+  {
+    $this->task(1, '2026-12-21 08:00');
+    $rows = (new FollowUpRunner($this->db, new Settings($this->db)))->simulate(self::at('2026-12-20 00:00'), self::at('2026-12-21 10:30'));
+    self::assertSame([1, 3, 'Supervisión'], [$rows[0]['tarea'], $rows[0]['nivel'], $rows[0]['avisa']]);
+    self::assertSame('Primera gestión: lleva 2 h 30 min y el límite es 1 h de horario laboral', $rows[0]['motivo']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents'));
+    self::assertSame(0, FollowUpPolicy::from(new Settings($this->db))->since());
+  }
+
+  public function testContactLogAndPolicyValidateWhatIsWritten(): void
+  {
+    self::assertSame(['respondio' => true, 'sin_oferta' => false], ContactLog::parse(ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'El cliente respondió', 'detalle' => 'Va el lunes. Trae papeles'])));
+    self::assertSame(['respondio' => false, 'sin_oferta' => true], ContactLog::parse(ContactLog::noOffer(['detalle' => 'Casa en Manga hasta 2 millones', 'informado' => 'Si'])));
+    self::assertNull(ContactLog::parse('Llamé al cliente'));
+
+    $settings = new Settings($this->db);
+    FollowUpPolicy::save($settings, ['gestion' => [15, 45, 90]] + FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303);
+    $saved = FollowUpPolicy::from(new Settings($this->db));
+    self::assertSame([[15, 45, 90], 2], [$saved->limits('gestion'), $saved->version()]);
+    $this->expectExceptionMessage('Revisa «Primera gestión»');
+    FollowUpPolicy::save($settings, ['gestion' => [60, 45, 90]] + FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303);
+  }
+}

@@ -1,0 +1,105 @@
+# Alertas de seguimiento de arriendo
+
+El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en arriendo ya recibió su primer contacto, su cotización y su seguimiento. Si algo se atrasa avisa primero al consultor/a y, si sigue igual, a supervisión. Fase 2 del plan de [seguimiento-con-ia](seguimiento-con-ia/plan-de-implementacion.md).
+
+Son permanentes y cubren todas las tareas de arriendo abiertas (`Arriendo` y `Arriendo o venta`). Captación, venta y avalúo no entran.
+
+## Qué se controla
+
+Minutos de horario laboral: lunes a viernes de 8 a 12 y de 14 a 18, sábado de 8 a 12, sin domingos ni festivos (`BusinessHoursClock`).
+
+| Control | Desde cuándo cuenta | Aviso previo | Límite | Pasa a supervisión |
+|---|---|---|---|---|
+| Asignación | Se crea la tarea y nadie la tiene | — | 5 min | 5 min |
+| Primera gestión | Se crea la tarea | 30 min | 1 h | 2 h |
+| Primera cotización | Se crea la tarea | 1 h | 2 h | 4 h |
+| Seguimiento | Primera cotización | 6 h | 8 h | 16 h |
+| Sin avance | Último avance comprobable | 12 h | 16 h | 16 h |
+
+- Una acción hecha justo en el límite cumple.
+- Trasladar la tarea no reinicia ningún plazo: la alerta pasa al nuevo responsable.
+- Postergada, el tiempo no corre; al volver, sigue desde donde iba. Una cita por venir detiene Seguimiento y Sin avance.
+- Con el estudio aprobado se deja de medir: sigue la entrega.
+
+## Qué cuenta
+
+| Cuenta como contacto | Cuenta como avance | No cuenta |
+|---|---|---|
+| Responderle al cliente desde la tarea | Respuesta del cliente | Notas internas |
+| Gestión registrada (llamada, WhatsApp, correo, presencial) | Primera cotización | Mensajes automáticos y la bienvenida |
+| Cotización enviada | Cita, visita | Abrir la tarea o cambiar de responsable |
+| Sin oferta compatible, ya informada al cliente | Estudio y su respuesta | Repetir intentos sin respuesta (para Sin avance) |
+
+Lo que se hace por fuera del panel (una llamada, un WhatsApp desde el celular) hay que registrarlo en la tarea; si no, la alerta sale aunque sí se haya atendido.
+
+## Quién recibe
+
+- **Consultor/a de la tarea:** siempre, por correo y WhatsApp, con su enlace. Si coinciden varios controles, un solo aviso.
+- **Supervisión:** los marcados en **Configuración › Notificaciones internas › Tarea de arriendo sin atender a tiempo**. Marcar a gerencia, gerencia comercial y captación y actualización de inmuebles. Un solo correo para todos y un WhatsApp a cada uno.
+
+Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ahí avisa todo lo que empiece a contar, también en tareas viejas.
+
+## Ponerlo en marcha
+
+1. Crear en Meta las dos plantillas de abajo.
+2. Marcar a los de supervisión en Notificaciones internas.
+3. Mirar qué avisaría, sin enviar nada: `php bin/follow-up-worker.php --simular --desde=2026-12-14`
+4. Programar el cron cada 5 minutos: `*/5 * * * * /usr/bin/php /home/u350704768/public_html/dashboard-comercial/bin/follow-up-worker.php`
+
+Sin el cron no se envía nada. La primera corrida crea la tabla `wp_scm_followup_incidents` y fija la fecha de activación.
+
+## Plantillas de WhatsApp
+
+Categoría **Utilidad**, idioma `es_CO`, sin encabezado, pie `SKC SuCasa Inmobiliaria`, botón con URL dinámica.
+
+### `scm_seguimiento_alerta_v1` (al consultor/a)
+
+```text
+Hola *{{1}}.*
+
+La tarea *#{{2}}* del cliente *{{3}}* necesita tu gestión.
+
+*Motivo:* {{4}}.
+*Límite:* {{5}}
+
+Abre la tarea para atenderla o registrar lo que ya hiciste.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos: `{{1}}` Jocabeth Cantillo · `{{2}}` 1686 · `{{3}}` Luis Prada · `{{4}}` Primera cotización: lleva 1 h y el límite es 2 h de horario laboral · `{{5}}` hoy a las 4:00 p. m.
+
+Botón `Ver tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686`.
+
+### `scm_seguimiento_escalamiento_v1` (a supervisión)
+
+```text
+Hola *{{1}}.*
+
+La tarea *#{{2}}* del cliente *{{3}}*, a cargo de *{{4}}*, no se ha atendido a tiempo.
+
+*Motivo:* {{5}}.
+
+Revísala con el consultor/a: puede faltar registrar una gestión que sí se hizo.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos: `{{1}}` Royner Guardo · `{{2}}` 1686 · `{{3}}` Luis Prada · `{{4}}` Jocabeth Cantillo · `{{5}}` Primera gestión: lleva 2 h 5 min y el límite es 1 h de horario laboral
+
+Botón `Revisar tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=`. URL de muestra `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?tab=abiertos&ticket_id=1686`.
+
+## En el código
+
+| Archivo | Qué hace |
+|---|---|
+| `src/Support/BusinessHoursClock.php` | Suma y mide horas laborales |
+| `src/Commercial/FollowUp/FollowUpPolicy.php` | Plazos y horario, con versión |
+| `src/Commercial/FollowUp/FollowUpEngine.php` | Reglas, sin base de datos |
+| `src/Commercial/FollowUp/TaskEventReader.php` | Lee contactos, cotizaciones, citas, estudios y postergaciones |
+| `src/Commercial/FollowUp/ContactLog.php` | Gestión registrada y sin oferta (notas internas) |
+| `src/Commercial/FollowUp/FollowUpIncidents.php` | Una alerta por tarea, control y ciclo |
+| `src/Commercial/FollowUp/FollowUpRunner.php` | La revisión completa y la simulación |
+| `bin/follow-up-worker.php` | Cron |
+
+Los contactos se reconocen con las mismas reglas de Reportes (`reportes/backend/DemandaArriendo.php`, `tipoHistorial`), para que las cifras coincidan.
