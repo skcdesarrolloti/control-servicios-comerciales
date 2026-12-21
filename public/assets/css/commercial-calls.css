@@ -71,10 +71,20 @@
 .ccl-modal-body > .ccl-error { position:sticky; top:-18px; z-index:6; box-shadow:0 4px 12px rgba(140,29,24,.12); }
 .ccl-field-error { color:#b3261e; font-size:12px; font-weight:600; flex-basis:100%; }
 .ccl-field.ccl-missing input,.ccl-field.ccl-missing select,.ccl-field.ccl-missing textarea { border-color:#b3261e; box-shadow:0 0 0 1px #b3261e; }
-.ccl-checks.ccl-missing { padding:8px 10px; border:1px solid #b3261e; border-radius:10px; }
-.ccl-checks { display:flex; flex-wrap:wrap; gap:6px 16px; margin:0; padding:0; border:0; font-size:14px; }
-.ccl-checks legend { padding:0; margin-bottom:4px; font-size:13px; font-weight:600; color:#35425c; }
-.ccl-checks label { display:inline-flex; align-items:center; gap:6px; min-height:32px; }
+/* Factores importantes: burbujas que se encienden al tocarlas (casillas reales, con teclado), como las de los barrios. */
+.ccl-checks { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 10px; padding:0; border:0; font-size:13px; }
+.ccl-checks legend { padding:0; margin-bottom:8px; font-size:13px; font-weight:600; color:#35425c; }
+.ccl-checks label { position:relative; display:inline-flex; cursor:pointer; }
+.ccl-checks input { position:absolute; inset:0; z-index:1; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.ccl-checks span { display:inline-flex; align-items:center; gap:6px; min-height:38px; padding:0 16px 0 12px; border:1px solid var(--scm-field-line,#c7cde0); border-radius:999px; background:var(--scm-soft,#f4f6fd); color:var(--scm-ink,#24334c); font-weight:600; transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .15s ease; }
+.ccl-checks span::before { content:"add"; font-family:"Material Symbols Outlined"; font-size:18px; font-weight:400; line-height:1; color:var(--scm-muted,#5b6780); }
+.ccl-checks label:hover span { border-color:var(--scm-active,#0b2a5b); background:#fff; }
+.ccl-checks label:active span { transform:scale(.96); }
+.ccl-checks input:checked + span { border-color:var(--scm-active,#0b2a5b); background:var(--scm-active,#0b2a5b); color:#fff; box-shadow:0 2px 6px rgba(11,42,91,.22); }
+.ccl-checks input:checked + span::before { content:"check"; color:var(--scm-gold,#f8cf4a); }
+.ccl-checks input:focus-visible + span { outline:3px solid #1e3c7690; outline-offset:2px; }
+.ccl-checks.ccl-missing { padding:10px 12px; border:1px solid #b3261e; border-radius:14px; }
+@media (prefers-reduced-motion:reduce) { .ccl-checks span { transition:none; } }
 .ccl-history { display:flex; flex-direction:column; gap:10px; margin:0; padding:0; list-style:none; }
 .ccl-history li { padding:12px 14px; border:1px solid var(--ccl-line); border-radius:12px; }
 .ccl-history-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

@@ -80,6 +80,8 @@ async function fillCall(modal, values) {
     assert.ok((await modal.locator('[data-ccl-factors] [data-ccl-missing]').innerText()).includes('Marca al menos un factor'));
     await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     assert.equal(await modal.locator('[data-ccl-factors].ccl-missing').count(), 0);
+    await modal.locator('[data-ccl-factors]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'output/calls-factors.png' });
     // Otros barrios: «Sin preferencia» va sola y lo elegido sale en la descripción.
     const others = modal.locator('[data-ccl-others]');
     assert.ok(await others.isVisible(), 'Arriendo pregunta por otros barrios');
