@@ -8,6 +8,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\FollowUp\ContactLog;
+use SCM\Commercial\FollowUp\FollowUpAssistant;
 use SCM\Commercial\FollowUp\FollowUpEngine;
 use SCM\Commercial\FollowUp\FollowUpIncidents;
 use SCM\Commercial\FollowUp\FollowUpPolicy;
@@ -43,12 +44,13 @@ final class CommercialFollowUpTest extends TestCase
     foreach ([
       'wp_jet_cct_tickets' => '_ID INTEGER PRIMARY KEY, fecha INTEGER, tema_ayuda TEXT, estado TEXT, estado_comercial TEXT, id_empleado TEXT, nombre_empleado TEXT, correo_empleado TEXT, celular_empleado TEXT, solicitante TEXT, asunto TEXT',
       'wp_jet_cct_historial_del_ticket' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, nombre TEXT, id_empleado TEXT, respuesta TEXT, id_cotizacion_comercial TEXT, id_evento TEXT',
-      'wp_jet_cct_notas_ticket' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, observacion TEXT',
+      'wp_jet_cct_notas_ticket' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, id_empleado TEXT, observacion TEXT',
       'wp_jet_cct_cotizacion_inmuebles' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER',
       'wp_jet_cct_estudios_aseguradoras' => '_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, estado TEXT, fecha_respuesta INTEGER',
       'calendario_actividades' => 'id INTEGER PRIMARY KEY, id_ticket INTEGER, fecha_fin TEXT, estado TEXT, creado_en TEXT',
       'wp_jet_cct_funcionarios' => '_ID INTEGER PRIMARY KEY, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, ficha TEXT',
       'wp_jet_cct_confi_sistema' => '_ID INTEGER PRIMARY KEY, funcion TEXT, valor TEXT, departamento TEXT, imagen TEXT, fecha INTEGER, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT',
+      'wp_scm_followup_ai' => 'id_incidente INTEGER PRIMARY KEY, evento TEXT, respuesta TEXT, creada_en INTEGER',
       'wp_scm_followup_incidents' => "id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo)",
     ] as $table => $columns) {
       $pdo->exec("CREATE TABLE {$table} ({$columns})");
@@ -295,6 +297,55 @@ final class CommercialFollowUpTest extends TestCase
     self::assertSame(['falsa_alarma', 2], [$this->incident(1, 'gestion')['estado'], (int) $this->incident(1, 'gestion')['nivel']], 'Una falsa alarma no vuelve a escalar.');
     $this->expectExceptionMessage('ya no está pendiente');
     $incidents->decide($id, 'revisada', 'Otra vez', '303', $now);
+  }
+
+  public function testAssistantHidesPersonalDataAndIsReusedUntilSomethingHappens(): void
+  {
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:05', ['solicitante' => 'Laura Gómez']);
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 9, 'id_ticket' => '1', 'fecha' => self::at('2026-12-21 08:05:20'), 'nombre' => 'Consultora Uno', 'id_empleado' => '101',
+      'respuesta' => '<p>Hola Laura Gómez, su celular es 300 123-4567, correo laura@gmail.com y vea https://x.test/a. Hasta $2.500.000</p>']);
+    $this->run_('2026-12-21 09:10');
+    $now = self::at('2026-12-21 09:12');
+    $policy = FollowUpPolicy::from(new Settings($this->db));
+    $calls = [];
+    $assistant = new FollowUpAssistant($this->db, function (array $messages) use (&$calls): string {
+      $calls[] = $messages[1]['content'];
+      return '```json {"resumen":"Pidió un apartamento y nadie la ha llamado.","obstaculo":"Falta el primer contacto.","accion":"Llámela hoy.","mensaje":"Buenos días, le escribimos por su búsqueda.","confianza":"Alta"} ```';
+    });
+    $id = (int) $this->incident(1, 'gestion')['id'];
+    $help = $assistant->help($id, $policy, $now);
+    self::assertSame(['Llámela hoy.', 'alta', false], [$help['accion'], $help['confianza'], $help['guardada']]);
+    foreach (['Laura', 'Gómez', '300 123', 'laura@gmail.com', 'x.test', '3000000101'] as $private) self::assertStringNotContainsString($private, $calls[0]);
+    self::assertStringContainsString('$2.500.000', $calls[0], 'El presupuesto sí ayuda.');
+    self::assertTrue($assistant->help($id, $policy, $now)['guardada']);
+    self::assertCount(1, $calls, 'Sin novedades no se consulta otra vez.');
+    $this->note(1, '2026-12-21 09:20', ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'No respondió']));
+    $assistant->help($id, $policy, $now + 900);
+    self::assertCount(2, $calls);
+
+    $broken = new FollowUpAssistant($this->db, static fn(): string => 'no sé');
+    $this->task(2, '2026-12-21 09:15');
+    $this->run_('2026-12-21 10:20');
+    self::assertSame(0, $broken->prepare($policy, self::at('2026-12-21 10:21')), 'Si la IA falla, la alerta sigue igual.');
+    self::assertSame('abierta', $this->incident(2, 'gestion')['estado']);
+    $this->expectException(\RuntimeException::class);
+    $broken->help((int) $this->incident(2, 'gestion')['id'], $policy, $now);
+  }
+
+  public function testTestNoticesOnlyReachWhoAsksForThem(): void
+  {
+    $this->task(1, '2026-12-21 08:05');
+    $notifier = new CommercialCallsNotifier($this->db, new Settings($this->db),
+      function ($to, string $subject): void { $this->emails[] = ['para' => $to, 'asunto' => $subject]; },
+      function (string $phone, string $template, array $components, array $options): void { $this->whatsapps[] = ['telefono' => $phone, 'plantilla' => $template, 'clave' => $options['dedupe_key']]; });
+    $runner = new FollowUpRunner($this->db, new Settings($this->db), $notifier);
+    self::assertSame('Consultor Dos', $runner->sendTest(1, '202', self::at('2026-12-21 10:00')));
+    self::assertSame(['202@example.test', ['202@example.test']], array_column($this->emails, 'para'));
+    self::assertSame(['+573000000202'], array_values(array_unique(array_column($this->whatsapps, 'telefono'))));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents'));
+    $this->expectExceptionMessage('No hay un funcionario activo');
+    $runner->sendTest(1, '999', self::at('2026-12-21 10:00'));
   }
 
   public function testPermissionsMenuAndSettingsAreConnected(): void

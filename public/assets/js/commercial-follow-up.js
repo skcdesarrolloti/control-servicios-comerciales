@@ -6,14 +6,15 @@
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
 
-  function send(data) {
+  function esc(text) { var node = document.createElement("span"); node.textContent = String(text == null ? "" : text); return node.innerHTML; }
+  function send(data, action) {
     var body = new FormData();
     Object.keys(data).forEach(function (key) { body.append(key, data[key]); });
-    body.set("action", "commercial_follow_up_decide");
+    body.set("action", action || "commercial_follow_up_decide");
     body.set("nonce", runtime.nonce || "");
     return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body, credentials: "same-origin" }).then(function (response) {
       return response.json().catch(function () { throw new Error("No se pudo procesar la respuesta del servidor."); }).then(function (payload) {
-        if (!response.ok || !payload.success) throw new Error((payload.data && payload.data.message) || "No se pudo guardar la revisión.");
+        if (!response.ok || !payload.success) throw new Error((payload.data && payload.data.message) || "No se pudo completar la operación.");
         return payload.data || {};
       });
     });
@@ -38,6 +39,40 @@
     }).then(function (answer) { if (answer.isConfirmed) window.location.reload(); });
   }
 
+  // ¿Qué hago?: la IA resume la tarea y sugiere el siguiente paso. Nunca envía nada: el mensaje se copia y se revisa.
+  function help(button) {
+    if (!window.Swal) return;
+    var task = button.getAttribute("data-follow-up-task");
+    button.disabled = true;
+    if (window.SCMLoader) window.SCMLoader.show({ icon: "ai", title: "Leyendo la tarea #" + task, detail: "La IA está revisando qué ha pasado para sugerirte el siguiente paso. Puede tardar unos segundos." });
+    send({ id: button.getAttribute("data-follow-up-help") }, "commercial_follow_up_help").then(function (result) {
+      if (window.SCMLoader) window.SCMLoader.hide();
+      var data = result.ayuda || {};
+      var block = function (icon, title, text) {
+        return text ? '<div class="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low"><span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">' + icon + '</span><div class="text-sm"><strong class="block text-on-surface">' + title + '</strong><span class="text-secondary">' + esc(text) + "</span></div></div>" : "";
+      };
+      return window.Swal.fire({
+        title: "Tarea #" + task,
+        html: '<div class="space-y-2 text-left" data-follow-up-ai>' + block("history", "Qué ha pasado", data.resumen) + block("report", "Qué la frena", data.obstaculo) + block("task_alt", "Qué hacer ahora", data.accion) +
+          (data.mensaje ? '<label class="block text-xs font-semibold text-secondary pt-1">Mensaje sugerido (revísalo antes de enviarlo)<textarea rows="4" data-follow-up-message class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface font-normal"></textarea></label>' : "") +
+          '<p class="text-xs text-secondary">Sugerencia de la IA · confianza ' + esc(data.confianza) + ". Puede equivocarse y no le escribe al cliente.</p></div>",
+        didOpen: function (popup) { var area = popup.querySelector("[data-follow-up-message]"); if (area) area.value = data.mensaje; },
+        showCancelButton: true, showDenyButton: !!data.mensaje, confirmButtonText: "Abrir la tarea", denyButtonText: "Copiar mensaje", cancelButtonText: "Cerrar", confirmButtonColor: "#735c00", denyButtonColor: "#0b2a5b", width: 640,
+        preDeny: function () {
+          var area = document.querySelector("[data-follow-up-message]");
+          return navigator.clipboard.writeText(area.value).then(function () { window.Swal.getDenyButton().textContent = "Copiado"; return false; }).catch(function () { area.select(); window.Swal.showValidationMessage("Cópialo con Ctrl + C."); return false; });
+        },
+      });
+    }).then(function (answer) {
+      if (!answer.isConfirmed) return;
+      var open = document.querySelector('[data-commercial-follow-up] [data-commercial-open-case="' + task + '"]');
+      if (open) open.click();
+    }).catch(function (error) {
+      if (window.SCMLoader) window.SCMLoader.hide();
+      window.Swal.fire({ icon: "error", title: "No se pudo consultar la IA", text: error.message });
+    }).finally(function () { button.disabled = false; });
+  }
+
   // Registrar gestión: según lo que pasó se piden el canal y el resultado, o la constancia de que no hay oferta.
   function syncContact(form) {
     var none = form.elements.tipo.value === "sin_oferta";
@@ -54,6 +89,8 @@
   document.addEventListener("click", function (event) {
     var button = event.target.closest("[data-follow-up-decide]");
     if (button) decide(button);
+    var helper = event.target.closest("[data-follow-up-help]");
+    if (helper) help(helper);
   });
   document.addEventListener("change", function (event) {
     var form = event.target.closest('[data-commercial-workflow-form="contact"]');

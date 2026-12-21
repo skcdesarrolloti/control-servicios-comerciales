@@ -44,6 +44,7 @@ Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ah
 - **Actividades comerciales › Alertas de seguimiento** (todo el equipo) y **Mi portafolio › Pendientes › Mis alertas** (solo las de la persona): por vencer, vencidas, en supervisión y atrasos anteriores.
 - **Registrar gestión**, en la ventana de la tarea (permiso Responder): lo que se hizo por fuera del panel o que no hay oferta compatible. Queda como nota interna.
 - **Revisar**, para supervisión: *Ya la revisé* (la alerta sigue hasta que se atienda) o *Falsa alarma* (se quita). Siempre con una nota, que queda en la tarea. Nadie revisa sus propias tareas.
+- **¿Qué hago?**, en cada alerta (permiso *Análisis de la tarea con IA*): la IA dice qué ha pasado, qué frena la tarea, qué hacer ahora y propone un mensaje para copiar. No envía nada ni decide. No recibe teléfonos, correos, enlaces ni el nombre del cliente, y la respuesta se guarda hasta que pase algo nuevo en la tarea. Con el cron, las vencidas la traen ya lista (hasta 60 al día).
 - **Configuración › Actividades comerciales › Alertas de seguimiento**: plazos y horario laboral.
 
 Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción `seguimiento_supervisar`, que hay que marcar. A los cargos que ya tienen permisos guardados hay que marcarles también la pestaña.
@@ -58,7 +59,14 @@ Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción
 
 Sin el cron no se envía nada. La primera corrida crea la tabla `wp_scm_followup_incidents` y fija la fecha de activación.
 
-## Plantillas de WhatsApp
+## Cómo probar
+
+1. **Los avisos, solo a ti:** `php bin/follow-up-worker.php --probar=TU_ID_EMPLEADO --tarea=1686`. Envía de verdad el correo y el WhatsApp del consultor/a y los de supervisión, con los datos de esa tarea y la palabra PRUEBA, a una sola persona. El WhatsApp necesita las plantillas aprobadas.
+2. **Las reglas, sin enviar nada:** `php bin/follow-up-worker.php --simular --desde=2026-12-14`.
+3. **La pantalla y la IA:** con el cron activo, entrar a Alertas de seguimiento y tocar **¿Qué hago?** en una alerta. Necesita `MINIMAX_API_KEY` en el `.env` del servidor.
+4. **Que se apague:** en una tarea con alerta, usar **Registrar gestión**; en la siguiente revisión (5 minutos) la alerta sale de la lista.
+
+
 
 Categoría **Utilidad**, idioma `es_CO`, sin encabezado, pie `SKC SuCasa Inmobiliaria`, botón con URL dinámica.
 
@@ -109,6 +117,7 @@ Botón `Revisar tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/das
 | `src/Commercial/FollowUp/TaskEventReader.php` | Lee contactos, cotizaciones, citas, estudios y postergaciones |
 | `src/Commercial/FollowUp/ContactLog.php` | Gestión registrada y sin oferta (notas internas) |
 | `src/Commercial/FollowUp/FollowUpIncidents.php` | Una alerta por tarea, control y ciclo |
+| `src/Commercial/FollowUp/FollowUpAssistant.php` | Ayuda de la IA (tabla `wp_scm_followup_ai`) |
 | `src/Commercial/FollowUp/FollowUpRunner.php` | La revisión completa y la simulación |
 | `src/Views/CommercialFollowUpView.php`, `public/assets/js/commercial-follow-up.js` | La pantalla, Revisar y Registrar gestión |
 | `bin/follow-up-worker.php` | Cron |

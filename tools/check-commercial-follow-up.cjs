@@ -53,6 +53,20 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 
+    // ¿Qué hago?: la ayuda de la IA (simulada) sale en su ventana, con el mensaje para copiar.
+    await page.route(endpoint, route => (route.request().postData() || '').includes('commercial_follow_up_help')
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { ayuda: { resumen: 'Recibió <b>tres opciones</b> y le gustó una.', obstaculo: 'No sabe si el canon incluye la administración.', accion: 'Acláreselo y propóngale una visita.', mensaje: 'Buenos días. ¿Le gustaría visitar el apartamento?', confianza: 'media' } } }) })
+      : route.continue());
+    await page.locator('[data-follow-up-help]').first().click();
+    await page.locator('[data-follow-up-ai]').waitFor();
+    assert.ok((await page.locator('[data-follow-up-ai]').innerText()).includes('<b>tres opciones</b>'), 'Lo que escribe la IA sale como texto, no como código');
+    assert.ok((await page.locator('[data-follow-up-message]').inputValue()).startsWith('Buenos días'));
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: 'output/follow-up-ai.png' });
+    await page.locator('.swal2-cancel').click();
+    await page.locator('.swal2-container').waitFor({ state: 'detached' });
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+
     await page.locator('[data-follow-up-decide]').first().click();
     await page.locator('.swal2-popup').waitFor();
     await page.locator('.swal2-confirm').click();

@@ -76,6 +76,28 @@ final class FollowUpRunner
     return $out;
   }
 
+  /**
+   * Prueba de los avisos: envía de verdad los dos (el del consultor/a y el de supervisión) a una sola persona, con los datos
+   * de una tarea real. No guarda alertas ni le escribe a nadie más.
+   * @return string Nombre de quien los recibe.
+   */
+  public function sendTest(int $task, string $employee, int $now): string
+  {
+    $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$task]);
+    $person = $this->db->getRow('SELECT `id_empleado`, `nombre`, `correo`, `celular` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE `id_empleado` = ? AND `activo` = 'Si' LIMIT 1", [$employee]);
+    if ($row === null || $person === null) {
+      throw new \InvalidArgumentException($row === null ? 'No existe la tarea ' . $task . '.' : 'No hay un funcionario activo con id_empleado ' . $employee . '.');
+    }
+    $policy = FollowUpPolicy::from($this->settings);
+    $start = $now - 3600;
+    $notice = ['nivel' => 2, 'motivo' => 'PRUEBA. ' . self::reason(['regla' => 'gestion', 'inicio' => $start], $policy, $now), 'limite' => self::moment($now, $now), 'accion' => FollowUpPolicy::RULES['gestion'][2], 'clave' => 'prueba.' . $now];
+    $notifier = $this->notifier ?? new CommercialCallsNotifier($this->db, $this->settings);
+    $mine = ['id_empleado' => (string) $person['id_empleado'], 'nombre_empleado' => (string) $person['nombre'], 'correo_empleado' => (string) $person['correo'], 'celular_empleado' => (string) $person['celular']];
+    $notifier->followUpAlert($task, $mine + $row, $notice);
+    $notifier->followUpEscalated($task, $row, ['nivel' => 3] + $notice, [['id' => (string) $person['id_empleado'], 'nombre' => (string) $person['nombre'], 'correo' => (string) $person['correo'], 'celular' => (string) $person['celular'], 'copia' => true, 'por_correo' => true, 'por_whatsapp' => true]]);
+    return (string) $person['nombre'];
+  }
+
   /** @return array{0:array<int,array<string,mixed>>,1:array<int,array<string,array<string,mixed>>>} */
   private function evaluate(FollowUpPolicy $policy, int $since, int $now): array
   {

@@ -1019,6 +1019,33 @@ final class CommercialApiController
   }
 
   /**
+   * Ayuda de la IA para una alerta (FollowUpAssistant): quien ve la alerta y puede usar la IA en las tareas.
+   * @param array<string,mixed> $input
+   */
+  public function followUpHelp(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('tarea_analisis', 'No tienes permiso para usar la IA en las tareas.');
+    if (!$this->policy->canView('seguimiento')) {
+      JsonResponse::error('No tienes permiso para ver las alertas de seguimiento.', 403);
+    }
+    $id = (int) ($input['id'] ?? 0);
+    $owner = (new \SCM\Commercial\FollowUp\FollowUpIncidents($this->db))->owner($id);
+    $me = trim(\SCM\Core\Auth::employeeId());
+    if ($owner === null || (!$this->policy->canSeeAll('seguimiento') && ($me === '' || $owner !== $me))) {
+      JsonResponse::error('Esta alerta no es de tus tareas.', 403);
+    }
+    @set_time_limit(120);
+    try {
+      $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant($this->db, \SCM\Commercial\MiniMaxChat::fromConfig($this->config));
+      JsonResponse::success(['ayuda' => $assistant->help($id, \SCM\Commercial\FollowUp\FollowUpPolicy::from($this->settings), time())]);
+    } catch (\InvalidArgumentException | \RuntimeException $exception) {
+      if ($exception instanceof \PDOException) { throw $exception; }
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /**
    * Decisión de supervisión sobre una alerta de seguimiento, con su constancia en la tarea.
    * @param array<string,mixed> $input
    */

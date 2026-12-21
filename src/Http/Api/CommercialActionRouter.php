@@ -313,6 +313,7 @@ final class CommercialActionRouter
       'commercial_ticket_follow_up' => 'followUp',
       'commercial_ticket_contact' => 'contactLog',
       'commercial_follow_up_decide' => 'followUpDecide',
+      'commercial_follow_up_help' => 'followUpHelp',
       'commercial_ticket_postpone' => 'postpone',
       'commercial_ticket_resume_date' => 'resumeDateSet',
       'commercial_ticket_activate' => 'activate',

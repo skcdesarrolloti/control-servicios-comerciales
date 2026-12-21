@@ -378,14 +378,15 @@ final class CommercialCallsNotifier
    * La tarea no se atendió a tiempo: un solo correo a los marcados en Notificaciones internas y el WhatsApp de cada uno.
    * @param array<string,mixed> $task
    * @param array{nivel:int,motivo:string,limite:string,accion:string,clave:string} $notice
+   * @param list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}>|null $only Solo a estas personas (prueba de los avisos)
    */
-  public function followUpEscalated(int $id, array $task, array $notice): void
+  public function followUpEscalated(int $id, array $task, array $notice, ?array $only = null): void
   {
     $e = static fn($value): string => EmailTemplate::e((string) $value);
     $owner = trim((string) ($task['nombre_empleado'] ?? '')) ?: 'Sin asignar';
     $client = trim((string) ($task['solicitante'] ?? '')) ?: 'Sin nombre';
     $key = 'seguimiento:' . $id . ':supervision:' . $notice['clave'];
-    $people = array_values(array_filter($this->staff($task, self::EVENT_FOLLOW_UP_ESCALATED), static fn(array $person): bool => $person['copia']));
+    $people = $only ?? array_values(array_filter($this->staff($task, self::EVENT_FOLLOW_UP_ESCALATED), static fn(array $person): bool => $person['copia']));
     $emails = $this->copies($people);
     if ($emails !== []) {
       $this->send($emails, 'Sin atender a tiempo: tarea #' . $id . ' · ' . $client, 'Tarea por revisar',

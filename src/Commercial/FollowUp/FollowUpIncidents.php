@@ -165,6 +165,14 @@ final class FollowUpIncidents
     return ['rows' => $rows, 'total' => $total, 'counts' => $counts, 'employees' => $employees, 'filters' => $filters, 'page' => $page, 'pages' => $pages];
   }
 
+  /** Responsable de una alerta (vacío si nadie la tiene); null si no existe. */
+  public function owner(int $id): ?string
+  {
+    $this->ensureTable();
+    $row = $this->db->getRow("SELECT `id_empleado` FROM `{$this->table}` WHERE `id` = ? LIMIT 1", [$id]);
+    return $row === null ? null : trim((string) $row['id_empleado']);
+  }
+
   /**
    * Decisión de supervisión sobre una alerta: revisada (sigue abierta hasta que se atienda) o falsa alarma (se quita y ese
    * mismo ciclo no vuelve a avisar). Nadie decide sobre sus propias tareas.

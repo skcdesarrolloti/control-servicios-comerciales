@@ -48,6 +48,7 @@ final class CommercialFollowUpView
     $number = static fn(int $value): string => number_format($value, 0, ',', '.');
     $canOpen = $policy->canAct('ver_ticket');
     $canDecide = $team && $policy->canAct('seguimiento_supervisar');
+    $canHelp = $policy->canAct('tarea_analisis');
     $me = trim(Auth::employeeId());
     $field = 'w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface outline-none focus:border-primary';
     $label = 'block text-[11px] font-semibold text-secondary mb-1';
@@ -111,7 +112,7 @@ final class CommercialFollowUpView
             <thead class="bg-surface-container-low"><tr class="text-[11px] uppercase tracking-wider text-secondary">
               <th class="py-3 px-4 font-semibold">Tarea</th><th class="py-3 px-4 font-semibold">Qué falta</th><th class="py-3 px-4 font-semibold">Límite</th>
               <?php if ($team): ?><th class="py-3 px-4 font-semibold">Consultor/a</th><?php endif; ?>
-              <?php if ($canDecide): ?><th class="py-3 px-4 font-semibold"><span class="sr-only">Decisión</span></th><?php endif; ?>
+              <?php if ($canDecide || $canHelp): ?><th class="py-3 px-4 font-semibold" aria-label="Acciones"></th><?php endif; ?>
             </tr></thead>
             <tbody class="divide-y divide-surface-container">
               <?php foreach ($listing['rows'] as $row): ?>
@@ -130,11 +131,14 @@ final class CommercialFollowUpView
                   </td>
                   <td class="py-3 px-4 align-top whitespace-nowrap"><?php echo (int) $row['limite'] > 0 ? $e(FollowUpRunner::moment((int) $row['limite'], $now)) : '—'; ?></td>
                   <?php if ($team): ?><td class="py-3 px-4 align-top whitespace-nowrap"><?php echo $e(trim((string) $row['nombre_empleado']) ?: 'Sin asignar'); ?></td><?php endif; ?>
-                  <?php if ($canDecide): ?><td class="py-3 px-4 align-top text-right">
-                    <?php if ((string) $row['id_empleado'] !== $me): ?>
+                  <?php if ($canDecide || $canHelp): ?><td class="py-3 px-4 align-top"><div class="flex flex-wrap items-center justify-end gap-2">
+                    <?php if ($canHelp): ?>
+                    <button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold transition-all cursor-pointer" data-follow-up-help="<?php echo (int) $row['id']; ?>" data-follow-up-task="<?php echo $task; ?>" data-scm-tip="Ayuda de la IA" data-scm-tip-detail="Resume qué ha pasado y sugiere qué hacer. No envía nada."><span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">auto_awesome</span>¿Qué hago?</button>
+                    <?php endif; ?>
+                    <?php if ($canDecide && (string) $row['id_empleado'] !== $me): ?>
                     <button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-white hover:bg-primary/90 text-xs font-semibold transition-all cursor-pointer" data-follow-up-decide="<?php echo (int) $row['id']; ?>" data-follow-up-task="<?php echo $task; ?>"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">fact_check</span>Revisar</button>
                     <?php endif; ?>
-                  </td><?php endif; ?>
+                  </div></td><?php endif; ?>
                 </tr>
               <?php endforeach; ?>
             </tbody>

@@ -7,6 +7,7 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 // seguimiento, avisa al consultor/a y, si sigue igual, a supervisión (docs/alertas-de-seguimiento.md).
 //
 //   php bin/follow-up-worker.php --simular [--desde=AAAA-MM-DD]   muestra las alertas; no guarda ni envía nada
+//   php bin/follow-up-worker.php --probar=ID_EMPLEADO --tarea=N   envía de verdad los dos avisos, solo a esa persona
 //   php bin/follow-up-worker.php                                  revisa, guarda y avisa
 //
 // La primera corrida real fija desde cuándo se avisa: los atrasos anteriores se guardan, pero no se envían.
@@ -16,7 +17,7 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 use SCM\Commercial\FollowUp\FollowUpEngine;
 use SCM\Commercial\FollowUp\FollowUpRunner;
 
-$options = getopt('', ['simular', 'desde:']);
+$options = getopt('', ['simular', 'desde:', 'probar:', 'tarea:']);
 try {
   $runner = new FollowUpRunner(\SCM\Core\App::db(), \SCM\Core\App::settings());
   $now = time();
@@ -32,12 +33,22 @@ try {
     echo PHP_EOL . 'Simulación con las tareas creadas desde ' . date('Y-m-d', $from) . ': ' . count($rows) . ' alertas. No se guardó ni se envió nada.' . PHP_EOL;
     exit(0);
   }
+  if (isset($options['probar'])) {
+    $name = $runner->sendTest((int) ($options['tarea'] ?? 0), trim((string) $options['probar']), $now);
+    echo 'Se enviaron a la cola los dos avisos de prueba (correo y WhatsApp) para ' . $name . '. No le llegan a nadie más.' . PHP_EOL;
+    exit(0);
+  }
   $lock = fopen(sys_get_temp_dir() . '/scm-follow-up-' . md5(__DIR__) . '.lock', 'c');
   if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
     echo 'Ya hay una revisión en curso.' . PHP_EOL;
     exit(0);
   }
   $result = $runner->run($now);
+  // La ayuda de la IA se prepara después de avisar: si falla, los avisos ya salieron.
+  if ($result['abierto']) {
+    $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant(\SCM\Core\App::db(), \SCM\Commercial\MiniMaxChat::fromConfig($scmConfig ?? []));
+    $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
+  }
   echo '[' . date('Y-m-d H:i') . '] ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
