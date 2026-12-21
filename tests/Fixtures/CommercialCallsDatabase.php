@@ -15,8 +15,8 @@ use SCM\Core\Settings;
  */
 final class CommercialCallsDatabase
 {
-  /** Encuestas de calidad: la crean las pruebas que la usan. */
-  public const SURVEYS = "CREATE TABLE IF NOT EXISTS wp_scm_quality_surveys (id INTEGER PRIMARY KEY, id_tarea INTEGER, accion TEXT, id_empleado TEXT, fecha INTEGER, estado TEXT, interno TEXT, enviada_en INTEGER DEFAULT 0, vence INTEGER DEFAULT 0, respondida_en INTEGER DEFAULT 0, respuesta TEXT, comentario TEXT DEFAULT '', contraste TEXT, revisar INTEGER DEFAULT 0, conclusion TEXT DEFAULT '', conclusion_nota TEXT DEFAULT '', conclusion_por TEXT DEFAULT '', conclusion_en INTEGER DEFAULT 0)";
+  /** Encuestas de atención (SCM\Surveys), que en MySQL crea su propia tabla. */
+  public const SURVEYS = "CREATE TABLE IF NOT EXISTS wp_scm_surveys (id INTEGER PRIMARY KEY, panel TEXT, momento TEXT, id_registro INTEGER, numero TEXT DEFAULT '', audiencia TEXT, persona TEXT DEFAULT '', id_empleado TEXT DEFAULT '', fecha INTEGER, estado TEXT, interno TEXT, preguntas TEXT DEFAULT '[]', enviada_en INTEGER DEFAULT 0, vence INTEGER DEFAULT 0, respondida_en INTEGER DEFAULT 0, nota INTEGER DEFAULT 0, respuesta TEXT, comentario TEXT DEFAULT '', contraste TEXT, revisar INTEGER DEFAULT 0, conclusion TEXT DEFAULT '', conclusion_nota TEXT DEFAULT '', conclusion_por TEXT DEFAULT '', conclusion_en INTEGER DEFAULT 0)";
 
   /** Barrios sugeridos (NeighborhoodSuggester), que en MySQL crea su propia tabla. */
   public const NEIGHBORHOODS = "CREATE TABLE IF NOT EXISTS wp_scm_neighborhood_suggestions (id INTEGER PRIMARY KEY, id_tarea INTEGER, id_barrio INTEGER, barrio TEXT, motivo TEXT DEFAULT '', inmuebles INTEGER DEFAULT 0, desde INTEGER DEFAULT 0, id_empleado TEXT DEFAULT '', fecha INTEGER, estado TEXT DEFAULT 'sugerido', canal TEXT DEFAULT '', detalle TEXT DEFAULT '', respondida_por TEXT DEFAULT '', respondida_en INTEGER DEFAULT 0, UNIQUE (id_tarea, id_barrio))";

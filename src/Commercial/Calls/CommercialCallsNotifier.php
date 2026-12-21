@@ -383,7 +383,9 @@ final class CommercialCallsNotifier
   /** A gerencia: un solo correo cuando hay una encuesta por revisar, sin contar qué respondió el cliente. */
   public function surveyToReview(int $id, string $responsible): void
   {
-    $trial = \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($this->repository->database());
+    // En prueba (Configuración › Encuestas de atención) solo le llega a esa persona.
+    $db = $this->repository->database();
+    $trial = \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($db, \SCM\Surveys\SurveySettings::load($db, \SCM\Commercial\Quality\QualitySurvey::PANEL)->trialEmployee());
     $emails = [];
     foreach ($trial ?? $this->internal->recipients(self::EVENT_SURVEY_REVIEW, 'correo') as $person) {
       if (($trial !== null || $person['id'] !== trim($responsible)) && filter_var($person['correo'], FILTER_VALIDATE_EMAIL) !== false) $emails[] = $person['correo'];
@@ -555,7 +557,7 @@ final class CommercialCallsNotifier
   }
 
   /** @param array<string,mixed> $task */
-  private static function clientPhone(array $task): string
+  public static function clientPhone(array $task): string
   {
     return trim((string) ($task['celular_wsp'] ?? '')) ?: trim((string) ($task['celular_solicitante'] ?? ''));
   }

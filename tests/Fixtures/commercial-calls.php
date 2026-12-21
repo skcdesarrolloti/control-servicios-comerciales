@@ -60,11 +60,11 @@ if (isset($_GET['e'])) {
   session_write_close();
   $db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::SURVEYS);
   if ($_GET['e'] === 'prueba') {
-    $db->insert('wp_scm_quality_surveys', ['id_tarea' => 901, 'accion' => 'cierre', 'id_empleado' => '101', 'fecha' => time() - 900, 'estado' => 'enviada', 'interno' => json_encode(['resultado' => 'otra', 'motivo' => 'precio', 'pausa' => '', 'texto' => 'Arrendó con otra inmobiliaria · Recibió una mejor oferta económica', 'alertas' => 1]), 'enviada_en' => time() - 60, 'vence' => time() + 86400]);
-    header('Location: ?e=' . SCM\Support\PublicSurveyAccess::reference((int) $db->lastInsertId(), time() + 86400));
+    $db->insert('wp_scm_surveys', ['panel' => 'comercial', 'momento' => 'cierre', 'id_registro' => 901, 'numero' => '901', 'audiencia' => 'cliente', 'id_empleado' => '101', 'fecha' => time() - 900, 'estado' => 'enviada', 'interno' => json_encode(['resultado' => 'otra', 'motivo' => 'precio', 'pausa' => '', 'texto' => 'Arrendó con otra inmobiliaria · Recibió una mejor oferta económica', 'alertas' => 1]), 'enviada_en' => time() - 60, 'vence' => time() + 86400]);
+    header('Location: ?e=' . SCM\Surveys\SurveyAccess::reference((int) $db->lastInsertId(), time() + 86400));
     exit;
   }
-  (new SCM\Http\Controller\PublicSurveyPageController($db, $settings, new SCM\Support\FileRateLimiter(sys_get_temp_dir() . '/scm-calls-limits-' . getmypid())))->handle($_GET, $_POST, (string) $_SERVER['REQUEST_METHOD'], '127.0.0.1');
+  (new SCM\Surveys\SurveyPage($db, 'comercial', new SCM\Support\FileRateLimiter(sys_get_temp_dir() . '/scm-calls-limits-' . getmypid()), static function (array $survey): void {}, SCM_BASE_URL . '/assets/css/public-survey.css', ''))->handle($_GET, $_POST, (string) $_SERVER['REQUEST_METHOD'], '127.0.0.1');
   exit;
 }
 if (isset($_GET['t'])) {
@@ -103,7 +103,7 @@ if ($followUp) {
 }
 $html = SCM\Views\CommercialDashboardView::render([
   'bucket' => $followUp ? 'seguimiento' : ($quality ? 'calidad' : 'llamadas'),
-  'quality_html' => $quality ? SCM\Views\CommercialQualityView::page($_GET, $db, $policy, SCM_BASE_URL, null, '') : '',
+  'quality_html' => $quality ? SCM\Views\CommercialQualityView::page($_GET, $db, $policy, SCM_BASE_URL) : '',
   'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL, null, '') : '',
   'policy' => $policy,
   'visible_views' => array_values(array_filter(array_keys(SCM\Commercial\CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $view === 'llamadas' || $policy->canManage())),

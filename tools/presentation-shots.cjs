@@ -125,7 +125,7 @@ const rename = body => Object.entries(NAMES).reduce((text, [from, to]) => text.r
     await phone.locator('[name="resultado"][value="busca"]').check();
     await phone.waitForTimeout(400);
     await phone.screenshot({ path: path.join(out, 'encuesta.png') });
-    for (const [name, value] of Object.entries({ motivo: 'servicio', respuesta: 'no', opciones: 'si', seguimiento: 'no', influencia: 'negativa' })) await phone.locator('[name="' + name + '"][value="' + value + '"]').check();
+    for (const [name, value] of Object.entries({ nota: '2', motivo: 'servicio', respuesta: 'no', opciones: 'si', seguimiento: 'no', influencia: 'negativa' })) await phone.locator('[name="' + name + '"][value="' + value + '"]').check();
     await phone.locator('[name="comentario"]').fill('Escribí dos veces y nadie me contestó.');
     await phone.locator('button[type="submit"]').click();
     await phone.getByText('¡Recibido!').waitFor();

@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace SCM\Support;
+namespace SCM\Surveys;
 
 /**
- * Enlace firmado de la encuesta al cliente (public/encuesta.php). Misma idea de PublicQuoteAccess con su propio dominio de
- * firma. Solo se le envía al cliente: el panel nunca lo muestra, para que nadie del equipo pueda responder por él.
+ * Enlace firmado de la encuesta (public/encuesta.php), con su propio dominio de firma y vencimiento. Solo se le envía a quien
+ * responde: el panel nunca lo muestra, para que nadie del equipo pueda responder por él. Igual en los dos paneles.
  */
-final class PublicSurveyAccess
+final class SurveyAccess
 {
   public static function reference(int $id, int $expires): string
   {
@@ -31,6 +31,6 @@ final class PublicSurveyAccess
 
   private static function signature(int $id, int $expires): string
   {
-    return hash_hmac('sha256', 'public_survey_v1|' . $id . '|' . $expires, (string) SCM_APP_SECRET);
+    return hash_hmac('sha256', 'survey_v2|' . $id . '|' . $expires, (string) SCM_APP_SECRET);
   }
 }

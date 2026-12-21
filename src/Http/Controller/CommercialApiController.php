@@ -1087,7 +1087,7 @@ final class CommercialApiController
       JsonResponse::error('No tienes permiso para revisar encuestas.', 403);
     }
     try {
-      (new \SCM\Commercial\Quality\QualitySurvey($this->db))->review((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), stripslashes((string) ($input['nota'] ?? '')), trim(\SCM\Core\Auth::employeeId()), time());
+      (new \SCM\Surveys\SurveyEngine($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL))->review((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), stripslashes((string) ($input['nota'] ?? '')), trim(\SCM\Core\Auth::employeeId()), time());
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }

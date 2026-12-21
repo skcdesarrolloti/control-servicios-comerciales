@@ -152,7 +152,7 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await client.locator('fieldset').first().waitFor();
     assert.ok(await client.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'La encuesta cabe en el celular');
     await client.screenshot({ path: 'output/survey.png', fullPage: true });
-    for (const [name, value] of Object.entries({ resultado: 'busca', motivo: 'servicio', respuesta: 'no', opciones: 'si', seguimiento: 'no', influencia: 'negativa' })) await client.locator('[name="' + name + '"][value="' + value + '"]').check();
+    for (const [name, value] of Object.entries({ nota: '2', resultado: 'busca', motivo: 'servicio', respuesta: 'no', opciones: 'si', seguimiento: 'no', influencia: 'negativa' })) await client.locator('[name="' + name + '"][value="' + value + '"]').check();
     await client.locator('[name="comentario"]').fill('Escribí dos veces y nadie contestó.');
     await client.locator('button[type="submit"]').click();
     await client.getByText('¡Recibido!').waitFor();

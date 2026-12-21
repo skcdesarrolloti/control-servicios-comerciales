@@ -1,8 +1,20 @@
-# Encuesta de calidad al cliente
+# Encuesta de atención
 
-Cuando se posterga o se cierra una tarea de arriendo (desistir es una forma de cerrar), el cliente recibe un enlace para contar cómo le fue. Su versión se compara con lo que se registró. Fase 4 del plan de [seguimiento-con-ia](seguimiento-con-ia/plan-de-implementacion.md).
+Cuando se posterga o se cierra una tarea de arriendo (desistir es una forma de cerrar), el cliente recibe un enlace para contar cómo le fue. Su versión se compara con lo que se registró y se suma a la calificación de quien lo atendió. El panel inmobiliario usa el mismo sistema para sus casos (`docs/encuestas-atencion.md` de ese proyecto).
 
-> **En prueba.** Mientras `FollowUpTrial::EMPLOYEE` tenga un `id_empleado` (hoy `1`), solo se encuesta a los clientes de las tareas a cargo de esa persona, y el aviso de revisión le llega solo a ella.
+## Probarla y activarla
+
+**Configuración › Actividades comerciales › Encuestas de atención.** Cada panel tiene la suya:
+
+| Estado | Qué hace |
+|---|---|
+| Apagada | No se le envía a nadie |
+| **En prueba** (así nace, con el `id_empleado` 1) | Solo por lo que atiende la persona elegida. El aviso de revisión le llega solo a ella, puede ver y revisar sus propias encuestas y se puede repetir con el mismo celular |
+| Activa para todos | Por lo que atiende todo el equipo, desde el momento de guardar: lo anterior no se encuesta |
+
+Ahí también se elige en qué momentos se pregunta, hasta dos preguntas propias de Sí o No por momento y cuántas respuestas hacen falta para mostrar la nota de una persona (10 al inicio). Las preguntas propias no mandan una encuesta a revisión.
+
+La prueba de las **alertas de seguimiento** es aparte (`FollowUpTrial::EMPLOYEE`).
 
 ## Cuándo se envía
 
@@ -15,24 +27,25 @@ Cuando se posterga o se cierra una tarea de arriendo (desistir es una forma de c
 | El cliente pidió que no lo contacten | No |
 | Tareas de venta, captación o avalúo | No |
 
-- La envía el mismo cron de las alertas (`bin/follow-up-worker.php`), en horario laboral y unos 10 minutos después de cerrar o postergar.
+- La envía el cron de las alertas (`bin/follow-up-worker.php`), en horario laboral y unos 10 minutos después.
 - Va por correo y WhatsApp, salvo el canal que el cliente tenga bloqueado.
-- Una por tarea y tipo cada 7 días. El enlace vence a los 7 días y se responde una sola vez.
+- A la misma persona, una sola cada 7 días entre los dos paneles (en prueba no hay ese límite). El enlace vence a los 7 días y se responde una vez.
 - Si antes de enviarla la tarea se reabrió o volvió de la pausa, no se envía.
 - El consultor/a no elige a quién se le envía, no ve la respuesta y no la puede cambiar.
 
 ## Qué pregunta
 
-Cómo va su búsqueda, qué influyó más en su decisión, si le respondimos a tiempo, si las opciones eran acordes, si estuvimos pendientes, cómo influyó la atención y un comentario opcional. Al postergar pregunta además si acordó la pausa.
+Cómo califica la atención (de Excelente a Muy mala), cómo va su búsqueda, qué influyó más en su decisión, si le respondimos a tiempo, si las opciones eran acordes, si estuvimos pendientes, cómo influyó la atención y un comentario opcional. Al postergar pregunta además si acordó la pausa.
 
 ## Encuestas de calidad (`?tab=calidad`)
 
 Actividades comerciales › **Encuestas de calidad**, para gerencia y gerencia comercial. Hay que marcarla en Permisos. Muestra lo que se registró al lado de lo que respondió el cliente, y en rojo lo que no coincide o es una queja.
 
-Pasa a **Por revisar** si algo no coincide, si señala la atención, si responde «No» a alguna pregunta, si sigue buscando en una tarea cerrada o si la tarea tuvo alertas vencidas. Quien revisa concluye *Sí hubo una falla nuestra*, *No hubo falla* o *No se puede saber*, con una nota. Esa conclusión no queda en la tarea ni cambia pagos.
+Pasa a **Por revisar** si algo no coincide, si la nota es Mala o Muy mala, si señala la atención, si responde «No» a alguna pregunta fija, si sigue buscando en una tarea cerrada o si la tarea tuvo alertas vencidas. Quien revisa concluye *Sí hubo una falla nuestra*, *No hubo falla* o *No se puede saber*, con una nota. Esa conclusión no queda en la tarea ni cambia pagos.
 
-- El responsable de la tarea nunca ve la respuesta de su cliente, aunque tenga la pestaña (salvo durante la prueba).
-- No responder es «sin respuesta», no satisfacción.
+**Calificación del equipo** suma las respuestas de los dos paneles por funcionario y por tipo de persona: nota de 1 a 5, si respondimos a tiempo y si se resolvió. Sin las respuestas mínimas no se muestra nota. No responder es «sin respuesta» y no la baja.
+
+- El responsable de la tarea nunca ve la respuesta de su cliente, aunque tenga la pestaña (salvo en prueba).
 - El aviso por correo a gerencia se marca en **Notificaciones internas › Encuesta de un cliente por revisar**. No trae las respuestas.
 
 ## Plantilla de WhatsApp: `scm_encuesta_calidad_v1`
@@ -55,19 +68,24 @@ Botón `Responder encuesta`. URL del sitio web `https://sucasainmobiliaria.com.c
 
 ## Cómo probar
 
-1. Crea una tarea de arriendo a cargo del funcionario 1, con **tu** celular y correo como cliente.
-2. Ciérrala o postérgala.
+1. En Configuración déjala **En prueba** con tu nombre.
+2. Crea una tarea de arriendo a tu cargo, con **tu** celular y correo como cliente, y ciérrala o postérgala.
 3. En unos 10 a 15 minutos, en horario laboral, llega la encuesta. El correo llega aunque la plantilla de WhatsApp no esté aprobada.
 4. Respóndela distinto de lo que registraste y mírala en **Encuestas de calidad**.
 
 ## En el código
 
+`src/Surveys/` es **igual** en los dos paneles (también `public/assets/css/public-survey.css`): un cambio se copia tal cual en el otro, y las pruebas fallan si difieren.
+
 | Archivo | Qué hace |
 |---|---|
-| `src/Commercial/Quality/QualitySurvey.php` | Captura, envío, respuesta, comparación y revisión (tabla `wp_scm_quality_surveys`, se crea sola) |
-| `src/Support/PublicSurveyAccess.php` | Enlace firmado |
-| `public/encuesta.php`, `PublicSurveyPageController`, `PublicSurveyView` | Página del cliente |
-| `src/Views/CommercialQualityView.php` | Encuestas de calidad |
-| `TaskClosures::record` | Desde donde se captura |
+| `src/Surveys/SurveyCatalog.php` | Momentos, a quién se le pregunta y las preguntas |
+| `src/Surveys/SurveySettings.php` | Estado, prueba y preguntas propias (fila `encuestas_atencion_{panel}` de `wp_jet_cct_confi_sistema`) |
+| `src/Surveys/SurveyEngine.php` | Envío, respuesta, revisión y notas (tabla `wp_scm_surveys`, se crea sola) |
+| `src/Surveys/SurveyAccess.php`, `SurveyPage.php` | Enlace firmado y página de la encuesta |
+| `src/Commercial/Quality/QualitySurvey.php` | Lo propio de aquí: qué se registró en la tarea y por dónde se envía |
+| `src/Views/CommercialQualityView.php` | Encuestas de calidad y calificación |
+
+No se guarda el correo ni el celular en la encuesta: solo una huella para el límite de 7 días. La primera versión guardaba en `wp_scm_quality_surveys`; esa tabla ya no se usa y sus enlaces dejan de servir.
 
 Reportes gerenciales aún no lee estas respuestas: la ruta `reportes/tickets/calidad` se hace en ese proyecto.

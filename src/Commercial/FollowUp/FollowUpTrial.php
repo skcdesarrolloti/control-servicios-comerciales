@@ -7,7 +7,7 @@ namespace SCM\Commercial\FollowUp;
 use SCM\Core\Database;
 
 /**
- * Prueba con una sola persona de lo que el panel envía solo (alertas de seguimiento y encuesta al cliente): mientras EMPLOYEE
+ * Prueba con una sola persona de las alertas de seguimiento (la de la encuesta va en Configuración): mientras EMPLOYEE
  * tenga un id_empleado, solo cuentan las tareas a cargo de esa persona y los avisos de supervisión le llegan a ella, no a
  * los marcados en Notificaciones internas. Para activarlo a todo el equipo se deja vacío (''): ese día vuelve a empezar la
  * cuenta (FollowUpPolicy::start), así no sale una avalancha con lo que pasó durante la prueba.
