@@ -1,6 +1,6 @@
 # Motivos de cierre, desistimiento y postergación
 
-Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo elegido de una lista**. El motivo es interno: sirve para las estadísticas y el cliente no lo ve (él recibe solo la observación escrita). Las listas se editan en **Configuración › Actividades comerciales › Motivos** (`CommercialTaskReasons`).
+Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo elegido de una lista**. El motivo es interno: sirve para las estadísticas y el cliente no lo ve (él recibe solo la observación escrita). Las listas se editan en **Configuración › Seguimiento y calidad › Motivos** (`CommercialTaskReasons`).
 
 ## Arriendo: ¿qué pasó con el cliente?
 

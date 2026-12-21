@@ -228,7 +228,7 @@ Se amplía `CommercialTaskReasons`. Cada opción pasa a ser `{codigo, etiqueta, 
 - Las etiquetas actuales y el glosario 1463 de WordPress quedan como `equivalencias`.
 - «Encontró otro inmueble» **no** se reclasifica sola como R02.
 - «Otro» sigue funcionando como hoy (`resolveOther`), pero dentro del código M24/P15.
-- Se edita en **Configuración › Actividades comerciales › Motivos**, que ya existe. Los códigos no se editan, solo las etiquetas, y cada cambio sube la versión.
+- Se edita en **Configuración › Seguimiento y calidad › Motivos**, que ya existe. Los códigos no se editan, solo las etiquetas, y cada cambio sube la versión.
 
 ### 5.2 Datos
 
@@ -437,7 +437,7 @@ Todo sigue el estilo de Inmuebles: encabezado en tarjeta con ícono, píldoras d
 - acción `seguimiento_supervisar` en `ACTIONS` + `OPT_IN_ACTIONS` + `PERMISSION_ACTION_GROUPS`;
 - todo validado también en `CommercialActionRouter`.
 
-**Configuración › Actividades comerciales › Seguimiento** (solo cargos administradores):
+**Configuración › Seguimiento y calidad › Seguimiento** (solo cargos administradores):
 - horario laboral;
 - tabla de plazos;
 - tope diario de consultas a la IA.

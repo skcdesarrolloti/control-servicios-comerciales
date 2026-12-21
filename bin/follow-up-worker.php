@@ -3,7 +3,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/bootstrap/app.php';
 
-// Alertas de seguimiento de las tareas de arriendo y venta, necesidades para Mercadeo y recuperación comercial.
+// Alertas de seguimiento de las tareas de arriendo y venta, y recuperación comercial (intervenciones a Reportes).
 // Alertas de seguimiento de las tareas de arriendo: si el cliente aún no recibe su primer contacto, su cotización o su
 // seguimiento, avisa al consultor/a y, si sigue igual, a supervisión (docs/alertas-de-seguimiento.md).
 //
@@ -50,18 +50,19 @@ try {
   // Encuestas de las tareas que se postergaron o se cerraron (QualitySurvey), también solo en horario laboral.
   $surveys = $result['abierto'] ? (new \SCM\Commercial\Quality\QualitySurvey(\SCM\Core\App::db()))->dispatch(new \SCM\Commercial\Calls\CommercialCallsNotifier(\SCM\Core\App::db(), \SCM\Core\App::settings()), $now) : 0;
   // Recuperación comercial: lo que supervisión hizo en una tarea vencida va a Reportes (RecoveryInterventions).
-  $recovery = new \SCM\Commercial\FollowUp\RecoveryInterventions(\SCM\Core\App::db());
-  $recovery->collect($now);
-  $recovered = $recovery->send(null, $now);
-  // Clientes sin un inmueble que les sirva: necesidades para Mercadeo (DemandNeeds).
-  $needs = $result['abierto'] ? (new \SCM\Commercial\Marketing\DemandNeeds(\SCM\Core\App::db()))->run(new \SCM\Commercial\Calls\CommercialCallsNotifier(\SCM\Core\App::db(), \SCM\Core\App::settings()), $now) : ['nuevas' => 0, 'cerradas' => 0];
+  $recovered = ['enviadas' => 0, 'rechazadas' => 0];
+  if ($result['abierto']) {
+    $recovery = new \SCM\Commercial\FollowUp\RecoveryInterventions(\SCM\Core\App::db());
+    $recovery->collect($now);
+    $recovered = $recovery->send(null, $now);
+  }
   // La ayuda de la IA se prepara después de avisar: si falla, los avisos ya salieron.
   if ($result['abierto']) {
     $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant(\SCM\Core\App::db(), \SCM\Commercial\MiniMaxChat::fromConfig($scmConfig ?? []));
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $trial = \SCM\Commercial\FollowUp\FollowUpTrial::EMPLOYEE;
-  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · necesidades nuevas para Mercadeo: {$needs['nuevas']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

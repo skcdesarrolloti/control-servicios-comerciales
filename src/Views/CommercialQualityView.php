@@ -58,7 +58,7 @@ final class CommercialQualityView
         </div>
       </div>
       <?php if ($listing['prueba']): ?>
-        <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">science</span><p><strong>En prueba.</strong> Solo se les envía a los clientes de las tareas de una persona del equipo. Se activa en Configuración › Actividades comerciales › Encuestas de atención.</p></div>
+        <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">science</span><p><strong>En prueba.</strong> Solo se les envía a los clientes de las tareas de una persona del equipo. Se activa en Configuración › Seguimiento y calidad › Encuestas de atención.</p></div>
       <?php endif; ?>
 
       <div class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2">

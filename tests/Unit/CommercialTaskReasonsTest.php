@@ -161,7 +161,7 @@ final class CommercialTaskReasonsTest extends TestCase
     self::assertContains('motivos', CommercialSettingsService::SECTIONS);
     $root = dirname(__DIR__, 2);
     $js = (string) file_get_contents($root . '/public/assets/js/commercial-settings.js');
-    self::assertStringContainsString('["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"]', $js, 'Pestaña del grupo Actividades comerciales.');
+    self::assertStringContainsString('atencion: { title: "Seguimiento y calidad", tabs: [["tiempos", "Tiempos de atención"], ["seguimiento", "Alertas de seguimiento"], ["motivos", "Motivos y listas"]', $js, 'Pestaña del grupo Seguimiento y calidad.');
     $controller = (string) file_get_contents($root . '/src/Http/Controller/CommercialApiController.php');
     self::assertStringContainsString("\$this->taskReason('postergacion', \$input['motivo_postergacion'] ?? '')", $controller);
     self::assertStringContainsString("\$this->taskReason(\$list, \$input['motivo_cierre'] ?? '')", $controller);

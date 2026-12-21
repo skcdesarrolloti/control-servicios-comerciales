@@ -48,7 +48,7 @@ En una transacción, lo mismo que hacía el formulario de WordPress:
 
 ### Desistir el negocio
 
-Copia de `ClosingSheetDesist::desist` del panel inmobiliario (el JetForm *Desistir negocio*). Pide motivo (el glosario 1463 *Razón de desistir*, como el panel inmobiliario, más los **Motivos de desistimiento** de Configuración › Actividades comerciales › Motivos), observación opcional y confirmación:
+Copia de `ClosingSheetDesist::desist` del panel inmobiliario (el JetForm *Desistir negocio*). Pide motivo (el glosario 1463 *Razón de desistir*, como el panel inmobiliario, más los **Motivos de desistimiento** de Configuración › Seguimiento y calidad › Motivos), observación opcional y confirmación:
 
 - el contrato `No asignado` queda `Desistido` (con su historial);
 - el inmueble vuelve a `En borrador`;

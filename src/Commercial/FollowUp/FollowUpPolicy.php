@@ -10,7 +10,7 @@ use SCM\Support\BusinessHoursClock;
 
 /**
  * Plazos del seguimiento de arriendo y de venta (compradores), cada uno con los suyos, en minutos hábiles: aviso preventivo,
- * límite y escalamiento de cada control, y el horario laboral con que se cuentan. Captación, recaptación y avalúo no entran. Se cambian en Configuración › Actividades comerciales › Alertas de
+ * límite y escalamiento de cada control, y el horario laboral con que se cuentan. Captación, recaptación y avalúo no entran. Se cambian en Configuración › Seguimiento y calidad › Alertas de
  * seguimiento; cada guardado sube la versión, que queda en cada alerta.
  */
 final class FollowUpPolicy

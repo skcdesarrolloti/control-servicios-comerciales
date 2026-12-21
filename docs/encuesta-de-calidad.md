@@ -4,7 +4,7 @@ Cuando se posterga o se cierra una tarea de arriendo (desistir es una forma de c
 
 ## Probarla y activarla
 
-**Configuración › Actividades comerciales › Encuestas de atención.** Cada panel tiene la suya:
+**Configuración › Seguimiento y calidad › Encuestas de atención.** Cada panel tiene la suya:
 
 | Estado | Qué hace |
 |---|---|

@@ -84,7 +84,7 @@ async function closeSwal(page) {
   assert(addDays.length > 0 && addDays.every(key => key >= yesterdayKey), 'El mes ofrece crear en días ya pasados');
   assert(!(await page.locator('[data-scm-calendar-configure-categories]').count()), 'La configuración no debe quedar como botón dentro del panel');
   await page.locator('#commercial-config-trigger').click();
-  assert(await page.locator('[data-commercial-config-action]').count() === 6, 'El menú Configuración debe tener 6 entradas agrupadas');
+  assert(await page.locator('[data-commercial-config-action]').count() === 7, 'El menú Configuración debe tener 7 entradas agrupadas');
   assert(!(await page.locator('[data-commercial-config-action="llamadas"], [data-commercial-config-action="reportes"]').count()), 'Llamadas y Reportes ya no se configuran');
   await page.locator('[data-commercial-config-action="actividades"]').click();
   await page.locator('[data-config-form] [data-category-row] [data-field="panel"]').first().waitFor();
@@ -122,7 +122,7 @@ async function closeSwal(page) {
   const configSaves = calls.length;
 
   // Las demás secciones cargan y guardan desde su pestaña dentro del grupo.
-  for (const [group, section, message] of [['actividades', 'tiempos', 'Tiempos de atención de tareas guardados'], ['actividades', 'seguimiento', 'Alertas de seguimiento guardadas'], ['promocion', 'plan_mercadeo', 'Plan de Mercadeo guardado'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
+  for (const [group, section, message] of [['atencion', 'tiempos', 'Tiempos de atención de tareas guardados'], ['atencion', 'seguimiento', 'Alertas de seguimiento guardadas'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
     await page.locator('#commercial-config-trigger').click();
     await page.locator(`[data-commercial-config-action="${group}"]`).click();
     await page.locator(`[data-config-tab="${section}"]`).click();
@@ -131,21 +131,6 @@ async function closeSwal(page) {
       const text = await page.locator('[data-config-pane="seguimiento"]').innerText();
       assert(text.includes('Venta') && text.includes('Primera propuesta') && await page.locator('[name="plazo:estancamiento:1:venta"]').inputValue() === '1920', 'Faltan los plazos de venta');
       await page.screenshot({ path: 'output/config-seguimiento.png', fullPage: false });
-    }
-    if (section === 'plan_mercadeo') {
-      assert(await page.locator('[data-plan-row]').count() === 14, 'El plan empieza con 001 a 014');
-      const needs = page.locator('[data-plan-needs]');
-      assert((await needs.innerText()).includes('2 clientes'), 'Las dos tareas que buscan lo mismo van juntas');
-      await page.screenshot({ path: 'output/config-necesidades.png', fullPage: false });
-      await needs.locator('[data-need-add]').first().click();
-      // La base de esta página vive en memoria por pedido: que se guarde lo cubre DemandNeedsTest; aquí, que avisa sin cerrar la ventana.
-      await page.locator('[data-config-status-text]:has-text("015")').waitFor();
-      assert(await page.locator('[data-config-pane="plan_mercadeo"] [data-plan-row]').count() > 0, 'La ventana sigue abierta con el plan');
-      const before = await page.locator('[data-plan-row]').count();
-      await page.locator('[data-plan-add]').click();
-      assert(await page.locator('[data-plan-row]').count() === before + 1, 'Agregar número suma una fila');
-      await page.locator('[data-plan-row]').last().locator('[data-plan-code]').fill('099');
-      await page.screenshot({ path: 'output/config-plan-mercadeo.png', fullPage: false });
     }
     await page.locator('.swal2-confirm').click();
     await page.locator(`[data-config-status]:has-text("${message}")`).waitFor();

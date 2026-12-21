@@ -20,7 +20,7 @@ use SCM\Core\Settings;
  * se cuentan con la misma lista (desistOptions: la de Configuración más el glosario «Razón de desistir» de WordPress).
  * Los demás cierres usan «Motivos de cierre».
  *
- * Las listas son datos del negocio: se editan en Configuración › Actividades comerciales › Motivos y se guardan en
+ * Las listas son datos del negocio: se editan en Configuración › Seguimiento y calidad › Motivos y se guardan en
  * Settings (control_servicios_comerciales_config). Sin nada guardado se usan DEFAULTS.
  */
 final class CommercialTaskReasons

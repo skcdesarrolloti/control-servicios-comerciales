@@ -380,11 +380,9 @@ final class CommercialApiController
     } catch (\Throwable $exception) {
       error_log('[tareas:respuestas-guia] ' . $exception->getMessage());
     }
-    // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
+    // Motivos de cierre y de postergación (Configuración › Seguimiento y calidad › Motivos).
     $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
     $detail['reason_categories'] = \SCM\Commercial\Closures\ReasonCategories::chosen($this->settings);
-    // Captación: si el inmueble viene de Mercadeo (MarketingOrigin); lo marca solo Mercadeo.
-    $detail['marketing'] = \SCM\Commercial\Marketing\MarketingOrigin::view($detail['ticket'], $this->settings, $this->db);
     // Cierre de arriendo: los mensajes y gestiones de la tarea que sirven de soporte (TaskClosures).
     if ($this->policy->canAct('cerrar') && \SCM\Commercial\Closures\ClosureCatalog::applies($detail['ticket'])) {
       try {
@@ -1029,31 +1027,6 @@ final class CommercialApiController
     $this->tickets->addInternalNote($ticketPk, esc_html($note));
     $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(), ['_ID' => $ticketPk]);
     JsonResponse::success(['message' => 'Gestión registrada.', 'refresh' => true]);
-  }
-
-  /**
-   * Origen de Mercadeo de una tarea de captación (MarketingOrigin): solo con el permiso mercadeo_origen. Queda en el
-   * historial como nota interna.
-   * @param array<string,mixed> $input
-   */
-  public function marketingOrigin(array $input): never
-  {
-    $this->verify($input);
-    $this->authorize('mercadeo_origen', 'No tienes permiso para marcar el origen de Mercadeo.');
-    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
-    $this->authorizeTicketScope($ticketPk);
-    $task = $this->taskRow($ticketPk);
-    if ($task === []) {
-      JsonResponse::error('La tarea ya no existe.', 404);
-    }
-    try {
-      $plan = \SCM\Commercial\Marketing\MarketingOrigin::prepare($task, $input, $this->settings, $this->db);
-    } catch (\InvalidArgumentException $exception) {
-      JsonResponse::error($exception->getMessage(), 422);
-    }
-    $this->db->update($this->db->table('jet_cct_tickets'), $plan['datos'] + \SCM\Commercial\TaskTouch::stamp(), ['_ID' => $ticketPk]);
-    $this->tickets->addInternalNote($ticketPk, esc_html($plan['nota']));
-    JsonResponse::success(['message' => 'Origen de Mercadeo guardado.', 'refresh' => true]);
   }
 
   /**

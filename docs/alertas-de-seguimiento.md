@@ -28,7 +28,7 @@ Minutos de horario laboral: lunes a viernes de 8 a 12 y de 14 a 18, sábado de 8
 | Seguimiento | Primera propuesta | 12 h | 16 h | 24 h |
 | Negocio estancado | Último avance comprobable | 24 h | 32 h | 32 h |
 
-Los dos se cambian por separado en **Configuración › Actividades comerciales › Alertas de seguimiento**. En venta, la propuesta es la cotización de inmuebles enviada desde la tarea, y el mensaje de seguimiento habla de precio y forma de pago en vez de canon.
+Los dos se cambian por separado en **Configuración › Seguimiento y calidad › Alertas de seguimiento**. En venta, la propuesta es la cotización de inmuebles enviada desde la tarea, y el mensaje de seguimiento habla de precio y forma de pago en vez de canon.
 
 - Una acción hecha justo en el límite cumple.
 - Trasladar la tarea no reinicia ningún plazo: la alerta pasa al nuevo responsable.
@@ -59,7 +59,7 @@ Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ah
 - **Registrar gestión**, en la ventana de la tarea (permiso Responder): lo que se hizo por fuera del panel o que no hay oferta compatible. Queda como nota interna.
 - **Revisar**, para supervisión: *Ya la revisé* (la alerta sigue hasta que se atienda) o *Falsa alarma* (se quita). Siempre con una nota, que queda en la tarea. Nadie revisa sus propias tareas.
 - **¿Qué hago?**, en cada alerta (permiso *Análisis de la tarea con IA*): la IA dice qué ha pasado, qué frena la tarea, qué hacer ahora y propone un mensaje para copiar. No envía nada ni decide. No recibe teléfonos, correos, enlaces ni el nombre del cliente, y la respuesta se guarda hasta que pase algo nuevo en la tarea. Con el cron, las vencidas la traen ya lista (hasta 60 al día).
-- **Configuración › Actividades comerciales › Alertas de seguimiento**: plazos de arriendo y de venta, y horario laboral.
+- **Configuración › Seguimiento y calidad › Alertas de seguimiento**: plazos de arriendo y de venta, y horario laboral.
 
 Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción `seguimiento_supervisar`, que hay que marcar. A los cargos que ya tienen permisos guardados hay que marcarles también la pestaña.
 

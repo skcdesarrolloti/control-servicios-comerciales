@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>,marketing?:array<string,mixed>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -32,9 +32,6 @@ final class CommercialTicketModalView
     }
     // Los motivos se eligen agrupados por categoría (ReasonCategories).
     $categories = $detail['reason_categories'] ?? [];
-    // Origen de Mercadeo de las captaciones (MarketingOrigin): lo ven todos; lo marca solo quien tiene mercadeo_origen.
-    $marketing = is_array($detail['marketing'] ?? null) && !empty($detail['marketing']['aplica']) ? $detail['marketing'] : null;
-    $canMarketing = $marketing !== null && $policy->canAct('mercadeo_origen');
     $grouped = static fn(string $list): array => \SCM\Commercial\Closures\ReasonCategories::group($list, $reasons[$list], $categories);
     $pk = (int) ($ticket['_ID'] ?? 0);
     $logicalId = trim((string) ($ticket['id_ticket'] ?? '')) ?: (string) $pk;
@@ -311,8 +308,6 @@ final class CommercialTicketModalView
           </div>
         </div>
 
-        <?php if ($marketing !== null): ?><?php echo self::marketingSummary($marketing); ?><?php endif; ?>
-
         <?php echo self::slaBar($ticket); ?>
       </div>
 
@@ -394,9 +389,6 @@ final class CommercialTicketModalView
           <?php endif; ?>
           <?php if ($policy->canAct('responder') && \SCM\Commercial\Neighborhoods\NeighborhoodSuggester::applies($ticket) && empty($detail['closing_flow']['enabled'])): ?>
             <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-neighborhoods="<?php echo esc_attr((string) $pk); ?>" data-scm-tip="Sugerir barrios" data-scm-tip-detail="Barrios cercanos donde hay inmuebles del tipo y el presupuesto que busca el cliente."><span class="material-symbols-outlined text-[16px]">distance</span><span>Sugerir barrios</span></button>
-          <?php endif; ?>
-          <?php if ($canMarketing): ?>
-            <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] text-on-surface border border-surface-container text-xs font-semibold transition-all cursor-pointer" data-commercial-open-workflow="marketing" data-scm-tip="Origen de Mercadeo" data-scm-tip-detail="Marca si el inmueble lo consiguió Mercadeo: el número del plan, la campaña y quién lo consiguió."><span class="material-symbols-outlined text-[16px]">campaign</span><span>Origen de Mercadeo</span></button>
           <?php endif; ?>
           <?php /* Con el estudio aprobado (o el mandato) ya no se cotiza: el negocio sigue en Cierre del negocio. Si el estudio se desiste, deja de contar y vuelve a salir. */ ?>
           <?php if ($policy->canAct('cotizacion_crear') && CommercialTaskTools::allowsTask(CommercialTaskTools::QUOTE, $ticket) && empty($detail['closing_flow']['enabled'])): ?>
@@ -581,9 +573,6 @@ final class CommercialTicketModalView
         <?php endif; ?>
         <?php if ($policy->canAct('reasignar')): ?>
           <?php echo self::employeeForm($pk, $employees, (string) ($ticket['id_empleado'] ?? '')); ?>
-        <?php endif; ?>
-        <?php if ($canMarketing): ?>
-          <?php echo self::marketingForm($pk, $marketing); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('tarea_editar_datos')): ?>
           <?php echo self::editForm($pk, $ticket, $detail['edit_options'] ?? [], $policy->canAct('reasignar') ? $employees : []); ?>
@@ -1111,59 +1100,6 @@ final class CommercialTicketModalView
     return (string) ob_get_clean();
   }
 
-  /**
-   * Lo marcado por Mercadeo, en la tarjeta de la tarea de captación.
-   * @param array<string,mixed> $marketing MarketingOrigin::view
-   */
-  private static function marketingSummary(array $marketing): string
-  {
-    $values = $marketing['valores'];
-    $texts = $marketing['textos'];
-    $body = match ($values['origen']) {
-      'Si' => '<span class="font-semibold text-on-surface">' . esc_html(implode(' · ', array_filter([$texts['ficha'], $texts['campana'] !== '' ? 'Campaña ' . $texts['campana'] : '', $texts['gestor']]))) . '</span>',
-      'No' => '<span class="text-on-surface">No viene de Mercadeo</span>',
-      default => '<span class="text-secondary">Sin marcar por Mercadeo</span>',
-    };
-    return '<div class="flex items-start gap-2 pt-1 text-xs" data-marketing-summary><span class="material-symbols-outlined text-[16px] text-secondary">campaign</span><div><span class="text-[10px] text-secondary/70 block leading-tight">Origen de Mercadeo</span>' . $body . '</div></div>';
-  }
-
-  /**
-   * Origen de Mercadeo: si viene de Mercadeo, el número del plan y la persona son obligatorios; la campaña, opcional.
-   * commercial-dashboard.js oculta y desactiva esos campos cuando la respuesta es No.
-   * @param array<string,mixed> $marketing MarketingOrigin::view
-   */
-  private static function marketingForm(int $pk, array $marketing): string
-  {
-    $values = $marketing['valores'];
-    $options = $marketing['opciones'];
-    $select = static function (string $name, string $label, array $items, string $current, bool $required, string $empty): string {
-      $html = '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">' . esc_html($label) . ($required ? ' <em class="text-rose-600">*</em>' : ' <span class="font-normal text-secondary">(opcional)</span>') . '</span>'
-        . '<select name="' . esc_attr($name) . '"' . ($required ? ' data-marketing-required' : '') . ' class="' . self::FORM_FIELD . '"><option value="">' . esc_html($empty) . '</option>';
-      foreach ($items as $value => $text) {
-        $html .= '<option value="' . esc_attr((string) $value) . '"' . ((string) $value === $current ? ' selected' : '') . '>' . esc_html((string) $text) . '</option>';
-      }
-      return $html . '</select></label>';
-    };
-    $answers = '';
-    foreach (\SCM\Commercial\Marketing\MarketingOrigin::ANSWERS as $value => $text) {
-      $answers .= '<label class="flex items-center gap-2 px-3 py-2 rounded-xl border border-surface-container bg-surface-container-low text-xs font-semibold text-on-surface cursor-pointer"><input type="radio" name="origen" value="' . $value . '" required' . ($values['origen'] === $value ? ' checked' : '') . '>' . esc_html($text) . '</label>';
-    }
-    $missing = $marketing['listo'] ? '' : '<p class="text-xs text-rose-700 bg-rose-50 rounded-xl p-3">Faltan los campos de Mercadeo en las tareas: hay que correr en el servidor <code>php bin/add-marketing-origin-fields.php --aplicar</code>.</p>';
-    $empty = $options['personas'] === [] ? '<p class="text-[11px] text-secondary">Aún no hay personas de Mercadeo: se marcan en Configuración › Promoción › Plan de Mercadeo.</p>' : '';
-    return '<form class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card space-y-3.5 commercial-workflow-form" data-commercial-workflow-form="marketing" data-marketing-form hidden>'
-      . '<div class="flex items-center justify-between pb-2 border-b border-surface-container"><div><h3 class="text-sm font-bold text-[#061D49]">Origen de Mercadeo</h3><p class="text-xs text-secondary">Para atribuirle a Mercadeo las captaciones que consigue. Es interno: el cliente no lo ve.</p></div>'
-      . '<button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario"><span class="material-symbols-outlined text-[16px]">close</span></button></div>'
-      . '<input type="hidden" name="ticket_pk" value="' . esc_attr((string) $pk) . '">' . $missing
-      . '<fieldset class="space-y-1.5"><legend class="text-xs font-semibold text-on-surface">¿El inmueble viene de Mercadeo? <em class="text-rose-600">*</em></legend><div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' . $answers . '</div></fieldset>'
-      . '<div class="space-y-3" data-marketing-yes' . ($values['origen'] === 'Si' ? '' : ' hidden') . '><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
-      . $select('ficha', 'Número del plan', $options['fichas'], $values['ficha'], true, 'Elige el número')
-      . $select('gestor', 'Persona de Mercadeo', $options['personas'], $values['gestor'], true, 'Elige quién lo consiguió')
-      . '</div>' . $select('campana', 'Campaña', $options['campanas'], $values['campana'], false, 'Sin campaña') . $empty . '</div>'
-      . '<div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container"><span class="text-xs text-rose-600 mr-auto font-medium" data-commercial-form-message aria-live="polite"></span>'
-      . '<button type="button" class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold transition-colors cursor-pointer" data-commercial-close-workflow>Cancelar</button>'
-      . '<button type="submit" class="px-5 py-2 bg-primary hover:opacity-90 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer">Guardar</button></div></form>';
-  }
-
   /** Registrar gestión: lo que se hizo por fuera del panel o que no hay oferta (commercial-follow-up.js cambia los campos). */
   private static function contactForm(int $pk): string
   {
@@ -1401,7 +1337,7 @@ final class CommercialTicketModalView
   }
 
   /**
-   * Motivo de cerrar o postergar, de su lista (CommercialTaskReasons, Configuración › Actividades comerciales › Motivos).
+   * Motivo de cerrar o postergar, de su lista (CommercialTaskReasons, Configuración › Seguimiento y calidad › Motivos).
    * Queda en su columna para las estadísticas; el cliente no lo recibe, solo lo escrito. $for: en Cerrar tarea, si es la
    * lista de Desistido ('desistido') o la de los demás resultados ('otros'); el JS muestra solo la del resultado elegido y
    * desactiva la otra (no se envía). Sale primero la de 'otros', porque el formulario abre en Finalizado.

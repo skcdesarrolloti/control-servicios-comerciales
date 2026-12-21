@@ -20,7 +20,6 @@ final class CommercialCallsDatabase
 
   /** Barrios sugeridos (NeighborhoodSuggester), que en MySQL crea su propia tabla. */
   public const RECOVERY = "CREATE TABLE IF NOT EXISTS wp_scm_recovery_interventions (id INTEGER PRIMARY KEY, id_evento TEXT UNIQUE, id_tarea INTEGER, id_incidente INTEGER DEFAULT 0, actor TEXT DEFAULT '', accion TEXT DEFAULT '', evidencia_tipo TEXT DEFAULT '', evidencia_id TEXT DEFAULT '', fecha INTEGER DEFAULT 0, estado TEXT DEFAULT 'pendiente', verificada INTEGER DEFAULT 0, intentos INTEGER DEFAULT 0, respuesta TEXT DEFAULT '', creada_en INTEGER DEFAULT 0, enviada_en INTEGER DEFAULT 0)";
-  public const DEMAND_NEEDS = "CREATE TABLE IF NOT EXISTS wp_scm_demand_needs (id INTEGER PRIMARY KEY, id_tarea INTEGER UNIQUE, tema TEXT DEFAULT '', resumen TEXT DEFAULT '', clave TEXT DEFAULT '', origen TEXT DEFAULT '', estado TEXT DEFAULT 'abierta', ficha TEXT DEFAULT '', detectada_en INTEGER DEFAULT 0, avisada_en INTEGER DEFAULT 0, cerrada_en INTEGER DEFAULT 0)";
   public const NEIGHBORHOODS = "CREATE TABLE IF NOT EXISTS wp_scm_neighborhood_suggestions (id INTEGER PRIMARY KEY, id_tarea INTEGER, id_barrio INTEGER, barrio TEXT, motivo TEXT DEFAULT '', inmuebles INTEGER DEFAULT 0, desde INTEGER DEFAULT 0, id_empleado TEXT DEFAULT '', fecha INTEGER, estado TEXT DEFAULT 'sugerido', canal TEXT DEFAULT '', detalle TEXT DEFAULT '', respondida_por TEXT DEFAULT '', respondida_en INTEGER DEFAULT 0, UNIQUE (id_tarea, id_barrio))";
 
   private const TABLES = [

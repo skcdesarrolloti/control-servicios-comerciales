@@ -47,7 +47,7 @@ En la ventana de las tareas de arriendo y venta abiertas, **Sugerir barrios** (`
 
 ## Listas editables: propósito, uso y factores
 
-En Configuración › Actividades comerciales › **Motivos y listas** (`CommercialTaskReasons`). En todas, con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista.
+En Configuración › Seguimiento y calidad › ** Motivos y listas** (`CommercialTaskReasons`). En todas, con **Otro** se escribe cuál (hasta 5 palabras) y queda en la lista.
 
 - **Propósito del cliente** (`proposito`): Para vivir, Para su negocio u oficina, Inversión para arrendarlo, Inversión para revender. Columna `proposito` de la llamada y de la tarea, para contar qué tipo de cliente trae cada medio.
 - **Usos del inmueble** (`uso`): empezó con el glosario 292 de WordPress (Familiar, Habitar, Inversion, Renta, Establecimiento de negocio), que no se toca porque lo usan los inmuebles. Columna `uso`.

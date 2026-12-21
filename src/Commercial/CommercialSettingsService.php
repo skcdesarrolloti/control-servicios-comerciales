@@ -60,7 +60,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'seguimiento', 'encuestas', 'plan_mercadeo', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'seguimiento', 'encuestas', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -168,8 +168,6 @@ final class CommercialSettingsService
       // Catálogos del Plan estratégico con su uso: solo al abrir esa sección.
       'plan' => $section === 'plan' ? (new StrategicPlanRepository($this->db))->catalogSettings() : [],
       'material_pop' => $section === 'material_pop' ? $this->popSettings() : [],
-      // Plan de Mercadeo: la lista de inmuebles que busca Mercadeo y quiénes son de Mercadeo (MarketingOrigin).
-      'plan_mercadeo' => $section === 'plan_mercadeo' ? \SCM\Commercial\Marketing\MarketingOrigin::settingsView($this->settings, $this->db) : [],
       'banner_revista' => $section === 'banner_revista' ? $this->promotionSection('banner_revista') : [],
     ];
   }
@@ -342,13 +340,6 @@ final class CommercialSettingsService
       case 'encuestas':
         $survey = \SCM\Surveys\SurveySettings::save($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL, $data, trim(Auth::employeeId()), time());
         return ['apagada' => 'Encuesta apagada: no se le envía a nadie.', 'prueba' => 'Encuesta en prueba, solo con el funcionario elegido.', 'activa' => 'Encuesta activa para todos, desde ahora.'][$survey->mode()];
-      case 'plan_mercadeo':
-        if (($data['op'] ?? '') === 'agregar_necesidad') {
-          $code = (new \SCM\Commercial\Marketing\DemandNeeds($this->db))->addToPlan($this->settings, (string) ($data['clave'] ?? ''), Auth::userId());
-          return 'Se agregó al plan como el número ' . $code . '.';
-        }
-        $count = \SCM\Commercial\Marketing\MarketingOrigin::saveSettings($this->settings, $this->db, $data, Auth::userId());
-        return 'Plan de Mercadeo guardado (' . $count . ' números).';
       case 'cotizaciones':
         \SCM\Commercial\Quotes\CommercialQuotesService::saveSettings($this->settings, $data, Auth::userId());
         return 'Textos de las cotizaciones guardados.';

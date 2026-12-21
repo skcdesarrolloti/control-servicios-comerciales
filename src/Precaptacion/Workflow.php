@@ -24,7 +24,7 @@ final class Workflow
     public const OLD_REASON = 'No efectiva: registro anterior a 2026';
 
     /**
-     * Motivos para cerrar una precaptación contactada que no merece tarea: los de Configuración › Actividades comerciales ›
+     * Motivos para cerrar una precaptación contactada que no merece tarea: los de Configuración › Seguimiento y calidad ›
      * Motivos (CommercialTaskReasons, lista «precaptacion»). REASONS[0] no se elige: lo pone el sistema al tercer intento.
      * @return list<string>
      */
