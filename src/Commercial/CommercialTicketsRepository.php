@@ -968,6 +968,7 @@ final class CommercialTicketsRepository
       'overdue_advisors' => $overdueAdvisors,
       'highlight_quotas' => $this->highlightQuotas($policy),
       'missing_appraisal' => $this->missingAppraisal($policy),
+      'property_pending' => $policy instanceof CommercialAccessPolicy ? (new CommercialHomePropertyPending($this->db, $policy))->all() : [],
     ];
   }
 

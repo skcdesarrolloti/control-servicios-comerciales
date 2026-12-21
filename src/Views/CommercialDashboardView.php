@@ -1958,6 +1958,9 @@ final class CommercialDashboardView
 
       <!-- Inmuebles sin avalúo catastral (Inteligencia inmobiliaria): se abre solo al entrar mientras haya alguno -->
       <?php $homeMissingAppraisal = is_array($dashboard['missing_appraisal'] ?? null) ? $dashboard['missing_appraisal'] : []; if ($homeMissingAppraisal !== []) echo CommercialRentabilityView::popup($homeMissingAppraisal, $baseUrl, !$policy instanceof CommercialAccessPolicy || $policy->canAct('inmueble_actualizar')); ?>
+
+      <!-- Pendientes de Inmuebles: por publicar, negocio desistido, solicitudes del propietario y precios atípicos -->
+      <?php echo CommercialHomePropertyPendingView::render(is_array($dashboard['property_pending'] ?? null) ? $dashboard['property_pending'] : [], $baseUrl); ?>
     </div>
 <?php
     return (string) ob_get_clean();
@@ -4966,6 +4969,7 @@ final class CommercialDashboardView
     $canEnterProperty = !$policy instanceof CommercialAccessPolicy || ($policy->canAct('ver_ticket') && $policy->canAct('ingresar_inmueble'));
     $canNewSign = !$policy instanceof CommercialAccessPolicy || ($policy->canAct('ver_ticket') && $policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso'));
     $canDiscard = !$policy instanceof CommercialAccessPolicy || $policy->canAct(\SCM\Commercial\CommercialPropertyEntryService::DISCARD_ACTION);
+    $canDelete = !$policy instanceof CommercialAccessPolicy || $policy->canAct(\SCM\Commercial\CommercialPropertyEntryService::DELETE_ACTION);
     $discardAll = !$policy instanceof CommercialAccessPolicy || $policy->canSeeAll('inmuebles');
     $myEmployeeId = trim(\SCM\Core\Auth::employeeId());
     $secondaryButton = 'w-8 h-8 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/40 transition-all cursor-pointer flex items-center justify-center active:scale-95';
@@ -5280,6 +5284,12 @@ final class CommercialDashboardView
               </button>
             <?php endif; ?>
             <?php $isDraft = \SCM\Commercial\CommercialPropertyEntryService::isDraftState($estado); ?>
+            <?php // Borrador con su información que nunca se publicó y no merece publicarse; con negocio desistido se despublica. ?>
+            <?php if (!$isAdvance && $isDraft && $canDelete && (int) ($row['negocio_desistido_estudio'] ?? 0) === 0 && ($discardAll || ($myEmployeeId !== '' && trim((string) ($row['id_funcionario'] ?? '')) === $myEmployeeId)) && \SCM\Commercial\CommercialPropertyEntryService::isDiscardable($estado, '', (string) ($row['fecha_publicacion'] ?? ''))): ?>
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-discard="<?php echo esc_attr($codigo); ?>" data-property-entered="1" data-scm-tip="Eliminar inmueble" data-scm-tip-detail="Quitarlo del inventario si no se va a publicar. Pide el motivo." aria-label="Eliminar el inmueble #<?php echo esc_attr($codigo); ?>">
+                <span class="material-symbols-outlined text-[16px] text-rose-600">delete</span>
+              </button>
+            <?php endif; ?>
             <?php foreach ($operationButtons as $operationKey => [$allowed, $forDraft, $operationIcon, $operationLabel, $operationDetail]): ?>
               <?php // Un código adelantado no se publica sin su información, y con tarea se completa con Continuar ingreso. ?>
               <?php if ($isAdvance && ($operationKey === 'publicar' || $advanceTask > 0)) continue; ?>
@@ -6179,7 +6189,7 @@ final class CommercialDashboardView
     'Contratos de mandato' => ['mandato_crear', 'mandato_inmueble_arrendado', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
-    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
+    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_eliminar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];

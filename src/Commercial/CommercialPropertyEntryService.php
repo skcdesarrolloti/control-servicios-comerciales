@@ -1007,22 +1007,36 @@ final class CommercialPropertyEntryService
   /** Permiso para eliminar códigos adelantados (CommercialAccessPolicy::ACTIONS). */
   public const DISCARD_ACTION = 'inmueble_eliminar_adelantado';
 
+  /** Permiso para eliminar un inmueble en borrador que ya tiene su información y nunca se publicó. */
+  public const DELETE_ACTION = 'inmueble_eliminar';
+
   /** ¿Se puede eliminar este código? En borrador y nunca publicado (ni el post ni la fecha de publicación del CCT). */
   public static function isDiscardable(string $state, string $postStatus, string $publishedAt): bool
   {
     return (trim($state) === '' || self::isDraftState($state)) && $postStatus !== 'publish' && trim($publishedAt) === '';
   }
 
+  /** ¿Se publicó alguna vez? Por la fecha que deja la publicación en el post o por el historial del inmueble. */
+  private function wasPublished(int $code): bool
+  {
+    return trim($this->meta($code, 'fecha-publicado')) !== ''
+      || (bool) $this->db->getVar('SELECT 1 FROM `' . $this->db->table('jet_cct_historial_del_inmueble') . "` WHERE id_inmueble=? AND tipo_reporte IN ('Publicado','Despublicado') LIMIT 1", [$code]);
+  }
+
   /**
    * Eliminar código adelantado (la captación se desistió): el código que nunca se publicó sale del inventario. El post va
    * a la papelera (como en WordPress), su fila CCT y su relación con el funcionario se borran, la tarea queda sin inmueble
    * (si se retoma puede reservar otro) y el motivo queda en el historial del inmueble y en una nota interna de la tarea.
-   * Los avisos ya registrados con el código se conservan. Lo hace el consultor/a asignado o quien ve Inmuebles del equipo.
+   * Los avisos ya registrados con el código se conservan. También elimina un inmueble en borrador que ya tiene su
+   * información (Pendientes por publicar) y no merece publicarse: pide su propio permiso (DELETE_ACTION), guarda la fila
+   * CCT en la papelera (meta _scm_inmueble_eliminado) por si hay que recuperarla y cierra su revisión de precio.
+   * Lo hace el consultor/a asignado o quien ve Inmuebles del equipo.
    * @return array{id_inmueble:int,tasks:list<int>,message:string}
    */
   public function discardAdvanceCode(int $code, string $reason): array
   {
-    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct(self::DISCARD_ACTION)) throw new CommercialSignAccessDenied('No tienes permiso para eliminar códigos adelantados.');
+    $entered = $this->isEntered($code);
+    if (!$this->policy->canView('inmuebles') || !$this->policy->canAct($entered ? self::DELETE_ACTION : self::DISCARD_ACTION)) throw new CommercialSignAccessDenied($entered ? 'No tienes permiso para eliminar inmuebles.' : 'No tienes permiso para eliminar códigos adelantados.');
     $reason = trim(preg_replace('/\s+/u', ' ', strip_tags($reason)) ?? '');
     if (mb_strlen($reason) < 5) throw new \InvalidArgumentException('Escribe por qué se elimina el código (por ejemplo, el propietario desistió de la captación).');
     $reason = mb_substr($reason, 0, 1000);
@@ -1033,9 +1047,11 @@ final class CommercialPropertyEntryService
       if (!$post || ($post['post_status'] ?? '') === 'trash') throw new \InvalidArgumentException('No se encontró el código #' . $code . ' (puede que ya se haya eliminado).');
       $cct = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1' . $this->lock(), [$code]) ?? [];
       $state = trim($this->meta($code, 'estado')) ?: trim((string) ($cct['estado'] ?? ''));
-      if (!self::isDiscardable($state, (string) ($post['post_status'] ?? ''), (string) ($cct['fecha_publicacion'] ?? ''))) {
-        throw new \InvalidArgumentException('Solo se eliminan códigos en borrador que nunca se publicaron: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '". Cambia su estado o despublícalo.');
+      // Con la información ingresada el post ya es «publish» aunque siga en borrador: manda si alguna vez se publicó.
+      if (!self::isDiscardable($state, $entered ? '' : (string) ($post['post_status'] ?? ''), (string) ($cct['fecha_publicacion'] ?? '')) || ($entered && $this->wasPublished($code))) {
+        throw new \InvalidArgumentException('Solo se eliminan ' . ($entered ? 'inmuebles' : 'códigos') . ' en borrador que nunca se publicaron: el #' . $code . ' está en "' . ($state ?: 'sin estado') . '". Cambia su estado o despublícalo.');
       }
+      if ($entered && (new CommercialPropertiesRepository($this->db))->isDesistedDraft((string) $code)) throw new \InvalidArgumentException('El inmueble #' . $code . ' tiene un negocio desistido: despublícalo desde Inmuebles › Negocio desistido para conservar su historial.');
       $assigned = trim($this->meta($code, 'id_empleado')) ?: trim((string) ($cct['id_funcionario'] ?? $post['post_author'] ?? ''));
       $me = trim(Auth::employeeId());
       if (!$this->policy->canSeeAll('inmuebles') && ($me === '' || $assigned !== $me)) throw new CommercialSignAccessDenied('El código #' . $code . ' está asignado a otro consultor/a.');
@@ -1060,12 +1076,14 @@ final class CommercialPropertyEntryService
       $this->update('posts', ['post_status'=>'trash','post_modified'=>$date,'post_modified_gmt'=>gmdate('Y-m-d H:i:s')], ['ID'=>$code]);
       $this->setMeta($code, '_wp_trash_meta_status', (string) ($post['post_status'] ?? 'private'));
       $this->setMeta($code, '_wp_trash_meta_time', $now);
+      if ($entered) $this->setMeta($code, '_scm_inmueble_eliminado', (string) json_encode($cct, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
       if ($propertyId > 0) $this->db->delete($this->db->table('jet_cct_inmuebles'), ['_ID'=>$propertyId]);
       $this->db->delete($this->db->table('jet_rel_941'), ['child_object_id'=>$code]);
 
       $common = ['cct_status'=>'publish','cct_author_id'=>$author,'cct_created'=>$date,'cct_modified'=>$date];
-      $trace = 'Código adelantado #' . $code . ' eliminado por ' . $name . ($tasks !== [] ? ' (tarea #' . implode(', #', $tasks) . ')' : '') . '. Motivo: ' . $reason;
-      $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$tasks[0] ?? '','id_inmueble'=>$code,'id_empleado'=>$author,'funcionario'=>$name,'tipo_reporte'=>'Código adelantado eliminado','observacion'=>$trace]);
+      $label = $entered ? 'Inmueble' : 'Código adelantado';
+      $trace = $label . ' #' . $code . ' eliminado por ' . $name . ($tasks !== [] ? ' (tarea #' . implode(', #', $tasks) . ')' : '') . '. Motivo: ' . $reason;
+      $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now,'id_ticket'=>$tasks[0] ?? '','id_inmueble'=>$code,'id_empleado'=>$author,'funcionario'=>$name,'tipo_reporte'=>$label . ' eliminado','observacion'=>$trace]);
       $hasNotes = false;
       try { $hasNotes = $this->columns('jet_cct_notas_ticket') !== []; } catch (\Throwable) {}
       if ($tasks !== [] && $hasNotes) {
@@ -1076,7 +1094,12 @@ final class CommercialPropertyEntryService
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $exception;
     }
-    return ['id_inmueble'=>$code,'tasks'=>$tasks,'message'=>'Código adelantado #' . $code . ' eliminado.' . ($tasks !== [] ? ' La tarea #' . implode(', #', $tasks) . ' quedó sin inmueble: si la captación se retoma, puedes reservar otro código.' : '')];
+    // Fuera de la transacción: la tabla de revisiones se crea al usarla y eso la cerraría en MySQL.
+    if ($entered) {
+      try { (new PriceReview\CommercialPriceReview($this->db, new \SCM\Core\Settings($this->db, true, 'control_servicios_comerciales_config')))->markDeleted($code, $name, $reason); }
+      catch (\Throwable $exception) { error_log('[inmueble:eliminado] revisión de precio del #' . $code . ': ' . $exception->getMessage()); }
+    }
+    return ['id_inmueble'=>$code,'tasks'=>$tasks,'message'=>$label . ' #' . $code . ' eliminado.' . ($tasks !== [] ? ' La tarea #' . implode(', #', $tasks) . ' quedó sin inmueble: si la captación se retoma, puedes reservar otro código.' : '')];
   }
 
   /**

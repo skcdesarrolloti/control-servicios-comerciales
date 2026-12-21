@@ -410,6 +410,13 @@ saca del inventario el código que nunca se publicó: el post va a la papelera, 
 relación con el funcionario, la tarea queda sin inmueble (puede reservar otro) y el motivo queda en el
 historial del inmueble y en una nota interna de la tarea. Los avisos ya registrados se conservan. Cada
 quien elimina los suyos; con Inmuebles de todo el equipo, cualquiera.
+Un inmueble en borrador **que ya tiene su información** y no se va a publicar se quita con **Eliminar inmueble** en su
+tarjeta (Pendientes por publicar, Mis inmuebles…), con su permiso aparte `inmueble_eliminar` (hay que marcarlo en
+Permisos). Solo si nunca se publicó y no tiene negocio desistido (ese se despublica). Deja lo mismo que el código
+adelantado, guarda su fila CCT en la meta `_scm_inmueble_eliminado` del post en la papelera y cierra su revisión de
+precio por m². WordPress vacía la papelera a los 30 días.
+El **Inicio** abre un popup por cada lista de Inmuebles con pendientes (`CommercialHomePropertyPending`): por publicar,
+negocio desistido, solicitudes del propietario y precios atípicos; del equipo con ese alcance y, si no, solo los propios.
 **Inmuebles › Códigos adelantados** lista los códigos en borrador sin la información del inmueble (sin tipo
 de inmueble), con **Continuar ingreso** y **Aviso nuevo** (abren el formulario de su tarea) y **Eliminar
 código**; sin alcance de equipo, solo los propios. En **Mis inmuebles** tienen su píldora **Adelantados**

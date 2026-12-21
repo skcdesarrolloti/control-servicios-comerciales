@@ -358,8 +358,38 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringContainsString('Aviso nuevo registrado', $signed);
 
     $entered = CommercialDashboardView::renderPropertyCards([['tipo_inmueble' => 'Casa'] + $row], $policy, 'pendientes');
-    self::assertStringNotContainsString('data-commercial-property-discard', $entered);
+    self::assertStringContainsString('data-commercial-property-discard="501" data-property-entered="1"', $entered, 'Con su información se elimina como inmueble.');
     self::assertStringNotContainsString('data-commercial-advance-note', $entered);
+    foreach ([['fecha_publicacion' => '2026-10-01'], ['negocio_desistido_estudio' => 3], ['estado' => 'Publico'], ['estado' => 'Por publicar']] as $change) {
+      self::assertStringNotContainsString('data-commercial-property-discard', CommercialDashboardView::renderPropertyCards([$change + ['tipo_inmueble' => 'Casa'] + $row], $policy, 'pendientes'), json_encode($change));
+    }
+    self::assertContains('inmueble_eliminar', CommercialAccessPolicy::OPT_IN_ACTIONS);
+  }
+
+  public function testHomeOpensOnePopupPerPendingPropertyList(): void
+  {
+    [$db, $policy] = $this->inventory();
+    $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN barrio TEXT');
+    $columns = array_column($db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
+    if (!in_array('funcionario', $columns, true)) $db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN funcionario TEXT');
+    $reviews = new \SCM\Commercial\PriceReview\PriceReviewRepository($db);
+    $reviews->insert(['codigo' => '777', 'tipo' => 'Casa', 'nombre_consultor' => 'Ana', 'variacion' => 22.5, 'datos' => '{}']);
+
+    // Sin las tablas de estudios ni de solicitudes, los otros dos popups salen igual.
+    $pending = @(new \SCM\Commercial\CommercialHomePropertyPending($db, $policy))->all();
+    self::assertSame(['pendientes', 'precios_atipicos'], array_keys($pending));
+    self::assertSame((new CommercialPropertiesRepository($db))->menuCounts(true)['inmuebles.pendientes'], $pending['pendientes']['total'], 'El mismo número del menú.');
+    self::assertTrue($pending['pendientes']['team']);
+    self::assertCount(1, (new CommercialPropertiesRepository($db))->homePending('pendientes', false), 'Sin alcance de equipo, solo los suyos.');
+
+    $html = \SCM\Views\CommercialHomePropertyPendingView::render($pending, 'http://x');
+    self::assertStringContainsString('data-commercial-advisory-modal="inmuebles_pendientes" data-auto-open="1"', $html);
+    self::assertStringContainsString('property_subtab=precios_atipicos', $html);
+    self::assertStringContainsString('data-commercial-property-detail="777"', $html);
+    self::assertStringNotContainsString('inmuebles_negocio_desistido', $html, 'Sin pendientes no hay popup.');
+    $mine = \SCM\Views\CommercialHomePropertyPendingView::render(['pendientes' => ['team' => false, 'employee' => '900'] + $pending['pendientes']], 'http://x');
+    self::assertStringContainsString('property_subtab=pendientes&amp;id_funcionario=900', $mine);
+    self::assertStringNotContainsString('data-home-pending-people', $mine);
   }
 
   public function testMyPropertiesAreSeparatedByStatus(): void

@@ -86,6 +86,7 @@ final class CommercialAccessPolicy
     'inmueble_despublicar' => 'Inmuebles: despublicar un inmueble público (arrendado, vendido, desistido, ocupado o vetado) con su motivo y evidencia',
     'inmueble_editar' => 'Inmuebles: editar un inmueble en borrador desde el listado',
     'inmueble_eliminar_adelantado' => 'Inmuebles: eliminar códigos adelantados que nunca se publicaron, con su motivo (los suyos, o todos si ve Inmuebles del equipo)',
+    'inmueble_eliminar' => 'Inmuebles: eliminar un inmueble en borrador, ya con su información, que nunca se publicó, con su motivo (los suyos, o todos si ve Inmuebles del equipo)',
     'inmueble_actualizar' => 'Inmuebles: actualizar un inmueble público (avisa al propietario)',
     'inmueble_publicar' => 'Inmuebles: publicar un inmueble en borrador (cierra su tarea y avisa al propietario)',
     'inmueble_precio_atipico' => 'Inmuebles: revisar los inmuebles con precio por m² atípico (gerencia): ver sus muestras, autorizar la publicación, enviarlos a actualizar o citar al consultor/a',
@@ -118,7 +119,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico'];
+  public const OPT_IN_ACTIONS = ['editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total

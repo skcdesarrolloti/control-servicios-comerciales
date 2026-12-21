@@ -584,6 +584,30 @@ final class CommercialPropertyEntryTest extends TestCase
     self::assertTrue(CommercialPropertyEntryService::isDiscardable('En borrador', 'private', ''));
   }
 
+  public function testDraftWithItsInformationIsDeletedOnlyWithItsOwnPermission(): void
+  {
+    $code = $this->service->save(100, $this->input())['id_inmueble'];
+    try { $this->service->discardAdvanceCode($code, 'No se va a publicar'); self::fail('Eliminó un inmueble sin el permiso inmueble_eliminar.'); } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {}
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+
+    $_SESSION['scm_user_cargo'] = '11';
+    $reviews = new \SCM\Commercial\PriceReview\PriceReviewRepository($this->db);
+    $review = $reviews->insert(['codigo'=>(string) $code, 'datos'=>'{}']);
+    // El post de un inmueble ingresado es «publish» aunque nunca haya salido: lo que lo impide es haberse publicado.
+    $this->db->insert('wp_jet_cct_historial_del_inmueble', ['id_inmueble'=>$code,'tipo_reporte'=>'Publicado']);
+    try { $this->service->discardAdvanceCode($code, 'Está repetido'); self::fail('Eliminó un inmueble que ya se publicó.'); } catch (\InvalidArgumentException $exception) {}
+    $this->db->delete('wp_jet_cct_historial_del_inmueble', ['id_inmueble'=>$code,'tipo_reporte'=>'Publicado']);
+    $result = $this->service->discardAdvanceCode($code, 'Está repetido');
+    self::assertSame([100], $result['tasks']);
+    self::assertStringContainsString('Inmueble #' . $code . ' eliminado', $result['message']);
+    self::assertSame('trash', $this->db->getVar('SELECT post_status FROM wp_posts WHERE ID=?', [$code]));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_inmuebles WHERE codigo=?', [$code]));
+    $saved = json_decode((string) $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=? AND meta_key='_scm_inmueble_eliminado'", [$code]), true);
+    self::assertSame('Casa', $saved['tipo_inmueble'], 'La fila queda guardada por si hay que recuperarla.');
+    self::assertStringContainsString('Motivo: Está repetido', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? AND tipo_reporte='Inmueble eliminado'", [$code]));
+    self::assertSame('corregida', $reviews->find($review)['estado'], 'No sigue en Precios atípicos.');
+  }
+
   public function testTaskWithAnAdvanceCodeOffersToDiscardItUntilItIsCompleted(): void
   {
     $this->db->update('wp_jet_cct_tickets', ['id_inmueble'=>''], ['_ID'=>100]);

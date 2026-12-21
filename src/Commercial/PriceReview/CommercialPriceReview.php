@@ -286,6 +286,15 @@ final class CommercialPriceReview
       'modos' => $modes, 'revisor' => $reviewer, 'respuesta' => $answer, 'url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id)];
   }
 
+  /** El inmueble se eliminó sin publicarse: su revisión abierta se cierra para que no siga en Precios atípicos. */
+  public function markDeleted(int $code, string $actorName, string $reason): void
+  {
+    foreach ($this->reviews->forCode((string) $code, PriceReviewRepository::OPEN) as $review) {
+      $this->reviews->update((int) $review['id'], ['estado' => PriceReviewRepository::FIXED,
+        'historial' => self::appendHistory((string) $review['historial'], ['fecha' => date('Y-m-d H:i:s'), 'quien' => $actorName, 'accion' => 'Inmueble eliminado', 'detalle' => $reason])]);
+    }
+  }
+
   /** Después de publicar: la autorización usada queda con su fecha y lo pendiente o devuelto, como Corregido. */
   public function markPublished(int $code, string $actorName): void
   {

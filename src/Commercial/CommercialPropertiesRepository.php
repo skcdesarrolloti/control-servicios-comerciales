@@ -423,6 +423,30 @@ final class CommercialPropertiesRepository
   }
 
   /**
+   * Inmuebles de Pendientes por publicar o Negocio desistido para su popup del Inicio, con las mismas condiciones de su
+   * vista: los del equipo o, sin ese alcance, solo los de la persona (nada si no se sabe quién es).
+   * @return list<array<string,mixed>>
+   */
+  public function homePending(string $subtab, bool $team): array
+  {
+    [$where, $args] = $this->buildWhereClauses(['property_subtab' => $subtab], $team);
+    if (!$team && $subtab !== 'negocio_desistido') {
+      [$myWhere, $myArgs] = $this->buildMyScopeClauses();
+      $where[] = "({$myWhere})";
+      $args = array_merge($args, $myArgs);
+    }
+    $reason = $subtab === 'negocio_desistido'
+      ? '(SELECT e.`razon_desistido` FROM `' . $this->db->table('jet_cct_estudios_aseguradoras') . '` e WHERE TRIM(CAST(e.`id_inmueble` AS CHAR)) = TRIM(CAST(i.`codigo` AS CHAR)) AND (' . self::DESISTED_STUDY_SQL . ') ORDER BY e.`_ID` DESC LIMIT 1)'
+      : "''";
+    // El nombre va en subconsulta: un funcionario repetido en su tabla no debe repetir el inmueble.
+    $name = 'SELECT f.`nombre` FROM `' . $this->db->table('jet_cct_funcionarios') . "` f WHERE TRIM(COALESCE(i.`id_funcionario`, '')) <> '' AND TRIM(f.`id_empleado`) = TRIM(i.`id_funcionario`) LIMIT 1";
+    $rows = $this->db->getResults("SELECT i.`codigo`, i.`tipo_inmueble`, i.`barrio`, i.`estado`, i.`funcionario`, ({$name}) AS funcionario_nombre, {$reason} AS motivo FROM `" . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . implode(' AND ', $where) . ' ORDER BY i.`_ID` DESC', $args);
+    foreach ($rows as &$row) $row['funcionario_nombre'] = trim((string) ($row['funcionario_nombre'] ?? '')) ?: trim((string) ($row['funcionario'] ?? ''));
+    unset($row);
+    return $rows;
+  }
+
+  /**
    * Retrieve distinct filter dropdown options.
    *
    * @return array{

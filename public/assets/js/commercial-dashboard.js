@@ -1473,7 +1473,15 @@
     var code = button.getAttribute("data-commercial-property-discard") || "";
     var ticketPk = button.getAttribute("data-ticket-pk") || "";
     if (!code || button.disabled) return;
-    confirmInPanel({
+    // Un inmueble en borrador que ya tiene su información (Pendientes por publicar).
+    var entered = button.getAttribute("data-property-entered") === "1";
+    confirmInPanel(entered ? {
+      icon: "delete",
+      title: "¿Eliminar el inmueble #" + code + "?",
+      text: "Úsalo cuando el inmueble no se va a publicar. Sale del inventario con su información y sus fotos, y si tiene tarea, queda sin inmueble. El motivo queda en el historial.",
+      confirm: "Eliminar inmueble",
+      reason: { label: "Motivo", placeholder: "Ej.: está repetido o el propietario ya no lo va a promocionar" },
+    } : {
       icon: "delete",
       title: "¿Eliminar el código adelantado #" + code + "?",
       text: "Úsalo cuando la captación se desistió. El código sale del inventario y la tarea queda sin inmueble (si se retoma, puedes reservar otro). Los avisos ya registrados con el código se conservan y el motivo queda en el historial.",
@@ -1483,7 +1491,7 @@
       if (!reason || !document.contains(button)) return;
       button.disabled = true;
       return request("commercial_property_discard_code", { codigo: code, motivo: reason }).then(function (response) {
-        notify("success", response.message || "Código adelantado eliminado.");
+        notify("success", response.message || (entered ? "Inmueble eliminado." : "Código adelantado eliminado."));
         if (ticketPk && currentCasePk === ticketPk && caseModal && caseModal.contains(button)) {
           root.dispatchEvent(new CustomEvent("scm:task-updated", { detail: { ticketPk: ticketPk } }));
           loadCase(ticketPk, false);
@@ -1495,7 +1503,7 @@
       });
     }).catch(function (error) {
       button.disabled = false;
-      notify("error", error.message || "No se pudo eliminar el código adelantado.");
+      notify("error", error.message || (entered ? "No se pudo eliminar el inmueble." : "No se pudo eliminar el código adelantado."));
     });
   }
 
