@@ -140,10 +140,10 @@ final class CommercialMediosTest extends TestCase
     self::assertTrue($catalog->ready());
     self::assertSame(MedioSchema::VERSION, $this->settings->get(MedioSchema::SETTING));
     self::assertSame(0, $catalog->seed(), 'La lista solo se siembra una vez.');
-    self::assertSame(array_keys(MedioSeed::ROWS), array_column($catalog->all(), 'nombre'));
+    self::assertSame(self::alphabetical(array_keys(MedioSeed::ROWS)), array_column($catalog->all(), 'nombre'), 'En orden alfabético.');
     self::assertSame([], $catalog->all()[27]['aliases'], 'Retencion y Retencion de contrato son medios distintos.');
     // El glosario queda con exactamente los medios activos, en el formato de JetEngine.
-    self::assertSame(array_keys(MedioSeed::ROWS), CommercialMediosDatabase::glossary($this->db));
+    self::assertSame(self::alphabetical(array_keys(MedioSeed::ROWS)), CommercialMediosDatabase::glossary($this->db));
     $items = unserialize((string) $this->db->getVar('SELECT meta_fields FROM wp_jet_post_types WHERE id = 195'), ['allowed_classes' => false]);
     self::assertSame(['value' => 'Aviso', 'label' => 'Aviso', 'is_checked' => false], $items[0]);
     self::assertSame(['Ruta'], CommercialMediosDatabase::glossary($this->db, 185), 'Los demás glosarios no se tocan.');
@@ -164,7 +164,7 @@ final class CommercialMediosTest extends TestCase
     $values = CommercialMediosDatabase::values($this->db);
     self::assertSame('Ruta comercial', $values['jet_cct_cct_llamadas'][4]);
     self::assertSame('Ruta', $values['jet_cct_tickets'][3]);
-    $renamed = $catalog->all()[14];
+    $renamed = $catalog->all()[array_search('Ruta comercial', array_column($catalog->all(), 'nombre'), true)];
     self::assertSame(['Ruta comercial', 'ruta_comercial'], [$renamed['nombre'], $renamed['slug']]);
     self::assertSame(['Por ruta'], $renamed['aliases']);
     self::assertSame('Ruta comercial', $catalog->canonical('Por ruta'));
@@ -220,7 +220,10 @@ final class CommercialMediosTest extends TestCase
 
     $added = $catalog->add('  Volante  ');
     self::assertSame('Volante', $added['nombre']);
-    self::assertSame('Volante', CommercialMediosDatabase::glossary($this->db)[count(MedioSeed::ROWS)]);
+    $glossary = CommercialMediosDatabase::glossary($this->db);
+    self::assertContains('Volante', $glossary);
+    self::assertSame('Volante', $glossary[array_search('Volante', $glossary, true)]);
+    self::assertSame(array_column($catalog->active(), 'nombre'), $glossary, 'El glosario sale en orden alfabético.');
     self::assertSame(['Flyer', 'volantes'], $catalog->setAliases($added['id'], "Flyer\nvolantes\n\nFLYER"));
     self::assertSame('Volante', $catalog->canonical('flyer'));
 
@@ -325,7 +328,7 @@ final class CommercialMediosTest extends TestCase
     }
     self::assertStringContainsString('No se escribe nada en la base.', $output);
     self::assertStringContainsString('la tabla wp_scm_medios no existe todavía', $output);
-    self::assertStringContainsString('Se agregan: Portal arrendatario, Portal propietario, Portal copropiedad, Panel administrativo, Retencion de contrato, Ruta, WhatsApp cliente, WhatsApp Guardian, Otro, SMS, WhatsApp, ChatGPT, Gemini, Claude, Perplexity, Copilot, Meta AI, DeepSeek, Grok.', $output);
+    self::assertStringContainsString('Se agregan: ChatGPT, Claude, Copilot, DeepSeek, Gemini, Grok, Meta AI, Otro, Panel administrativo, Perplexity, Portal arrendatario, Portal copropiedad, Portal propietario, Retencion de contrato, Ruta, SMS, WhatsApp, WhatsApp cliente, WhatsApp Guardian.', $output);
     self::assertStringContainsString("  wp_jet_cct_tickets.medio\n    \"Portal Propietario\" -> \"Portal propietario\": 1 filas\n", $output);
     self::assertStringNotContainsString('"Ruta" ->', $output);
     self::assertStringContainsString("  wp_jet_cct_tracker_logs.utm_source\n    \"Estado WhatsApp\" -> \"Estado whatsapp\": 1 filas\n    \"chatgpt.com\" -> \"ChatGPT\": 1 filas\n    \"ig\" -> \"Instagram\": 1 filas", $output);
@@ -342,7 +345,7 @@ final class CommercialMediosTest extends TestCase
     self::assertSame(CommercialMediosDatabase::RECORDS['jet_cct_cct_llamadas'], $values['jet_cct_cct_llamadas'], 'Vacíos, NULL y nombres exactos no cambian.');
     self::assertSame([['Instagram', 'social'], ['Estado whatsapp', 'WhatsApp'], ['Base de Datos Clientes', 'Correo'], ['Directo', 'Navegador'], ['ChatGPT', ''], ['Inmuebles', 'Pagina Web']],
       array_map(static fn(array $row): array => [$row['utm_source'], $row['utm_medium']], $this->db->getResults('SELECT utm_source, utm_medium FROM wp_jet_cct_tracker_logs ORDER BY _ID')));
-    self::assertSame(array_keys(MedioSeed::ROWS), CommercialMediosDatabase::glossary($this->db));
+    self::assertSame(self::alphabetical(array_keys(MedioSeed::ROWS)), CommercialMediosDatabase::glossary($this->db));
     $logId = (int) $this->db->getVar("SELECT id FROM wp_scm_medios_log WHERE action = 'normalize'");
     self::assertSame(5, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_medios_backup WHERE log_id = ?', [$logId]));
     self::assertStringContainsString('--revert=' . $logId, $output);
@@ -525,5 +528,12 @@ final class CommercialMediosTest extends TestCase
       } catch (\InvalidArgumentException) {
       }
     }
+  }
+
+  /** @param list<string> $names @return list<string> */
+  private static function alphabetical(array $names): array
+  {
+    usort($names, static fn(string $a, string $b): int => MedioResolver::slug($a) <=> MedioResolver::slug($b));
+    return $names;
   }
 }

@@ -60,6 +60,8 @@ final class MedioCatalog
   private string $employee;
   /** @var list<array{id:int,nombre:string,slug:string,aliases:list<string>,activo:bool,orden:int}>|null */
   private ?array $rows = null;
+  /** @var list<array{id:int,nombre:string,slug:string,aliases:list<string>,activo:bool,orden:int}>|null En el orden en que se crearon. */
+  private ?array $created = null;
   private ?MedioResolver $resolver = null;
   /** @var array<string,bool> */
   private array $exists = [];
@@ -78,7 +80,8 @@ final class MedioCatalog
   }
 
   /**
-   * Todos los medios (activos e inactivos) en su orden.
+   * Todos los medios (activos e inactivos) en orden alfabético: así salen en Configuración, en los formularios, en el
+   * glosario de JetEngine y en el Generador UTM.
    * @return list<array{id:int,nombre:string,slug:string,aliases:list<string>,activo:bool,orden:int}>
    */
   public function all(): array
@@ -86,16 +89,30 @@ final class MedioCatalog
     if ($this->rows !== null) {
       return $this->rows;
     }
+    $this->rows = $this->created();
+    usort($this->rows, static fn(array $a, array $b): int => [MedioResolver::slug($a['nombre']), $a['id']] <=> [MedioResolver::slug($b['nombre']), $b['id']]);
+    return $this->rows;
+  }
+
+  /**
+   * En el orden en que se crearon: el reconocimiento de textos (MedioResolver) sigue igual que antes del orden alfabético.
+   * @return list<array{id:int,nombre:string,slug:string,aliases:list<string>,activo:bool,orden:int}>
+   */
+  private function created(): array
+  {
+    if ($this->created !== null) {
+      return $this->created;
+    }
     if (!$this->ready()) {
-      return $this->rows = MedioSeed::rows();
+      return $this->created = MedioSeed::rows();
     }
     try {
       $rows = $this->db->getResults('SELECT `id`, `nombre`, `slug`, `aliases`, `activo`, `orden` FROM `' . MedioSchema::medios($this->db) . '` ORDER BY `orden` ASC, `id` ASC');
     } catch (\Throwable $exception) {
       error_log('[medios] ' . $exception->getMessage());
-      return $this->rows = MedioSeed::rows();
+      return $this->created = MedioSeed::rows();
     }
-    return $this->rows = array_map(static fn(array $row): array => [
+    return $this->created = array_map(static fn(array $row): array => [
       'id' => (int) $row['id'],
       'nombre' => (string) $row['nombre'],
       'slug' => (string) $row['slug'],
@@ -122,7 +139,7 @@ final class MedioCatalog
 
   public function resolver(): MedioResolver
   {
-    return $this->resolver ??= new MedioResolver($this->all());
+    return $this->resolver ??= new MedioResolver($this->created());
   }
 
   /** Nombre del medio para un texto crudo, o el mismo texto si no se reconoce. */
@@ -688,6 +705,7 @@ final class MedioCatalog
   public function forget(): void
   {
     $this->rows = null;
+    $this->created = null;
     $this->resolver = null;
   }
 
