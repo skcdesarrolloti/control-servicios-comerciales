@@ -137,7 +137,7 @@ final class CommercialSettingsService
       'tiempos' => ['topics' => $topics],
       // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons).
       'motivos' => ['lists' => $reasons = CommercialTaskReasons::read($this->settings), 'titles' => CommercialTaskReasons::LISTS, 'categorias' => \SCM\Commercial\Closures\ReasonCategories::view($this->settings, $reasons)],
-      // Alertas de seguimiento de arriendo: plazos en minutos de horario laboral y el horario (FollowUpPolicy).
+      // Alertas de seguimiento de arriendo y de venta: plazos en minutos de horario laboral y el horario (FollowUpPolicy).
       'seguimiento' => \SCM\Commercial\FollowUp\FollowUpPolicy::from($this->settings)->view(),
       // Encuestas de atención: apagada, en prueba con una persona o activa (SCM\Surveys, igual en el panel inmobiliario).
       'encuestas' => $section === 'encuestas' ? \SCM\Surveys\SurveySettings::load($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL)->view($this->db) : [],
@@ -335,7 +335,7 @@ final class CommercialSettingsService
         if (is_array($data['categorias'] ?? null)) \SCM\Commercial\Closures\ReasonCategories::save($this->settings, $data['categorias'], Auth::userId());
         return 'Motivos guardados.';
       case 'seguimiento':
-        \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId());
+        \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId(), is_array($data['plazos_venta'] ?? null) ? $data['plazos_venta'] : null);
         return 'Alertas de seguimiento guardadas.';
       case 'encuestas':
         $survey = \SCM\Surveys\SurveySettings::save($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL, $data, trim(Auth::employeeId()), time());

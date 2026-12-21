@@ -10,11 +10,11 @@ use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
 
 /**
- * Una revisión completa: lee las tareas de arriendo abiertas, calcula sus controles, pone al día las alertas y avisa lo que
+ * Una revisión completa: lee las tareas de arriendo y de venta abiertas, calcula sus controles, pone al día las alertas y avisa lo que
  * subió de nivel. Fuera del horario laboral no hace nada: lo que venció al cierre se revisa y se avisa en la siguiente
  * apertura. La corre bin/follow-up-worker.php cada 5 minutos (con un bloqueo para que no corran dos a la vez).
  *
- * Entran todas las tareas de arriendo abiertas, pero solo se avisa lo que empezó a contar desde la primera corrida
+ * Entran todas las tareas de arriendo y de venta abiertas, cada negocio con sus plazos, pero solo se avisa lo que empezó a contar desde la primera corrida
  * (FollowUpPolicy::start): los atrasos anteriores quedan guardados para verlos, sin una avalancha de avisos.
  */
 final class FollowUpRunner
@@ -93,8 +93,9 @@ final class FollowUpRunner
     $policy = FollowUpPolicy::from($this->settings);
     // Con la hora real en que se creó la tarea (campo fecha), contando solo horario laboral.
     $start = max(1, (int) $row['fecha']);
-    $limit = $policy->clock()->addMinutes($start, $policy->limits('gestion')[1]);
-    $notice = ['nivel' => 2, 'motivo' => 'PRUEBA. ' . self::reason(['regla' => 'gestion', 'inicio' => $start], $policy, $now), 'limite' => self::moment($limit, $now), 'accion' => FollowUpPolicy::RULES['gestion'][2], 'clave' => 'prueba.' . $now];
+    $line = FollowUpPolicy::lineOf((string) ($row['tema_ayuda'] ?? ''));
+    $limit = $policy->clock()->addMinutes($start, $policy->limits('gestion', $line)[1]);
+    $notice = ['nivel' => 2, 'motivo' => 'PRUEBA. ' . self::reason(['regla' => 'gestion', 'inicio' => $start, 'linea' => $line], $policy, $now), 'limite' => self::moment($limit, $now), 'accion' => FollowUpPolicy::rule('gestion', $line)[2], 'clave' => 'prueba.' . $now];
     $notifier = $this->notifier ?? new CommercialCallsNotifier($this->db, $this->settings);
     $mine = ['id_empleado' => (string) $person['id_empleado'], 'nombre_empleado' => (string) $person['nombre'], 'correo_empleado' => (string) $person['correo'], 'celular_empleado' => (string) $person['celular']];
     $notifier->followUpAlert($task, $mine + $row, $notice);
@@ -120,7 +121,7 @@ final class FollowUpRunner
   /**
    * Un solo aviso por persona aunque coincidan varios controles. Al responsable, el previo y el del límite; al escalar, a
    * supervisión, y también al responsable si no había recibido el del límite.
-   * @param list<array{regla:string,nivel:int,antes:int,inicio:int,limite:int}> $raised
+   * @param list<array{regla:string,nivel:int,antes:int,inicio:int,limite:int,linea?:string}> $raised
    * @return array<string,array{nivel:int,motivo:string,limite:string,accion:string,clave:string}>
    */
   private static function notices(array $raised, bool $assigned, FollowUpPolicy $policy, int $now): array
@@ -136,7 +137,7 @@ final class FollowUpRunner
         'nivel' => $items[0]['nivel'],
         'motivo' => implode('; ', array_map(static fn(array $item): string => self::reason($item, $policy, $now), $items)),
         'limite' => self::moment($items[0]['limite'], $now),
-        'accion' => FollowUpPolicy::RULES[$items[0]['regla']][2],
+        'accion' => FollowUpPolicy::rule($items[0]['regla'], $items[0]['linea'] ?? 'arriendo')[2],
         'clave' => implode('-', array_map(static fn(array $item): string => $item['regla'] . $item['nivel'] . '.' . $item['inicio'], $items)),
       ];
     }
@@ -144,13 +145,15 @@ final class FollowUpRunner
   }
 
   /**
-   * «Primera cotización: lleva 2 h 10 min y el límite es 2 h de horario laboral».
+   * «Primera cotización: lleva 2 h 10 min y el límite es 2 h de horario laboral». Con «linea» (o el tema de la tarea), los
+   * plazos y el nombre de ese negocio.
    * @param array<string,mixed> $control
    */
   public static function reason(array $control, FollowUpPolicy $policy, int $now): string
   {
-    return FollowUpPolicy::RULES[$control['regla']][0] . ': lleva ' . FollowUpPolicy::duration($policy->clock()->elapsedMinutes((int) $control['inicio'], $now))
-      . ' y el límite es ' . FollowUpPolicy::duration($policy->limits((string) $control['regla'])[1]) . ' de horario laboral';
+    $line = (string) ($control['linea'] ?? FollowUpPolicy::lineOf((string) ($control['tema_ayuda'] ?? '')));
+    return FollowUpPolicy::rule((string) $control['regla'], $line)[0] . ': lleva ' . FollowUpPolicy::duration($policy->clock()->elapsedMinutes((int) $control['inicio'], $now))
+      . ' y el límite es ' . FollowUpPolicy::duration($policy->limits((string) $control['regla'], $line)[1]) . ' de horario laboral';
   }
 
   /** «hoy a las 4:00 p. m.» o «22/12/2026 a las 8:30 a. m.» */

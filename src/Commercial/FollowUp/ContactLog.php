@@ -41,7 +41,7 @@ final class ContactLog
   {
     $detail = self::text($input, 'detalle');
     if (mb_strlen($detail) < 10) {
-      throw new \InvalidArgumentException('Escribe qué busca el cliente y qué no encontraste: tipo, barrios y canon máximo.');
+      throw new \InvalidArgumentException('Escribe qué busca el cliente y qué no encontraste: tipo, barrios y canon o precio máximo.');
     }
     if (self::text($input, 'informado') !== 'Si') {
       throw new \InvalidArgumentException('Avísale al cliente que no hay oferta compatible y confírmalo aquí.');

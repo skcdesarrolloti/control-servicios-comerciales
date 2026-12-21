@@ -221,9 +221,9 @@ final class CommercialFollowUpTest extends TestCase
     $this->task(3, '2026-12-21 08:05', ['tema_ayuda' => 'Captacion']);
     self::assertFalse($this->run_('2026-12-21 13:00')['abierto'], 'A la hora de almuerzo no se revisa.');
     self::assertSame([], $this->emails);
-    self::assertSame(1, $this->run_('2026-12-21 08:40')['tareas'], 'Solo arriendo.');
+    self::assertSame(2, $this->run_('2026-12-21 08:40')['tareas'], 'Arriendo y venta; captación no.');
     $sent = count($this->emails);
-    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Desistido', 'estado' => 'Cerrado'], ['_ID' => 1]);
+    foreach ([1, 2] as $id) $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Desistido', 'estado' => 'Cerrado'], ['_ID' => $id]);
     self::assertGreaterThan(0, $this->run_('2026-12-21 15:00')['cerradas']);
     self::assertCount($sent, $this->emails, 'Cerrada: ya no avisa.');
     self::assertSame('resuelta', $this->incident(1, 'gestion')['estado']);
@@ -398,6 +398,36 @@ final class CommercialFollowUpTest extends TestCase
     self::assertSame(0, FollowUpPolicy::from(new Settings($this->db))->since());
   }
 
+  public function testSaleHasItsOwnTimes(): void
+  {
+    $this->task(5, '2026-12-21 08:00', ['tema_ayuda' => 'Venta']);
+    $this->task(6, '2026-12-21 08:00');
+    // Gestión igual (1 h y supervisión a las 2 h); la propuesta de venta tiene 4 h y la cotización de arriendo, 2 h.
+    self::assertSame([3, 3], [$this->controls(5, '2026-12-21 10:05')['gestion']['nivel'], $this->controls(6, '2026-12-21 10:05')['gestion']['nivel']]);
+    self::assertSame([1, 2], [$this->controls(5, '2026-12-21 10:05')['cotizacion']['nivel'], $this->controls(6, '2026-12-21 10:05')['cotizacion']['nivel']]);
+    self::assertSame([1, 2], [$this->controls(5, '2026-12-21 12:00')['cotizacion']['nivel'], $this->controls(5, '2026-12-21 14:01')['cotizacion']['nivel']]);
+    self::assertSame(['venta', 'arriendo'], [$this->controls(5, '2026-12-21 10:05')['cotizacion']['linea'], $this->controls(6, '2026-12-21 10:05')['cotizacion']['linea']]);
+
+    $rows = (new FollowUpRunner($this->db, new Settings($this->db), null, null, ''))->simulate(self::at('2026-12-20 00:00'), self::at('2026-12-21 14:30'));
+    $reasons = array_column(array_filter($rows, static fn(array $row): bool => $row['tarea'] === 5), 'motivo');
+    self::assertContains('Primera propuesta: lleva 4 h 30 min y el límite es 4 h de horario laboral', $reasons);
+    self::assertStringContainsString('precio', FollowUpPolicy::rule('seguimiento', 'venta')[2]);
+    self::assertSame(FollowUpPolicy::RULES['gestion'], FollowUpPolicy::rule('gestion', 'venta'));
+    self::assertSame(['arriendo', 'arriendo', 'venta'], array_map([FollowUpPolicy::class, 'lineOf'], ['Arriendo', 'Arriendo o venta', 'Venta']));
+
+    // Se configuran aparte: guardar los de venta no cambia los de arriendo.
+    $settings = new Settings($this->db);
+    FollowUpPolicy::save($settings, FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303, ['estancamiento' => [1200, 2400, 2400]] + FollowUpPolicy::SALE_DEFAULTS);
+    $saved = FollowUpPolicy::from(new Settings($this->db));
+    self::assertSame([[1200, 2400, 2400], [720, 960, 960]], [$saved->limits('estancamiento', 'venta'), $saved->limits('estancamiento')]);
+    self::assertSame(['Arriendo', 'Venta'], array_column($saved->view()['lineas'], 'title'));
+    self::assertSame('Primera propuesta', $saved->view()['lineas'][1]['rules'][2]['title']);
+    FollowUpPolicy::save($settings, FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303);
+    self::assertSame([1200, 2400, 2400], FollowUpPolicy::from(new Settings($this->db))->limits('estancamiento', 'venta'), 'Sin los de venta, quedan los que había.');
+    $this->expectExceptionMessage('Revisa «Negocio estancado» de venta');
+    FollowUpPolicy::save($settings, FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303, ['estancamiento' => [2400, 1200, 2400]] + FollowUpPolicy::SALE_DEFAULTS);
+  }
+
   public function testContactLogAndPolicyValidateWhatIsWritten(): void
   {
     self::assertSame(['respondio' => true, 'sin_oferta' => false], ContactLog::parse(ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'El cliente respondió', 'detalle' => 'Va el lunes. Trae papeles'])));
@@ -408,7 +438,7 @@ final class CommercialFollowUpTest extends TestCase
     FollowUpPolicy::save($settings, ['gestion' => [15, 45, 90]] + FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303);
     $saved = FollowUpPolicy::from(new Settings($this->db));
     self::assertSame([[15, 45, 90], 2], [$saved->limits('gestion'), $saved->version()]);
-    $this->expectExceptionMessage('Revisa «Primera gestión»');
+    $this->expectExceptionMessage('Revisa «Primera gestión» de arriendo');
     FollowUpPolicy::save($settings, ['gestion' => [60, 45, 90]] + FollowUpPolicy::DEFAULTS, BusinessHoursClock::DEFAULT_SCHEDULE, 303);
   }
 }

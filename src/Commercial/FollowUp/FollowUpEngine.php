@@ -25,9 +25,9 @@ final class FollowUpEngine
   }
 
   /**
-   * @param array{creada:int,empleado:string,cerrada:bool,postergada:bool} $task
+   * @param array{creada:int,empleado:string,cerrada:bool,postergada:bool,linea?:string} $task Con «linea» (arriendo o venta) se usan sus plazos.
    * @param list<array{tipo:string,ts:int,id:string,hasta?:int,resultado?:string}> $events
-   * @return array<string,array{regla:string,ciclo:string,inicio:int,limite:int,nivel:int,estado:string,cumplido_en:int,evidencia:string}>
+   * @return array<string,array{regla:string,ciclo:string,inicio:int,limite:int,nivel:int,estado:string,cumplido_en:int,evidencia:string,linea:string}>
    */
   public function evaluate(array $task, array $events, int $now): array
   {
@@ -75,12 +75,13 @@ final class FollowUpEngine
   /**
    * @param array<string,mixed>|null $done Primer evento que cumple el control.
    * @param list<array{0:int,1:int|null}> $stops
-   * @param array{creada:int,empleado:string,cerrada:bool,postergada:bool} $task
-   * @return array{regla:string,ciclo:string,inicio:int,limite:int,nivel:int,estado:string,cumplido_en:int,evidencia:string}
+   * @param array{creada:int,empleado:string,cerrada:bool,postergada:bool,linea?:string} $task
+   * @return array{regla:string,ciclo:string,inicio:int,limite:int,nivel:int,estado:string,cumplido_en:int,evidencia:string,linea:string}
    */
   private function control(string $rule, string $cycle, int $from, ?array $done, array $stops, array $task, int $now): array
   {
-    [$warning, $limit, $escalation] = $this->policy->limits($rule);
+    $line = $task['linea'] ?? 'arriendo';
+    [$warning, $limit, $escalation] = $this->policy->limits($rule, $line);
     $due = $this->due($from, $limit, $stops);
     $at = $done['ts'] ?? $now;
     $level = 0;
@@ -94,7 +95,7 @@ final class FollowUpEngine
       default => 'activo',
     };
     return ['regla' => $rule, 'ciclo' => $cycle, 'inicio' => $from, 'limite' => $due ?? 0, 'nivel' => $level, 'estado' => $state,
-      'cumplido_en' => (int) ($done['ts'] ?? 0), 'evidencia' => (string) ($done['id'] ?? '')];
+      'cumplido_en' => (int) ($done['ts'] ?? 0), 'evidencia' => (string) ($done['id'] ?? ''), 'linea' => $line];
   }
 
   /**

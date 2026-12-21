@@ -28,7 +28,7 @@ final class FollowUpIncidents
    * Pone al día las alertas de una tarea con lo que dice el motor y devuelve las que subieron de nivel (las que hay que
    * avisar), con el nivel que tenían antes.
    * @param array<string,array<string,mixed>> $controls
-   * @return list<array{regla:string,nivel:int,antes:int,inicio:int,limite:int}>
+   * @return list<array{regla:string,nivel:int,antes:int,inicio:int,limite:int,linea:string}>
    */
   public function sync(int $task, string $employee, array $controls, int $now, int $version): array
   {
@@ -51,7 +51,7 @@ final class FollowUpIncidents
         } else {
           $this->db->update($this->table, $data, ['id' => (int) $row['id']]);
         }
-        $raised[] = ['regla' => (string) $control['regla'], 'nivel' => (int) $control['nivel'], 'antes' => $before, 'inicio' => (int) $control['inicio'], 'limite' => (int) $control['limite']];
+        $raised[] = ['regla' => (string) $control['regla'], 'nivel' => (int) $control['nivel'], 'antes' => $before, 'inicio' => (int) $control['inicio'], 'limite' => (int) $control['limite'], 'linea' => (string) ($control['linea'] ?? 'arriendo')];
       } elseif ($row !== null && $row['estado'] === self::OPEN) {
         if ($control['cumplido_en'] > 0) {
           // Una acción tardía resuelve la alerta y conserva cuándo se hizo de verdad.
@@ -162,7 +162,7 @@ final class FollowUpIncidents
     $total = $counts[$filters['nivel']];
     $pages = max(1, (int) ceil($total / self::PER_PAGE));
     $page = min($pages, max(1, (int) ($input['sg_page'] ?? 1)));
-    $rows = $this->db->getResults("SELECT i.*, t.`solicitante`, t.`estado_comercial`, t.`nombre_empleado` FROM {$from} WHERE {$scope} ORDER BY i.`nivel` DESC, i.`limite` ASC, i.`id` ASC LIMIT " . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args);
+    $rows = $this->db->getResults("SELECT i.*, t.`solicitante`, t.`estado_comercial`, t.`nombre_empleado`, t.`tema_ayuda` FROM {$from} WHERE {$scope} ORDER BY i.`nivel` DESC, i.`limite` ASC, i.`id` ASC LIMIT " . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args);
     return ['rows' => $rows, 'total' => $total, 'counts' => $counts, 'employees' => $employees, 'filters' => $filters, 'page' => $page, 'pages' => $pages];
   }
 

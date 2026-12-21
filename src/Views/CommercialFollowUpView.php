@@ -66,7 +66,7 @@ final class CommercialFollowUpView
             <span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface"><?php echo $e($number((int) ($listing['counts'][''] ?? 0))); ?> pendientes</span>
           </div>
           <p class="text-sm text-secondary mt-1 max-w-3xl"><?php echo $team
-            ? 'Tareas de arriendo que necesitan atención: sin primer contacto, sin cotización, sin seguimiento o sin avance. El tiempo cuenta solo en horario laboral.'
+            ? 'Tareas de arriendo y de venta que necesitan atención: sin primer contacto, sin cotización o propuesta, sin seguimiento o sin avance. Cada negocio tiene sus tiempos y cuentan solo en horario laboral.'
             : 'Tus tareas de arriendo por atender. Si ya llamaste o escribiste por fuera del panel, abre la tarea y usa Registrar gestión.'; ?></p>
         </div>
       </div>
@@ -123,16 +123,16 @@ final class CommercialFollowUpView
             </tr></thead>
             <tbody class="divide-y divide-surface-container">
               <?php foreach ($listing['rows'] as $row): ?>
-                <?php $task = (int) $row['id_tarea']; $level = (int) $row['nivel']; $rule = FollowUpPolicy::RULES[$row['regla']] ?? [$row['regla'], '', '']; ?>
+                <?php $task = (int) $row['id_tarea']; $level = (int) $row['nivel']; $line = FollowUpPolicy::lineOf((string) ($row['tema_ayuda'] ?? '')); $rule = isset(FollowUpPolicy::RULES[$row['regla']]) ? FollowUpPolicy::rule((string) $row['regla'], $line) : [$row['regla'], '', '']; ?>
                 <tr class="hover:bg-surface-container-low/60 transition-colors" data-follow-up-row="<?php echo (int) $row['id']; ?>">
                   <td class="py-3 px-4 align-top min-w-[170px]">
                     <?php if ($canOpen): ?><button type="button" class="font-semibold text-primary hover:underline cursor-pointer" data-commercial-open-case="<?php echo $task; ?>">#<?php echo $task; ?></button><?php else: ?><strong>#<?php echo $task; ?></strong><?php endif; ?>
                     <span class="block font-medium"><?php echo $e(trim((string) $row['solicitante']) ?: 'Sin nombre'); ?></span>
-                    <span class="block text-[11px] text-secondary"><?php echo $e($row['estado_comercial']); ?></span>
+                    <span class="block text-[11px] text-secondary"><?php echo $e(FollowUpPolicy::LINES[$line] . ' · ' . $row['estado_comercial']); ?></span>
                   </td>
                   <td class="py-3 px-4 align-top min-w-[260px]">
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold <?php echo self::TONES[$level] ?? self::TONES[1]; ?>"><?php echo $e(FollowUpEngine::LEVELS[$level] ?? ''); ?></span>
-                    <span class="block font-medium mt-1"><?php echo $e(isset(FollowUpPolicy::RULES[$row['regla']]) ? FollowUpRunner::reason($row, $rules, $now) : $rule[0]); ?></span>
+                    <span class="block font-medium mt-1"><?php echo $e(isset(FollowUpPolicy::RULES[$row['regla']]) ? FollowUpRunner::reason(['linea' => $line] + $row, $rules, $now) : $rule[0]); ?></span>
                     <span class="block text-[11px] text-secondary"><?php echo $e($rule[2]); ?></span>
                     <?php if ((string) $row['decision'] !== ''): ?><span class="block text-[11px] text-secondary mt-1"><strong>Revisada:</strong> <?php echo $e($row['decision_nota']); ?></span><?php endif; ?>
                   </td>

@@ -1,8 +1,8 @@
-# Alertas de seguimiento de arriendo
+# Alertas de seguimiento de arriendo y venta
 
-El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en arriendo ya recibió su primer contacto, su cotización y su seguimiento. Si algo se atrasa avisa primero al consultor/a y, si sigue igual, a supervisión. Fase 2 del plan de [seguimiento-con-ia](seguimiento-con-ia/plan-de-implementacion.md).
+El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en arriendo o quiere comprar ya recibió su primer contacto, su cotización o propuesta y su seguimiento. Si algo se atrasa avisa primero al consultor/a y, si sigue igual, a supervisión. Fase 2 del plan de [seguimiento-con-ia](seguimiento-con-ia/plan-de-implementacion.md).
 
-Son permanentes y cubren todas las tareas de arriendo abiertas (`Arriendo` y `Arriendo o venta`). Captación, venta y avalúo no entran.
+Son permanentes y cubren todas las tareas abiertas de **arriendo** (`Arriendo` y `Arriendo o venta`) y de **venta** (`Venta`, compradores), cada negocio con sus tiempos. Captación, recaptación y avalúo no entran.
 
 > **En prueba.** Mientras `FollowUpTrial::EMPLOYEE` (`src/Commercial/FollowUp/FollowUpTrial.php`) tenga un `id_empleado` (hoy `1`), el cron solo revisa las tareas a cargo de esa persona y todos los avisos, también los de supervisión, le llegan solo a ella. Para activarlo a todo el equipo se deja en `''`: ese día vuelve a empezar la cuenta.
 
@@ -17,6 +17,18 @@ Minutos de horario laboral: lunes a viernes de 8 a 12 y de 14 a 18, sábado de 8
 | Primera cotización | Se crea la tarea | 1 h | 2 h | 4 h |
 | Seguimiento | Primera cotización | 6 h | 8 h | 16 h |
 | Sin avance | Último avance comprobable | 12 h | 16 h | 16 h |
+
+**Venta.** Los tiempos son los del piloto de compradores del documento del jefe (01-Temas/03: «gestión, propuesta, retoma y estancamiento a 1 h, 4 h, 16 h y 32 h»). La intervención de cada control es la de su tabla de políticas, y los avisos previos van en la misma proporción que en arriendo.
+
+| Control | Desde cuándo cuenta | Aviso previo | Límite | Pasa a supervisión |
+|---|---|---|---|---|
+| Asignación | Se crea la tarea y nadie la tiene | — | 5 min | 5 min |
+| Primera gestión | Se crea la tarea | 30 min | 1 h | 2 h |
+| Primera propuesta | Se crea la tarea | 2 h | 4 h | 8 h |
+| Seguimiento | Primera propuesta | 12 h | 16 h | 24 h |
+| Negocio estancado | Último avance comprobable | 24 h | 32 h | 32 h |
+
+Los dos se cambian por separado en **Configuración › Actividades comerciales › Alertas de seguimiento**. En venta, la propuesta es la cotización de inmuebles enviada desde la tarea, y el mensaje de seguimiento habla de precio y forma de pago en vez de canon.
 
 - Una acción hecha justo en el límite cumple.
 - Trasladar la tarea no reinicia ningún plazo: la alerta pasa al nuevo responsable.
@@ -37,7 +49,7 @@ Lo que se hace por fuera del panel (una llamada, un WhatsApp desde el celular) h
 ## Quién recibe
 
 - **Consultor/a de la tarea:** siempre, por correo y WhatsApp, con su enlace. Si coinciden varios controles, un solo aviso.
-- **Supervisión:** los marcados en **Configuración › Notificaciones internas › Tarea de arriendo sin atender a tiempo**. Marcar a gerencia, gerencia comercial y captación y actualización de inmuebles. Un solo correo para todos y un WhatsApp a cada uno.
+- **Supervisión:** los marcados en **Configuración › Notificaciones internas › Tarea de arriendo o venta sin atender a tiempo**. Marcar a gerencia, gerencia comercial y captación y actualización de inmuebles. Un solo correo para todos y un WhatsApp a cada uno.
 
 Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ahí avisa todo lo que empiece a contar, también en tareas viejas.
 
@@ -47,7 +59,7 @@ Los atrasos anteriores a la activación se guardan, pero no se envían. Desde ah
 - **Registrar gestión**, en la ventana de la tarea (permiso Responder): lo que se hizo por fuera del panel o que no hay oferta compatible. Queda como nota interna.
 - **Revisar**, para supervisión: *Ya la revisé* (la alerta sigue hasta que se atienda) o *Falsa alarma* (se quita). Siempre con una nota, que queda en la tarea. Nadie revisa sus propias tareas.
 - **¿Qué hago?**, en cada alerta (permiso *Análisis de la tarea con IA*): la IA dice qué ha pasado, qué frena la tarea, qué hacer ahora y propone un mensaje para copiar. No envía nada ni decide. No recibe teléfonos, correos, enlaces ni el nombre del cliente, y la respuesta se guarda hasta que pase algo nuevo en la tarea. Con el cron, las vencidas la traen ya lista (hasta 60 al día).
-- **Configuración › Actividades comerciales › Alertas de seguimiento**: plazos y horario laboral.
+- **Configuración › Actividades comerciales › Alertas de seguimiento**: plazos de arriendo y de venta, y horario laboral.
 
 Permisos: la pestaña `seguimiento` (solo lo suyo o todo el equipo) y la acción `seguimiento_supervisar`, que hay que marcar. A los cargos que ya tienen permisos guardados hay que marcarles también la pestaña.
 
@@ -114,7 +126,7 @@ Botón `Revisar tarea`. URL del sitio web `https://sucasainmobiliaria.com.co/das
 | Archivo | Qué hace |
 |---|---|
 | `src/Support/BusinessHoursClock.php` | Suma y mide horas laborales |
-| `src/Commercial/FollowUp/FollowUpPolicy.php` | Plazos y horario, con versión |
+| `src/Commercial/FollowUp/FollowUpPolicy.php` | Plazos de arriendo y de venta y horario, con versión |
 | `src/Commercial/FollowUp/FollowUpEngine.php` | Reglas, sin base de datos |
 | `src/Commercial/FollowUp/TaskEventReader.php` | Lee contactos, cotizaciones, citas, estudios y postergaciones |
 | `src/Commercial/FollowUp/ContactLog.php` | Gestión registrada y sin oferta (notas internas) |

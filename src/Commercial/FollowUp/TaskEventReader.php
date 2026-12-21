@@ -12,7 +12,7 @@ use SCM\Core\Database;
 use SCM\Support\SchemaInspector;
 
 /**
- * Lee de las tablas del panel lo que ha pasado en cada tarea de arriendo (contactos, respuestas, cotizaciones, citas,
+ * Lee de las tablas del panel lo que ha pasado en cada tarea de arriendo o de venta (contactos, respuestas, cotizaciones, citas,
  * estudios, postergaciones) y lo entrega como eventos para FollowUpEngine. No escribe nada ni guarda copias: la gestión
  * vale por su registro original.
  *
@@ -36,8 +36,8 @@ final class TaskEventReader
   }
 
   /**
-   * Tareas de colocación en arriendo creadas desde $since que siguen abiertas o postergadas. Captación, venta y avalúo no
-   * entran.
+   * Tareas de arriendo y de venta (compradores) creadas desde $since que siguen abiertas o postergadas. Captación, recaptación
+   * y avalúo no entran.
    * @return array<int,array<string,mixed>> por número de tarea
    */
   public function openTasks(int $since = 0): array
@@ -45,13 +45,13 @@ final class TaskEventReader
     $closed = CommercialStatusCatalog::CLOSED;
     $rows = $this->db->getResults(
       'SELECT `_ID`, `fecha`, `tema_ayuda`, `estado`, `estado_comercial`, `id_empleado`, `nombre_empleado`, `correo_empleado`, `celular_empleado`, `solicitante`, `asunto`'
-      . ' FROM `' . $this->db->table('jet_cct_tickets') . "` WHERE `fecha` >= ? AND LOWER(COALESCE(`tema_ayuda`, '')) LIKE '%arriendo%' AND COALESCE(`estado_comercial`, '') NOT IN ("
+      . ' FROM `' . $this->db->table('jet_cct_tickets') . "` WHERE `fecha` >= ? AND (LOWER(COALESCE(`tema_ayuda`, '')) LIKE '%arriendo%' OR LOWER(COALESCE(`tema_ayuda`, '')) LIKE '%venta%') AND COALESCE(`estado_comercial`, '') NOT IN ("
       . implode(',', array_fill(0, count($closed), '?')) . ') ORDER BY `_ID` ASC',
       array_merge([$since], $closed)
     );
     $out = [];
     foreach ($rows as $row) {
-      if (in_array(CommercialReasonsReport::group((string) $row['tema_ayuda']), ['arriendo', 'arriendo_venta'], true)
+      if (in_array(CommercialReasonsReport::group((string) $row['tema_ayuda']), ['arriendo', 'arriendo_venta', 'venta'], true)
         && !CommercialStatusCatalog::isClosed((string) $row['estado_comercial'], (string) $row['estado'])) {
         $out[(int) $row['_ID']] = $row;
       }
@@ -62,7 +62,7 @@ final class TaskEventReader
   /**
    * Lo que necesita el motor de una fila de tarea.
    * @param array<string,mixed> $row
-   * @return array{creada:int,empleado:string,cerrada:bool,postergada:bool}
+   * @return array{creada:int,empleado:string,cerrada:bool,postergada:bool,linea:string}
    */
   public static function state(array $row): array
   {
@@ -74,6 +74,7 @@ final class TaskEventReader
       'empleado' => $employee === '0' ? '' : $employee,
       'cerrada' => CommercialStatusCatalog::isClosed($commercial, $general),
       'postergada' => CommercialStatusCatalog::isPostponed($commercial, $general),
+      'linea' => FollowUpPolicy::lineOf((string) ($row['tema_ayuda'] ?? '')),
     ];
   }
 

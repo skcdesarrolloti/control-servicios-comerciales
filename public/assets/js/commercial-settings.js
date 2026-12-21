@@ -455,7 +455,7 @@
         return { topics: topics };
       },
     },
-    // Alertas de seguimiento de arriendo (FollowUpPolicy): plazos en minutos de horario laboral y las franjas del horario.
+    // Alertas de seguimiento (FollowUpPolicy): plazos de arriendo y de venta en minutos de horario laboral y las franjas del horario.
     seguimiento: {
       title: "Alertas de seguimiento",
       html: function (settings) {
@@ -466,21 +466,26 @@
           return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(label) + '</td><td class="py-2 px-2 text-right">' + time(0, pair[0]) + '</td><td class="py-2 px-2 text-right">' + time(1, pair[1]) + "</td></tr>";
         }
         return '<form data-config-form class="text-left space-y-4">' +
-          intro("Cuánto puede tardar la atención de una tarea de <strong>arriendo</strong>, en <strong>minutos de horario laboral</strong>. Primero avisa al consultor/a, después marca la tarea como vencida y por último avisa a los marcados en Notificaciones internas › Tarea de arriendo sin atender a tiempo.") +
-          tableHtml(["Control", "Aviso previo", "Límite", "Avisa a supervisión"], (settings.rules || []).map(function (rule) {
-            return '<tr><td class="py-2 px-2"><span class="block font-medium text-on-surface">' + esc(rule.title) + '</span><span class="block text-[11px] text-secondary">' + esc(rule.help) + "</span></td>" +
-              rule.limits.map(function (value, index) { return '<td class="py-2 px-2 text-right">' + numberField("plazo:" + rule.key + ":" + index, value, index ? 1 : 0, 60000) + "</td>"; }).join("") + "</tr>";
-          })) +
+          intro("Cuánto puede tardar la atención de una tarea de <strong>arriendo</strong> o de <strong>venta</strong>, en <strong>minutos de horario laboral</strong>. Cada negocio tiene sus tiempos. Primero avisa al consultor/a, después marca la tarea como vencida y por último avisa a los marcados en Notificaciones internas › Tarea de arriendo o venta sin atender a tiempo. Captación, recaptación y avalúo no tienen alertas.") +
+          (settings.lineas || [{ key: "arriendo", title: "Arriendo", rules: settings.rules || [] }]).map(function (line) {
+            return '<h4 class="text-sm font-bold text-on-surface">' + esc(line.title) + "</h4>" + tableHtml(["Control", "Aviso previo", "Límite", "Avisa a supervisión"], line.rules.map(function (rule) {
+              return '<tr><td class="py-2 px-2"><span class="block font-medium text-on-surface">' + esc(rule.title) + '</span><span class="block text-[11px] text-secondary">' + esc(rule.help) + "</span></td>" +
+                rule.limits.map(function (value, index) { return '<td class="py-2 px-2 text-right">' + numberField("plazo:" + rule.key + ":" + index + ":" + line.key, value, index ? 1 : 0, 60000) + "</td>"; }).join("") + "</tr>";
+            }));
+          }).join("") +
           '<p class="text-[11px] text-secondary">60 = 1 hora · 480 = un día de trabajo · 0 en Aviso previo = sin aviso previo.</p>' +
           '<h4 class="text-sm font-bold text-on-surface">Horario laboral</h4>' +
           intro("Domingos y festivos no cuentan. Deja una franja vacía si no se trabaja.") +
           tableHtml(["Días", "Desde", "Hasta"], [windowRow("semana", 0, "Lunes a viernes, mañana"), windowRow("semana", 1, "Lunes a viernes, tarde"), windowRow("sabado", 0, "Sábado")]) + "</form>";
       },
       collect: function (form) {
-        var limits = {}, hours = { semana: [], sabado: [] }, windows = {};
+        var limits = { arriendo: {}, venta: {} }, hours = { semana: [], sabado: [] }, windows = {};
         form.querySelectorAll("input[name]").forEach(function (input) {
           var parts = input.name.split(":");
-          if (parts[0] === "plazo") (limits[parts[1]] = limits[parts[1]] || [])[Number(parts[2])] = Number(input.value);
+          if (parts[0] === "plazo") {
+            var line = limits[parts[3] || "arriendo"] = limits[parts[3] || "arriendo"] || {};
+            (line[parts[1]] = line[parts[1]] || [])[Number(parts[2])] = Number(input.value);
+          }
           else (windows[parts[1] + ":" + parts[2]] = windows[parts[1] + ":" + parts[2]] || [])[Number(parts[3])] = input.value;
         });
         Object.keys(windows).forEach(function (key) {
@@ -489,7 +494,7 @@
           if (!pair[0] || !pair[1]) throw new Error("Completa las dos horas de cada franja o déjala vacía.");
           hours[key.split(":")[0]].push(pair);
         });
-        return { plazos: limits, horario: hours };
+        return { plazos: limits.arriendo, plazos_venta: limits.venta, horario: hours };
       },
     },
     // Encuestas de atención (SCM\Surveys\SurveySettings, igual en el panel inmobiliario): cuándo se activa, con quién se prueba,

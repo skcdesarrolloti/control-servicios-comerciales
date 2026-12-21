@@ -122,11 +122,16 @@ async function closeSwal(page) {
   const configSaves = calls.length;
 
   // Las demás secciones cargan y guardan desde su pestaña dentro del grupo.
-  for (const [group, section, message] of [['actividades', 'tiempos', 'Tiempos de atención de tareas guardados'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
+  for (const [group, section, message] of [['actividades', 'tiempos', 'Tiempos de atención de tareas guardados'], ['actividades', 'seguimiento', 'Alertas de seguimiento guardadas'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
     await page.locator('#commercial-config-trigger').click();
     await page.locator(`[data-commercial-config-action="${group}"]`).click();
     await page.locator(`[data-config-tab="${section}"]`).click();
     await page.locator(`[data-config-pane="${section}"] [data-config-form] input`).first().waitFor();
+    if (section === 'seguimiento') {
+      const text = await page.locator('[data-config-pane="seguimiento"]').innerText();
+      assert(text.includes('Venta') && text.includes('Primera propuesta') && await page.locator('[name="plazo:estancamiento:1:venta"]').inputValue() === '1920', 'Faltan los plazos de venta');
+      await page.screenshot({ path: 'output/config-seguimiento.png', fullPage: false });
+    }
     await page.locator('.swal2-confirm').click();
     await page.locator(`[data-config-status]:has-text("${message}")`).waitFor();
     assert(await page.locator(`[data-config-pane="${section}"]`).isVisible(), `Guardar cerró el popup de ${section}`);
