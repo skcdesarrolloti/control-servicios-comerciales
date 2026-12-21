@@ -136,7 +136,7 @@ final class CommercialSettingsService
       'notificaciones_internas' => $section === 'notificaciones_internas' ? $this->internalNotifications() : [],
       'tiempos' => ['topics' => $topics],
       // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons).
-      'motivos' => ['lists' => CommercialTaskReasons::read($this->settings), 'titles' => CommercialTaskReasons::LISTS],
+      'motivos' => ['lists' => $reasons = CommercialTaskReasons::read($this->settings), 'titles' => CommercialTaskReasons::LISTS, 'categorias' => \SCM\Commercial\Closures\ReasonCategories::view($this->settings, $reasons)],
       // Alertas de seguimiento de arriendo: plazos en minutos de horario laboral y el horario (FollowUpPolicy).
       'seguimiento' => \SCM\Commercial\FollowUp\FollowUpPolicy::from($this->settings)->view(),
       // Encuestas de atención: apagada, en prueba con una persona o activa (SCM\Surveys, igual en el panel inmobiliario).
@@ -332,6 +332,7 @@ final class CommercialSettingsService
         return $this->saveSla($data);
       case 'motivos':
         CommercialTaskReasons::save($this->settings, is_array($data['lists'] ?? null) ? $data['lists'] : [], Auth::userId());
+        if (is_array($data['categorias'] ?? null)) \SCM\Commercial\Closures\ReasonCategories::save($this->settings, $data['categorias'], Auth::userId());
         return 'Motivos guardados.';
       case 'seguimiento':
         \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId());

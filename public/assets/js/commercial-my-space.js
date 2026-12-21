@@ -4,7 +4,7 @@
  * (control-servicios-inmobiliarios/public/assets/js/organization-manager.js › openMyPolicies, openMyFunctions y
  * src/Modules/Metrics/EmployeeBudgetView.php), con el diseño del panel comercial (popup de Configuración y vistas de
  * Inmuebles). Endpoints: CommercialProfileApiController (commercial_me_*), que solo responde con lo de la persona.
- * ?mi_vista=perfil|politicas|funciones|presupuestos abre el popup al cargar.
+ * ?mi_vista=perfil|politicas|funciones|presupuestos|calificacion abre el popup al cargar.
  */
 (function () {
   "use strict";
@@ -21,7 +21,7 @@
   var INPUT = "w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary transition-all";
   var PRIMARY = "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
   var GHOST = "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-outline-variant/30 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
-  var TITLES = { perfil: "Mi perfil", politicas: "Mis políticas", funciones: "Mis funciones", presupuestos: "Mis ejecuciones y presupuestos" };
+  var TITLES = { perfil: "Mi perfil", politicas: "Mis políticas", funciones: "Mis funciones", presupuestos: "Mis ejecuciones y presupuestos", calificacion: "Mi calificación" };
 
   // Clases escritas completas para que Tailwind las incluya al compilar.
   var ICON_SIZES = { 15: "text-[15px]", 16: "text-[16px]", 18: "text-[18px]", 22: "text-[22px]", 32: "text-[32px]" };
@@ -312,12 +312,28 @@
     return window.SCMBudgetViews.mount(body, { action: "commercial_me_budget", detailAction: "commercial_me_budget_detail", tab: "resumen", note: "Tus metas y tu ejecución, con las mismas cifras del Reporte funcionario de Reportes." });
   }
 
+  // --- Mi calificación: el promedio de las encuestas de atención, nunca quién respondió qué ----------------------------
+  function renderScore(body, data) {
+    if (!data.activa) {
+      body.innerHTML = summary("Todavía no se están haciendo encuestas de lo que atiendes.");
+      return;
+    }
+    var percent = function (value) { return value === null ? "—" : value + " %"; };
+    body.innerHTML = summary("Lo que opinan de tu atención los clientes, propietarios, arrendatarios y terceros, sumando los dos paneles. Tu nota sale con " + Number(data.minimo) + (Number(data.minimo) === 1 ? " respuesta." : " respuestas o más.")) +
+      '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' + data.periodos.map(function (period) {
+        var enough = period.nota !== null;
+        return '<section class="' + CARD + ' p-4" data-me-score><p class="text-xs font-semibold text-secondary">' + esc(period.nombre) + '</p><p class="mt-1 text-2xl font-bold text-on-surface">' + (enough ? esc(Number(period.nota).toLocaleString("es-CO", { minimumFractionDigits: 1 })) + ' <span class="text-xs font-medium text-secondary">de 5</span>' : '<span class="text-sm font-semibold">Aún sin nota</span>') + "</p>" +
+          '<dl class="mt-2 space-y-1 text-xs text-on-surface"><div class="flex justify-between gap-2"><dt class="text-secondary">Respondieron</dt><dd>' + Number(period.respondidas) + " de " + Number(period.enviadas) + '</dd></div><div class="flex justify-between gap-2"><dt class="text-secondary">A tiempo</dt><dd>' + percent(period.a_tiempo) + '</dd></div><div class="flex justify-between gap-2"><dt class="text-secondary">Se resolvió</dt><dd>' + percent(period.resuelto) + "</dd></div></dl></section>";
+      }).join("") + "</div>";
+  }
+
   // --- Popup ---------------------------------------------------------------------------------------------------
   var LOADERS = {
     perfil: function (body) { return post("commercial_me_profile", {}).then(function (data) { renderProfile(body, data); }); },
     politicas: function (body) { return post("commercial_me_policies", {}).then(function (data) { renderPolicies(body, data); }); },
     funciones: function (body) { return post("commercial_me_functions", {}).then(function (data) { renderFunctions(body, data); }); },
     presupuestos: function (body) { return renderMine(body); },
+    calificacion: function (body) { return post("commercial_me_score", {}).then(function (data) { renderScore(body, data); }); },
   };
 
   function open(key) {

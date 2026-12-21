@@ -616,9 +616,17 @@
           var results = withResults ? Object.keys(item.resultados || {}).map(function (name) {
             return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-on-surface text-[11px] font-semibold whitespace-nowrap">' + esc(name) + ' <span class="text-secondary">· ' + count(item.resultados[name]) + "</span></span>";
           }).join(" ") : "";
-          return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.motivo) + "</span>", "min-w-[220px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) +
+          return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="block font-semibold">' + esc(item.motivo) + '</span><span class="block text-[11px] text-secondary">' + esc(item.categoria || "") + "</span>", "min-w-[220px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) +
             (withResults ? td('<div class="flex flex-wrap gap-1.5">' + results + "</div>", "min-w-[160px]") : "") + groupCells(item) + "</tr>";
         });
+      };
+      // Primero por categoría (ReasonCategories), para ver de un vistazo qué pesa más.
+      var categories = function (list) {
+        var items = (data.categorias || {})[list] || [];
+        if (!items.length) return "";
+        return '<div class="' + CARD + ' p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-3" data-reason-categories="' + list + '">' + items.map(function (item) {
+          return '<div class="text-xs"><div class="flex items-baseline justify-between gap-3"><span class="font-semibold text-on-surface">' + esc(item.categoria) + '</span><strong class="text-base text-on-surface">' + count(item.total) + "</strong></div>" + share(item.porcentaje) + "</div>";
+        }).join("") + "</div>";
       };
       var summary = data.resumen || {};
       var desistShare = summary.cerradas ? Math.round(summary.desistidas * 100 / summary.cerradas) : 0;
@@ -656,15 +664,15 @@
             tableHtml(["Tarea", "Lo que se marcó", "Qué falta"], data.arriendo.por_confirmar.map(function (item) {
               return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<button type="button" class="font-semibold text-primary hover:underline" data-commercial-open-case="' + Number(item.tarea) + '">#' + Number(item.tarea) + "</button>") + td(esc(item.nombre), "min-w-[180px]") + td(esc(item.detalle), "min-w-[240px]") + "</tr>";
             }), "") : "") : "") +
-        section("block", "¿Por qué desisten los negocios?", "Tareas cerradas como Desistido, de arriendo, venta o captación, por su motivo de desistimiento.") +
+        section("block", "¿Por qué desisten los negocios?", "Tareas cerradas como Desistido, de arriendo, venta o captación, por su motivo de desistimiento.") + categories("desistimiento") +
         tableHtml(["Motivo", "Tareas", "Del total"].concat(groupHeaders), reasonRows(data.desistimiento || [], false), "No hay tareas desistidas con motivo en estas fechas.", "motivos") +
-        section("task_alt", "Motivos de los demás cierres", "Finalizado, Rechazado, Vendido, Duplicado y los demás resultados.") +
+        section("task_alt", "Motivos de los demás cierres", "Finalizado, Rechazado, Vendido, Duplicado y los demás resultados.") + categories("cierre") +
         tableHtml(["Motivo", "Tareas", "Del total", "Resultado"].concat(groupHeaders), reasonRows(data.cierre || [], true), "No hay otros cierres con motivo en estas fechas.", "motivos") +
         section("fact_check", "Por resultado", "Cuántas tareas se cerraron con cada resultado y cuántas quedaron sin motivo.") +
         tableHtml(["Resultado", "Tareas", "Con motivo", "Sin motivo"], resultRows, "No se cerraron tareas en estas fechas.") +
         section("group", "Por funcionario", "Tareas que cerró cada responsable, cuántas desistieron y el motivo de desistimiento que más se le repite.") +
         tableHtml(["Funcionario", "Cerradas", "Desistidas", "Desistidas del total", "Motivo de desistimiento más frecuente"], peopleRows, "No se cerraron tareas en estas fechas.") +
-        section("schedule", "Postergadas hoy, por motivo", "Tareas que siguen postergadas, por el motivo con que se postergaron (no depende de las fechas).") +
+        section("schedule", "Postergadas hoy, por motivo", "Tareas que siguen postergadas, por el motivo con que se postergaron (no depende de las fechas).") + categories("postergacion") +
         tableHtml(["Motivo", "Tareas", "Del total"].concat(groupHeaders), reasonRows(data.postergacion || [], false), "No hay tareas postergadas con motivo.", "motivos") +
         section("verified_user", "Estudios de aseguradora", "Estudios de arriendo rechazados por la aseguradora y desistidos (también los negocios desistidos después de aprobar), por su última modificación en estas fechas.") +
         '<div class="grid grid-cols-1 xl:grid-cols-2 gap-4"><div class="space-y-2"><h3 class="text-xs font-bold text-secondary uppercase tracking-wider px-1">Rechazados</h3>' + tableHtml(["Motivo del rechazo", "Estudios", "Del total"], studyRows(studies.rechazo || []), "No hay estudios rechazados con motivo en estas fechas.") + "</div>" +

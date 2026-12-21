@@ -692,7 +692,7 @@ final class CommercialDashboardView
               </div>
               <div class="p-1 flex flex-col gap-0.5">
                 <p class="px-3 pt-1.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-secondary">Mi gestión</p>
-                <?php foreach (self::USER_MENU as [$meKey, $meIcon, $meLabel, $meHint]): ?>
+                <?php foreach (self::USER_MENU as [$meKey, $meIcon, $meLabel, $meHint]): if ($meKey === 'calificacion' && empty($data['show_score'])) continue; ?>
                   <button type="button" class="flex items-start gap-2.5 w-full text-left px-3 py-2 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer" role="menuitem" data-commercial-me="<?php echo esc_attr($meKey); ?>">
                     <span class="material-symbols-outlined text-[18px] text-secondary mt-0.5"><?php echo esc_html($meIcon); ?></span>
                     <span class="min-w-0 flex-1">
@@ -1790,13 +1790,15 @@ final class CommercialDashboardView
   /**
    * Menú del usuario › Mi gestión: popups propios sobre la vista actual (commercial-my-space.js), como el menú del
    * usuario del panel inmobiliario. Los tiene todo funcionario y solo muestran lo suyo (CommercialProfileApiController).
-   * También se abren con ?mi_vista=perfil|politicas|funciones|presupuestos.
+   * También se abren con ?mi_vista=perfil|politicas|funciones|presupuestos|calificacion.
    */
   public const USER_MENU = [
     ['perfil', 'badge', 'Mi perfil', 'Tus datos, tu cargo y su perfil'],
     ['politicas', 'policy', 'Mis políticas', 'Léelas y confirma «Leí y entiendo»'],
     ['funciones', 'checklist', 'Mis funciones', 'Lo que le corresponde a tu cargo'],
     ['presupuestos', 'query_stats', 'Mis ejecuciones y presupuestos', 'Tus metas, tu ejecución del año y del mes, y tu presupuesto'],
+    // Solo sale a quien ya se le está calificando (show_score): mientras la encuesta está en prueba, a esa persona.
+    ['calificacion', 'star', 'Mi calificación', 'Lo que opinan de tu atención, en promedio'],
   ];
 
   /**

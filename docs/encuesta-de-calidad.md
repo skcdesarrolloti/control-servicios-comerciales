@@ -45,6 +45,7 @@ Pasa a **Por revisar** si algo no coincide, si la nota es Mala o Muy mala, si se
 
 **Calificación del equipo** suma las respuestas de los dos paneles por funcionario y por tipo de persona: nota de 1 a 5, si respondimos a tiempo y si se resolvió. Sin las respuestas mínimas no se muestra nota. No responder es «sin respuesta» y no la baja.
 
+- Cada funcionario ve su propio promedio en su menú, **Mi calificación**, sin saber quién respondió ni qué escribió. Solo sale a quien ya se le está calificando.
 - El responsable de la tarea nunca ve la respuesta de su cliente, aunque tenga la pestaña (salvo en prueba).
 - El aviso por correo a gerencia se marca en **Notificaciones internas › Encuesta de un cliente por revisar**. No trae las respuestas.
 

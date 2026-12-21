@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Reports;
 
+use SCM\Commercial\Closures\ReasonCategories;
 use SCM\Commercial\CommercialStatusCatalog;
 use SCM\Commercial\CommercialTaskReasons;
 use SCM\Commercial\CommercialTaskTools;
 use SCM\Commercial\CommercialTicketsRepository;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 
 /**
  * Reportes › Motivos de cierre: por qué se cierran, se desisten y se postergan las tareas comerciales y por qué se
@@ -29,7 +31,8 @@ final class CommercialReasonsReport
   /** @var array<string,bool> */
   private array $columns = [];
 
-  public function __construct(Database $db)
+  /** @param Settings $settings La configuración de este panel (App::settings): las categorías elegidas en Motivos y listas. */
+  public function __construct(Database $db, private Settings $settings)
   {
     $this->db = $db;
   }
@@ -67,6 +70,13 @@ final class CommercialReasonsReport
     $others = array_values(array_filter($closed, static fn(array $row): bool => $row['resultado'] !== CommercialTaskReasons::DESISTED));
     $total = array_sum(array_column($closed, 'total'));
     $withReason = array_sum(array_column(array_filter($closed, static fn(array $row): bool => $row['motivo'] !== ''), 'total'));
+    $chosen = ReasonCategories::chosen($this->settings);
+    $lists = ['desistimiento' => self::byReason($desisted), 'cierre' => self::byReason($others, true), 'postergacion' => self::byReason($postponed)];
+    $categories = [];
+    foreach ($lists as $list => $items) {
+      foreach ($items as $index => $item) $lists[$list][$index]['categoria'] = ReasonCategories::labels($list)[ReasonCategories::of($list, $item['motivo'], $chosen)];
+      $categories[$list] = self::byCategory($lists[$list]);
+    }
     $names = $this->employeeNames(array_values(array_unique(array_merge($employees, array_column($studies, 'empleado'), array_column($postponed, 'empleado')))));
 
     return [
@@ -79,11 +89,12 @@ final class CommercialReasonsReport
         'sin_motivo' => $total - $withReason,
         'postergadas' => array_sum(array_column($postponed, 'total')),
       ],
-      'desistimiento' => self::byReason($desisted),
-      'cierre' => self::byReason($others, true),
+      'desistimiento' => $lists['desistimiento'],
+      'cierre' => $lists['cierre'],
+      'categorias' => $categories,
       'resultados' => self::byResult($closed),
       'funcionarios' => self::byEmployee($closed, $names),
-      'postergacion' => self::byReason($postponed),
+      'postergacion' => $lists['postergacion'],
       'estudios' => [
         'rechazo' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'rechazo'))),
         'desistimiento' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'desistimiento'))),
@@ -99,7 +110,7 @@ final class CommercialReasonsReport
   private function rentOutcomes(int $start, int $end, string $employee): ?array
   {
     try {
-      return (new \SCM\Commercial\Closures\TaskClosures($this->db, new \SCM\Core\Settings($this->db)))->summary($start, $end, $employee);
+      return (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->summary($start, $end, $employee);
     } catch (\Throwable $exception) {
       error_log('[motivos-cierre:arriendo] ' . $exception->getMessage());
       return null;
@@ -222,6 +233,22 @@ final class CommercialReasonsReport
     }
     usort($list, static fn(array $a, array $b): int => [$b['total'], $a['motivo']] <=> [$a['total'], $b['motivo']]);
     return $list;
+  }
+
+  /**
+   * Los motivos sumados por categoría, de más a menos frecuente.
+   * @param list<array<string,mixed>> $items byReason con su categoria
+   * @return list<array{categoria:string,total:int,porcentaje:int}>
+   */
+  private static function byCategory(array $items): array
+  {
+    $totals = [];
+    foreach ($items as $item) $totals[$item['categoria']] = ($totals[$item['categoria']] ?? 0) + (int) $item['total'];
+    arsort($totals);
+    $sum = array_sum($totals);
+    $out = [];
+    foreach ($totals as $category => $total) $out[] = ['categoria' => (string) $category, 'total' => $total, 'porcentaje' => $sum > 0 ? (int) round($total * 100 / $sum) : 0];
+    return $out;
   }
 
   /**

@@ -172,6 +172,7 @@ final class CommercialActionRouter
     'commercial_me_functions' => 'functions',
     'commercial_me_budget' => 'budget',
     'commercial_me_budget_detail' => 'budgetDetail',
+    'commercial_me_score' => 'score',
   ];
 
   private CommercialApiController $controller;

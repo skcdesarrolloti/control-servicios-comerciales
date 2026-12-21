@@ -173,7 +173,7 @@ final class CommercialReportsApiController
     $to = $valid($filters['hasta']) ? $filters['hasta'] : $today;
     if ($from > $to) [$from, $to] = [$to, $from];
     try {
-      JsonResponse::success((new \SCM\Commercial\Reports\CommercialReasonsReport($this->db))->report($from, $to, [
+      JsonResponse::success((new \SCM\Commercial\Reports\CommercialReasonsReport($this->db, $this->settings))->report($from, $to, [
         'negocio' => $filters['negocio'], 'funcionario' => ctype_digit($filters['funcionario']) ? $filters['funcionario'] : '', 'resultado' => $filters['resultado'],
       ]));
     } catch (\PDOException $exception) {

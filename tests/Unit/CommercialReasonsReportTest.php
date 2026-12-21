@@ -49,9 +49,15 @@ final class CommercialReasonsReportTest extends TestCase
     return $db;
   }
 
+  private function reports(bool $closedAt = true): CommercialReasonsReport
+  {
+    $db = $this->db($closedAt);
+    return new CommercialReasonsReport($db, new \SCM\Core\Settings($db));
+  }
+
   public function testCountsReasonsByBusinessResultAndEmployee(): void
   {
-    $report = (new CommercialReasonsReport($this->db()))->report('2026-12-01', '2026-12-31');
+    $report = $this->reports()->report('2026-12-01', '2026-12-31');
     self::assertTrue($report['ready']);
     self::assertSame(['cerradas' => 7, 'desistidas' => 4, 'con_motivo' => 6, 'sin_motivo' => 1, 'postergadas' => 1], $report['resumen']);
     self::assertSame(['Encontró otro inmueble', 'Recibió una mejor oferta económica'], array_column($report['desistimiento'], 'motivo'), 'Del más frecuente al menos.');
@@ -71,7 +77,7 @@ final class CommercialReasonsReportTest extends TestCase
 
   public function testFiltersByBusinessEmployeeAndResult(): void
   {
-    $service = new CommercialReasonsReport($this->db());
+    $service = $this->reports();
     $sale = $service->report('2026-12-01', '2026-12-31', ['negocio' => 'venta']);
     self::assertSame(2, $sale['resumen']['cerradas']);
     self::assertSame(['Recibió una mejor oferta económica'], array_column($sale['desistimiento'], 'motivo'));
@@ -89,7 +95,7 @@ final class CommercialReasonsReportTest extends TestCase
 
   public function testWithoutTheClosingDateColumnUsesTheLastActivity(): void
   {
-    $report = (new CommercialReasonsReport($this->db(false)))->report('2026-12-01', '2026-12-31');
+    $report = $this->reports(false)->report('2026-12-01', '2026-12-31');
     self::assertSame(8, $report['resumen']['cerradas'], 'Sin fecha_cierre, la de noviembre tocada en diciembre cuenta en diciembre.');
   }
 

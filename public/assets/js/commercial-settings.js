@@ -542,19 +542,29 @@
       html: function (settings) {
         var lists = settings.lists || {};
         var titles = settings.titles || {};
-        function line(value) {
-          return '<li class="flex items-center gap-2" data-reason-row><input class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface" type="text" maxlength="80" value="' + esc(value || "") + '" placeholder="Nombre del motivo" aria-label="Motivo">' +
+        var categories = settings.categorias || { opciones: {}, elegidas: {} };
+        // Cerrar, desistir y postergar: cada motivo lleva su categoría. «Otro» no: es para escribir uno nuevo.
+        function categoryField(list, value) {
+          var options = categories.opciones[list];
+          if (!options || String(value || "").trim().toLowerCase() === "otro") return "";
+          var current = (categories.elegidas[list] || {})[value] || "otros";
+          return '<select data-reason-category aria-label="Categoría del motivo" class="w-36 sm:w-52 shrink-0 px-2 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface">' + Object.keys(options).map(function (key) {
+            return '<option value="' + esc(key) + '"' + (key === current ? " selected" : "") + ">" + esc(options[key]) + "</option>";
+          }).join("") + "</select>";
+        }
+        function line(list, value) {
+          return '<li class="flex items-center gap-2" data-reason-row><input class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface" type="text" maxlength="80" value="' + esc(value || "") + '" placeholder="Nombre del motivo" aria-label="Motivo">' + categoryField(list, value) +
             '<button type="button" class="w-8 h-8 shrink-0 rounded-lg text-secondary hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center" data-reason-remove title="Quitar motivo" data-scm-tip="Quitar motivo" data-scm-tip-detail="Lo quita de la lista. Las tareas que ya lo tienen lo conservan."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button></li>';
         }
         return '<form data-config-form class="text-left space-y-4">' +
-          intro("Lo que se elige al <strong>cerrar</strong>, <strong>desistir</strong> o <strong>postergar</strong> una tarea, al registrar un <strong>estudio rechazado</strong>, al cerrar una <strong>precaptación</strong> y, al registrar una llamada de arriendo o venta, el <strong>propósito del cliente</strong> (para qué quiere el inmueble), el <strong>uso</strong> y los <strong>factores importantes</strong>. Con <strong>Otro</strong> se escribe el motivo (máximo 5 palabras) y, si es nuevo, se agrega aquí. Desistir un negocio de arriendo o de venta (cerrar como Desistido, estudio desistido o Desistir negocio) usa siempre los <strong>Motivos de desistimiento</strong>, junto con los de la lista «Razón de desistir» de WordPress. Queda en su propia columna para las estadísticas (Reportes › Motivos de cierre) y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen.") +
+          intro("Lo que se elige al <strong>cerrar</strong>, <strong>desistir</strong> o <strong>postergar</strong> una tarea, al registrar un <strong>estudio rechazado</strong>, al cerrar una <strong>precaptación</strong> y, al registrar una llamada de arriendo o venta, el <strong>propósito del cliente</strong> (para qué quiere el inmueble), el <strong>uso</strong> y los <strong>factores importantes</strong>. Con <strong>Otro</strong> se escribe el motivo (máximo 5 palabras) y, si es nuevo, se agrega aquí. Desistir un negocio de arriendo o de venta (cerrar como Desistido, estudio desistido o Desistir negocio) usa siempre los <strong>Motivos de desistimiento</strong>, junto con los de la lista «Razón de desistir» de WordPress. Queda en su propia columna para las estadísticas (Reportes › Motivos de cierre) y el cliente no lo ve: él recibe solo lo que se escribe. Cambiar el nombre de un motivo no cambia las tareas que ya lo tienen. En cerrar, desistir y postergar cada motivo lleva su <strong>categoría</strong>: así salen agrupados y se suman en el reporte, también los anteriores.") +
           Object.keys(titles).map(function (key) {
             var title = titles[key] || [key, ""];
             return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container" data-reason-list="' + esc(key) + '">' +
               '<div class="flex flex-wrap items-start justify-between gap-2 mb-3"><div><h4 class="text-sm font-bold text-on-surface">' + esc(title[0]) + '</h4><p class="text-[11px] text-secondary">' + esc(title[1]) + "</p></div>" +
               '<button type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface" data-reason-add><span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>Agregar motivo</button></div>' +
-              '<ul class="space-y-2 max-h-[30vh] overflow-y-auto pr-1">' + (lists[key] || []).map(line).join("") + "</ul>" +
-              "<template data-reason-template>" + line("") + "</template></section>";
+              '<ul class="space-y-2 max-h-[30vh] overflow-y-auto pr-1">' + (lists[key] || []).map(function (value) { return line(key, value); }).join("") + "</ul>" +
+              "<template data-reason-template>" + line(key, "") + "</template></section>";
           }).join("") + "</form>";
       },
       bind: function (pane) {
@@ -576,13 +586,17 @@
         });
       },
       collect: function (form) {
-        var lists = {};
+        var lists = {}, categories = {};
         form.querySelectorAll("[data-reason-list]").forEach(function (box) {
           var values = Array.prototype.map.call(box.querySelectorAll("[data-reason-row] input"), function (input) { return input.value.trim(); }).filter(Boolean);
           if (!values.length) throw new Error("Agrega al menos un motivo en " + box.querySelector("h4").textContent + ".");
           lists[box.getAttribute("data-reason-list")] = values;
+          box.querySelectorAll("[data-reason-row]").forEach(function (row) {
+            var select = row.querySelector("[data-reason-category]"), name = row.querySelector("input").value.trim(), list = box.getAttribute("data-reason-list");
+            if (select && name) (categories[list] = categories[list] || {})[name] = select.value;
+          });
         });
-        return { lists: lists };
+        return { lists: lists, categorias: categories };
       },
     },
     // Sistema de puntos del Club PPH (antes mi-cuenta/configuracion-pph): primera fila de wp_jet_cct_puntos_pph.

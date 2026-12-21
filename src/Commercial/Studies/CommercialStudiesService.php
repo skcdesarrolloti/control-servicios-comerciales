@@ -247,6 +247,7 @@ final class CommercialStudiesService
       'studies' => $studies,
       'motivos' => $this->desistReasons(),
       'motivos_negocio' => $this->businessDesistReasons(),
+      'categorias_motivo' => $this->reasonCategories(),
       // Catálogo de inmobiliarias (el de Añadir aviso y precaptación) para los motivos que dicen que fue con otra.
       'inmobiliarias' => $this->agencies(),
       'motivos_rechazo' => \SCM\Commercial\CommercialTaskReasons::options($this->settings, 'rechazo_estudio'),
@@ -1042,6 +1043,12 @@ final class CommercialStudiesService
   public function desistReasons(): array
   {
     return \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->repository->database());
+  }
+
+  /** @return array<string,array<string,string>> Categorías elegidas en Configuración para agrupar los motivos (ReasonCategories). */
+  public function reasonCategories(): array
+  {
+    return \SCM\Commercial\Closures\ReasonCategories::chosen($this->settings);
   }
 
   /** @return list<string> Catálogo de inmobiliarias (CompetitorAgencies) para «¿Con qué inmobiliaria?» al desistir. */

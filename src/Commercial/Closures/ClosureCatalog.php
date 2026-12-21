@@ -42,7 +42,9 @@ final class ClosureCatalog
 
   public const CATEGORIES = [
     'inventario' => 'Lo que teníamos', 'precio' => 'Precio', 'atencion' => 'Nuestra atención', 'inmueble' => 'Inmueble o propietario',
-    'requisitos' => 'Requisitos', 'personal' => 'Decisión del cliente', 'contacto' => 'Contacto y zona', 'otros' => 'Otros',
+    'requisitos' => 'Requisitos', 'personal' => 'Decisión del cliente', 'contacto' => 'Contacto y zona',
+    // Estas tres dicen qué pasó, no por qué: en arriendo no se ofrecen (reasonGroups); en venta y captación, sí.
+    'competencia' => 'Se fue con otro', 'negocio' => 'Negocio hecho', 'interno' => 'Cambio o registro interno', 'otros' => 'Otros',
   ];
 
   /** Código => [categoría, texto que se ofrece si ninguna opción de la lista lo cubre, textos que ya significan lo mismo]. */
@@ -140,9 +142,10 @@ final class ClosureCatalog
    * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los de desistimiento de Configuración y
    * WordPress (menos los que solo dicen qué pasó) y los del documento que falten. «Otro» va de último.
    * @param list<string> $configured CommercialTaskReasons::desistOptions
+   * @param array<string,array<string,string>> $chosen Categorías elegidas en Configuración (ReasonCategories::chosen)
    * @return array<string,list<string>> categoría => motivos
    */
-  public static function reasonGroups(array $configured): array
+  public static function reasonGroups(array $configured, array $chosen = []): array
   {
     $skip = array_map([self::class, 'key'], self::OUTCOMES);
     $groups = array_fill_keys(array_keys(self::CATEGORIES), []);
@@ -152,7 +155,7 @@ final class ClosureCatalog
       if (in_array($key, $skip, true) || CommercialTaskReasons::isOther($reason)) continue;
       $code = self::reasonCode($reason);
       $covered[$code] = true;
-      $groups[self::REASONS[$code][0] ?? 'otros'][$key] = $reason;
+      $groups[ReasonCategories::of('desistimiento', $reason, $chosen)][$key] = $reason;
     }
     foreach (self::REASONS as $code => [$category, $label]) {
       if (!isset($covered[$code])) $groups[$category][self::key($label)] = $label;

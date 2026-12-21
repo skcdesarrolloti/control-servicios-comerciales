@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Views;
 
+use SCM\Commercial\Closures\ReasonCategories;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Studies\CommercialStudiesService;
 use SCM\Support\PublicStudyAccess;
@@ -46,6 +47,13 @@ final class CommercialStudiesView
   {
     $html = '<label class="cqt-field"><span>' . $label . ($required ? ' <em aria-hidden="true">*</em>' : '') . '</span><select name="' . $name . '"' . ($required ? ' required' : '') . $extra . '><option value="">' . $empty . '</option>';
     foreach ($values as $value => $text) {
+      // Con una lista en vez de un texto, es un grupo de opciones (los motivos por categoría).
+      if (is_array($text)) {
+        $html .= '<optgroup label="' . self::e($value) . '">';
+        foreach ($text as $option) $html .= '<option value="' . self::e($option) . '"' . ($option === $current ? ' selected' : '') . '>' . self::e($option) . '</option>';
+        $html .= '</optgroup>';
+        continue;
+      }
       $html .= '<option value="' . self::e($value) . '"' . ((string) $value === $current ? ' selected' : '') . '>' . self::e($text) . '</option>';
     }
     return $html . '</select></label>';
@@ -181,7 +189,7 @@ final class CommercialStudiesView
         . '<div class="cst-form-actions"><button type="submit" class="cqt-primary cqt-small">' . self::icon('save') . 'Guardar cambios</button><button type="button" class="cqt-secondary cqt-small" data-cst-toggle="edit-' . $id . '">Cancelar</button></div></form>';
     }
     if ($can['desistir'] && $study['desistible']) {
-      $html .= self::desistForm($id, $data['motivos_negocio'], $pk, 'desist-' . $id, $data['inmobiliarias'] ?? []);
+      $html .= self::desistForm($id, $data['motivos_negocio'], $pk, 'desist-' . $id, $data['inmobiliarias'] ?? [], $data['categorias_motivo'] ?? []);
     }
     return $html . '</article>';
   }
@@ -215,7 +223,7 @@ final class CommercialStudiesView
       . '<input type="hidden" name="ticket_pk" value="' . $pk . '"><input type="hidden" name="id" value="' . $id . '">'
       . '<div class="cst-grid">' . self::select('estado', 'Respuesta de la aseguradora', $options, '', 'Elige una opción', true, ' data-cst-response') . '</div>'
       . '<div data-cst-when="' . CommercialStudiesService::POSTPONED . '" hidden><label class="cqt-field"><span>Información o documentación faltante <em aria-hidden="true">*</em></span><textarea name="faltante" rows="3" maxlength="2000" placeholder="Todo lo que falta para obtener la respuesta del estudio">' . self::e($study['faltante']) . '</textarea></label></div>'
-      . '<div data-cst-when="' . CommercialStudiesService::DESISTED . '" hidden><div class="cst-grid">' . self::select('motivo', 'Razón de desistir', self::pairs($data['motivos']), '', 'Elige una razón', false, ' data-cst-reason="desistimiento"') . '</div>' . self::otherReason('desistimiento', 'motivo_otro') . self::agencyField($data['inmobiliarias'] ?? []) . '</div>'
+      . '<div data-cst-when="' . CommercialStudiesService::DESISTED . '" hidden><div class="cst-grid">' . self::select('motivo', 'Razón de desistir', ReasonCategories::group('desistimiento', $data['motivos'], $data['categorias_motivo'] ?? []), '', 'Elige una razón', false, ' data-cst-reason="desistimiento"') . '</div>' . self::otherReason('desistimiento', 'motivo_otro') . self::agencyField($data['inmobiliarias'] ?? []) . '</div>'
       . '<div data-cst-when="' . CommercialStudiesService::REJECTED . '" hidden><div class="cst-grid">' . self::select('motivo_rechazo', 'Motivo del rechazo <em aria-hidden="true">*</em>', self::pairs($data['motivos_rechazo'] ?? []), '', 'Elige un motivo', false, ' data-cst-reason="rechazo"') . '</div>' . self::otherReason('rechazo', 'motivo_rechazo_otro') . '<p class="cqt-hint">Es interno: sirve para las estadísticas y el cliente no lo ve.</p></div>'
       . '<div data-cst-when="' . CommercialStudiesService::DESISTED . ' ' . CommercialStudiesService::REJECTED . '" hidden><label class="cqt-field"><span>Observación para el cliente</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label></div>'
       . self::closeTaskChoice()
@@ -401,12 +409,12 @@ final class CommercialStudiesView
    * @param list<string> $reasons
    * @param list<string> $agencies Catálogo de inmobiliarias para los motivos que dicen que fue con otra.
    */
-  public static function desistForm(int $id, array $reasons, int $ticketPk, string $panel = '', array $agencies = []): string
+  public static function desistForm(int $id, array $reasons, int $ticketPk, string $panel = '', array $agencies = [], array $categories = []): string
   {
     return '<form class="cst-form cst-inline cst-desist" data-cst-form="desist"' . ($panel !== '' ? ' data-cst-panel="' . $panel . '" hidden' : '') . ' novalidate><h3>Desistir el negocio del estudio #' . $id . '</h3>'
       . ($ticketPk > 0 ? '<input type="hidden" name="ticket_pk" value="' . $ticketPk . '">' : '') . '<input type="hidden" name="id" value="' . $id . '">'
       . '<p class="cst-warning">' . self::icon('warning') . '<span>El contrato "No asignado" queda desistido, el inmueble vuelve a <strong>En borrador</strong>, el caso de entrega se cierra como desistido, la hoja de cierre queda desistida, si el mandato estaba en firma se anula (el propietario ya no lo puede firmar) y la tarea queda desistida. Con <strong>Cambio de inmueble</strong> el estudio vuelve a "Esperando respuesta" para aprobarlo con otro inmueble.</span></p>'
-      . '<div class="cst-grid">' . self::select('motivo', 'Motivo', self::pairs($reasons), '', 'Elige un motivo', true, ' data-cst-reason="desistimiento"') . '</div>' . self::otherReason('desistimiento', 'motivo_otro') . self::agencyField($agencies)
+      . '<div class="cst-grid">' . self::select('motivo', 'Motivo', ReasonCategories::group('desistimiento', $reasons, $categories), '', 'Elige un motivo', true, ' data-cst-reason="desistimiento"') . '</div>' . self::otherReason('desistimiento', 'motivo_otro') . self::agencyField($agencies)
       . '<label class="cqt-field"><span>Observación</span><textarea name="observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea></label>'
       . '<label class="cqt-check"><input type="checkbox" name="confirmar" value="1" required> Entiendo que esta acción no se puede deshacer desde el panel.</label>'
       . '<p class="cqt-error" data-cst-error role="alert" hidden></p>'

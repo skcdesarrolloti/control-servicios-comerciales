@@ -308,6 +308,14 @@ final class QualitySurveyTest extends TestCase
     self::assertSame(1.0, $this->engine()->scores(365, '', self::NOW)['funcionarios'][1]['nota']);
     self::assertCount(1, $this->engine()->scores(90, 'inmobiliario', self::NOW)['funcionarios']);
 
+    // Mi calificación: solo promedios, y solo si ya se le está calificando.
+    $own = $this->engine()->own('101', self::NOW);
+    self::assertSame([true, 4.5, 2], [$own['activa'], $own['periodos'][1]['nota'], $own['periodos'][1]['respondidas']]);
+    self::assertSame(['nombre', 'enviadas', 'respondidas', 'participacion', 'nota', 'a_tiempo', 'resuelto', 'paneles'], array_keys($own['periodos'][0]));
+    self::assertNull($this->engine()->own('202', self::NOW)['periodos'][1]['nota']);
+    $this->configure(SurveySettings::TRIAL, '101');
+    self::assertFalse($this->engine()->own('202', self::NOW)['activa'], 'En prueba, solo quien prueba la ve.');
+
     $policy = new CommercialAccessPolicy(new Settings($this->db), $this->db, ['13']);
     $html = CommercialQualityView::page(['ca_vista' => 'calificacion'], $this->db, $policy, 'https://panel.test/public', self::NOW);
     self::assertStringContainsString('4,5', $html);

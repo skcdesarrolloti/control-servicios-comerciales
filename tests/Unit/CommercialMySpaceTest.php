@@ -486,14 +486,14 @@ final class CommercialMySpaceTest extends TestCase
 
   public function testUserMenuEntriesAndEndpoints(): void
   {
-    self::assertSame(['perfil', 'politicas', 'funciones', 'presupuestos'], array_column(CommercialDashboardView::USER_MENU, 0));
+    self::assertSame(['perfil', 'politicas', 'funciones', 'presupuestos', 'calificacion'], array_column(CommercialDashboardView::USER_MENU, 0));
     foreach (CommercialDashboardView::USER_MENU as $entry) {
       self::assertNotSame('', $entry[1], 'Cada entrada lleva ícono.');
       self::assertNotSame('', $entry[3], 'Cada entrada lleva descripción.');
     }
     self::assertSame(['Mis tareas', 'Mi calendario', 'Mis reportes'], array_column(CommercialDashboardView::userQuickLinks(['mis_tickets', 'calendario', 'reportes_comerciales'], null), 'label'));
     self::assertSame([], CommercialDashboardView::userQuickLinks(['inicio'], null));
-    self::assertSame(['profile', 'policies', 'policy', 'policyConfirm', 'functions', 'budget', 'budgetDetail'], array_values(CommercialActionRouter::PROFILE_ACTIONS));
+    self::assertSame(['profile', 'policies', 'policy', 'policyConfirm', 'functions', 'budget', 'budgetDetail', 'score'], array_values(CommercialActionRouter::PROFILE_ACTIONS));
     self::assertSame('Mis ejecuciones y presupuestos', CommercialDashboardView::USER_MENU[3][2]);
     $view = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');
     self::assertStringContainsString('commercial-my-space.js', $view);

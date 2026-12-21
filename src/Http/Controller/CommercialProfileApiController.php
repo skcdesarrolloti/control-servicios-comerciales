@@ -105,6 +105,15 @@ final class CommercialProfileApiController
     $this->guarded($input, fn(string $me): array => ['cargos' => $this->profiles->cargoNames($me), 'funciones' => $this->profiles->functions($me)]);
   }
 
+  /**
+   * Mi calificación: el promedio de las encuestas de atención de los dos paneles, sin decir quién respondió qué.
+   * @param array<string,mixed> $input
+   */
+  public function score(array $input): never
+  {
+    $this->guarded($input, fn(string $me): array => (new \SCM\Surveys\SurveyEngine($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL))->own($me, time()));
+  }
+
   /** @param array<string,mixed> $input */
   public function budget(array $input): never
   {

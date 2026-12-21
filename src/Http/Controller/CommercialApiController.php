@@ -382,6 +382,7 @@ final class CommercialApiController
     }
     // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
     $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
+    $detail['reason_categories'] = \SCM\Commercial\Closures\ReasonCategories::chosen($this->settings);
     // Cierre de arriendo: los mensajes y gestiones de la tarea que sirven de soporte (TaskClosures).
     if ($this->policy->canAct('cerrar') && \SCM\Commercial\Closures\ClosureCatalog::applies($detail['ticket'])) {
       try {

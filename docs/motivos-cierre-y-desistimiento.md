@@ -43,6 +43,15 @@ Al desistir se ofrecen además, antes de *Otro*, todas las opciones de la lista 
 
 Motivos de cierre conserva todas sus opciones, incluidas *El cliente desistió* y *El propietario desistió*.
 
+### Categorías
+
+Los motivos de cierre, desistimiento y postergación se eligen agrupados por categoría (`ReasonCategories`), en arriendo, venta y captación, y también al desistir un estudio o su negocio. **Reportes › Motivos de cierre** los suma por categoría y muestra la de cada motivo.
+
+- **Cerrar y desistir:** Lo que teníamos · Precio · Nuestra atención · Inmueble o propietario · Requisitos · Decisión del cliente · Contacto y zona · Se fue con otro · Negocio hecho · Cambio o registro interno · Otros.
+- **Postergar:** El cliente lo pidió · Falta un inmueble · Documentos y estudio · Inmueble o propietario · Pendiente nuestro · Sin respuesta · Otros.
+- Los motivos conocidos ya traen la suya. Uno nuevo, también el escrito con «Otro», queda en **Otros** hasta que se le elija una en **Configuración › Motivos y listas**.
+- El reporte la calcula al leer: cambiar la categoría de un motivo reclasifica también lo anterior.
+
 ### Otro: escribir el motivo
 
 En **todas** las listas (al cerrar con cualquier resultado, al cerrar como Desistido, al postergar, al responder un estudio como desistido o rechazado, en Desistir negocio y al cerrar una precaptación), elegir **Otro** abre el campo *¿Cuál es el motivo?* (obligatorio, máximo 5 palabras). El servidor lo limpia (`CommercialTaskReasons::resolveOther`): quita símbolos y espacios de más y deja solo la primera letra en mayúscula («  YA no   le interesa. » → «Ya no le interesa»). Si ya existe una opción igual, sin importar mayúsculas, tildes ni signos (también las del glosario de WordPress), se usa esa; si no, se agrega a su lista de Configuración, antes de *Otro*, para elegirla la próxima vez. La tarea, el estudio o la precaptación quedan con el motivo escrito, no con «Otro».

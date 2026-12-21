@@ -9,7 +9,7 @@
 > - **Hecho, en prueba** (se activa en Configuración › Encuestas de atención): encuesta al cliente (Etapa 4), con el mismo sistema en el panel inmobiliario para los casos cerrados. Cómo quedó, con su plantilla definitiva `scm_encuesta_calidad_v1`: [encuesta-de-calidad.md](../encuesta-de-calidad.md).
 > - **Hecho:** barrios sugeridos por el sistema, con cálculo fijo y sin IA ([llamadas-registro-y-tarea.md](../llamadas-registro-y-tarea.md#sugerir-barrios)).
 > - **Pendiente:** muestra aleatoria de encuestas sin respuesta y vista de demanda por barrio.
-> - **Fase 5, sin empezar: necesidades, captaciones y publicaciones** (pedido del 21 de diciembre; temas 6 y 7 del expediente, con partes del 1). Lo de este panel: solicitud de Mercadeo con su clave (plan 2026-12-21, 001 a 014) y su vínculo con precaptación, tarea, campaña e inmueble; en la búsqueda, los barrios por identificador, los estratos aceptados, el canon sin administración y la fecha en que lo necesita. Lo de Reportes: la misma `ref` en ejecución, captaciones y publicaciones, y la consulta de eventos con zona horaria, versión y cursor. Lo de Finanzas: las reglas de conciliación de las 14 fichas.
+> - La conciliación de necesidades, captaciones y publicaciones (pedido del 21 de diciembre) se hizo en Reportes; no toca este panel.
 > - **Decidido:** alertas permanentes para todas las tareas de arriendo abiertas; escalan a gerencia, gerencia comercial y captación y actualización; la encuesta la responde el solicitante y la revisan gerencia comercial y gerencia.
 > - **Cambió al implementar:** los eventos se leen de las tablas que ya existen (`TaskEventReader`), sin la tabla `wp_scm_task_events`; el número de búsqueda es el de la tarea, porque trasladar no crea otra.
 >

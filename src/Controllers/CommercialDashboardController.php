@@ -142,6 +142,7 @@ final class CommercialDashboardController
       'quotes_html' => $bucket === 'cotizaciones' ? \SCM\Views\CommercialQuotesView::page($input, new \SCM\Commercial\Quotes\CommercialQuotesService(new \SCM\Commercial\Quotes\CommercialQuotesRepository($this->db), $this->settings, $policy), $policy) : '',
       'studies_html' => $bucket === 'estudios' ? \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $policy), $policy) : '',
       'follow_up_html' => $bucket === 'seguimiento' ? \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $policy, (string) SCM_BASE_URL) : '',
+      'show_score' => $this->ratesMe(),
       'quality_html' => $bucket === 'calidad' ? \SCM\Views\CommercialQualityView::page($input, $this->db, $policy, (string) SCM_BASE_URL) : '',
       'closings_html' => $bucket === 'cierres' ? \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $policy)) : '',
       'pph_html' => $bucket === 'club_pph' ? \SCM\Views\CommercialClubPphView::page($input, new \SCM\Commercial\Pph\ClubPphService($this->db, $policy, $this->settings)) : '',
@@ -256,5 +257,16 @@ final class CommercialDashboardController
       static fn($id): string => trim((string) $id),
       $source
     ), static fn(string $id): bool => $id !== '')));
+  }
+
+  /** Si a quien entra ya lo están calificando con la encuesta de atención (sale Mi calificación en su menú). */
+  private function ratesMe(): bool
+  {
+    try {
+      return \SCM\Surveys\SurveySettings::rates($this->db, \SCM\Core\Auth::employeeId());
+    } catch (\Throwable $exception) {
+      error_log('[encuesta:mi-calificacion] ' . $exception->getMessage());
+      return false;
+    }
   }
 }

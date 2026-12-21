@@ -8,6 +8,7 @@ Al dar clic en el nombre (arriba a la derecha) se abre el menú del usuario, com
 | Mis políticas | Las políticas vigentes de su cargo, primero las que faltan por confirmar, con filtros (Por confirmar, Leídas, Todas), buscador, **Leer** y **Leí y entiendo**. El menú muestra cuántas faltan. |
 | Mis funciones | Las funciones del cargo agrupadas por frecuencia, con buscador. |
 | Mis presupuestos | Metas y ejecución del mes y del año, con las cifras del Reporte funcionario de Reportes. |
+| Mi calificación | Promedio de las encuestas de atención de los dos paneles (30 días, 90 días y un año), con cuántos respondieron, a tiempo y resuelto. Nunca quién respondió ni los comentarios. Solo sale a quien ya se le está calificando: mientras la encuesta está en prueba, a esa persona. |
 
 Debajo van accesos rápidos a Mis tareas, Mi calendario y Mis reportes (si el cargo tiene esas pestañas) y **Cerrar sesión**.
 Todo se abre en popups sobre la vista actual; `?mi_vista=perfil|politicas|funciones|presupuestos` abre el popup al cargar.
