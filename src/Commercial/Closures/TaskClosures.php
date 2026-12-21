@@ -8,6 +8,7 @@ use SCM\Commercial\Calls\CommercialCallsService;
 use SCM\Commercial\Calls\PublicTaskConversation;
 use SCM\Commercial\CommercialStatusCatalog;
 use SCM\Commercial\CommercialTaskReasons;
+use SCM\Commercial\CommercialTicketsRepository;
 use SCM\Commercial\CompetitorAgencies;
 use SCM\Commercial\FollowUp\ContactLog;
 use SCM\Commercial\FollowUp\TaskEventReader;
@@ -124,7 +125,7 @@ final class TaskClosures
     $agency = '';
     if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
       $configured = CommercialTaskReasons::desistOptions($this->settings, $this->db);
-      $offered = array_merge(...array_values(ClosureCatalog::reasonGroups($configured)));
+      $offered = array_merge(...array_values(ClosureCatalog::reasonGroups($configured, [], CommercialTaskReasons::options($this->settings, 'cierre'))));
       $reason = $text('motivo_cierre', CommercialTaskReasons::MAX_LABEL);
       if (!in_array($reason, $offered, true)) {
         throw new \InvalidArgumentException('Elige el motivo principal.');
@@ -318,6 +319,9 @@ final class TaskClosures
         $pending[] = ['tarea' => (int) $row['id_tarea'], 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? $code, 'detalle' => (string) $row['detalle'] !== '' ? (string) $row['detalle'] : 'Sin soporte de que el cliente lo confirmó.', 'fecha' => (int) $row['fecha']];
       }
     }
+    // Las que se cerraron solas al entregar el inmueble (acta de entrega del panel inmobiliario) no pasan por el formulario.
+    $counts['R01'] = ($counts['R01'] ?? 0) + $this->deliveredAlone($from, $to, $employee);
+    $counts = array_filter($counts);
     arsort($counts);
     $total = array_sum($counts);
     $list = [];
@@ -325,6 +329,25 @@ final class TaskClosures
       $list[] = ['codigo' => (string) $code, 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? (string) $code, 'total' => $count, 'porcentaje' => (int) round($count * 100 / $total)];
     }
     return ['resultados' => $list, 'total' => $total, 'aparte' => $aside, 'por_confirmar' => $pending];
+  }
+
+  /** Tareas de arriendo que quedaron Entregado sin cerrarse con el formulario: arrendaron con nosotros. */
+  private function deliveredAlone(int $from, int $to, string $employee): int
+  {
+    $topics = array_values(array_filter(CommercialTicketsRepository::COMMERCIAL_TOPICS, static fn(string $topic): bool => ClosureCatalog::applies(['tema_ayuda' => $topic])));
+    if ($topics === []) return 0;
+    $args = array_merge($topics, [$from, $to]);
+    $who = '';
+    if ($employee !== '') {
+      $who = ' AND TRIM(CAST(t.`id_empleado` AS CHAR)) = ?';
+      $args[] = $employee;
+    }
+    return (int) $this->db->getVar(
+      'SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_tickets') . '` t WHERE t.`tema_ayuda` IN (' . implode(',', array_fill(0, count($topics), '?')) . ")"
+      . " AND TRIM(t.`estado_comercial`) = 'Entregado' AND (COALESCE(t.`fecha_actualizacion`, 0) + 0) BETWEEN (? + 0) AND (? + 0){$who}"
+      . " AND NOT EXISTS (SELECT 1 FROM `{$this->table}` c WHERE c.`id_tarea` = t.`_ID` AND c.`accion` = 'cierre')",
+      $args
+    );
   }
 
   /** @param list<string> $states */

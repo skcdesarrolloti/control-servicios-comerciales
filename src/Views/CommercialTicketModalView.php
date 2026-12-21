@@ -564,7 +564,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed && $rentClosure): ?>
-          <?php echo self::rentCloseForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? [], $categories); ?>
+          <?php echo self::rentCloseForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? [], $categories, $reasons['cierre']); ?>
         <?php elseif ($policy->canAct('cerrar') && !$isClosed): ?>
           <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $grouped('cierre'), 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $grouped('desistimiento'), 'desistido', $agencies)); ?>
         <?php endif; ?>
@@ -1033,8 +1033,9 @@ final class CommercialTicketModalView
    * @param list<string> $agencies
    * @param array<string,string> $proofs
    * @param array<string,array<string,string>> $categories
+   * @param list<string> $closing Motivos de cierre de Configuración
    */
-  private static function rentCloseForm(int $pk, array $reasons, array $agencies, array $proofs, array $categories): string
+  private static function rentCloseForm(int $pk, array $reasons, array $agencies, array $proofs, array $categories, array $closing = []): string
   {
     $catalog = \SCM\Commercial\Closures\ClosureCatalog::class;
     $words = \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS;
@@ -1044,7 +1045,7 @@ final class CommercialTicketModalView
       $results .= '<option value="' . $code . '" data-status="' . esc_attr($status) . '" data-help="' . esc_attr($help . ' Queda como ' . $status . '.') . '">' . esc_html($label) . '</option>';
     }
     $options = '';
-    foreach ($catalog::reasonGroups($reasons, $categories) as $category => $items) {
+    foreach ($catalog::reasonGroups($reasons, $categories, $closing) as $category => $items) {
       $options .= '<optgroup label="' . esc_attr($catalog::CATEGORIES[$category]) . '">';
       foreach ($items as $item) $options .= '<option value="' . esc_attr($item) . '">' . esc_html($item) . '</option>';
       $options .= '</optgroup>';

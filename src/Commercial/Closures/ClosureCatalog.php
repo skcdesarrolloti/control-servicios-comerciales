@@ -77,8 +77,11 @@ final class ClosureCatalog
   public const UNKNOWN = 'M00';
   /** Se puede elegir en arriendo: en vez de quién lo dijo, pide qué se intentó averiguar. */
   public const UNKNOWN_LABEL = 'Motivo desconocido';
-  /** Dicen qué pasó, no por qué: eso ya lo dice el resultado, así que no se ofrecen como motivo de arriendo. */
-  private const OUTCOMES = ['Encontró otro inmueble', 'El cliente ya encontró inmueble por su cuenta', 'Negocio realizado', 'Tarea duplicada', 'Trasladada a otro consultor/a o área', 'Error operativo / registro duplicado', 'Cambio de inmueble'];
+  /**
+   * Son respuestas de «¿Qué pasó con el cliente?» (R01, A01, A02), que ponen ese motivo solas: no se ofrecen otra vez como motivo.
+   * Los demás motivos de la empresa se ofrecen todos, cada uno en su categoría.
+   */
+  private const OUTCOMES = ['Negocio realizado', 'Tarea duplicada', 'Trasladada a otro consultor/a o área'];
 
   /** Código de los motivos de postergación => textos que lo significan. */
   public const PAUSES = [
@@ -140,13 +143,15 @@ final class ClosureCatalog
   }
 
   /**
-   * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los de desistimiento de Configuración y
-   * WordPress (menos los que solo dicen qué pasó) y los del documento que falten. «Motivo desconocido» y «Otro» van de últimos.
+   * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los que la empresa ya tenía (desistimiento de
+   * Configuración y WordPress, y los de cierre), menos las respuestas que ya ponen su motivo, y los del documento que falten.
+   * «Motivo desconocido» y «Otro» van de últimos.
    * @param list<string> $configured CommercialTaskReasons::desistOptions
    * @param array<string,array<string,string>> $chosen Categorías elegidas en Configuración (ReasonCategories::chosen)
+   * @param list<string> $closing Motivos de cierre de Configuración (CommercialTaskReasons::options 'cierre')
    * @return array<string,list<string>> categoría => motivos
    */
-  public static function reasonGroups(array $configured, array $chosen = []): array
+  public static function reasonGroups(array $configured, array $chosen = [], array $closing = []): array
   {
     $skip = array_map([self::class, 'key'], self::OUTCOMES);
     $groups = array_fill_keys(array_keys(self::CATEGORIES), []);
@@ -157,6 +162,13 @@ final class ClosureCatalog
       $code = self::reasonCode($reason);
       $covered[$code] = true;
       $groups[ReasonCategories::of('desistimiento', $reason, $chosen)][$key] = $reason;
+    }
+    foreach ($closing as $reason) {
+      $key = self::key($reason);
+      if (in_array($key, $skip, true) || $key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
+      $covered[self::reasonCode($reason)] = true;
+      $category = ReasonCategories::of('cierre', $reason, $chosen);
+      $groups[$category][$key] ??= $reason;
     }
     foreach (self::REASONS as $code => [$category, $label]) {
       if (!isset($covered[$code])) $groups[$category][self::key($label)] = $label;

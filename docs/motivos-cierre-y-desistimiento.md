@@ -19,13 +19,13 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 | Está repetida / Sigue en otra tarea | Duplicado / Trasladado | El número de la otra tarea |
 
 - **Soporte:** un mensaje del cliente, una gestión registrada de esta misma tarea o un archivo adjunto. Sin soporte se puede cerrar, pero queda **por confirmar**.
-- **Motivos:** los de *Motivos de desistimiento* y WordPress, agrupados, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). No se ofrecen los que dicen qué pasó («Encontró otro inmueble»), porque eso ya lo dice la respuesta. Con *Motivo desconocido* (el cliente no quiso o no pudo decirlo) no se pregunta quién lo dijo, sino qué se intentó para saberlo.
+- **Motivos:** todos los que ya había (*Motivos de desistimiento*, WordPress y *Motivos de cierre*), cada uno en su categoría, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). Solo no se repiten *Negocio realizado*, *Tarea duplicada* y *Trasladada…*, porque los pone sola la respuesta. «Encontró otro inmueble» va en *Se fue con otro* y nunca se toma como arriendo directo. Con *Motivo desconocido* (el cliente no quiso o no pudo decirlo) no se pregunta quién lo dijo, sino qué se intentó para saberlo.
 - **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
 - Todo esto es interno; al cliente solo le llega la observación.
 
 **Postergar** en arriendo pide además si la pausa se habló con el cliente y qué se hará al retomarla. A la segunda postergación seguida sin avance se avisa a los marcados en *Tarea de arriendo sin atender a tiempo*.
 
-Cada cierre y postergación deja una fila en `wp_scm_task_closures` (se crea sola) con códigos fijos: resultado (R01–R08, A01, A02), motivo (M00–M24) y postergación (P01–P15). Los códigos no cambian aunque se edite el texto de la lista. Un estudio rechazado o desistido que cierra la tarea también queda ahí. En **Reportes › Motivos de cierre** salen **¿Qué pasó con los clientes de arriendo?** y la lista **Por confirmar**.
+Cada cierre y postergación deja una fila en `wp_scm_task_closures` (se crea sola) con códigos fijos: resultado (R01–R08, A01, A02), motivo (M00–M24) y postergación (P01–P15). Los códigos no cambian aunque se edite el texto de la lista. Un estudio rechazado o desistido que cierra la tarea también queda ahí. Las que el acta de entrega del panel inmobiliario cierra solas (Entregado) cuentan como *Arrendó con nosotros*. En **Reportes › Motivos de cierre** salen **¿Qué pasó con los clientes de arriendo?** y la lista **Por confirmar**.
 
 ## Las listas
 

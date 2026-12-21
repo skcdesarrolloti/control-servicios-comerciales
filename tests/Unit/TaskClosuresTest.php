@@ -37,6 +37,7 @@ final class TaskClosuresTest extends TestCase
     $pdo->exec('CREATE TABLE wp_jet_cct_estudios_aseguradoras (_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, estado TEXT, fecha_respuesta INTEGER)');
     $pdo->exec('CREATE TABLE wp_jet_cct_inmobiliarias (_ID INTEGER PRIMARY KEY, inmobiliaria TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT)');
     $pdo->exec("CREATE TABLE wp_scm_task_closures (id INTEGER PRIMARY KEY, token TEXT, id_tarea INTEGER, accion TEXT, resultado TEXT DEFAULT '', motivo TEXT DEFAULT '', motivo_codigo TEXT DEFAULT '', motivo_fuente TEXT DEFAULT '', canal TEXT DEFAULT '', soporte_tipo TEXT DEFAULT '', soporte_id TEXT DEFAULT '', inmobiliaria TEXT DEFAULT '', ofrecido TEXT DEFAULT '', barrio_final TEXT DEFAULT '', canon_final INTEGER, tarea_relacionada INTEGER DEFAULT 0, intentos INTEGER DEFAULT 0, pausa_acordada TEXT DEFAULT '', proxima_accion TEXT DEFAULT '', fecha_retomar INTEGER DEFAULT 0, no_contactar INTEGER DEFAULT 0, detalle TEXT DEFAULT '', revision TEXT DEFAULT '', tema TEXT DEFAULT '', id_empleado TEXT DEFAULT '', autor TEXT DEFAULT '', estado_previo TEXT DEFAULT '', fecha INTEGER, UNIQUE (id_tarea, token))");
+    $pdo->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN fecha_actualizacion INTEGER');
     $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
     $pdo->exec("ATTACH ':memory:' AS information_schema");
     $pdo->exec('CREATE TABLE information_schema.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT)');
@@ -93,7 +94,12 @@ final class TaskClosuresTest extends TestCase
     $offered = array_merge(...array_values($groups));
     self::assertContains('Se fue del país', $groups['otros'], 'Lo que la empresa agregó sigue saliendo.');
     self::assertContains('No consiguió codeudor', $groups['requisitos'], 'Lo que faltaba se agrega.');
-    self::assertNotContains('Encontró otro inmueble', $offered, 'Eso es lo que pasó, no el motivo, y nunca se toma como arriendo directo.');
+    self::assertContains('Encontró otro inmueble', $groups['competencia'], 'Los motivos que ya había se conservan, en su categoría.');
+    self::assertNotContains('Negocio realizado', $offered, 'Lo pone sola la respuesta «Arrendó con nosotros».');
+    $withClosing = ClosureCatalog::reasonGroups($configured, [], CommercialTaskReasons::DEFAULTS['cierre']);
+    self::assertContains('Presupuesto del cliente insuficiente', $withClosing['precio'], 'También los de la lista de cierre, con su texto.');
+    self::assertNotContains('No le alcanzaba el presupuesto', $withClosing['precio'], 'Si ya hay uno de la empresa, no se agrega otro igual.');
+    self::assertContains('El cliente ya encontró inmueble por su cuenta', $withClosing['competencia']);
     self::assertSame(count($offered), count(array_unique($offered)));
     self::assertSame(['Motivo desconocido', 'Otro'], array_slice($groups['otros'], -2));
     self::assertSame('Otro', array_slice(ClosureCatalog::pauseOptions(CommercialTaskReasons::DEFAULTS['postergacion']), -1)[0]);
@@ -179,8 +185,15 @@ final class TaskClosuresTest extends TestCase
     $summary = $closures->summary(1790000000, 1790009999, '101');
     self::assertSame([['codigo' => 'R07', 'nombre' => 'La aseguradora rechazó el estudio', 'total' => 1, 'porcentaje' => 100]], $summary['resultados']);
     self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_task_closures WHERE id_tarea = 1'));
+    // La entrega la cierra sola (sin formulario): cuenta como arrendó con nosotros.
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Entregado', 'fecha_actualizacion' => 1790005000], ['_ID' => 2]);
+    $this->db->insert('wp_jet_cct_tickets', ['_ID' => 3, 'fecha' => 1790000000, 'tema_ayuda' => 'Venta', 'estado_comercial' => 'Entregado', 'fecha_actualizacion' => 1790005000, 'id_empleado' => '101']);
+    self::assertSame(['R07' => 1], array_column($closures->summary(1790000000, 1790009999, '101')['resultados'], 'total', 'codigo'), 'La 2 ya tiene su cierre (repetida).');
+    $this->db->pdo()->exec("DELETE FROM wp_scm_task_closures WHERE id_tarea = 2");
+    self::assertEqualsCanonicalizing(['R01' => 1, 'R07' => 1], array_column($closures->summary(1790000000, 1790009999, '101')['resultados'], 'total', 'codigo'), 'Venta no cuenta.');
+    self::assertSame(0, array_sum(array_column($closures->summary(1790000000, 1790009999, '999')['resultados'], 'total')));
     $closures->recordFromStudy(['tema_ayuda' => 'Venta'] + $this->task(2), true, 'x', 7, '303', 1790004000);
-    self::assertSame(3, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_task_closures'));
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_task_closures'), 'La de venta no se registra.');
   }
 
   public function testPauseSaysIfItWasAgreedAndCountsRepeatedOnes(): void
