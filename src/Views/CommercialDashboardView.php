@@ -4325,7 +4325,8 @@ final class CommercialDashboardView
 
     $canSeeAll = $policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles');
     $view = self::propertyViews($canSeeAll)[$currentSubtab];
-    $canFilterEmployee = $canSeeAll && $currentSubtab !== 'mis_inmuebles';
+    // Públicos, pendientes y no públicos listan los inmuebles de todos a cualquier cargo: ahí todos filtran por funcionario.
+    $canFilterEmployee = in_array($currentSubtab, ['publicos', 'pendientes', 'no_publicos'], true) || ($canSeeAll && $currentSubtab !== 'mis_inmuebles');
     $statusCounts = in_array($currentSubtab, ['mis_inmuebles', 'todos'], true) && is_array($result['status_counts'] ?? null) ? $result['status_counts'] : [];
 
     $selectedTipo = trim((string) ($filters['tipo_inmueble'] ?? ''));
@@ -4538,7 +4539,7 @@ final class CommercialDashboardView
               </div>
             <?php endif; ?>
 
-            <!-- Funcionario Asignado: solo en las vistas de todo el equipo; Mis inmuebles ya es de la persona -->
+            <!-- Funcionario Asignado: en las vistas que listan inmuebles de todos; en las que son solo de la persona no sale -->
             <?php if ($canFilterEmployee): ?>
               <div>
                 <select name="id_funcionario" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">

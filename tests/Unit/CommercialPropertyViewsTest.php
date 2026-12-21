@@ -75,6 +75,18 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertStringNotContainsString('name="id_funcionario"', $this->page('mis_inmuebles', $policy));
   }
 
+  public function testWithoutTeamScopeTheEmployeeFilterShowsOnlyWhereEveryPropertyIsListed(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make();
+    self::assertFalse($policy->canSeeAll('inmuebles'));
+    foreach (['publicos', 'pendientes', 'no_publicos'] as $subtab) {
+      self::assertStringContainsString('name="id_funcionario"', $this->page($subtab, $policy), $subtab);
+    }
+    foreach (['negocio_desistido', 'adelantados', 'destacados', 'todos', 'mis_inmuebles'] as $subtab) {
+      self::assertStringNotContainsString('name="id_funcionario"', $this->page($subtab, $policy), $subtab);
+    }
+  }
+
   public function testAnEmployeeInTheUrlDoesNotEmptyMyProperties(): void
   {
     [$db] = CommercialNotificationsFixture::make(true);
