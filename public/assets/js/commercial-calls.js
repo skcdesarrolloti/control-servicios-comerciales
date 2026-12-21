@@ -160,13 +160,20 @@
       }
     }
     // Primero se pregunta si cuenta con presupuesto: con Sí se pide el valor; con No queda en la descripción que falta.
-    var budgetBox = form.querySelector("[data-ccl-budget-field]");
-    if (budgetBox && form.elements.tiene_presupuesto) {
+    var budgetBoxes = form.querySelectorAll("[data-ccl-budget-field]");
+    if (budgetBoxes.length && form.elements.tiene_presupuesto) {
       var hasBudget = offer && value(form, "tiene_presupuesto") === "Si";
       form.elements.tiene_presupuesto.required = offer;
       form.elements.presupuesto.required = hasBudget;
-      budgetBox.hidden = !hasBudget;
-      if (!hasBudget) form.elements.presupuesto.value = "";
+      budgetBoxes.forEach(function (box) { box.hidden = !hasBudget; });
+      // La administración solo se pregunta en arriendo.
+      var asksFee = hasBudget && topic !== "Venta";
+      form.querySelector("[data-ccl-admin-field]").hidden = !asksFee;
+      form.elements.incluye_administracion.required = asksFee;
+      if (!hasBudget) { form.elements.presupuesto.value = ""; form.elements.presupuesto_minimo.value = ""; }
+      if (!asksFee) form.elements.incluye_administracion.value = "";
+      var low = Number(value(form, "presupuesto_minimo").replace(/\D/g, "")), high = Number(value(form, "presupuesto").replace(/\D/g, ""));
+      form.elements.presupuesto_minimo.setCustomValidity(low && high && low > high ? "El mínimo no puede ser mayor que el máximo." : "");
     }
   }
   function showOther(form, name, shown) {
@@ -217,7 +224,7 @@
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var listening = null;
   // Primero lo que cambia qué campos se ven (motivo, código, presupuesto), luego el resto.
-  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "otros_barrios", "descripcion", "proposito", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
+  var SMART_ORDER = ["tema_ayuda", "tiene_codigo", "id_inmueble", "tiene_presupuesto", "presupuesto", "presupuesto_minimo", "incluye_administracion", "precio", "medio", "indicativo", "celular", "cliente", "email", "celular_wsp", "tipo_inmueble", "destinacion", "uso", "barrio", "otros_barrios", "descripcion", "proposito", "comisionista", "cliente_inmediato", "mes_inmueble", "merece_ticket"];
 
   function smartStatus(box, text, state) {
     var status = box.querySelector("[data-ccl-smart-status]");
@@ -499,7 +506,10 @@
       var summary = found ? found.textContent.split(". Se llenó")[0].split(". No trae")[0] : "";
       parts.push("Pregunta por el inmueble " + value(form, "id_inmueble") + (summary ? " (" + summary + ")" : "") + ".");
     }
-    if (value(form, "tiene_presupuesto") === "Si" && value(form, "presupuesto")) parts.push("Presupuesto: $" + value(form, "presupuesto") + ".");
+    if (value(form, "tiene_presupuesto") === "Si" && value(form, "presupuesto")) {
+      var fee = { Si: ", con administración incluida", No: ", sin administración" }[value(form, "incluye_administracion")] || "";
+      parts.push("Presupuesto: " + (value(form, "presupuesto_minimo") ? "entre $" + value(form, "presupuesto_minimo") + " y " : "") + "$" + value(form, "presupuesto") + fee + ".");
+    }
     if (value(form, "precio") && (topic === "Captacion" || topic === "Recaptacion")) parts.push("Precio esperado: $" + value(form, "precio") + ".");
     var purpose = value(form, "proposito") === "Otro" ? value(form, "proposito_otro").trim() : value(form, "proposito");
     if (seeking && purpose) parts.push("Propósito: " + purpose + ".");

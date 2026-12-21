@@ -357,6 +357,45 @@ final class CommercialCallsService
     return [$amount, $description];
   }
 
+  /** Lo que respondió el cliente sobre la administración: si el presupuesto que dio ya la incluye. Solo en arriendo. */
+  public const ADMIN_FEE = ['Si', 'No', 'No sabe'];
+
+  /**
+   * Mínimo del presupuesto (opcional) y si incluye la administración (arriendo). El máximo es la columna presupuesto de
+   * siempre. Sin presupuesto definido no se guarda nada; en venta la administración no aplica.
+   * @param array<string,mixed> $input
+   * @return array{presupuesto_minimo:string,incluye_administracion:string}
+   */
+  private static function budgetDetail(array $input, string $maximum, string $topic): array
+  {
+    if ($maximum === '') {
+      return ['presupuesto_minimo' => '', 'incluye_administracion' => ''];
+    }
+    $minimum = self::amount(is_scalar($input['presupuesto_minimo'] ?? null) ? (string) $input['presupuesto_minimo'] : '');
+    $minimum = $minimum === '0' ? '' : $minimum;
+    if ($minimum !== '' && (int) $minimum > (int) $maximum) {
+      throw new \InvalidArgumentException('El presupuesto mínimo no puede ser mayor que el máximo.');
+    }
+    $fee = is_scalar($input['incluye_administracion'] ?? null) ? trim((string) $input['incluye_administracion']) : '';
+    $rent = str_contains($topic, 'Arriendo');
+    if ($rent && !in_array($fee, self::ADMIN_FEE, true)) {
+      throw new \InvalidArgumentException('Indica si el presupuesto del cliente incluye la administración.');
+    }
+    return ['presupuesto_minimo' => $minimum, 'incluye_administracion' => $rent ? $fee : ''];
+  }
+
+  /** «Entre $1.500.000 y $2.500.000, con administración incluida». Vacío sin presupuesto. @param array<string,mixed> $row */
+  public static function budgetLabel(array $row): string
+  {
+    $maximum = self::money(trim((string) ($row['presupuesto'] ?? '')));
+    if ($maximum === '' || $maximum === '0') {
+      return '';
+    }
+    $minimum = self::money(trim((string) ($row['presupuesto_minimo'] ?? '')));
+    $fee = ['Si' => ', con administración incluida', 'No' => ', sin administración'][trim((string) ($row['incluye_administracion'] ?? ''))] ?? '';
+    return ($minimum !== '' && $minimum !== $maximum ? 'Entre $' . $minimum . ' y $' . $maximum : 'Hasta $' . $maximum) . $fee;
+  }
+
   /**
    * Motivos de una llamada: el glosario de temas hasta antes de "Entrega de inmuebles" (lo de ahí para abajo es de otras
    * áreas) y sin Actualización. El glosario no se modifica porque lo usan otros formularios.
@@ -646,7 +685,7 @@ final class CommercialCallsService
         'tema_ayuda' => $taskValue('tema_ayuda'), 'comisionista' => '', 'cliente_inmediato' => '', 'mes_inmueble' => '',
         'tipo_inmueble' => $taskValue('tipo_inmueble'), 'destinacion' => $taskValue('destinacion'), 'uso' => $taskValue('uso'),
         'id_inmueble' => (int) $taskValue('id_inmueble') > 0 ? $taskValue('id_inmueble') : '', 'barrio' => $taskValue('barrio'), 'barrios_pedidos' => $taskValue('barrios_pedidos'),
-        'presupuesto' => $taskValue('presupuesto'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
+        'presupuesto' => $taskValue('presupuesto'), 'presupuesto_minimo' => $taskValue('presupuesto_minimo'), 'incluye_administracion' => $taskValue('incluye_administracion'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
         'descripcion' => $note !== '' ? $note : 'Mismo interés de la tarea #' . (int) $same['_ID'] . '.',
         'merece_ticket' => 'Si', 'id_empleado' => $taskValue('id_empleado'), 'id_ticket' => (string) (int) $same['_ID'],
       ] + $this->originFields($input, null, $options);
@@ -694,6 +733,7 @@ final class CommercialCallsService
       'barrio' => $barrio,
       'barrios_pedidos' => $offer ? self::requestedNeighborhoods($input, $barrio, $ownBarrio !== '', $options['barrios']) : '',
       'presupuesto' => $budget,
+    ] + self::budgetDetail($input, $budget, $topic) + [
       'precio' => '',
       'factores_importantes' => implode(', ', $factors),
       'descripcion' => $description,
@@ -1020,6 +1060,7 @@ final class CommercialCallsService
     if ($offer) {
       $place['proposito'] = $this->purpose($input, trim((string) ($call['proposito'] ?? '')));
       $fromProperty = is_array($property) && trim((string) ($property['barrio'] ?? '')) !== '';
+      $place += self::budgetDetail($input, $budget, $topic);
       $place['barrios_pedidos'] = self::requestedNeighborhoods($input, $place['barrio'], $fromProperty, $options['barrios'], (string) ($call['barrios_pedidos'] ?? ''));
     }
     return array_filter($place, static fn(string $value): bool => $value !== '') + [

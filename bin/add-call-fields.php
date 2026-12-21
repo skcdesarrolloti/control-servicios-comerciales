@@ -10,6 +10,7 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 //   «Propósito del cliente» de Configuración › Motivos), para contar qué tipo de cliente trae cada medio.
 // - barrios_pedidos (llamada y tarea): los barrios que pidió o acepta quien busca en arriendo o venta, separados por coma.
 //   El del inmueble consultado va solo en barrio, porque es el del anuncio y no una preferencia del cliente.
+// - presupuesto_minimo e incluye_administracion (llamada y tarea): el rango que dio el cliente; el máximo es presupuesto.
 // Mientras no existan, el panel sigue funcionando: CommercialCallsRepository solo escribe las columnas que existen.
 //
 // Uso: php bin/add-call-fields.php            (solo muestra lo que haría)
@@ -22,8 +23,8 @@ $apply = in_array('--aplicar', $argv, true);
 try {
   $installer = new CctFieldInstaller(\SCM\Core\App::db(), dirname(__DIR__) . '/storage/data/cct-backups');
   foreach ([
-    'cct_llamadas' => ['barrio' => ['Barrio', 'text'], 'proposito' => ['Propósito del cliente', 'text'], 'barrios_pedidos' => ['Barrios que pide el cliente', 'text']],
-    'tickets' => ['proposito' => ['Propósito del cliente', 'text'], 'barrios_pedidos' => ['Barrios que pide el cliente', 'text']],
+    'cct_llamadas' => ['barrio' => ['Barrio', 'text'], 'proposito' => ['Propósito del cliente', 'text'], 'barrios_pedidos' => ['Barrios que pide el cliente', 'text'], 'presupuesto_minimo' => ['Presupuesto mínimo', 'text'], 'incluye_administracion' => ['El presupuesto incluye administración', 'text']],
+    'tickets' => ['proposito' => ['Propósito del cliente', 'text'], 'barrios_pedidos' => ['Barrios que pide el cliente', 'text'], 'presupuesto_minimo' => ['Presupuesto mínimo', 'text'], 'incluye_administracion' => ['El presupuesto incluye administración', 'text']],
   ] as $slug => $fields) {
     echo implode("\n", $installer->run($slug, [CctFieldInstaller::NO_TAB => $fields], $apply)['lines']), "\n";
   }

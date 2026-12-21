@@ -104,6 +104,7 @@ async function fillCall(modal, values) {
     assert.ok(await modal.locator('[name="id_inmueble"]').isHidden(), 'Sin código se llena a mano');
     assert.ok(await modal.locator('[name="precio"]').isHidden(), 'Arriendo no pide precio');
     await modal.locator('[name="presupuesto"]').pressSequentially('1500000');
+    await modal.locator('[name="incluye_administracion"]').selectOption('Si');
     assert.equal(await modal.locator('[name="presupuesto"]').inputValue(), '1.500.000');
     await modal.locator('[name="presupuesto"]').blur();
     const auto = await modal.locator('[name="descripcion"]').inputValue();
@@ -123,6 +124,7 @@ async function fillCall(modal, values) {
     await modal.locator('[name="factores_importantes[]"][value="Espacio"]').check();
     await modal.locator('[name="tiene_presupuesto"]').selectOption('Si');
     await modal.locator('[name="presupuesto"]').pressSequentially('1500000');
+    await modal.locator('[name="incluye_administracion"]').selectOption('Si');
     await modal.locator('[name="tarjeta_pph"]').fill('NO-EXISTE');
     await modal.locator('[name="tarjeta_pph"]').blur();
     await page.waitForFunction(() => document.querySelector('[data-ccl-card-result]').dataset.state === 'error');

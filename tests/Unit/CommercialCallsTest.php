@@ -68,7 +68,7 @@ final class CommercialCallsTest extends TestCase
 
   private function taskInput(int $id, array $override = []): array
   {
-    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000', 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir', 'uso' => 'Habitar', 'factores' => ['Espacio']];
+    return $override + ['id' => (string) $id, 'solicitante' => 'Laura Prueba', 'correo_solicitante' => 'laura@example.test', 'celular_solicitante' => '3001234567', 'prioridad' => 'Prioridad comercial', 'tema_ayuda' => 'Arriendo', 'asunto' => 'Busca arriendo', 'descripcion' => 'Detalle', 'tiene_presupuesto' => 'Si', 'presupuesto' => '1.000.000', 'incluye_administracion' => 'No sabe', 'tipo_inmueble' => 'Apartamento', 'destinacion' => 'Vivienda', 'barrio' => 'Laureles', 'proposito' => 'Para vivir', 'uso' => 'Habitar', 'factores' => ['Espacio']];
   }
 
   public function testRegisteredInPermissionsAndRouter(): void
@@ -1424,6 +1424,29 @@ final class CommercialCallsTest extends TestCase
     $task = $this->service()->createTask($this->taskInput($free, ['celular_solicitante' => '3011112222', 'barrio' => 'El Poblado']));
     self::assertSame('El Poblado', $this->db->getRow('SELECT barrio FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']])['barrio']);
     self::assertStringContainsString('list="ccl-barrios"', CommercialCallsView::form($this->service()->formData([]), $this->service()->options()));
+  }
+
+  public function testBudgetRangeAndAdministrationFee(): void
+  {
+    $call = $this->create(['presupuesto' => '2.500.000', 'presupuesto_minimo' => '1.500.000', 'incluye_administracion' => 'Si']);
+    self::assertSame(['2500000', '1500000', 'Si'], [$this->row($call)['presupuesto'], $this->row($call)['presupuesto_minimo'], $this->row($call)['incluye_administracion']]);
+    self::assertSame('Entre $1.500.000 y $2.500.000, con administración incluida', CommercialCallsService::budgetLabel($this->row($call)));
+    $task = $this->service()->createTask($this->taskInput($call, ['presupuesto' => '2.500.000', 'presupuesto_minimo' => '1.800.000', 'incluye_administracion' => 'No']));
+    self::assertSame(['presupuesto_minimo' => '1800000', 'incluye_administracion' => 'No'], $this->db->getRow('SELECT presupuesto_minimo, incluye_administracion FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]));
+    // En venta no se pregunta la administración; sin presupuesto no queda nada.
+    $sale = $this->create(['celular' => '3011110001', 'tema_ayuda' => 'Venta', 'presupuesto' => '350.000.000', 'incluye_administracion' => 'Si']);
+    self::assertSame('', $this->row($sale)['incluye_administracion']);
+    self::assertSame('Hasta $350.000.000', CommercialCallsService::budgetLabel($this->row($sale)));
+    self::assertSame('', $this->row($this->create(['celular' => '3011110002', 'tiene_presupuesto' => 'No', 'presupuesto_minimo' => '900.000']))['presupuesto_minimo']);
+    self::assertSame(['presupuesto' => '2500000', 'presupuesto_minimo' => '1500000', 'incluye_administracion' => 'Si'], CommercialCallsSmartFill::validate(['presupuesto' => '2500000', 'presupuesto_minimo' => '1500000', 'incluye_administracion' => 'sí'], $this->service()->options()));
+    foreach ([['presupuesto_minimo' => '3.000.000', 'celular' => '3011110003'], ['incluye_administracion' => '', 'celular' => '3011110004']] as $wrong) {
+      try {
+        $this->create($wrong + ['presupuesto' => '2.500.000']);
+        self::fail('Debe rechazarse.');
+      } catch (\InvalidArgumentException $exception) {
+        self::assertMatchesRegularExpression('/mínimo|administración/', $exception->getMessage());
+      }
+    }
   }
 
   public function testClientCanAcceptOtherNeighborhoodsInTheCallAndInTheTask(): void

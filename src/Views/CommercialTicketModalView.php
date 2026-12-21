@@ -149,6 +149,10 @@ final class CommercialTicketModalView
             <span class="font-medium text-on-surface">Barrios que pide el cliente:</span> <?php echo esc_html(implode(', ', $requestedPlaces)); ?>
           </p>
         <?php endif; ?>
+        <?php $budgetLabel = \SCM\Commercial\Calls\CommercialCallsService::budgetLabel($ticket); ?>
+        <?php if ($budgetLabel !== ''): ?>
+          <p class="text-xs sm:text-sm text-secondary mt-1" data-purpose="client-budget"><span class="font-medium text-on-surface">Presupuesto del cliente:</span> <?php echo esc_html($budgetLabel); ?></p>
+        <?php endif; ?>
         <?php echo self::taskAttachments($ticket); ?>
       </div>
       <!-- Quick Action Buttons -->

@@ -21,6 +21,10 @@ El presupuesto es lo que dice el cliente: nunca se copia del precio del inmueble
 
 Al guardar con algo sin llenar, arriba sale la lista de lo que falta y cada campo queda en rojo con su mensaje (`showMissing` en `commercial-calls.js`), en la llamada y en la tarea.
 
+## Presupuesto
+
+Si el cliente dice que cuenta con presupuesto se pide el **máximo** (`presupuesto`, obligatorio), el **mínimo** si dio un rango (`presupuesto_minimo`) y, solo en arriendo, si ese valor **incluye la administración** (`incluye_administracion`: Si, No o No sabe). El mínimo no puede pasar del máximo.
+
 ## Otros barrios que le sirven
 
 En arriendo y venta, la llamada y la tarea permiten marcar varios barrios del catálogo en **Otros barrios que le sirven** (`otros_barrios[]`), también cuando el barrio de la solicitud es el del inmueble consultado y queda fijo. Es opcional.
@@ -49,4 +53,4 @@ Las tareas cerradas no cuentan: con todo cerrado, la llamada nueva sigue el fluj
 
 ## En el servidor
 
-`php bin/add-call-fields.php --aplicar` crea `barrio`, `proposito` y `barrios_pedidos` en `cct_llamadas`, y `proposito` y `barrios_pedidos` en `tickets` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.
+`php bin/add-call-fields.php --aplicar` crea `barrio` y `proposito` en `cct_llamadas`, `proposito` en `tickets` y, en los dos, `barrios_pedidos`, `presupuesto_minimo` e `incluye_administracion` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.

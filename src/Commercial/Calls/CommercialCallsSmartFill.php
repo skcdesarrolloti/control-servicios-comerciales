@@ -140,7 +140,7 @@ final class CommercialCallsSmartFill
         unset($fields['tiene_presupuesto']);
       }
     } else {
-      unset($fields['id_inmueble'], $fields['presupuesto'], $fields['tiene_presupuesto'], $fields['proposito']);
+      unset($fields['id_inmueble'], $fields['presupuesto'], $fields['presupuesto_minimo'], $fields['incluye_administracion'], $fields['tiene_presupuesto'], $fields['proposito']);
       if (!in_array($topic, ['Captacion', 'Recaptacion'], true)) unset($fields['precio']);
     }
     $fields += self::FIXED;
@@ -424,6 +424,11 @@ final class CommercialCallsSmartFill
       $amount = (int) (preg_replace('/\D+/', '', $text($money)) ?? '');
       if ($amount >= 100000) $out[$money] = (string) $amount;
     }
+    // Un mínimo solo vale con su máximo y si es menor (dijo un rango).
+    $minimum = (int) (preg_replace('/\D+/', '', $text('presupuesto_minimo')) ?? '');
+    if ($minimum >= 100000 && isset($out['presupuesto']) && $minimum < (int) $out['presupuesto']) $out['presupuesto_minimo'] = (string) $minimum;
+    $fee = MedioResolver::key($text('incluye_administracion'));
+    if (in_array($fee, ['si', 'no'], true)) $out['incluye_administracion'] = $fee === 'si' ? 'Si' : 'No';
     $factors = [];
     foreach (is_array($answer['factores_importantes'] ?? null) ? $answer['factores_importantes'] : [] as $factor) {
       $value = is_scalar($factor) ? $pick((string) $factor, is_array($options['factores'] ?? null) ? $options['factores'] : []) : '';
@@ -472,7 +477,7 @@ final class CommercialCallsSmartFill
       'proposito' => array_values(array_filter($options['propositos'] ?? [], static fn($item): bool => is_string($item) && mb_strtolower($item) !== 'otro')),
     ];
     $json = json_encode($lists, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
-    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble; uno solo, el que más le interesa), otros_barrios (arreglo con los demás barrios donde dijo que también buscaría), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; vacío si no lo dijo), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), proposito (para qué quiere el inmueble quien busca: vivir, su negocio, invertir; solo si lo dijo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (No solo si dijo que lo necesita más adelante; si no, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
+    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble; uno solo, el que más le interesa), otros_barrios (arreglo con los demás barrios donde dijo que también buscaría), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; si dio un rango, el valor más alto; vacío si no lo dijo), presupuesto_minimo (el valor más bajo, solo si dio un rango), incluye_administracion (Si o No, solo si dijo si ese valor ya incluye la administración), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), proposito (para qué quiere el inmueble quien busca: vivir, su negocio, invertir; solo si lo dijo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (No solo si dijo que lo necesita más adelante; si no, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
       . "Para medio, tema_ayuda, tipo_inmueble, destinacion, uso, proposito, mes_inmueble y factores_importantes usa exactamente un valor de estas listas o déjalo vacío. tema_ayuda: Arriendo o Venta si busca un inmueble; Captacion si ofrece su inmueble para arrendar o vender.\n"
       . "Nombre, celular y correo son los datos que más se equivocan: cópialos exactamente como aparecen, letra por letra y dígito por dígito, sin completarlos, corregirlos ni deducirlos (no armes el correo con el nombre ni el nombre con el correo). cliente: nombre y apellidos tal como los dijo o escribió, sin títulos (señor, doña), apodos ni emojis; nunca el nombre del funcionario, de la inmobiliaria (SKC SuCasa) ni de un portal. celular: el del cliente, en Colombia 10 dígitos que empiezan por 3; nunca el de la inmobiliaria ni el del funcionario. Si un dato no está completo o no lo lees con seguridad, déjalo vacío: es mejor vacío que equivocado.\nListas: {$json}";
     if ($images !== []) {
