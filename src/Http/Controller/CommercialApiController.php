@@ -380,6 +380,14 @@ final class CommercialApiController
     }
     // Motivos de cierre y de postergación (Configuración › Actividades comerciales › Motivos).
     $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
+    // Cierre de arriendo: los mensajes y gestiones de la tarea que sirven de soporte (TaskClosures).
+    if ($this->policy->canAct('cerrar') && \SCM\Commercial\Closures\ClosureCatalog::applies($detail['ticket'])) {
+      try {
+        $detail['proofs'] = (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->proofs($ticketPk);
+      } catch (\Throwable $exception) {
+        error_log('[cierres:soportes] ' . $exception->getMessage());
+      }
+    }
     // Catálogo de inmobiliarias (el de Añadir aviso y precaptación) para los motivos que preguntan con cuál se hizo el negocio.
     $detail['agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
     // Marcar inmueble vendido: en tareas de venta abiertas, con el permiso de cerrar; el inmueble de la tarea y los cotizados.
@@ -1123,7 +1131,23 @@ final class CommercialApiController
     if ($resume === null) {
       JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
     }
-    $reason = $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
+    // Arriendo: también se dice si la pausa se habló con el cliente y qué se hará al retomarla (TaskClosures).
+    $before = $this->taskRow($ticketPk);
+    $closures = \SCM\Commercial\Closures\ClosureCatalog::applies($before) ? new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings) : null;
+    if ($closures?->alreadySaved($ticketPk, $input['token'] ?? '')) {
+      JsonResponse::success(['message' => 'La tarea ya quedó postergada.', 'refresh' => true]);
+    }
+    $chosen = is_scalar($input['motivo_postergacion'] ?? null) ? trim(stripslashes((string) $input['motivo_postergacion'])) : '';
+    $extra = $closures !== null && in_array($chosen, \SCM\Commercial\Closures\ClosureCatalog::pauseOptions(\SCM\Commercial\CommercialTaskReasons::options($this->settings, 'postergacion')), true);
+    $reason = $extra ? $chosen : $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
+    $pause = null;
+    if ($closures !== null) {
+      try {
+        $pause = $closures->preparePause($input, $reason, $resume->getTimestamp());
+      } catch (\InvalidArgumentException $exception) {
+        JsonResponse::error($exception->getMessage(), 422);
+      }
+    }
     $reason = $this->writtenReason('postergacion', $reason, $input['motivo_otro'] ?? '');
     $agency = $this->competitorAgency($reason, $input['inmobiliaria'] ?? '');
     // El motivo elegido es interno: queda en su columna y en una nota interna (el historial lo ve el cliente).
@@ -1139,7 +1163,11 @@ final class CommercialApiController
     $this->tickets->changeStatus($ticketPk, 'Postergado');
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
     $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason, $agency);
-    $this->reasonNote($ticketPk, 'Motivo de la postergación', self::reasonWithAgency($reason, $agency));
+    $this->reasonNote($ticketPk, 'Motivo de la postergación', self::reasonWithAgency($reason, $agency) . ($pause !== null ? '. ' . rtrim($pause['nota'], '.') : ''));
+    if ($closures !== null) {
+      $this->recordClosure($closures, $before, ['motivo' => $reason] + $pause['fila'], $agency);
+      $this->warnRepeatedPause($closures, $ticketPk);
+    }
     $label = self::longDate($resume);
     $notice = $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskPostponed($ticketPk, $task, wp_strip_all_tags($message, true), $label, \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
     $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_POSTPONED, 'Postergada hasta el ' . $label, self::withReason(self::reasonWithAgency($reason, $agency), $message));
@@ -1212,6 +1240,10 @@ final class CommercialApiController
     $ticketPk = (int) ($input['ticket_pk'] ?? 0);
     $this->authorizeTicketScope($ticketPk);
     $message = trim(wp_kses_post(stripslashes((string) ($input['observacion'] ?? ''))));
+    $before = $this->taskRow($ticketPk);
+    if (\SCM\Commercial\Closures\ClosureCatalog::applies($before)) {
+      $this->closeRent($ticketPk, $before, $message, $input);
+    }
     $status = trim((string) ($input['estado'] ?? 'Finalizado'));
     if ($message === '' || !in_array($status, CommercialStatusCatalog::CLOSED, true)) {
       JsonResponse::error('Selecciona un estado de cierre e indica el motivo.', 422);
@@ -1237,6 +1269,82 @@ final class CommercialApiController
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
     $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_CLOSED, 'Cerrada como ' . $status, $history);
     JsonResponse::success(['message' => 'Tarea cerrada como ' . $status . '.' . $notice, 'refresh' => true]);
+  }
+
+  /**
+   * Cierre de una tarea de arriendo: se dice qué pasó con el cliente y de ahí sale el estado (TaskClosures). El cliente
+   * recibe solo la observación, y nada si pidió que no lo contacten.
+   * @param array<string,mixed> $task
+   * @param array<string,mixed> $input
+   */
+  private function closeRent(int $ticketPk, array $task, string $message, array $input): never
+  {
+    if ($message === '') {
+      JsonResponse::error('Escribe la observación del cierre.', 422);
+    }
+    $closures = new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings);
+    if ($closures->alreadySaved($ticketPk, $input['token'] ?? '')) {
+      JsonResponse::success(['message' => 'La tarea ya quedó cerrada.', 'refresh' => true]);
+    }
+    try {
+      $plan = $closures->prepareClose($task, $input, self::hasUploads(['evidencia', 'documento']), trim(\SCM\Core\Auth::employeeId()), \SCM\Core\Auth::userId());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $status = $plan['estado'];
+    $result = $this->workflow->closeTicket($ticketPk, $message, true, $this->uploadedImages('evidencia'), $this->uploadedDocuments());
+    $this->ensureWorkflowSucceeded($result);
+    $this->tickets->changeStatus($ticketPk, $status);
+    $this->tickets->setResumeDate($ticketPk, null);
+    $this->tickets->setTaskReason($ticketPk, \SCM\Commercial\CommercialTaskReasons::closureList($status), $plan['motivo'], $plan['inmobiliaria']);
+    $this->reasonNote($ticketPk, 'Cierre', rtrim($plan['nota'], '.'));
+    $this->recordClosure($closures, $task, $plan['fila'], $plan['inmobiliaria']);
+    $notice = $plan['silencio'] || in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
+      ? ''
+      : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $row) => $notifier->taskClosed($ticketPk, $row, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
+    $this->staffNotice($ticketPk, \SCM\Commercial\Calls\CommercialCallsNotifier::EVENT_CLOSED, 'Cerrada como ' . $status, esc_html($plan['nota']) . ' ' . $message);
+    JsonResponse::success(['message' => 'Tarea cerrada como ' . $status . '.' . $notice, 'refresh' => true]);
+  }
+
+  /**
+   * La tarea ya se cerró o se postergó: si falla la fila de estadísticas se registra el error y no se deshace la acción.
+   * @param array<string,mixed> $task
+   * @param array<string,mixed> $row
+   */
+  private function recordClosure(\SCM\Commercial\Closures\TaskClosures $closures, array $task, array $row, string $agency): void
+  {
+    try {
+      $closures->record($task, $row, trim(\SCM\Core\Auth::employeeId()), time(), $agency);
+    } catch (\Throwable $exception) {
+      error_log('[cierres:registro] ' . $exception->getMessage());
+    }
+  }
+
+  /** Segunda postergación seguida sin ningún avance: la ve supervisión (los mismos de las alertas de seguimiento). */
+  private function warnRepeatedPause(\SCM\Commercial\Closures\TaskClosures $closures, int $ticketPk): void
+  {
+    try {
+      $task = $this->taskRow($ticketPk);
+      $times = $closures->pausesInARow($task);
+      if ($times >= 2) {
+        (new \SCM\Commercial\Calls\CommercialCallsNotifier($this->db, $this->settings))->followUpEscalated($ticketPk, $task, [
+          'nivel' => 3, 'motivo' => 'Se ha postergado ' . $times . ' veces seguidas sin avance', 'limite' => '', 'accion' => '', 'clave' => 'postergada' . $times . '.' . date('Ymd'),
+        ]);
+      }
+    } catch (\Throwable $exception) {
+      error_log('[cierres:postergaciones] ' . $exception->getMessage());
+    }
+  }
+
+  /** @param list<string> $fields */
+  private static function hasUploads(array $fields): bool
+  {
+    foreach ($fields as $field) {
+      foreach ((array) ($_FILES[$field]['error'] ?? []) as $error) {
+        if ((int) $error === UPLOAD_ERR_OK) return true;
+      }
+    }
+    return false;
   }
 
   /**

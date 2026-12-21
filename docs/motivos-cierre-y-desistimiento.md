@@ -2,6 +2,31 @@
 
 Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo elegido de una lista**. El motivo es interno: sirve para las estadísticas y el cliente no lo ve (él recibe solo la observación escrita). Las listas se editan en **Configuración › Actividades comerciales › Motivos** (`CommercialTaskReasons`).
 
+## Arriendo: ¿qué pasó con el cliente?
+
+En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el estado: pregunta **¿Qué pasó con el cliente?** y muestra solo lo que aplica. El estado sale de la respuesta (`ClosureCatalog`, `TaskClosures`). Venta, captación y avalúo siguen con el cierre de siempre.
+
+| Respuesta | Queda como | Qué pide |
+| --- | --- | --- |
+| Arrendó con nosotros | Entregado | Que la tarea tenga un estudio aprobado |
+| Arrendó directo con el propietario | Desistido | Motivo, quién lo dice, cómo lo confirmó y el soporte |
+| Arrendó con otra inmobiliaria | Desistido | Lo mismo y con cuál (si lo dijo) |
+| Arrendó, pero no dijo con quién | Desistido | Lo mismo, sin inmobiliaria |
+| Ya no va a arrendar | Desistido | Motivo y quién lo dice |
+| No logramos contactarlo | Cerrado | Al menos un intento de contacto en la tarea |
+| La aseguradora rechazó el estudio | Rechazado | Que la tarea tenga un estudio rechazado |
+| No sabemos qué pasó | Cerrado | Qué se intentó averiguar y qué falta |
+| Está repetida / Sigue en otra tarea | Duplicado / Trasladado | El número de la otra tarea |
+
+- **Soporte:** un mensaje del cliente, una gestión registrada de esta misma tarea o un archivo adjunto. Sin soporte se puede cerrar, pero queda **por confirmar**.
+- **Motivos:** los de *Motivos de desistimiento* y WordPress, agrupados, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). No se ofrecen los que dicen qué pasó («Encontró otro inmueble»), porque eso ya lo dice la respuesta.
+- **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
+- Todo esto es interno; al cliente solo le llega la observación.
+
+**Postergar** en arriendo pide además si la pausa se habló con el cliente y qué se hará al retomarla. A la segunda postergación seguida sin avance se avisa a los marcados en *Tarea de arriendo sin atender a tiempo*.
+
+Cada cierre y postergación deja una fila en `wp_scm_task_closures` (se crea sola) con códigos fijos: resultado (R01–R08, A01, A02), motivo (M00–M24) y postergación (P01–P15). Los códigos no cambian aunque se edite el texto de la lista. Un estudio rechazado o desistido que cierra la tarea también queda ahí. En **Reportes › Motivos de cierre** salen **¿Qué pasó con los clientes de arriendo?** y la lista **Por confirmar**.
+
 ## Las listas
 
 | Lista | Cuándo se pide | Dónde queda |

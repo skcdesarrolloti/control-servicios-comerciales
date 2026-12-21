@@ -1,0 +1,46 @@
+(function () {
+  "use strict";
+  // Cerrar una tarea de arriendo: según qué pasó con el cliente se muestra y se exige solo lo que aplica. Lo oculto va
+  // desactivado, así no se envía. El servidor vuelve a validar todo (SCM\Commercial\Closures\TaskClosures).
+  function sync(form) {
+    var select = form.elements.resultado;
+    var code = select.value;
+    form.querySelectorAll("[data-closure-for]").forEach(function (part) {
+      var shown = code !== "" && part.getAttribute("data-closure-for").split(" ").indexOf(code) >= 0;
+      part.style.display = shown ? "" : "none";
+      part.querySelectorAll("input, select, textarea").forEach(function (field) {
+        if (field.classList.contains("scm-ms-input")) return;
+        // «¿Cuál es el motivo?» lo maneja la lista de motivos: solo con «Otro».
+        if (field.closest("[data-commercial-reason-other]")) { if (!shown) { field.disabled = true; field.required = false; } return; }
+        field.disabled = !shown;
+        field.required = shown && field.hasAttribute("data-closure-required");
+      });
+    });
+    var option = select.options[select.selectedIndex];
+    form.querySelector("[data-closure-help]").textContent = option ? option.getAttribute("data-help") || "" : "";
+  }
+
+  document.addEventListener("change", function (event) {
+    var form = event.target.closest && event.target.closest("[data-closure-form]");
+    if (!form) return;
+    // Desde Responder se eligió un estado de cierre: se marca la primera respuesta que queda en ese estado.
+    if (event.target.matches("[data-closure-status]")) {
+      var wanted = event.target.value;
+      var match = Array.prototype.filter.call(form.elements.resultado.options, function (option) { return option.getAttribute("data-status") === wanted; });
+      // Con varias posibles (Desistido, Cerrado) se deja elegir a la persona.
+      form.elements.resultado.value = match.length === 1 ? match[0].value : "";
+      sync(form);
+      return;
+    }
+    if (event.target.name === "resultado") {
+      sync(form);
+      var reason = form.elements.motivo_cierre;
+      if (reason && !reason.disabled) reason.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  document.addEventListener("input", function (event) {
+    if (!event.target.matches || !event.target.matches("[data-closure-money]")) return;
+    var digits = event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 12);
+    event.target.value = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  });
+})();

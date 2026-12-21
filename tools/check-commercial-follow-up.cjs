@@ -53,6 +53,49 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 
+    // Cerrar una tarea de arriendo: según qué pasó se pide solo lo que aplica (el envío se simula).
+    let closed = '';
+    await page.route(endpoint, async route => {
+      const body = route.request().postData() || '';
+      if (body.includes('commercial_ticket_detail')) {
+        const html = await (await page.request.get(endpoint + '?ventana_tarea=903')).text();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { html } }) });
+      }
+      if (body.includes('commercial_ticket_close')) {
+        closed = body;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { message: 'Tarea cerrada como Desistido.' } }) });
+      }
+      return route.continue();
+    });
+    await page.locator('[data-commercial-open-case="903"]').click();
+    await page.locator('[data-commercial-open-workflow="close"]').first().click();
+    const close = page.locator('[data-closure-form]');
+    await close.locator('[name="resultado"]').waitFor();
+    assert.ok(await close.locator('[name="motivo_cierre"]').isHidden() && await close.locator('[name="tarea_relacionada"]').isHidden(), 'Antes de responder no se pide nada más');
+    await close.locator('[name="resultado"]').selectOption('A01');
+    assert.ok(await close.locator('[name="tarea_relacionada"]').isVisible() && await close.locator('[name="soporte"]').isHidden(), 'Repetida solo pide la otra tarea');
+    await close.locator('[name="resultado"]').selectOption('R03');
+    for (const name of ['motivo_cierre', 'motivo_fuente', 'canal_confirmacion', 'soporte', 'barrio_final']) assert.ok(await close.locator('[name="' + name + '"]').isVisible(), name);
+    assert.ok(await close.locator('.scm-ms').isVisible(), 'Pregunta con qué inmobiliaria');
+    await close.locator('[name="motivo_cierre"]').selectOption('Otro');
+    assert.ok(await close.locator('[name="motivo_otro"]').isVisible(), 'Otro pide escribirlo');
+    await close.locator('[name="motivo_cierre"]').selectOption('Recibió una mejor oferta económica');
+    assert.ok(await close.locator('[name="motivo_otro"]').isHidden());
+    await close.locator('[name="motivo_fuente"]').selectOption('cliente');
+    await close.locator('[name="canal_confirmacion"]').selectOption('WhatsApp');
+    await close.locator('[name="canon_final"]').pressSequentially('2100000');
+    assert.equal(await close.locator('[name="canon_final"]').inputValue(), '2.100.000');
+    await close.locator('[name="observacion"]').fill('Gracias por contactarnos.');
+    await page.screenshot({ path: 'output/closure.png' });
+    await close.locator('[type="submit"]').click();
+    assert.equal(closed, '', 'Falta el soporte');
+    await close.locator('[name="soporte"]').selectOption('ninguno');
+    await close.locator('[type="submit"]').click();
+    for (let i = 0; i < 60 && closed === ''; i++) await page.waitForTimeout(100);
+    assert.ok(closed.includes('R03') && closed.includes('name="soporte"') && !closed.includes('name="tarea_relacionada"') && !closed.includes('name="por_confirmar"'), 'Lo que no aplica no se envía');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto(endpoint + '?tab=seguimiento');
+
     // ¿Qué hago?: la ayuda de la IA (simulada) sale en su ventana, con el mensaje para copiar.
     await page.route(endpoint, route => (route.request().postData() || '').includes('commercial_follow_up_help')
       ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { ayuda: { resumen: 'Recibió <b>tres opciones</b> y le gustó una.', obstaculo: 'No sabe si el canon incluye la administración.', accion: 'Acláreselo y propóngale una visita.', mensaje: 'Buenos días. ¿Le gustaría visitar el apartamento?', confianza: 'media' } } }) })

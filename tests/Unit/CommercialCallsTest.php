@@ -734,7 +734,9 @@ final class CommercialCallsTest extends TestCase
     self::assertSame('101', $_SESSION['scm_employee_id']);
     $_SESSION = [];
     self::assertStringEndsWith('&enlace=vencido', (string) @StaffTaskLink::redirectFor($auth, ['ticket_id' => StaffTaskLink::reference(7, '202', time() - 10)]), 'Vencido pasa por el login y lo dice.');
-    $forged = substr(StaffTaskLink::reference(7, '202'), 0, -1) . '0';
+    // El último carácter siempre cambia: con un '0' fijo, una de cada 16 firmas quedaba igual y la prueba fallaba al azar.
+    $signed = StaffTaskLink::reference(7, '202');
+    $forged = substr($signed, 0, -1) . (str_ends_with($signed, '0') ? '1' : '0');
     self::assertStringEndsWith('&enlace=firma', (string) @StaffTaskLink::redirectFor($auth, ['ticket_id' => $forged]), 'Una firma que no coincide se explica.');
     self::assertStringContainsString('APP_SECRET', StaffTaskLink::failureMessage('firma'));
     self::assertSame('', StaffTaskLink::failureMessage('<script>'));

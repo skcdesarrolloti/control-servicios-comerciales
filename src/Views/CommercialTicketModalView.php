@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -25,6 +25,11 @@ final class CommercialTicketModalView
     $guides = is_array($detail['reply_guides'] ?? null) ? $detail['reply_guides'] : [];
     $reasons = ($detail['reasons'] ?? []) + \SCM\Commercial\CommercialTaskReasons::DEFAULTS;
     $agencies = $detail['agencies'] ?? [];
+    // Arriendo: cerrar pregunta qué pasó con el cliente y postergar, si se habló con él (ClosureCatalog).
+    $rentClosure = \SCM\Commercial\Closures\ClosureCatalog::applies($ticket);
+    if ($rentClosure) {
+      $reasons['postergacion'] = \SCM\Commercial\Closures\ClosureCatalog::pauseOptions($reasons['postergacion']);
+    }
     $pk = (int) ($ticket['_ID'] ?? 0);
     $logicalId = trim((string) ($ticket['id_ticket'] ?? '')) ?: (string) $pk;
     $status = trim((string) ($ticket['estado_comercial'] ?? '')) ?: 'Sin estado';
@@ -544,7 +549,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $reasons['postergacion'], '', $agencies) . self::resumeField()); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $reasons['postergacion'], '', $agencies) . self::resumeField() . ($rentClosure ? self::pauseFields() : '')); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -552,7 +557,9 @@ final class CommercialTicketModalView
         <?php if ($policy->canAct('activar') && $isPostponedOrClosed): ?>
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
-        <?php if ($policy->canAct('cerrar') && !$isClosed): ?>
+        <?php if ($policy->canAct('cerrar') && !$isClosed && $rentClosure): ?>
+          <?php echo self::rentCloseForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? []); ?>
+        <?php elseif ($policy->canAct('cerrar') && !$isClosed): ?>
           <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $reasons['cierre'], 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $reasons['desistimiento'], 'desistido', $agencies)); ?>
         <?php endif; ?>
         <?php if ($canMarkSold): ?>
@@ -985,6 +992,99 @@ final class CommercialTicketModalView
           <span class="material-symbols-outlined text-[15px]">send</span>
           <span>Enviar respuesta</span>
         </button>
+      </div>
+    </form>
+<?php
+    return (string) ob_get_clean();
+  }
+
+  private const FORM_FIELD = 'w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface';
+
+  /** @param array<string,string> $options valor => texto */
+  private static function formSelect(string $name, string $label, array $options, bool $required = true, string $help = ''): string
+  {
+    $html = '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">' . esc_html($label) . ($required ? ' <em class="text-rose-600">*</em>' : ' <span class="font-normal text-secondary">(si lo dijo)</span>') . '</span>'
+      . '<select name="' . esc_attr($name) . '"' . ($required ? ' data-closure-required' : '') . ' class="' . self::FORM_FIELD . '"><option value="">Elige una opción</option>';
+    foreach ($options as $value => $text) {
+      $html .= '<option value="' . esc_attr((string) $value) . '">' . esc_html($text) . '</option>';
+    }
+    return $html . '</select>' . ($help !== '' ? '<span class="block text-[11px] text-secondary">' . esc_html($help) . '</span>' : '') . '</label>';
+  }
+
+  /** Postergar una tarea de arriendo: si la pausa se habló con el cliente y qué se hará al retomarla. Son internos. */
+  private static function pauseFields(): string
+  {
+    return '<input type="hidden" name="token" value="' . bin2hex(random_bytes(16)) . '">'
+      . str_replace(' data-closure-required', ' required', self::formSelect('pausa_acordada', '¿La pausa se habló con el cliente?', \SCM\Commercial\Closures\ClosureCatalog::PAUSE_AGREED))
+      . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué vas a hacer cuando la retomes? <em class="text-rose-600">*</em></span>'
+      . '<input type="text" name="proxima_accion" required minlength="5" maxlength="200" autocomplete="off" placeholder="Ej.: llamarlo para confirmar la fecha de mudanza" class="' . self::FORM_FIELD . '"><span class="block text-[11px] text-secondary">Es interno: el cliente no lo ve.</span></label>';
+  }
+
+  /**
+   * Cerrar una tarea de arriendo: primero qué pasó con el cliente y después solo lo que aplica a esa respuesta
+   * (commercial-closure.js muestra cada parte según data-closure-for). El estado sale de la respuesta.
+   * @param list<string> $reasons Motivos de desistimiento de Configuración y WordPress
+   * @param list<string> $agencies
+   * @param array<string,string> $proofs
+   */
+  private static function rentCloseForm(int $pk, array $reasons, array $agencies, array $proofs): string
+  {
+    $catalog = \SCM\Commercial\Closures\ClosureCatalog::class;
+    $words = \SCM\Commercial\CommercialTaskReasons::OTHER_MAX_WORDS;
+    $part = static fn(array $codes, string $html): string => '<div class="space-y-3" data-closure-for="' . esc_attr(implode(' ', $codes)) . '" style="display:none">' . $html . '</div>';
+    $results = '';
+    foreach ($catalog::RESULTS as $code => [$label, $status, $help]) {
+      $results .= '<option value="' . $code . '" data-status="' . esc_attr($status) . '" data-help="' . esc_attr($help . ' Queda como ' . $status . '.') . '">' . esc_html($label) . '</option>';
+    }
+    $options = '';
+    foreach ($catalog::reasonGroups($reasons) as $category => $items) {
+      $options .= '<optgroup label="' . esc_attr($catalog::CATEGORIES[$category]) . '">';
+      foreach ($items as $item) $options .= '<option value="' . esc_attr($item) . '">' . esc_html($item) . '</option>';
+      $options .= '</optgroup>';
+    }
+    $agency = '';
+    foreach ($agencies as $name) $agency .= '<option value="' . esc_attr($name) . '">' . esc_html($name) . '</option>';
+    ob_start();
+?>
+    <form class="bg-white rounded-2xl p-5 border border-surface-container/80 shadow-card space-y-3.5 commercial-workflow-form" data-commercial-workflow-form="close" data-closure-form hidden>
+      <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+        <div>
+          <h3 class="text-sm font-bold text-[#061D49]">Cerrar tarea</h3>
+          <p class="text-xs text-secondary">Di qué pasó con el cliente. Lo que marques aquí es interno: a él solo le llega la observación, por correo y WhatsApp.</p>
+        </div>
+        <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario"><span class="material-symbols-outlined text-[16px]">close</span></button>
+      </div>
+      <input type="hidden" name="ticket_pk" value="<?php echo esc_attr((string) $pk); ?>">
+      <input type="hidden" name="token" value="<?php echo bin2hex(random_bytes(16)); ?>">
+      <?php /* Responder › Cerrar tarea trae el estado elegido: el JS lo convierte en la respuesta que corresponde. */ ?>
+      <select data-commercial-status-select data-closure-status class="hidden" aria-hidden="true" tabindex="-1"><option value=""></option><?php foreach (CommercialStatusCatalog::CLOSED as $status): ?><option value="<?php echo esc_attr($status); ?>"><?php echo esc_html($status); ?></option><?php endforeach; ?></select>
+      <label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué pasó con el cliente? <em class="text-rose-600">*</em></span>
+        <select name="resultado" required class="<?php echo self::FORM_FIELD; ?>"><option value="">Elige una opción</option><?php echo $results; ?></select>
+        <span class="block text-[11px] text-secondary" data-closure-help aria-live="polite"></span>
+      </label>
+      <?php echo $part($catalog::LINKED, '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">Número de la otra tarea <em class="text-rose-600">*</em></span><input type="text" name="tarea_relacionada" inputmode="numeric" autocomplete="off" data-closure-required placeholder="Ej.: 1686" class="' . self::FORM_FIELD . '"></label>'); ?>
+      <?php echo $part(['R08'], '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué intentaste averiguar y qué falta? <em class="text-rose-600">*</em></span><textarea name="por_confirmar" rows="2" maxlength="300" data-closure-required placeholder="Ej.: dijo «ya conseguí», pero no contestó si firmó contrato" class="' . self::FORM_FIELD . '"></textarea></label>'); ?>
+      <?php echo $part($catalog::WITH_REASON, '<div class="space-y-1" data-commercial-reason-box><label class="block text-xs font-semibold text-on-surface" for="closure-reason-' . $pk . '">Motivo principal <em class="text-rose-600">*</em></label><select id="closure-reason-' . $pk . '" name="motivo_cierre" data-closure-required class="' . self::FORM_FIELD . '"><option value="">Elige un motivo</option>' . $options . '</select>'
+        . '<div class="space-y-1 pt-1" data-commercial-reason-other hidden><label class="block text-xs font-semibold text-on-surface">¿Cuál es el motivo? <em class="text-rose-600">*</em><input type="text" name="motivo_otro" maxlength="60" disabled data-commercial-max-words="' . $words . '" placeholder="Escríbelo en máximo ' . $words . ' palabras" autocomplete="off" class="mt-1 ' . self::FORM_FIELD . '"></label></div></div>'
+        . self::formSelect('motivo_fuente', '¿Quién dice que ese fue el motivo?', \SCM\Commercial\Closures\TaskClosures::SOURCES)); ?>
+      <?php echo $part(['R03'], '<label class="block text-xs font-semibold text-on-surface" for="closure-agency-' . $pk . '">¿Con qué inmobiliaria? <span class="font-normal text-secondary">(si lo dijo)</span></label><select id="closure-agency-' . $pk . '" name="inmobiliaria" multiple data-allow-create data-max="1" data-close-on-pick data-placeholder="Busca o escribe la inmobiliaria…" class="' . self::FORM_FIELD . '">' . $agency . '</select>'); ?>
+      <?php echo $part($catalog::EXTERNAL, '<div class="rounded-xl bg-surface-container-low p-3.5 space-y-3 border border-surface-container"><p class="text-xs font-semibold text-on-surface">¿Cómo sabemos que ya arrendó?</p><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
+        . self::formSelect('canal_confirmacion', '¿Por dónde lo confirmó?', array_combine(\SCM\Commercial\Closures\TaskClosures::CHANNELS, \SCM\Commercial\Closures\TaskClosures::CHANNELS))
+        . self::formSelect('soporte', 'Soporte', $proofs + [\SCM\Commercial\Closures\TaskClosures::ATTACHED => 'La captura o el archivo que adjunto abajo', \SCM\Commercial\Closures\TaskClosures::NO_PROOF => 'No tengo soporte (queda por confirmar)'])
+        . '</div><div class="grid grid-cols-1 sm:grid-cols-3 gap-3">'
+        . self::formSelect('ofrecido', '¿Era un inmueble nuestro?', ['si' => 'Sí, se lo habíamos ofrecido', 'no' => 'No'], false)
+        . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">Barrio donde arrendó <span class="font-normal text-secondary">(si lo dijo)</span></span><input type="text" name="barrio_final" maxlength="120" autocomplete="off" class="' . self::FORM_FIELD . '"></label>'
+        . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">Canon que paga <span class="font-normal text-secondary">(si lo dijo)</span></span><input type="text" name="canon_final" inputmode="numeric" autocomplete="off" data-closure-money class="' . self::FORM_FIELD . '"></label></div></div>'); ?>
+      <div class="space-y-1">
+        <label class="block text-xs font-semibold text-on-surface" for="closure-message-<?php echo $pk; ?>">Observación para el cliente <em class="text-rose-600">*</em></label>
+        <textarea id="closure-message-<?php echo $pk; ?>" name="observacion" rows="3" required placeholder="Lo que va a leer el cliente. No escribas aquí los motivos internos." class="w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] focus:ring focus:ring-[#1E3C76]/20 p-3 placeholder-secondary/60 outline-none transition"></textarea>
+      </div>
+      <label class="flex items-start gap-2 text-xs text-on-surface"><input type="checkbox" name="no_contactar" value="1" class="mt-0.5"><span>El cliente pidió que no lo contactemos más. <span class="text-secondary">No se le envía el aviso del cierre.</span></span></label>
+      <?php echo self::attachmentFields(); ?>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
+        <span class="text-xs text-rose-600 mr-auto font-medium" data-commercial-form-message aria-live="polite"></span>
+        <button type="button" class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold transition-colors cursor-pointer" data-commercial-close-workflow>Cancelar</button>
+        <button type="submit" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer">Cerrar tarea</button>
       </div>
     </form>
 <?php

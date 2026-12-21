@@ -88,10 +88,22 @@ final class CommercialReasonsReport
         'rechazo' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'rechazo'))),
         'desistimiento' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'desistimiento'))),
       ],
+      'arriendo' => $group === '' || $group === 'arriendo' ? $this->rentOutcomes($start, $end, $employee) : null,
       'grupos' => self::GROUPS,
       'results' => CommercialStatusCatalog::CLOSED,
       'employees' => array_map(static fn(string $id): array => ['id' => $id, 'nombre' => $names[$id] ?? ('Funcionario ' . $id)], self::sortedByName($employees, $names)),
     ];
+  }
+
+  /** Qué pasó con los clientes de arriendo (TaskClosures); null si aún no hay cierres con ese dato. @return array<string,mixed>|null */
+  private function rentOutcomes(int $start, int $end, string $employee): ?array
+  {
+    try {
+      return (new \SCM\Commercial\Closures\TaskClosures($this->db, new \SCM\Core\Settings($this->db)))->summary($start, $end, $employee);
+    } catch (\Throwable $exception) {
+      error_log('[motivos-cierre:arriendo] ' . $exception->getMessage());
+      return null;
+    }
   }
 
   /** @return list<array{motivo:string,resultado:string,grupo:string,empleado:string,total:int}> Tareas cerradas en el periodo, agrupadas. */

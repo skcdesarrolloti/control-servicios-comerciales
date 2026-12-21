@@ -516,7 +516,9 @@ final class CommercialTaskWorkflowTest extends TestCase
     $guides = (new CommercialReplyGuides($this->db));
     $guides->save([['estado' => 'Mostrando', 'situacion' => 'Después de la visita', 'respuesta' => 'Gracias por visitar "el inmueble" & más.']], false, '101');
     $policy = CommercialCallsDatabase::policy($this->db);
-    $html = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => $guides->forStatus('Mostrando')], $policy, []);
+    // De venta: arriendo tiene su propio formulario de cierre (TaskClosuresTest).
+    $task = ['tema_ayuda' => 'Venta'] + $this->task();
+    $html = CommercialTicketModalView::render(['ticket' => $task, 'timeline' => [], 'reply_guides' => $guides->forStatus('Mostrando')], $policy, []);
     self::assertMatchesRegularExpression('/data-commercial-refresh-case>\s*<span[^>]*>refresh<\/span>\s*<\/button>\s*<button aria-label="Cerrar modal"/', $html, 'Botón para actualizar el popup junto a la X.');
 
     // Responder: solo mantener o un estado activo, con la guía de cada uno.
@@ -558,7 +560,7 @@ final class CommercialTaskWorkflowTest extends TestCase
       self::assertStringNotContainsString($control, $reader, 'Solo consulta: ' . $control);
     }
     $_SESSION['scm_user_cargo'] = '13';
-    $html = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => []], $policy, []);
+    $html = CommercialTicketModalView::render(['ticket' => $task, 'timeline' => [], 'reply_guides' => []], $policy, []);
 
     preg_match('/data-commercial-workflow-form="postpone".*?<\/form>/s', $html, $postpone);
     self::assertMatchesRegularExpression('/name="fecha_retomar" required min="\d{4}-\d{2}-\d{2}" class=/', $postpone[0], 'Desde mañana, sin fecha máxima.');
@@ -578,7 +580,7 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertSame(2, preg_match_all('/data-commercial-reason-other hidden>.*?name="motivo_otro" maxlength="60" disabled data-commercial-max-words="5"/s', $close[0]));
     self::assertStringContainsString('name="motivo_otro" maxlength="60" disabled', $postpone[0], 'Postergar también pide escribir el motivo con Otro.');
     self::assertStringContainsString('closeForm.querySelectorAll("[data-commercial-reason-for]")', (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js'));
-    $custom = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
+    $custom = CommercialTicketModalView::render(['ticket' => $task, 'timeline' => [], 'reply_guides' => [], 'reasons' => ['cierre' => ['Cliente compró con otra inmobiliaria'], 'postergacion' => ['Vacaciones'], 'rechazo_estudio' => ['X']]], $policy, []);
     self::assertStringContainsString('<option value="Cliente compró con otra inmobiliaria" data-agency>', $custom, 'Este motivo pregunta con qué inmobiliaria.');
     self::assertStringContainsString('name="inmobiliaria" multiple data-allow-create data-max="1"', $custom);
     self::assertStringContainsString('<option value="Vacaciones">', $custom);

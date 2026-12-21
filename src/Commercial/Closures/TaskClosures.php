@@ -1,0 +1,371 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Commercial\Closures;
+
+use SCM\Commercial\Calls\CommercialCallsService;
+use SCM\Commercial\Calls\PublicTaskConversation;
+use SCM\Commercial\CommercialStatusCatalog;
+use SCM\Commercial\CommercialTaskReasons;
+use SCM\Commercial\CompetitorAgencies;
+use SCM\Commercial\FollowUp\ContactLog;
+use SCM\Commercial\FollowUp\TaskEventReader;
+use SCM\Commercial\Studies\CommercialStudiesService;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Support\ColombiaBusinessCalendar;
+
+/**
+ * Cierre y postergación de las tareas de arriendo con sus datos internos: qué pasó, por qué, quién lo dice y con qué soporte
+ * (tabla wp_scm_task_closures, una fila por cada cierre o postergación; nunca se sobrescribe una anterior). El cliente no
+ * recibe nada de esto: a él solo le llega la observación.
+ *
+ * Decir que el cliente arrendó por fuera exige un soporte. Sin él se puede cerrar, pero queda «por confirmar».
+ */
+final class TaskClosures
+{
+  public const CHANNELS = ['WhatsApp', 'Llamada', 'Correo', 'Presencial'];
+  /** Quién dice el motivo. */
+  public const SOURCES = ['cliente' => 'Lo dijo el cliente', 'consultor' => 'Es lo que creemos'];
+  public const NO_PROOF = 'ninguno';
+  public const ATTACHED = 'adjunto';
+  public const TO_CONFIRM = 'pendiente';
+  private const MIN_TEXT = 10;
+
+  private string $table;
+  private bool $ready = false;
+
+  public function __construct(private Database $db, private Settings $settings)
+  {
+    $this->table = $db->table('scm_task_closures');
+  }
+
+  /**
+   * Soportes que se pueden elegir: lo que el cliente escribió en esta tarea y las gestiones registradas en que respondió.
+   * @return array<string,string> clave (h12, n34) => texto
+   */
+  public function proofs(int $task): array
+  {
+    $zone = new \DateTimeZone(ColombiaBusinessCalendar::TIMEZONE);
+    $when = static fn(int $at): string => (new \DateTimeImmutable('@' . $at))->setTimezone($zone)->format('d/m/Y g:i a');
+    $short = static fn(string $text): string => mb_strimwidth(trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), 0, 70, '…');
+    $items = [];
+    foreach ($this->db->getResults('SELECT `_ID`, `fecha`, `respuesta` FROM `' . $this->db->table('jet_cct_historial_del_ticket') . '` WHERE `id_ticket` = ? AND LOWER(TRIM(`id_empleado`)) = ? ORDER BY `fecha` DESC LIMIT 8', [(string) $task, PublicTaskConversation::CLIENT_MARK]) as $row) {
+      $items['h' . $row['_ID']] = [(int) $row['fecha'], 'Mensaje del cliente, ' . $when((int) $row['fecha']) . ': ' . $short((string) $row['respuesta'])];
+    }
+    foreach ($this->db->getResults('SELECT `_ID`, `fecha`, `observacion` FROM `' . $this->db->table('jet_cct_notas_ticket') . "` WHERE `id_ticket` = ? AND `observacion` LIKE 'Gesti%n registrada:%' ORDER BY `fecha` DESC LIMIT 15", [(string) $task]) as $row) {
+      $text = html_entity_decode((string) $row['observacion'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+      if (ContactLog::parse($text)['respondio'] ?? false) $items['n' . $row['_ID']] = [(int) $row['fecha'], 'Gestión registrada, ' . $when((int) $row['fecha']) . ': ' . $short(substr($text, strlen('Gestión registrada: ')))];
+    }
+    uasort($items, static fn(array $a, array $b): int => $b[0] <=> $a[0]);
+    return array_map(static fn(array $item): string => $item[1], array_slice($items, 0, 10, true));
+  }
+
+  /**
+   * Revisa el formulario de cierre de una tarea de arriendo y devuelve lo que se va a guardar. No escribe la tarea.
+   * @param array<string,mixed> $task
+   * @param array<string,mixed> $input
+   * @param bool $hasFiles Si la persona adjuntó archivos.
+   * @return array{estado:string,motivo:string,inmobiliaria:string,nota:string,silencio:bool,fila:array<string,mixed>}
+   * @throws \InvalidArgumentException Con lo que falta.
+   */
+  public function prepareClose(array $task, array $input, bool $hasFiles, string $author, int $userId): array
+  {
+    $id = (int) ($task['_ID'] ?? 0);
+    if (CommercialStatusCatalog::isClosed((string) ($task['estado_comercial'] ?? ''), (string) ($task['estado'] ?? ''))) {
+      throw new \InvalidArgumentException('Esta tarea ya está cerrada. Actualiza la ventana.');
+    }
+    $text = static fn(string $key, int $max = 300): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $input[$key])))), 0, $max) : '';
+    $result = $text('resultado');
+    if (!isset(ClosureCatalog::RESULTS[$result])) {
+      throw new \InvalidArgumentException('Elige qué pasó con el cliente.');
+    }
+    [$label, $status, , $reason] = ClosureCatalog::RESULTS[$result];
+    $row = ['accion' => 'cierre', 'resultado' => $result, 'motivo_fuente' => '', 'revision' => ''];
+    $note = ['Qué pasó: ' . $label];
+
+    if (in_array($result, ClosureCatalog::LINKED, true)) {
+      $other = (int) preg_replace('/\D+/', '', $text('tarea_relacionada'));
+      if ($other <= 0 || $other === $id || $this->db->getVar('SELECT 1 FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID` = ? LIMIT 1', [$other]) === null) {
+        throw new \InvalidArgumentException('Escribe el número de la otra tarea (debe existir y no ser esta).');
+      }
+      $row['tarea_relacionada'] = $other;
+      $note[] = 'tarea #' . $other;
+    }
+    if (in_array($result, ['R01', 'R07'], true)) {
+      $study = $this->study($id, $result === 'R01' ? [CommercialStudiesService::APPROVED, 'Entregado'] : [CommercialStudiesService::REJECTED]);
+      if ($study === 0) {
+        throw new \InvalidArgumentException($result === 'R01'
+          ? 'Esta tarea no tiene un estudio aprobado: sin él no se puede cerrar como arrendada con nosotros.'
+          : 'Esta tarea no tiene un estudio rechazado. Registra primero la respuesta de la aseguradora.');
+      }
+      $row['soporte_tipo'] = 'estudio';
+      $row['soporte_id'] = (string) $study;
+    }
+    if ($result === 'R06') {
+      $attempts = $this->attempts($task);
+      if ($attempts === 0) {
+        throw new \InvalidArgumentException('No hay ningún intento de contacto en esta tarea. Usa Registrar gestión para anotar cuándo lo llamaste o le escribiste.');
+      }
+      $row['intentos'] = $attempts;
+      $note[] = $attempts . ($attempts === 1 ? ' intento de contacto' : ' intentos de contacto');
+    }
+    if ($result === 'R08') {
+      $missing = $text('por_confirmar');
+      if (mb_strlen($missing) < self::MIN_TEXT) {
+        throw new \InvalidArgumentException('Escribe qué intentaste averiguar y qué falta por confirmar.');
+      }
+      $row['detalle'] = $missing;
+      $row['revision'] = self::TO_CONFIRM;
+      $note[] = 'por confirmar: ' . $missing;
+    }
+
+    $agency = '';
+    if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
+      $configured = CommercialTaskReasons::desistOptions($this->settings, $this->db);
+      $offered = array_merge(...array_values(ClosureCatalog::reasonGroups($configured)));
+      $reason = $text('motivo_cierre', CommercialTaskReasons::MAX_LABEL);
+      if (!in_array($reason, $offered, true)) {
+        throw new \InvalidArgumentException('Elige el motivo principal.');
+      }
+      $source = $text('motivo_fuente');
+      if (!isset(self::SOURCES[$source])) {
+        throw new \InvalidArgumentException('Indica si ese motivo lo dijo el cliente o es lo que creemos.');
+      }
+      $row['motivo_fuente'] = $source;
+    }
+    if (in_array($result, ClosureCatalog::EXTERNAL, true)) {
+      $channel = $text('canal_confirmacion');
+      if (!in_array($channel, self::CHANNELS, true)) {
+        throw new \InvalidArgumentException('Elige por dónde confirmó el cliente que ya arrendó.');
+      }
+      $proof = $text('soporte', 30);
+      if ($proof === self::ATTACHED && !$hasFiles) {
+        throw new \InvalidArgumentException('Adjunta la captura o el archivo con que lo confirmó, o elige otro soporte.');
+      }
+      if (!in_array($proof, [self::ATTACHED, self::NO_PROOF], true) && !isset($this->proofs($id)[$proof])) {
+        throw new \InvalidArgumentException('Elige el soporte: un mensaje del cliente, una gestión de esta tarea o un archivo adjunto.');
+      }
+      $row += ['canal' => $channel, 'soporte_tipo' => match (true) {
+        $proof === self::ATTACHED, $proof === self::NO_PROOF => $proof,
+        default => $proof[0] === 'h' ? 'mensaje' : 'gestion',
+      }, 'soporte_id' => in_array($proof, [self::ATTACHED, self::NO_PROOF], true) ? '' : substr($proof, 1)];
+      if ($proof === self::NO_PROOF) {
+        $row['revision'] = self::TO_CONFIRM;
+        $note[] = 'sin soporte: queda por confirmar';
+      }
+      $offeredByUs = $text('ofrecido');
+      $row['ofrecido'] = in_array($offeredByUs, ['si', 'no'], true) ? $offeredByUs : 'desconocido';
+      $row['barrio_final'] = $text('barrio_final', 120);
+      $rent = CommercialCallsService::amount($text('canon_final', 30));
+      // Un canon que no se sabe queda vacío, nunca en cero.
+      $row['canon_final'] = $rent === '' || $rent === '0' ? null : (int) $rent;
+    }
+
+    // Ya con todo validado: lo escrito en «Otro» y la inmobiliaria nueva quedan en sus listas.
+    if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
+      $reason = CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $text('motivo_otro'), $offered, $userId);
+      $note[] = 'motivo: ' . $reason . ' (' . mb_strtolower(self::SOURCES[$row['motivo_fuente']]) . ')';
+    }
+    if ($result === 'R03') {
+      $agency = CompetitorAgencies::resolve($this->db, $input['inmobiliaria'] ?? '', $author);
+      $note[] = 'inmobiliaria: ' . ($agency !== '' ? $agency : 'no la dijo');
+    }
+    $quiet = $text('no_contactar') === '1';
+    if ($quiet) {
+      $note[] = 'pidió que no lo contacten más';
+    }
+    // Arrendar con nosotros o seguir en otra tarea no tiene motivo de pérdida.
+    $code = $result === 'R01' || in_array($result, ClosureCatalog::LINKED, true) ? '' : ClosureCatalog::reasonCode($reason);
+    $row += ['motivo' => $reason, 'motivo_codigo' => $code, 'no_contactar' => $quiet ? 1 : 0, 'token' => $text('token', 40)];
+    return ['estado' => $status, 'motivo' => $reason, 'inmobiliaria' => $agency, 'nota' => implode(' · ', $note) . '.', 'silencio' => $quiet, 'fila' => $row];
+  }
+
+  /**
+   * Lo que se pide de más al postergar una tarea de arriendo.
+   * @param array<string,mixed> $input
+   * @return array{nota:string,fila:array<string,mixed>}
+   */
+  public function preparePause(array $input, string $reason, int $resume): array
+  {
+    $text = static fn(string $key, int $max = 300): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $input[$key])))), 0, $max) : '';
+    $agreed = $text('pausa_acordada');
+    if (!isset(ClosureCatalog::PAUSE_AGREED[$agreed])) {
+      throw new \InvalidArgumentException('Indica si la pausa se habló con el cliente.');
+    }
+    $next = $text('proxima_accion', 200);
+    if (mb_strlen($next) < 5) {
+      throw new \InvalidArgumentException('Escribe qué vas a hacer cuando retomes la tarea.');
+    }
+    return [
+      'nota' => 'Pausa: ' . mb_strtolower(ClosureCatalog::PAUSE_AGREED[$agreed]) . ' · al retomar: ' . $next . '.',
+      'fila' => ['accion' => 'postergacion', 'resultado' => '', 'motivo' => $reason, 'motivo_codigo' => ClosureCatalog::pauseCode($reason), 'motivo_fuente' => '', 'pausa_acordada' => $agreed,
+        'proxima_accion' => $next, 'fecha_retomar' => $resume, 'revision' => '', 'token' => $text('token', 40)],
+    ];
+  }
+
+  /** Si ese formulario ya se guardó (doble clic, reintento). */
+  public function alreadySaved(int $task, mixed $token): bool
+  {
+    $token = is_scalar($token) ? trim((string) $token) : '';
+    if (preg_match('/^[a-f0-9]{32}$/D', $token) !== 1) {
+      return false;
+    }
+    $this->ensureTable();
+    return $this->db->getVar("SELECT 1 FROM `{$this->table}` WHERE `id_tarea` = ? AND `token` = ? LIMIT 1", [$task, $token]) !== null;
+  }
+
+  /**
+   * Guarda la fila del cierre o la postergación.
+   * @param array<string,mixed> $task La tarea como estaba antes.
+   * @param array<string,mixed> $row
+   */
+  public function record(array $task, array $row, string $author, int $now, string $agency = ''): void
+  {
+    $this->ensureTable();
+    $token = (string) ($row['token'] ?? '');
+    unset($row['token']);
+    $this->db->insert($this->table, $row + [
+      'id_tarea' => (int) $task['_ID'], 'tema' => trim((string) ($task['tema_ayuda'] ?? '')), 'id_empleado' => trim((string) ($task['id_empleado'] ?? '')), 'autor' => $author,
+      'estado_previo' => trim((string) ($task['estado_comercial'] ?? '')), 'inmobiliaria' => $agency, 'fecha' => $now,
+      // Sin token del formulario (cierres desde el estudio) se usa uno propio: la clave única no admite repetidos.
+      'token' => preg_match('/^[a-f0-9]{32}$/D', $token) === 1 ? $token : bin2hex(random_bytes(16)),
+    ]);
+  }
+
+  /**
+   * Cierre hecho desde el estudio de aseguradora (rechazado o desistido). Un fallo aquí no deshace la respuesta del estudio.
+   * @param array<string,mixed> $task
+   */
+  public function recordFromStudy(array $task, bool $rejected, string $reason, int $study, string $author, int $now, string $agency = ''): void
+  {
+    if (!ClosureCatalog::applies($task)) {
+      return;
+    }
+    try {
+      $this->record($task, [
+        'accion' => 'cierre', 'resultado' => $rejected ? 'R07' : 'R05', 'motivo' => $reason, 'motivo_codigo' => ClosureCatalog::reasonCode($reason),
+        'motivo_fuente' => $rejected ? 'aseguradora' : 'consultor', 'soporte_tipo' => 'estudio', 'soporte_id' => (string) $study, 'revision' => '',
+      ], $author, $now, $agency);
+    } catch (\Throwable $exception) {
+      error_log('[cierres:estudio] ' . $exception->getMessage());
+    }
+  }
+
+  /** Cuántas veces seguidas se ha postergado sin que haya avanzado (contando la de ahora). @param array<string,mixed> $task */
+  public function pausesInARow(array $task): int
+  {
+    $id = (int) $task['_ID'];
+    $events = (new TaskEventReader($this->db))->events([$id => $task])[$id];
+    usort($events, static fn(array $a, array $b): int => [$a['ts'], $a['id']] <=> [$b['ts'], $b['id']]);
+    $count = 0;
+    foreach ($events as $event) {
+      if (in_array($event['tipo'], ['respuesta', 'cita', 'visita', 'estudio', 'decision', 'cotizacion'], true)) $count = 0;
+      if ($event['tipo'] === 'postergacion') $count++;
+    }
+    return $count;
+  }
+
+  /**
+   * Para Reportes › Motivos de cierre: qué pasó con los clientes de arriendo entre dos momentos y cuántos quedan por confirmar.
+   * Las tareas repetidas o que siguen en otra van aparte: no son pérdidas. Cuenta el último cierre de cada tarea.
+   * @return array{resultados:list<array{codigo:string,nombre:string,total:int,porcentaje:int}>,total:int,aparte:int,por_confirmar:list<array{tarea:int,nombre:string,detalle:string,fecha:int}>}
+   */
+  public function summary(int $from, int $to, string $employee = ''): array
+  {
+    $this->ensureTable();
+    $args = [$from, $to];
+    $who = '';
+    if ($employee !== '') {
+      $who = ' AND c.`id_empleado` = ?';
+      $args[] = $employee;
+    }
+    $rows = $this->db->getResults(
+      "SELECT c.`id_tarea`, c.`resultado`, c.`revision`, c.`detalle`, c.`fecha` FROM `{$this->table}` c INNER JOIN (SELECT MAX(`id`) AS `id` FROM `{$this->table}` WHERE `accion` = 'cierre' GROUP BY `id_tarea`) u ON u.`id` = c.`id`"
+      . " WHERE c.`fecha` BETWEEN ? AND ?{$who} ORDER BY c.`fecha` DESC",
+      $args
+    );
+    $counts = [];
+    $pending = [];
+    $aside = 0;
+    foreach ($rows as $row) {
+      $code = (string) $row['resultado'];
+      if (in_array($code, ClosureCatalog::LINKED, true)) {
+        $aside++;
+        continue;
+      }
+      $counts[$code] = ($counts[$code] ?? 0) + 1;
+      if ($row['revision'] === self::TO_CONFIRM && count($pending) < 100) {
+        $pending[] = ['tarea' => (int) $row['id_tarea'], 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? $code, 'detalle' => (string) $row['detalle'] !== '' ? (string) $row['detalle'] : 'Sin soporte de que el cliente lo confirmó.', 'fecha' => (int) $row['fecha']];
+      }
+    }
+    arsort($counts);
+    $total = array_sum($counts);
+    $list = [];
+    foreach ($counts as $code => $count) {
+      $list[] = ['codigo' => (string) $code, 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? (string) $code, 'total' => $count, 'porcentaje' => (int) round($count * 100 / $total)];
+    }
+    return ['resultados' => $list, 'total' => $total, 'aparte' => $aside, 'por_confirmar' => $pending];
+  }
+
+  /** @param list<string> $states */
+  private function study(int $task, array $states): int
+  {
+    $marks = implode(',', array_fill(0, count($states), '?'));
+    return (int) $this->db->getVar('SELECT `_ID` FROM `' . $this->db->table('jet_cct_estudios_aseguradoras') . "` WHERE `id_ticket` = ? AND TRIM(`estado`) IN ({$marks}) ORDER BY `_ID` DESC LIMIT 1", array_merge([(string) $task], $states));
+  }
+
+  /** @param array<string,mixed> $task */
+  private function attempts(array $task): int
+  {
+    $id = (int) $task['_ID'];
+    return count(array_filter((new TaskEventReader($this->db))->events([$id => $task])[$id], static fn(array $event): bool => $event['tipo'] === 'intento'));
+  }
+
+  private function ensureTable(): void
+  {
+    if ($this->ready) {
+      return;
+    }
+    if ($this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+      $this->db->pdo()->exec(
+        "CREATE TABLE IF NOT EXISTS `{$this->table}` (
+          `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          `token` CHAR(32) NOT NULL,
+          `id_tarea` BIGINT UNSIGNED NOT NULL,
+          `accion` VARCHAR(15) NOT NULL,
+          `resultado` VARCHAR(3) NOT NULL DEFAULT '',
+          `motivo` VARCHAR(120) NOT NULL DEFAULT '',
+          `motivo_codigo` VARCHAR(3) NOT NULL DEFAULT '',
+          `motivo_fuente` VARCHAR(15) NOT NULL DEFAULT '',
+          `canal` VARCHAR(20) NOT NULL DEFAULT '',
+          `soporte_tipo` VARCHAR(15) NOT NULL DEFAULT '',
+          `soporte_id` VARCHAR(20) NOT NULL DEFAULT '',
+          `inmobiliaria` VARCHAR(180) NOT NULL DEFAULT '',
+          `ofrecido` VARCHAR(12) NOT NULL DEFAULT '',
+          `barrio_final` VARCHAR(120) NOT NULL DEFAULT '',
+          `canon_final` BIGINT NULL,
+          `tarea_relacionada` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+          `intentos` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+          `pausa_acordada` VARCHAR(12) NOT NULL DEFAULT '',
+          `proxima_accion` VARCHAR(200) NOT NULL DEFAULT '',
+          `fecha_retomar` BIGINT NOT NULL DEFAULT 0,
+          `no_contactar` TINYINT(1) NOT NULL DEFAULT 0,
+          `detalle` VARCHAR(300) NOT NULL DEFAULT '',
+          `revision` VARCHAR(15) NOT NULL DEFAULT '',
+          `tema` VARCHAR(60) NOT NULL DEFAULT '',
+          `id_empleado` VARCHAR(40) NOT NULL DEFAULT '',
+          `autor` VARCHAR(40) NOT NULL DEFAULT '',
+          `estado_previo` VARCHAR(60) NOT NULL DEFAULT '',
+          `fecha` BIGINT NOT NULL,
+          PRIMARY KEY (`id`),
+          UNIQUE KEY `tarea_token` (`id_tarea`, `token`),
+          KEY `accion_fecha` (`accion`, `fecha`),
+          KEY `revision` (`revision`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+      );
+    }
+    $this->ready = true;
+  }
+}

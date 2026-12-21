@@ -5,7 +5,8 @@
 > **Estado (21 de diciembre de 2026).** Alcance: solo este panel; Reportes, Cartera y portales van aparte.
 >
 > - **Hecho:** varios barrios por cliente y aviso de campos obligatorios ([llamadas-registro-y-tarea.md](../llamadas-registro-y-tarea.md)); alertas de seguimiento con su pantalla, Registrar gestión y Configuración ([alertas-de-seguimiento.md](../alertas-de-seguimiento.md)).
-> - **Pendiente:** presupuesto mínimo y máximo y administración, barrios sugeridos, resumen con IA en las alertas, cierre y postergación con códigos (Etapa 2) y encuesta (Etapa 4).
+> - **Hecho también:** presupuesto mínimo y máximo con administración, ayuda de la IA en las alertas y cierre y postergación de arriendo con códigos y soporte ([motivos-cierre-y-desistimiento.md](../motivos-cierre-y-desistimiento.md)).
+> - **Pendiente:** encuesta al cliente (Etapa 4) y barrios sugeridos por el sistema.
 > - **Decidido:** alertas permanentes para todas las tareas de arriendo abiertas; escalan a gerencia, gerencia comercial y captación y actualización; la encuesta la responde el solicitante y la revisan gerencia comercial y gerencia.
 > - **Cambió al implementar:** los eventos se leen de las tablas que ya existen (`TaskEventReader`), sin la tabla `wp_scm_task_events`; el número de búsqueda es el de la tarea, porque trasladar no crea otra.
 >

@@ -549,6 +549,10 @@ final class CommercialStudiesService
       throw $exception;
     }
 
+    // Cierre desde el estudio: queda contado con los demás cierres de arriendo (después de la transacción).
+    if ($closeTask && in_array($state, [self::REJECTED, self::DESISTED], true)) {
+      (new \SCM\Commercial\Closures\TaskClosures($this->repository->database(), $this->settings))->recordFromStudy($task, $state === self::REJECTED, $closure, $id, $actor['id'], $now, $agency);
+    }
     $sent = ['correo' => false, 'whatsapp' => false];
     if ($this->notifier !== null) {
       try {

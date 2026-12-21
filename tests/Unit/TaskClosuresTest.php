@@ -1,0 +1,210 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PDO;
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\Closures\ClosureCatalog;
+use SCM\Commercial\Closures\TaskClosures;
+use SCM\Commercial\CommercialStatusCatalog;
+use SCM\Commercial\CommercialTaskReasons;
+use SCM\Commercial\FollowUp\ContactLog;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Views\CommercialTicketModalView;
+use Tests\Fixtures\CommercialCallsDatabase;
+
+/** Cierre y postergación de tareas de arriendo: qué pasó, por qué, quién lo dice y con qué soporte. */
+final class TaskClosuresTest extends TestCase
+{
+  private Database $db;
+  /** @var array<string,mixed> */
+  private array $previousSession;
+
+  protected function setUp(): void
+  {
+    require_once dirname(__DIR__, 2) . '/src/Core/Helpers.php';
+    require_once dirname(__DIR__) . '/Fixtures/CommercialCallsDatabase.php';
+    if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
+    $this->previousSession = $_SESSION ?? [];
+    $_SESSION = ['scm_logged_in' => true, 'scm_user_id' => 303, 'scm_employee_id' => '303', 'scm_user_cargo' => '13', 'scm_user' => 'Prueba'];
+    $this->db = CommercialCallsDatabase::create();
+    $pdo = $this->db->pdo();
+    $pdo->exec('CREATE TABLE wp_jet_cct_notas_ticket (_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, id_empleado TEXT, observacion TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_estudios_aseguradoras (_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, estado TEXT, fecha_respuesta INTEGER)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmobiliarias (_ID INTEGER PRIMARY KEY, inmobiliaria TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT)');
+    $pdo->exec("CREATE TABLE wp_scm_task_closures (id INTEGER PRIMARY KEY, token TEXT, id_tarea INTEGER, accion TEXT, resultado TEXT DEFAULT '', motivo TEXT DEFAULT '', motivo_codigo TEXT DEFAULT '', motivo_fuente TEXT DEFAULT '', canal TEXT DEFAULT '', soporte_tipo TEXT DEFAULT '', soporte_id TEXT DEFAULT '', inmobiliaria TEXT DEFAULT '', ofrecido TEXT DEFAULT '', barrio_final TEXT DEFAULT '', canon_final INTEGER, tarea_relacionada INTEGER DEFAULT 0, intentos INTEGER DEFAULT 0, pausa_acordada TEXT DEFAULT '', proxima_accion TEXT DEFAULT '', fecha_retomar INTEGER DEFAULT 0, no_contactar INTEGER DEFAULT 0, detalle TEXT DEFAULT '', revision TEXT DEFAULT '', tema TEXT DEFAULT '', id_empleado TEXT DEFAULT '', autor TEXT DEFAULT '', estado_previo TEXT DEFAULT '', fecha INTEGER, UNIQUE (id_tarea, token))");
+    $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
+    $pdo->exec("ATTACH ':memory:' AS information_schema");
+    $pdo->exec('CREATE TABLE information_schema.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT)');
+    $pdo->exec('CREATE TABLE information_schema.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT)');
+    $pdo->exec("INSERT INTO information_schema.TABLES SELECT 'panel', name FROM main.sqlite_master WHERE type = 'table'");
+    $pdo->exec("INSERT INTO information_schema.COLUMNS SELECT 'panel', t.name, c.name FROM main.sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table'");
+    foreach ([1, 2] as $id) {
+      $this->db->insert('wp_jet_cct_tickets', ['_ID' => $id, 'fecha' => 1790000000, 'tema_ayuda' => 'Arriendo', 'estado' => 'En proceso', 'estado_comercial' => 'Mostrando', 'id_empleado' => '101', 'solicitante' => 'Laura Prueba']);
+    }
+  }
+
+  protected function tearDown(): void
+  {
+    $_SESSION = $this->previousSession;
+  }
+
+  private function closures(): TaskClosures
+  {
+    return new TaskClosures($this->db, new Settings($this->db));
+  }
+
+  /** @return array<string,mixed> */
+  private function task(int $id = 1): array
+  {
+    return $this->db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = ?', [$id]) ?? [];
+  }
+
+  /** @param array<string,mixed> $input @return array<string,mixed> */
+  private function close(array $input, bool $files = false, int $task = 1): array
+  {
+    return $this->closures()->prepareClose($this->task($task), $input, $files, '303', 303);
+  }
+
+  private function assertRejected(string $message, array $input, bool $files = false): void
+  {
+    try {
+      $this->close($input, $files);
+      self::fail('Debía rechazarse: ' . $message);
+    } catch (\InvalidArgumentException $exception) {
+      self::assertStringContainsString($message, $exception->getMessage());
+    }
+  }
+
+  private const EXTERNAL = ['resultado' => 'R03', 'motivo_cierre' => 'Recibió una mejor oferta económica', 'motivo_fuente' => 'cliente', 'canal_confirmacion' => 'WhatsApp', 'soporte' => 'ninguno'];
+
+  public function testCatalogHasStableCodesAndKeepsEveryConfiguredReason(): void
+  {
+    foreach (ClosureCatalog::RESULTS as [, $status]) self::assertContains($status, CommercialStatusCatalog::CLOSED);
+    self::assertSame(['M06', 'M10', 'M05', 'M24', 'M00'], array_map([ClosureCatalog::class, 'reasonCode'], ['Recibió una MEJOR oferta economica', 'Perdió interés por falta de seguimiento', 'Presupuesto del cliente insuficiente', 'Algo escrito a mano', 'Motivo desconocido']));
+    self::assertSame(['P01', 'P14', 'P15'], array_map([ClosureCatalog::class, 'pauseCode'], ['El cliente pidió que lo contactemos más adelante', 'Sin respuesta del cliente por ahora', 'Otro']));
+
+    $configured = CommercialTaskReasons::desistOptions(new Settings($this->db), $this->db);
+    $groups = ClosureCatalog::reasonGroups(array_merge($configured, ['Se fue del país']));
+    $offered = array_merge(...array_values($groups));
+    self::assertContains('Se fue del país', $groups['otros'], 'Lo que la empresa agregó sigue saliendo.');
+    self::assertContains('No consiguió codeudor', $groups['requisitos'], 'Lo que faltaba se agrega.');
+    self::assertNotContains('Encontró otro inmueble', $offered, 'Eso es lo que pasó, no el motivo, y nunca se toma como arriendo directo.');
+    self::assertSame(count($offered), count(array_unique($offered)));
+    self::assertSame('Otro', array_slice($groups['otros'], -1)[0]);
+    self::assertSame('Otro', array_slice(ClosureCatalog::pauseOptions(CommercialTaskReasons::DEFAULTS['postergacion']), -1)[0]);
+    self::assertFalse(ClosureCatalog::applies(['tema_ayuda' => 'Venta']));
+    self::assertFalse(ClosureCatalog::applies(['tema_ayuda' => 'Captacion']));
+  }
+
+  public function testRentedElsewhereNeedsProofFromThisTask(): void
+  {
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 50, 'id_ticket' => '1', 'fecha' => 1790001000, 'id_empleado' => 'cliente', 'respuesta' => 'Ya firmé con otra inmobiliaria']);
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 51, 'id_ticket' => '2', 'fecha' => 1790001000, 'id_empleado' => 'cliente', 'respuesta' => 'Mensaje de otra tarea']);
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 52, 'id_ticket' => '1', 'fecha' => 1790001000, 'id_empleado' => '101', 'respuesta' => 'Mensaje del consultor']);
+    $this->db->insert('wp_jet_cct_notas_ticket', ['_ID' => 60, 'id_ticket' => '1', 'fecha' => 1790002000, 'observacion' => ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'No respondió'])]);
+    self::assertSame(['h50'], array_keys($this->closures()->proofs(1)), 'Solo lo que dijo el cliente en esta tarea; un intento sin respuesta no prueba nada.');
+
+    $plan = $this->close(['soporte' => 'h50', 'inmobiliaria' => 'Raíz Nueva', 'canon_final' => '2.100.000', 'barrio_final' => 'Crespo'] + self::EXTERNAL);
+    self::assertSame(['Desistido', 'Raíz Nueva'], [$plan['estado'], $plan['inmobiliaria']]);
+    self::assertSame(['mensaje', '50', 'M06', 2100000, ''], [$plan['fila']['soporte_tipo'], $plan['fila']['soporte_id'], $plan['fila']['motivo_codigo'], $plan['fila']['canon_final'], $plan['fila']['revision']]);
+    $this->assertRejected('Elige el soporte', ['soporte' => 'h51'] + self::EXTERNAL);
+    $this->assertRejected('Elige el soporte', ['soporte' => 'h52'] + self::EXTERNAL);
+    $this->assertRejected('Adjunta la captura', ['soporte' => 'adjunto'] + self::EXTERNAL);
+    self::assertSame('adjunto', $this->close(['soporte' => 'adjunto'] + self::EXTERNAL, true)['fila']['soporte_tipo']);
+    $this->assertRejected('por dónde confirmó', ['canal_confirmacion' => ''] + self::EXTERNAL);
+    $this->assertRejected('motivo principal', ['motivo_cierre' => 'Inventado'] + self::EXTERNAL);
+    $this->assertRejected('lo dijo el cliente', ['motivo_fuente' => ''] + self::EXTERNAL);
+
+    // Sin soporte se cierra, pero queda por confirmar; lo que no se sabe queda vacío, nunca en cero.
+    $weak = $this->close(self::EXTERNAL);
+    self::assertSame(TaskClosures::TO_CONFIRM, $weak['fila']['revision']);
+    self::assertNull($weak['fila']['canon_final']);
+    self::assertStringContainsString('inmobiliaria: no la dijo', $weak['nota']);
+  }
+
+  public function testEachAnswerAsksOnlyWhatItNeeds(): void
+  {
+    $this->assertRejected('Elige qué pasó', []);
+    $this->assertRejected('estudio aprobado', ['resultado' => 'R01']);
+    $this->assertRejected('estudio rechazado', ['resultado' => 'R07']);
+    $this->db->insert('wp_jet_cct_estudios_aseguradoras', ['_ID' => 7, 'id_ticket' => '1', 'fecha' => 1790001000, 'estado' => 'Aprobado']);
+    self::assertSame(['Entregado', '7', 'Negocio realizado'], [$this->close(['resultado' => 'R01'])['estado'], $this->close(['resultado' => 'R01'])['fila']['soporte_id'], $this->close(['resultado' => 'R01'])['motivo']]);
+
+    $this->assertRejected('ningún intento de contacto', ['resultado' => 'R06']);
+    $this->db->insert('wp_jet_cct_notas_ticket', ['id_ticket' => '1', 'fecha' => 1790002000, 'observacion' => ContactLog::contact(['canal' => 'Llamada', 'resultado' => 'Buzón o apagado'])]);
+    $lost = $this->close(['resultado' => 'R06']);
+    self::assertSame(['Cerrado', 1, 'M21'], [$lost['estado'], $lost['fila']['intentos'], $lost['fila']['motivo_codigo']]);
+
+    $this->assertRejected('qué falta por confirmar', ['resultado' => 'R08', 'por_confirmar' => 'nada']);
+    self::assertSame(['pendiente', 'M00'], [$this->close(['resultado' => 'R08', 'por_confirmar' => 'Dijo «ya conseguí» y no contestó más'])['fila']['revision'], $this->close(['resultado' => 'R08', 'por_confirmar' => 'Dijo «ya conseguí» y no contestó más'])['fila']['motivo_codigo']]);
+
+    foreach (['1', '999', ''] as $wrong) $this->assertRejected('número de la otra tarea', ['resultado' => 'A01', 'tarea_relacionada' => $wrong]);
+    self::assertSame(['Duplicado', 2], [$this->close(['resultado' => 'A01', 'tarea_relacionada' => '#2'])['estado'], $this->close(['resultado' => 'A01', 'tarea_relacionada' => '#2'])['fila']['tarea_relacionada']]);
+
+    self::assertSame('', $this->close(['resultado' => 'A02', 'tarea_relacionada' => '2'])['fila']['motivo_codigo'], 'Seguir en otra tarea no es una pérdida.');
+
+    $quiet = $this->close(['resultado' => 'R05', 'motivo_cierre' => 'Otro', 'motivo_otro' => 'se fue a vivir afuera', 'motivo_fuente' => 'consultor', 'no_contactar' => '1']);
+    self::assertTrue($quiet['silencio']);
+    self::assertSame(['Se fue a vivir afuera', 'M24'], [$quiet['motivo'], $quiet['fila']['motivo_codigo']]);
+    $this->db->update('wp_jet_cct_tickets', ['estado_comercial' => 'Desistido'], ['_ID' => 1]);
+    $this->assertRejected('ya está cerrada', ['resultado' => 'R05']);
+  }
+
+  public function testRecordIsIdempotentAndTheReportSeparatesWhatIsNotALoss(): void
+  {
+    $closures = $this->closures();
+    $token = str_repeat('a', 32);
+    $closures->record($this->task(), $this->close(['token' => $token] + self::EXTERNAL)['fila'], '303', 1790003000);
+    self::assertTrue($closures->alreadySaved(1, $token), 'Un doble clic no lo guarda dos veces.');
+    self::assertFalse($closures->alreadySaved(1, 'otro'));
+    $closures->record($this->task(2), $this->close(['resultado' => 'A01', 'tarea_relacionada' => '1'], false, 2)['fila'], '303', 1790003100);
+    $summary = $closures->summary(1790000000, 1790009999);
+    self::assertSame([1, 1], [$summary['total'], $summary['aparte']], 'Una repetida no cuenta como negocio perdido.');
+    self::assertSame([1], array_column($summary['por_confirmar'], 'tarea'));
+    // Si se reabre y se cierra otra vez, cuenta el último cierre y el anterior se conserva.
+    $closures->recordFromStudy($this->task(), true, 'Estudio rechazado por la aseguradora', 7, '303', 1790004000);
+    $summary = $closures->summary(1790000000, 1790009999, '101');
+    self::assertSame([['codigo' => 'R07', 'nombre' => 'La aseguradora rechazó el estudio', 'total' => 1, 'porcentaje' => 100]], $summary['resultados']);
+    self::assertSame(2, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_task_closures WHERE id_tarea = 1'));
+    $closures->recordFromStudy(['tema_ayuda' => 'Venta'] + $this->task(2), true, 'x', 7, '303', 1790004000);
+    self::assertSame(3, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_task_closures'));
+  }
+
+  public function testPauseSaysIfItWasAgreedAndCountsRepeatedOnes(): void
+  {
+    $pause = $this->closures()->preparePause(['pausa_acordada' => 'si', 'proxima_accion' => 'Llamarla para confirmar la mudanza'], 'Esperando documentos del cliente', 1791000000);
+    self::assertSame(['P06', 'si', 1791000000], [$pause['fila']['motivo_codigo'], $pause['fila']['pausa_acordada'], $pause['fila']['fecha_retomar']]);
+    foreach ([['pausa_acordada' => '', 'proxima_accion' => 'Llamarla'], ['pausa_acordada' => 'no', 'proxima_accion' => '']] as $wrong) {
+      try {
+        $this->closures()->preparePause($wrong, 'Otro', 1791000000);
+        self::fail('Debía rechazarse.');
+      } catch (\InvalidArgumentException) {
+        self::assertTrue(true);
+      }
+    }
+    foreach ([[1790001000, 'Estado comercial actualizado de "Mostrando" a "Postergado".'], [1790002000, 'La tarea volvió a "Nuevo" (antes "Postergado"): se cumplió la fecha.'], [1790003000, 'Estado comercial actualizado de "Nuevo" a "Postergado".']] as [$at, $text]) {
+      $this->db->insert('wp_jet_cct_notas_ticket', ['id_ticket' => '1', 'fecha' => $at, 'observacion' => $text]);
+    }
+    self::assertSame(2, $this->closures()->pausesInARow($this->task()));
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['id_ticket' => '1', 'fecha' => 1790002500, 'id_empleado' => 'cliente', 'respuesta' => 'Sigo interesada']);
+    self::assertSame(1, $this->closures()->pausesInARow($this->task()), 'Si el cliente respondió en el medio, empieza de nuevo.');
+  }
+
+  public function testRentTaskHasItsOwnCloseFormAndTheRestKeepTheirs(): void
+  {
+    $policy = CommercialCallsDatabase::policy($this->db);
+    $render = fn(string $topic): string => CommercialTicketModalView::render(['ticket' => ['tema_ayuda' => $topic] + $this->task(), 'timeline' => [], 'proofs' => ['h50' => 'Mensaje <b>del</b> cliente']], $policy, []);
+    $rent = $render('Arriendo');
+    self::assertStringContainsString('name="resultado" required', $rent);
+    self::assertStringContainsString('Mensaje &lt;b&gt;del&lt;/b&gt; cliente', $rent);
+    self::assertStringContainsString('name="pausa_acordada" required', $rent);
+    self::assertMatchesRegularExpression('/name="token" value="[a-f0-9]{32}"/', $rent);
+    self::assertStringNotContainsString('data-closure-form', $render('Venta'));
+    self::assertStringNotContainsString('name="pausa_acordada"', $render('Captacion'));
+  }
+}
