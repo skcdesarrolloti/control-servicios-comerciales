@@ -4501,6 +4501,18 @@ final class CommercialDashboardView
               </select>
             </div>
 
+            <!-- Actualización: solo donde hay inmuebles públicos, que son los que tienen plazo -->
+            <?php if (in_array($currentSubtab, CommercialPropertiesRepository::UPDATE_VIEWS, true)): ?>
+            <div>
+              <select name="actualizacion" aria-label="Filtrar por actualización" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
+                <option value="">Actualización: todos</option>
+                <?php foreach (\SCM\Commercial\PropertyUpdateState::FILTERS as $updateKey => $updateLabel): ?>
+                  <option value="<?php echo esc_attr($updateKey); ?>" <?php echo ($filters['actualizacion'] ?? '') === $updateKey ? 'selected' : ''; ?>><?php echo esc_html($updateLabel); ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <?php endif; ?>
+
             <!-- Ciudad -->
             <div>
               <select name="ciudad" class="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all">
@@ -5242,6 +5254,8 @@ final class CommercialDashboardView
           </div>
         <?php endif; ?>
 
+        <?php echo self::renderPropertyUpdateNote($row); ?>
+
         <!-- Pie de Tarjeta: Funcionario y Acciones -->
         <div class="p-4 pt-2.5 border-t border-surface-container bg-surface-container-lowest/50 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
@@ -5967,6 +5981,36 @@ final class CommercialDashboardView
    * @param array<string,mixed> $filters
    * @param array<string,mixed> $pagination
    */
+  /**
+   * Tarjeta del inmueble: su última actualización y, si es público, si está al día, por vencer o vencido
+   * (CommercialPropertiesRepository::attachUpdateState). '' si no hay fecha.
+   * @param array<string,mixed> $row
+   */
+  private static function renderPropertyUpdateNote(array $row): string
+  {
+    $update = is_array($row['ultima_actualizacion'] ?? null) ? $row['ultima_actualizacion'] : null;
+    if ($update === null) {
+      return '';
+    }
+    // Si nunca se ha actualizado, el plazo cuenta desde la publicación (o desde el último cambio del registro).
+    $label = ['fecha_actualizacion' => 'Última actualización', 'fecha_publicacion' => 'Publicado, sin actualizar desde', 'cct_modified' => 'Último cambio', 'cct_created' => 'Registrado'][$update['column']] ?? 'Última actualización';
+    $state = is_array($update['estado'] ?? null) ? $update['estado'] : null;
+    $pill = '';
+    if ($state !== null) {
+      $left = (int) $state['max'] - (int) $state['days'];
+      $days = static fn(int $count): string => $count . ($count === 1 ? ' día' : ' días');
+      [$class, $text] = match ($state['status']) {
+        'vencido' => ['bg-error-container text-on-error-container', $left === 0 ? 'Vencido hoy' : 'Vencido hace ' . $days(-$left)],
+        'alerta' => ['bg-primary-container text-on-surface', 'Vence en ' . $days($left)],
+        default => ['bg-surface-container text-on-surface', 'Al día'],
+      };
+      $pill = '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ' . $class . '" title="' . esc_attr('Lleva ' . $days((int) $state['days']) . '; el plazo es de ' . $days((int) $state['max'])) . '">' . esc_html($text) . '</span>';
+    }
+    return '<div class="mx-4 mb-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-secondary" data-commercial-property-updated="' . esc_attr((string) ($state['status'] ?? '')) . '">'
+      . '<span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">event</span><span>' . esc_html($label) . ' <b class="text-on-surface">' . esc_html(date('Y-m-d', (int) $update['timestamp'])) . '</b></span></span>'
+      . $pill . '</div>';
+  }
+
   private static function renderPropertyPagination(array $filters, array $pagination, string $baseUrl): string
   {
     $page = (int) ($pagination['page'] ?? 1);

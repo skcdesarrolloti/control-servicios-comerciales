@@ -102,6 +102,8 @@ final class CommercialPropertiesRepository
   public const SORTS = [
     '' => 'Destacados primero',
     'recientes' => 'Más recientes',
+    'actualizado_desc' => 'Más actualizados primero',
+    'vencidos' => 'Vencidos primero',
     'codigo_desc' => 'Código: mayor a menor',
     'codigo_asc' => 'Código: menor a mayor',
     'precio_asc' => 'Precio: menor a mayor',
@@ -135,7 +137,12 @@ final class CommercialPropertiesRepository
     }
   }
 
+  /** Vistas con inmuebles públicos: en ellas aplica el plazo de actualización (filtro y estado). */
+  public const UPDATE_VIEWS = ['publicos', 'destacados', 'todos', 'mis_inmuebles'];
+
   private Database $db;
+  /** @var array<string,array{alerta:int,vencido:int}>|null */
+  private ?array $updateLimitsCache = null;
   /** @var array<string,string>|null */
   private ?array $amenitiesMapCache = null;
 
@@ -216,7 +223,7 @@ final class CommercialPropertiesRepository
          LEFT JOIN `{$funcionarios}` f 
                 ON (TRIM(COALESCE(i.`id_funcionario`, '')) <> '' AND TRIM(f.`id_empleado`) = TRIM(i.`id_funcionario`))
              {$whereSql}
-          ORDER BY " . self::orderSql($advanceOrder ? ['orden' => 'codigo_desc'] + $filters : $filters) . "
+          ORDER BY " . self::orderSql($advanceOrder ? ['orden' => 'codigo_desc'] + $filters : $filters, $this->updateLimits()) . "
              LIMIT {$perPage} OFFSET {$offset}";
 
     $rows = $this->db->getResults($sql, $args);
@@ -227,6 +234,7 @@ final class CommercialPropertiesRepository
     $rows = $this->attachAdvanceInfo($rows);
     $rows = $this->attachLeaseContracts($rows);
     $rows = $this->attachPriceReviews($rows);
+    $rows = $this->attachUpdateState($rows);
 
     $from = $offset + 1;
     $to = min($total, $offset + count($rows));
@@ -310,6 +318,38 @@ final class CommercialPropertiesRepository
       error_log('[commercial-properties] No se pudieron contar los precios atípicos de Mis inmuebles: ' . $error->getMessage());
       return 0;
     }
+  }
+
+  /** @return array<string,array{alerta:int,vencido:int}> Plazos de Configuración › Inmuebles › Actualizaciones. */
+  private function updateLimits(): array
+  {
+    if ($this->updateLimitsCache === null) {
+      try {
+        $settings = \SCM\Core\App::settings();
+      } catch (\Throwable) {
+        $settings = null;
+      }
+      $this->updateLimitsCache = CommercialSettingsService::propertyUpdateLimits($settings);
+    }
+    return $this->updateLimitsCache;
+  }
+
+  /**
+   * Última actualización de cada inmueble para su tarjeta; en los públicos, además, si está al día, por vencer o vencido
+   * (la regla de Actualizaciones y de las cotizaciones).
+   * @param array<int,array<string,mixed>> $rows
+   * @return array<int,array<string,mixed>>
+   */
+  private function attachUpdateState(array $rows): array
+  {
+    foreach ($rows as &$row) {
+      $reference = PropertyUpdateState::reference($row);
+      if ($reference['timestamp'] <= 0 || self::isAdvanceRow($row)) continue;
+      $public = in_array(trim((string) ($row['estado'] ?? '')), self::STATUSES_PUBLIC, true);
+      $row['ultima_actualizacion'] = $reference + ['estado' => $public ? PropertyUpdateState::evaluate($row, $this->updateLimits()) : null];
+    }
+    unset($row);
+    return $rows;
   }
 
   /**
@@ -1075,6 +1115,14 @@ final class CommercialPropertiesRepository
       $where[] = $video === 'con_video' ? $hasVideo : 'NOT ' . $hasVideo;
     }
 
+    // Actualización (vencidos, por vencer, al día): solo aplica a los públicos, que son los que tienen plazo.
+    $update = trim((string) ($filters['actualizacion'] ?? ''));
+    if (isset(PropertyUpdateState::FILTERS[$update]) && in_array($subtab, self::UPDATE_VIEWS, true)) {
+      $where[] = 'TRIM(i.`estado`) IN (' . implode(',', array_fill(0, count(self::STATUSES_PUBLIC), '?')) . ')';
+      $args = array_merge($args, self::STATUSES_PUBLIC);
+      $where[] = PropertyUpdateState::stateSql($update, $this->updateLimits());
+    }
+
     $estado = trim((string) ($filters['estado'] ?? ''));
     if ($estado === self::ADVANCE_STATE) {
       $where[] = self::ADVANCE_SQL;
@@ -1106,11 +1154,13 @@ final class CommercialPropertiesRepository
   /**
    * ORDER BY del listado según "Ordenar por" (filtro `orden`). Cada orden termina en `_ID` para que la paginación sea
    * estable. El precio es el del negocio filtrado; sin negocio, el de arriendo si el inmueble se arrienda y si no el de
-   * venta. Los inmuebles sin precio van al final en los dos sentidos.
+   * venta. Los inmuebles sin precio van al final en los dos sentidos. "Vencidos primero" va del que lleva más días
+   * pasado de su plazo al que más le falta; los no públicos (sin plazo) y los que no tienen fecha van al final.
    *
    * @param array<string,mixed> $filters
+   * @param array<string,array{alerta:int,vencido:int}>|null $updateLimits Plazos de actualización; por defecto, los de fábrica.
    */
-  public static function orderSql(array $filters): string
+  public static function orderSql(array $filters, ?array $updateLimits = null): string
   {
     $sort = trim((string) ($filters['orden'] ?? ''));
     switch ($sort) {
@@ -1120,6 +1170,13 @@ final class CommercialPropertiesRepository
           . " WHEN {$published} REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN COALESCE(UNIX_TIMESTAMP({$published}), 0)"
           . " ELSE COALESCE(UNIX_TIMESTAMP(i.`cct_created`), 0) END)";
         return "{$date} DESC, i.`_ID` DESC";
+      case 'actualizado_desc':
+        return PropertyUpdateState::referenceSql() . ' DESC, i.`_ID` DESC';
+      case 'vencidos':
+        $updated = PropertyUpdateState::referenceSql();
+        $public = implode(',', array_map(static fn(string $state): string => "'" . str_replace("'", "''", $state) . "'", self::STATUSES_PUBLIC));
+        return "(CASE WHEN TRIM(COALESCE(i.`estado`, '')) IN ({$public}) THEN 0 ELSE 1 END) ASC, (CASE WHEN {$updated} > 0 THEN 0 ELSE 1 END) ASC, ({$updated} + "
+          . PropertyUpdateState::limitSql($updateLimits ?? CommercialSettingsService::propertyUpdateLimits(null), 'vencido') . ' * 86400) ASC, i.`_ID` ASC';
       case 'codigo_desc':
         return 'CAST(i.`codigo` AS UNSIGNED) DESC, i.`_ID` DESC';
       case 'codigo_asc':

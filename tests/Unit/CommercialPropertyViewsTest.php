@@ -442,6 +442,87 @@ final class CommercialPropertyViewsTest extends TestCase
     self::assertSame([], array_values(array_diff(array_unique($links[1]), array_keys(CommercialAccessPolicy::SUBVIEWS['inmuebles']))));
   }
 
+  /** El filtro y el orden (SQL) dicen lo mismo que PropertyUpdateState::evaluate, la regla de Actualizaciones y cotizaciones. */
+  public function testUpdateFilterAndSortFollowTheSameRuleAsTheUpdatesControl(): void
+  {
+    $pdo = new \PDO('sqlite::memory:');
+    $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $pdo->sqliteCreateFunction('UNIX_TIMESTAMP', static fn($value = null): ?int => $value === null ? null : (int) strtotime((string) $value));
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY, codigo TEXT, estado TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, fecha_actualizacion INTEGER, fecha_publicacion INTEGER, cct_modified TEXT, cct_created TEXT)');
+    $db = new \SCM\Core\Database($pdo);
+    $limits = \SCM\Commercial\CommercialSettingsService::propertyUpdateLimits(null);
+    $day = 86400; $now = time();
+    $id = 0;
+    foreach (['Arriendo' => 'arriendo', 'Venta' => 'venta', 'Arriendo/Venta' => 'arriendo_venta'] as $type => $key) {
+      foreach ([0, $limits[$key]['alerta'] - 1, $limits[$key]['alerta'], $limits[$key]['vencido'] - 1, $limits[$key]['vencido'], $limits[$key]['vencido'] + 40] as $days) {
+        $db->insert('wp_jet_cct_inmuebles', ['_ID' => ++$id, 'codigo' => (string) $id, 'estado' => 'Publico', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => $type, 'fecha_actualizacion' => $now - $days * $day - 60]);
+      }
+    }
+    // Sin fecha de actualización cuenta la de publicación y, si tampoco, la del registro; sin ninguna, 0 días.
+    $db->insert('wp_jet_cct_inmuebles', ['_ID' => 50, 'codigo' => '50', 'estado' => 'Publico', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'fecha_actualizacion' => 0, 'fecha_publicacion' => $now - 900 * $day]);
+    $db->insert('wp_jet_cct_inmuebles', ['_ID' => 51, 'codigo' => '51', 'estado' => 'Publico', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'cct_modified' => date('Y-m-d H:i:s', $now - 5 * $day)]);
+    $db->insert('wp_jet_cct_inmuebles', ['_ID' => 52, 'codigo' => '52', 'estado' => 'Publico', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => null]);
+    $db->insert('wp_jet_cct_inmuebles', ['_ID' => 60, 'codigo' => '60', 'estado' => 'Arrendado', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo', 'fecha_actualizacion' => $now - 2000 * $day]);
+
+    $repository = new CommercialPropertiesRepository($db);
+    $build = new \ReflectionMethod($repository, 'buildWhereClauses');
+    $rows = $db->getResults('SELECT * FROM wp_jet_cct_inmuebles');
+    $seen = [];
+    foreach (array_keys(\SCM\Commercial\PropertyUpdateState::FILTERS) as $status) {
+      [$where, $args] = $build->invoke($repository, ['property_subtab' => 'todos', 'actualizacion' => $status], true);
+      $found = array_map('intval', $db->getCol('SELECT i._ID FROM wp_jet_cct_inmuebles i WHERE ' . implode(' AND ', $where) . ' ORDER BY i._ID', $args));
+      $expected = array_values(array_map(static fn(array $row): int => (int) $row['_ID'], array_filter($rows, static fn(array $row): bool => $row['estado'] === 'Publico' && \SCM\Commercial\PropertyUpdateState::evaluate($row, $limits)['status'] === $status)));
+      self::assertNotSame([], $found);
+      self::assertSame($expected, $found, $status);
+      $seen = array_merge($seen, $found);
+    }
+    self::assertCount(count($rows) - 1, $seen, 'Cada público cae en un solo estado y el arrendado en ninguno.');
+
+    [$base] = $build->invoke($repository, ['property_subtab' => 'publicos'], true);
+    self::assertSame($base, $build->invoke($repository, ['property_subtab' => 'publicos', 'actualizacion' => "x' OR 1=1"], true)[0], 'Un estado que no existe no llega al SQL.');
+
+    $order = static fn(string $sort): array => array_map('intval', $db->getCol('SELECT i._ID FROM wp_jet_cct_inmuebles i ORDER BY ' . CommercialPropertiesRepository::orderSql(['orden' => $sort], $limits)));
+    $due = $order('vencidos');
+    self::assertSame(50, $due[0], 'Primero el más vencido.');
+    self::assertSame([52, 60], array_slice($due, -2), 'Al final el que no tiene fecha y el que no es público.');
+    $margin = [];
+    foreach ($rows as $row) $margin[(int) $row['_ID']] = (static fn(array $state): int => $state['max'] - $state['days'])(\SCM\Commercial\PropertyUpdateState::evaluate($row, $limits));
+    $sorted = array_map(static fn(int $key): int => $margin[$key], array_slice($due, 0, -2));
+    $check = $sorted; sort($check);
+    self::assertSame($check, $sorted, 'Del más pasado de su plazo al que más le falta.');
+    self::assertSame(52, $order('actualizado_desc')[count($rows) - 1]);
+    self::assertSame(60, $order('actualizado_desc')[count($rows) - 2]);
+  }
+
+  public function testCardsShowTheLastUpdateAndItsState(): void
+  {
+    [$db, $policy] = CommercialNotificationsFixture::make(true);
+    $attach = new \ReflectionMethod(CommercialPropertiesRepository::class, 'attachUpdateState');
+    $card = static fn(array $row): string => CommercialDashboardView::renderPropertyCards($attach->invoke(new CommercialPropertiesRepository($db), [$row + ['_ID' => 1, 'codigo' => '900', 'tipo_inmueble' => 'Casa', 'tipo_negocio' => 'Arriendo']]), $policy);
+    $limit = \SCM\Commercial\CommercialSettingsService::propertyUpdateLimits(null)['arriendo'];
+    $ago = static fn(int $days): int => time() - $days * 86400 - 60;
+
+    $late = $card(['estado' => 'Publico', 'fecha_actualizacion' => $ago($limit['vencido'] + 12)]);
+    self::assertStringContainsString('Vencido hace 12 días', $late);
+    self::assertStringContainsString('Última actualización <b class="text-on-surface">' . date('Y-m-d', $ago($limit['vencido'] + 12)), $late);
+    self::assertStringContainsString('Vence en 1 día<', $card(['estado' => 'Publico', 'fecha_actualizacion' => $ago($limit['vencido'] - 1)]));
+    self::assertStringContainsString('Al día', $card(['estado' => 'Publico', 'fecha_actualizacion' => $ago(1)]));
+    self::assertStringContainsString('Publicado, sin actualizar desde', $card(['estado' => 'Publico', 'fecha_publicacion' => $ago(1)]));
+    $rented = $card(['estado' => 'Arrendado', 'fecha_actualizacion' => $ago(900)]);
+    self::assertStringContainsString('Última actualización', $rented);
+    self::assertStringNotContainsString('Vencido', $rented, 'El plazo solo aplica a los públicos.');
+    self::assertStringNotContainsString('data-commercial-property-updated', $card(['estado' => 'Publico']));
+  }
+
+  public function testUpdateFilterShowsWhereThereArePublicProperties(): void
+  {
+    [, $policy] = CommercialNotificationsFixture::make(true);
+    foreach (['publicos', 'destacados', 'todos', 'mis_inmuebles'] as $subtab) self::assertStringContainsString('name="actualizacion"', $this->page($subtab, $policy), $subtab);
+    foreach (['pendientes', 'no_publicos', 'negocio_desistido', 'adelantados'] as $subtab) self::assertStringNotContainsString('name="actualizacion"', $this->page($subtab, $policy), $subtab);
+    $html = CommercialDashboardView::renderPropertiesPage(['rows' => [], 'total' => 2, 'pagination' => []], ['property_subtab' => 'mis_inmuebles', 'actualizacion' => 'vencido'], [], $policy, 'http://x');
+    self::assertStringContainsString('<option value="vencido" selected>', $html);
+  }
+
   public function testEveryViewOffersSortingAndKeepsTheChosenOne(): void
   {
     [, $policy] = CommercialNotificationsFixture::make(true);
