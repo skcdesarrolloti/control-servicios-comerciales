@@ -95,7 +95,7 @@ final class TaskClosuresTest extends TestCase
     self::assertContains('No consiguió codeudor', $groups['requisitos'], 'Lo que faltaba se agrega.');
     self::assertNotContains('Encontró otro inmueble', $offered, 'Eso es lo que pasó, no el motivo, y nunca se toma como arriendo directo.');
     self::assertSame(count($offered), count(array_unique($offered)));
-    self::assertSame('Otro', array_slice($groups['otros'], -1)[0]);
+    self::assertSame(['Motivo desconocido', 'Otro'], array_slice($groups['otros'], -2));
     self::assertSame('Otro', array_slice(ClosureCatalog::pauseOptions(CommercialTaskReasons::DEFAULTS['postergacion']), -1)[0]);
     self::assertFalse(ClosureCatalog::applies(['tema_ayuda' => 'Venta']));
     self::assertFalse(ClosureCatalog::applies(['tema_ayuda' => 'Captacion']));
@@ -119,6 +119,14 @@ final class TaskClosuresTest extends TestCase
     $this->assertRejected('por dónde confirmó', ['canal_confirmacion' => ''] + self::EXTERNAL);
     $this->assertRejected('motivo principal', ['motivo_cierre' => 'Inventado'] + self::EXTERNAL);
     $this->assertRejected('lo dijo el cliente', ['motivo_fuente' => ''] + self::EXTERNAL);
+
+    // El cliente no dijo por qué: se elige «Motivo desconocido» y se escribe qué se intentó, no quién lo dijo.
+    $unknown = ['motivo_cierre' => 'Motivo desconocido', 'motivo_fuente' => ''] + self::EXTERNAL;
+    $this->assertRejected('qué intentaste', $unknown);
+    $plan = $this->close($unknown + ['motivo_detalle' => 'Le pregunté y prefirió no decirlo']);
+    self::assertSame(['M00', '', 'Le pregunté y prefirió no decirlo'], [$plan['fila']['motivo_codigo'], $plan['fila']['motivo_fuente'], $plan['fila']['detalle']]);
+    self::assertStringContainsString('se intentó: Le pregunté', $plan['nota']);
+    $this->assertRejected('en la lista de motivos', ['motivo_cierre' => 'Otro', 'motivo_otro' => 'motivo DESCONOCIDO'] + self::EXTERNAL);
 
     // Sin soporte se cierra, pero queda por confirmar; lo que no se sabe queda vacío, nunca en cero.
     $weak = $this->close(self::EXTERNAL);
@@ -201,6 +209,7 @@ final class TaskClosuresTest extends TestCase
     $render = fn(string $topic): string => CommercialTicketModalView::render(['ticket' => ['tema_ayuda' => $topic] + $this->task(), 'timeline' => [], 'proofs' => ['h50' => 'Mensaje <b>del</b> cliente']], $policy, []);
     $rent = $render('Arriendo');
     self::assertStringContainsString('name="resultado" required', $rent);
+    self::assertStringContainsString('<option value="Motivo desconocido">', $rent);
     self::assertStringContainsString('Mensaje &lt;b&gt;del&lt;/b&gt; cliente', $rent);
     self::assertStringContainsString('name="pausa_acordada" required', $rent);
     self::assertMatchesRegularExpression('/name="token" value="[a-f0-9]{32}"/', $rent);

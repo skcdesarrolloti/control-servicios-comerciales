@@ -129,11 +129,23 @@ final class TaskClosures
       if (!in_array($reason, $offered, true)) {
         throw new \InvalidArgumentException('Elige el motivo principal.');
       }
-      $source = $text('motivo_fuente');
-      if (!isset(self::SOURCES[$source])) {
-        throw new \InvalidArgumentException('Indica si ese motivo lo dijo el cliente o es lo que creemos.');
+      $typed = CommercialTaskReasons::isOther($reason) ? $text('motivo_otro') : '';
+      if ($typed !== '' && ClosureCatalog::reasonCode($typed) === ClosureCatalog::UNKNOWN) {
+        throw new \InvalidArgumentException('Elige «' . ClosureCatalog::UNKNOWN_LABEL . '» en la lista de motivos.');
       }
-      $row['motivo_fuente'] = $source;
+      if ($reason === ClosureCatalog::UNKNOWN_LABEL) {
+        // Nadie dijo el motivo: en vez de la fuente queda qué se intentó averiguar.
+        $row['detalle'] = $text('motivo_detalle');
+        if (mb_strlen($row['detalle']) < self::MIN_TEXT) {
+          throw new \InvalidArgumentException('Escribe qué intentaste para saber el motivo.');
+        }
+      } else {
+        $source = $text('motivo_fuente');
+        if (!isset(self::SOURCES[$source])) {
+          throw new \InvalidArgumentException('Indica si ese motivo lo dijo el cliente o es lo que creemos.');
+        }
+        $row['motivo_fuente'] = $source;
+      }
     }
     if (in_array($result, ClosureCatalog::EXTERNAL, true)) {
       $channel = $text('canal_confirmacion');
@@ -166,7 +178,7 @@ final class TaskClosures
     // Ya con todo validado: lo escrito en «Otro» y la inmobiliaria nueva quedan en sus listas.
     if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
       $reason = CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $text('motivo_otro'), $offered, $userId);
-      $note[] = 'motivo: ' . $reason . ' (' . mb_strtolower(self::SOURCES[$row['motivo_fuente']]) . ')';
+      $note[] = 'motivo: ' . $reason . ' (' . ($row['motivo_fuente'] !== '' ? mb_strtolower(self::SOURCES[$row['motivo_fuente']]) : 'se intentó: ' . $row['detalle']) . ')';
     }
     if ($result === 'R03') {
       $agency = CompetitorAgencies::resolve($this->db, $input['inmobiliaria'] ?? '', $author);

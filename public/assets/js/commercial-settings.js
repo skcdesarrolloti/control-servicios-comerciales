@@ -498,13 +498,13 @@
       title: "Encuestas de atención",
       html: function (settings) {
         var field = "px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface";
-        var help = { apagada: "No se le envía a nadie.", prueba: "Solo por lo que atiende una persona. El aviso de revisión le llega solo a ella.", activa: "Por lo que atiende todo el equipo, desde que guardes." };
+        var help = { apagada: "No se le envía a nadie.", prueba: "Para ensayar: solo reciben la encuesta los clientes del funcionario que elijas abajo. A los demás no les llega nada.", activa: "La reciben los clientes de todo el equipo, desde que guardes." };
         return '<form data-config-form class="text-left space-y-4">' +
           intro("El cliente cuenta cómo fue su atención, por correo y WhatsApp. Las respuestas se ven en <strong>Encuestas de calidad</strong>; quien atendió no las ve. El panel inmobiliario tiene su propia activación.") +
           '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Estado de la encuesta">' + Object.keys(settings.modos || {}).map(function (mode) {
             return '<label class="flex items-start gap-2 p-3 rounded-2xl border border-surface-container bg-surface-container-lowest cursor-pointer"><input type="radio" name="modo" value="' + esc(mode) + '"' + (settings.modo === mode ? " checked" : "") + ' class="mt-1"><span><strong class="block text-sm text-on-surface">' + esc(settings.modos[mode]) + '</strong><span class="text-[11px] text-secondary">' + esc(help[mode] || "") + "</span></span></label>";
           }).join("") + "</div>" +
-          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="block text-xs font-semibold text-secondary" data-survey-trial>Probar con<select name="prueba" class="mt-1 w-full font-normal ' + field + '"><option value="">Selecciona</option>' + (settings.funcionarios || []).map(function (person) {
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="block text-xs font-semibold text-secondary" data-survey-trial>¿Con qué funcionario se ensaya?<select name="prueba" class="mt-1 w-full font-normal ' + field + '"><option value="">Selecciona</option>' + (settings.funcionarios || []).map(function (person) {
             return '<option value="' + esc(person.id) + '"' + (person.id === settings.prueba ? " selected" : "") + ">" + esc(person.nombre || "Funcionario " + person.id) + "</option>";
           }).join("") + '</select></label><label class="block text-xs font-semibold text-secondary">Respuestas para mostrar la nota de una persona<input type="number" name="minimo" min="1" max="200" required value="' + esc(settings.minimo) + '" class="mt-1 w-full font-normal ' + field + '"></label></div>' +
           '<h4 class="text-sm font-bold text-on-surface">Cuándo se pregunta</h4>' + (settings.momentos || []).map(function (moment) {

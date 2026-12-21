@@ -75,7 +75,8 @@ final class ClosureCatalog
   ];
   public const OTHER = 'M24';
   public const UNKNOWN = 'M00';
-  private const UNKNOWN_LABEL = 'Motivo desconocido';
+  /** Se puede elegir en arriendo: en vez de quién lo dijo, pide qué se intentó averiguar. */
+  public const UNKNOWN_LABEL = 'Motivo desconocido';
   /** Dicen qué pasó, no por qué: eso ya lo dice el resultado, así que no se ofrecen como motivo de arriendo. */
   private const OUTCOMES = ['Encontró otro inmueble', 'El cliente ya encontró inmueble por su cuenta', 'Negocio realizado', 'Tarea duplicada', 'Trasladada a otro consultor/a o área', 'Error operativo / registro duplicado', 'Cambio de inmueble'];
 
@@ -140,7 +141,7 @@ final class ClosureCatalog
 
   /**
    * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los de desistimiento de Configuración y
-   * WordPress (menos los que solo dicen qué pasó) y los del documento que falten. «Otro» va de último.
+   * WordPress (menos los que solo dicen qué pasó) y los del documento que falten. «Motivo desconocido» y «Otro» van de últimos.
    * @param list<string> $configured CommercialTaskReasons::desistOptions
    * @param array<string,array<string,string>> $chosen Categorías elegidas en Configuración (ReasonCategories::chosen)
    * @return array<string,list<string>> categoría => motivos
@@ -152,7 +153,7 @@ final class ClosureCatalog
     $covered = [];
     foreach ($configured as $reason) {
       $key = self::key($reason);
-      if (in_array($key, $skip, true) || CommercialTaskReasons::isOther($reason)) continue;
+      if (in_array($key, $skip, true) || $key === self::key(self::UNKNOWN_LABEL) || CommercialTaskReasons::isOther($reason)) continue;
       $code = self::reasonCode($reason);
       $covered[$code] = true;
       $groups[ReasonCategories::of('desistimiento', $reason, $chosen)][$key] = $reason;
@@ -160,7 +161,7 @@ final class ClosureCatalog
     foreach (self::REASONS as $code => [$category, $label]) {
       if (!isset($covered[$code])) $groups[$category][self::key($label)] = $label;
     }
-    $groups['otros'][] = CommercialTaskReasons::OTHER;
+    array_push($groups['otros'], self::UNKNOWN_LABEL, CommercialTaskReasons::OTHER);
     return array_map('array_values', array_filter($groups));
   }
 

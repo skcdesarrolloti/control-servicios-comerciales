@@ -2,6 +2,19 @@
   "use strict";
   // Cerrar una tarea de arriendo: según qué pasó con el cliente se muestra y se exige solo lo que aplica. Lo oculto va
   // desactivado, así no se envía. El servidor vuelve a validar todo (SCM\Commercial\Closures\TaskClosures).
+  // Con «Motivo desconocido» no se pregunta quién lo dijo, sino qué se intentó averiguar.
+  function syncReason(form) {
+    var reason = form.elements.motivo_cierre;
+    var unknown = form.querySelector('[data-closure-reason="unknown"]');
+    if (!reason || !unknown) return;
+    var isUnknown = reason.value === unknown.getAttribute("data-unknown-label");
+    form.querySelectorAll("[data-closure-reason]").forEach(function (box) {
+      var shown = !reason.disabled && (box === unknown) === isUnknown;
+      box.style.display = shown ? "" : "none";
+      box.querySelectorAll("select, textarea").forEach(function (field) { field.disabled = !shown; field.required = shown; });
+    });
+  }
+
   function sync(form) {
     var select = form.elements.resultado;
     var code = select.value;
@@ -16,6 +29,7 @@
         field.required = shown && field.hasAttribute("data-closure-required");
       });
     });
+    syncReason(form);
     var option = select.options[select.selectedIndex];
     form.querySelector("[data-closure-help]").textContent = option ? option.getAttribute("data-help") || "" : "";
   }
@@ -32,6 +46,7 @@
       sync(form);
       return;
     }
+    if (event.target.name === "motivo_cierre") syncReason(form);
     if (event.target.name === "resultado") {
       sync(form);
       var reason = form.elements.motivo_cierre;

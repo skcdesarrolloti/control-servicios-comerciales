@@ -19,7 +19,7 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 | Está repetida / Sigue en otra tarea | Duplicado / Trasladado | El número de la otra tarea |
 
 - **Soporte:** un mensaje del cliente, una gestión registrada de esta misma tarea o un archivo adjunto. Sin soporte se puede cerrar, pero queda **por confirmar**.
-- **Motivos:** los de *Motivos de desistimiento* y WordPress, agrupados, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). No se ofrecen los que dicen qué pasó («Encontró otro inmueble»), porque eso ya lo dice la respuesta.
+- **Motivos:** los de *Motivos de desistimiento* y WordPress, agrupados, más los que faltaban (barrio sin oferta, codeudor, demoras nuestras…). No se ofrecen los que dicen qué pasó («Encontró otro inmueble»), porque eso ya lo dice la respuesta. Con *Motivo desconocido* (el cliente no quiso o no pudo decirlo) no se pregunta quién lo dijo, sino qué se intentó para saberlo.
 - **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
 - Todo esto es interno; al cliente solo le llega la observación.
 
