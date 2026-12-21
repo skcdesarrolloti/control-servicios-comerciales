@@ -6247,7 +6247,7 @@ final class CommercialDashboardView
   /** Acciones de la configuración de accesos, agrupadas por módulo. Toda acción de CommercialAccessPolicy::ACTIONS va en un grupo. */
   private const PERMISSION_ACTION_GROUPS = [
     'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales'],
-    'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
+    'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'mercadeo_origen', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],
     'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar'],

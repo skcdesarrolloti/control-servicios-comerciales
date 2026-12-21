@@ -124,6 +124,37 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 
+    // Origen de Mercadeo en una captación: lo marca Mercadeo; si viene de Mercadeo pide el número del plan y la persona.
+    let marketing = '';
+    await page.route(endpoint, async route => {
+      const body = route.request().postData() || '';
+      if (body.includes('commercial_ticket_detail')) {
+        const html = await (await page.request.get(endpoint + '?ventana_tarea=904')).text();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { html } }) });
+      }
+      if (body.includes('commercial_ticket_marketing')) {
+        marketing = body;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { message: 'Origen de Mercadeo guardado.' } }) });
+      }
+      return route.continue();
+    });
+    await page.locator('[data-commercial-open-case="903"]').click();
+    await page.locator('[data-marketing-summary]').waitFor();
+    assert.ok((await page.locator('[data-marketing-summary]').innerText()).includes('Sin marcar por Mercadeo'));
+    await page.locator('[data-commercial-open-workflow="marketing"]').click();
+    const origin = page.locator('[data-marketing-form]');
+    assert.ok(await origin.locator('[name="ficha"]').isHidden(), 'Sin responder no pide más');
+    await origin.locator('input[name="origen"][value="Si"]').check();
+    assert.ok(await origin.locator('[name="ficha"]').isVisible() && await origin.locator('[name="gestor"]').isVisible(), 'Si viene de Mercadeo pide el número y la persona');
+    await origin.locator('[name="ficha"]').selectOption('001');
+    await origin.locator('[name="gestor"]').selectOption('202');
+    await page.screenshot({ path: 'output/marketing-origin.png' });
+    await origin.locator('[type="submit"]').click();
+    for (let i = 0; i < 60 && marketing === ''; i++) await page.waitForTimeout(100);
+    assert.ok(marketing.includes('commercial_ticket_marketing') && marketing.includes('name="ficha"') && marketing.includes('001') && marketing.includes('202'), 'Envía el origen marcado');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto(endpoint + '?tab=seguimiento');
+
     // ¿Qué hago?: la ayuda de la IA (simulada) sale en su ventana, con el mensaje para copiar.
     await page.route(endpoint, route => (route.request().postData() || '').includes('commercial_follow_up_help')
       ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { ayuda: { resumen: 'Recibió <b>tres opciones</b> y le gustó una.', obstaculo: 'No sabe si el canon incluye la administración.', accion: 'Acláreselo y propóngale una visita.', mensaje: 'Buenos días. ¿Le gustaría visitar el apartamento?', confianza: 'media' } } }) })

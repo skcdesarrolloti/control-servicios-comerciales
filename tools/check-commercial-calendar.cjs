@@ -122,7 +122,7 @@ async function closeSwal(page) {
   const configSaves = calls.length;
 
   // Las demás secciones cargan y guardan desde su pestaña dentro del grupo.
-  for (const [group, section, message] of [['actividades', 'tiempos', 'Tiempos de atención de tareas guardados'], ['actividades', 'seguimiento', 'Alertas de seguimiento guardadas'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
+  for (const [group, section, message] of [['actividades', 'tiempos', 'Tiempos de atención de tareas guardados'], ['actividades', 'seguimiento', 'Alertas de seguimiento guardadas'], ['promocion', 'plan_mercadeo', 'Plan de Mercadeo guardado'], ['inmuebles', 'avisos', 'Plazos y valores de avisos guardados'], ['inmuebles', 'actualizaciones', 'Plazos de actualización de inmuebles guardados'], ['inmuebles', 'destacados', 'Cupos de destacados guardados']]) {
     await page.locator('#commercial-config-trigger').click();
     await page.locator(`[data-commercial-config-action="${group}"]`).click();
     await page.locator(`[data-config-tab="${section}"]`).click();
@@ -131,6 +131,13 @@ async function closeSwal(page) {
       const text = await page.locator('[data-config-pane="seguimiento"]').innerText();
       assert(text.includes('Venta') && text.includes('Primera propuesta') && await page.locator('[name="plazo:estancamiento:1:venta"]').inputValue() === '1920', 'Faltan los plazos de venta');
       await page.screenshot({ path: 'output/config-seguimiento.png', fullPage: false });
+    }
+    if (section === 'plan_mercadeo') {
+      assert(await page.locator('[data-plan-row]').count() === 14, 'El plan empieza con 001 a 014');
+      await page.locator('[data-plan-add]').click();
+      assert(await page.locator('[data-plan-row]').count() === 15, 'Agregar número suma una fila');
+      await page.locator('[data-plan-row]').last().locator('[data-plan-code]').fill('015');
+      await page.screenshot({ path: 'output/config-plan-mercadeo.png', fullPage: false });
     }
     await page.locator('.swal2-confirm').click();
     await page.locator(`[data-config-status]:has-text("${message}")`).waitFor();

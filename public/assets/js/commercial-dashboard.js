@@ -34,6 +34,7 @@
     note: "commercial_ticket_note",
     follow_up: "commercial_ticket_follow_up",
     contact: "commercial_ticket_contact",
+    marketing: "commercial_ticket_marketing",
     postpone: "commercial_ticket_postpone",
     resume_date: "commercial_ticket_resume_date",
     activate: "commercial_ticket_activate",
@@ -934,6 +935,7 @@
     commercial_ticket_note: { title: "Guardando la nota", detail: SAVING, icon: "pdf" },
     commercial_ticket_follow_up: { title: "Guardando el seguimiento", detail: SAVING, icon: "pdf" },
     commercial_ticket_contact: { title: "Registrando la gestión", detail: "Guardamos la gestión en la tarea.", icon: "pdf" },
+    commercial_ticket_marketing: { title: "Guardando el origen de Mercadeo", detail: "Lo dejamos en la tarea de captación.", icon: "pdf" },
     commercial_ticket_postpone: { title: "Postergando la tarea", detail: SAVING, icon: "pdf" },
     commercial_ticket_resume_date: { title: "Guardando la fecha para retomar", detail: SAVING, icon: "pdf" },
     commercial_ticket_activate: { title: "Retomando la tarea", detail: SAVING, icon: "pdf" },
@@ -1931,6 +1933,15 @@
 
   // La ventana de guías vive en el <body>: sus eventos se escuchan en el documento, no en la tarea.
   document.addEventListener("click", function (event) { handleGuidesClick(event); });
+  // Origen de Mercadeo (MarketingOrigin): el número del plan, la persona y la campaña solo se piden si viene de Mercadeo.
+  document.addEventListener("change", function (event) {
+    var form = event.target.name === "origen" && event.target.closest && event.target.closest("[data-marketing-form]");
+    if (!form) return;
+    var yes = form.querySelector("[data-marketing-yes]");
+    var shown = event.target.value === "Si";
+    if (yes) yes.hidden = !shown;
+    form.querySelectorAll("[data-marketing-required]").forEach(function (field) { field.required = shown; });
+  });
   document.addEventListener("change", function (event) {
     if (event.target.closest && event.target.closest("[data-commercial-guides-state]")) filterGuides(guidesModal());
   });

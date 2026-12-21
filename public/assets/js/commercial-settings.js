@@ -1149,6 +1149,44 @@
     // Promoción › Material POP: categorías que se ofrecen al crear un producto y la API (la alerta de stock bajo va a quienes
     // se marquen en Notificaciones internas). Las categorías que ya usan productos se pueden quitar de la
     // lista: esos productos las conservan, pero no se ofrecen para productos nuevos.
+    // Plan de Mercadeo (SCM\Commercial\Marketing\MarketingOrigin): los números de la lista de inmuebles que busca Mercadeo y
+    // quiénes son de Mercadeo. Lo usa el Origen de Mercadeo de las tareas de captación.
+    plan_mercadeo: {
+      title: "Plan de Mercadeo",
+      html: function (settings) {
+        var field = "px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface";
+        function row(item) {
+          item = item || { codigo: "", descripcion: "", activa: true };
+          return '<tr data-plan-row><td class="py-2 px-2"><input type="text" maxlength="10" data-plan-code value="' + esc(item.codigo) + '" aria-label="Número" placeholder="015" class="w-20 ' + field + '"></td>' +
+            '<td class="py-2 px-2"><input type="text" maxlength="120" data-plan-description value="' + esc(item.descripcion) + '" aria-label="Qué inmueble busca" placeholder="Qué inmueble busca" class="w-full ' + field + '"></td>' +
+            '<td class="py-2 px-2 text-center"><input type="checkbox" data-plan-active aria-label="Activo"' + (item.activa ? " checked" : "") + "></td></tr>";
+        }
+        var people = (settings.personas || []).map(String);
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("La lista de inmuebles que busca Mercadeo (001 a 014 del plan). En cada tarea de <strong>captación</strong>, Mercadeo marca si el inmueble lo consiguió, con su número, la campaña y quién de Mercadeo lo consiguió (permiso <strong>Origen de Mercadeo</strong>). Desactiva un número cuando se consiga o cambie el plan: las tareas que ya lo tienen lo conservan.") +
+          tableHtml(["Número", "Qué inmueble busca", "Activo"], (settings.fichas || []).map(row)) +
+          '<button type="button" class="px-3 py-1.5 rounded-xl bg-surface-container text-on-surface text-xs font-semibold" data-plan-add>Agregar número</button>' +
+          '<label class="block text-xs font-semibold text-secondary">Personas de Mercadeo<select multiple name="personas" data-placeholder="Busca a quién…" class="mt-1 w-full font-normal ' + field + '">' + (settings.funcionarios || []).map(function (person) {
+            return '<option value="' + esc(person.id) + '"' + (people.indexOf(String(person.id)) >= 0 ? " selected" : "") + ">" + esc(person.nombre) + "</option>";
+          }).join("") + '</select><span class="block text-[11px] font-normal">Solo ellas salen para elegir quién consiguió el inmueble. Las campañas son las del Generador UTM.</span></label>' +
+          '<template data-plan-template>' + row(null) + "</template></form>";
+      },
+      bind: function (pane) {
+        pane.addEventListener("click", function (event) {
+          if (!event.target.closest("[data-plan-add]")) return;
+          var template = pane.querySelector("[data-plan-template]");
+          var body = pane.querySelector("[data-plan-row]") ? pane.querySelector("[data-plan-row]").parentNode : pane.querySelector("tbody");
+          if (template && body) body.insertAdjacentHTML("beforeend", template.innerHTML);
+        });
+      },
+      collect: function (form) {
+        var plans = Array.prototype.map.call(form.querySelectorAll("[data-plan-row]"), function (row) {
+          return { codigo: row.querySelector("[data-plan-code]").value.trim(), descripcion: row.querySelector("[data-plan-description]").value.trim(), activa: row.querySelector("[data-plan-active]").checked };
+        });
+        var people = Array.prototype.filter.call(form.querySelector('[name="personas"]').options, function (option) { return option.selected; }).map(function (option) { return option.value; });
+        return { fichas: plans, personas: people };
+      },
+    },
     material_pop: {
       title: "Material POP",
       html: function (settings) {
@@ -1873,7 +1911,7 @@
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["tiempos", "Tiempos de atención"], ["motivos", "Motivos y listas"], ["seguimiento", "Alertas de seguimiento"], ["encuestas", "Encuestas de atención"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
-    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },
+    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"], ["plan_mercadeo", "Plan de Mercadeo"]] },
   };
 
   function loadSection(key) {
