@@ -70,16 +70,17 @@ final class FollowUpIncidents
   }
 
   /**
-   * Cierra las alertas de las tareas que ya no están abiertas.
+   * Cierra las alertas de las tareas que ya no están abiertas. Con $only, solo revisa las de esa persona: las de los demás no
+   * se miraron en esta corrida y no se sabe si siguen abiertas.
    * @param list<int> $openTasks
    */
-  public function closeMissing(array $openTasks, int $now): int
+  public function closeMissing(array $openTasks, int $now, string $only = ''): int
   {
     $this->ensureTable();
     $open = array_flip($openTasks);
     $closed = 0;
-    foreach ($this->db->getResults("SELECT `id`, `id_tarea` FROM `{$this->table}` WHERE `estado` = ?", [self::OPEN]) as $row) {
-      if (!isset($open[(int) $row['id_tarea']])) {
+    foreach ($this->db->getResults("SELECT `id`, `id_tarea`, `id_empleado` FROM `{$this->table}` WHERE `estado` = ?", [self::OPEN]) as $row) {
+      if (FollowUpTrial::includes((string) $row['id_empleado'], $only) && !isset($open[(int) $row['id_tarea']])) {
         $this->resolve((int) $row['id'], $now, 'cierre', $now);
         $closed++;
       }

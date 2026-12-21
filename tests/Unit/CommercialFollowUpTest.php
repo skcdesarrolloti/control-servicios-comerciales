@@ -88,12 +88,13 @@ final class CommercialFollowUpTest extends TestCase
     $this->db->insert('wp_jet_cct_notas_ticket', ['id_ticket' => (string) $task, 'fecha' => self::at($at), 'observacion' => $text]);
   }
 
-  private function run_(string $at): array
+  private function run_(string $at, string $only = ''): array
   {
     $notifier = new CommercialCallsNotifier($this->db, new Settings($this->db),
       function ($to, string $subject): void { $this->emails[] = ['para' => $to, 'asunto' => $subject]; },
       function (string $phone, string $template, array $components, array $options): void { $this->whatsapps[] = ['telefono' => $phone, 'plantilla' => $template, 'clave' => $options['dedupe_key']]; });
-    return (new FollowUpRunner($this->db, new Settings($this->db), $notifier))->run(self::at($at));
+    // Las pruebas son con todo el equipo; la prueba con una persona va en testTrialIsOnlyForOnePerson.
+    return (new FollowUpRunner($this->db, new Settings($this->db), $notifier, null, $only))->run(self::at($at));
   }
 
   /** @return array<string,array<string,mixed>> */
@@ -258,18 +259,18 @@ final class CommercialFollowUpTest extends TestCase
     $this->run_('2026-12-21 10:30');
     $now = self::at('2026-12-21 10:30');
 
-    $own = CommercialFollowUpView::page(['tab' => 'seguimiento'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now);
+    $own = CommercialFollowUpView::page(['tab' => 'seguimiento'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now, '');
     self::assertStringContainsString('Mis alertas', $own);
     self::assertStringContainsString('data-commercial-open-case="2"', $own);
     self::assertStringNotContainsString('data-commercial-open-case="3"', $own, 'Las de otra persona no salen.');
     self::assertStringNotContainsString('data-commercial-open-case="1"', $own, 'Los atrasos anteriores van en su propia píldora.');
     self::assertStringContainsString('&lt;b&gt;Ana&lt;/b&gt;', $own);
     self::assertStringNotContainsString('data-follow-up-decide', $own);
-    $old = CommercialFollowUpView::page(['sg_nivel' => 'anteriores'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now);
+    $old = CommercialFollowUpView::page(['sg_nivel' => 'anteriores'], $this->db, new Settings($this->db), $this->policy('101', ['views' => ['seguimiento']]), 'https://panel.test/public', $now, '');
     self::assertStringContainsString('data-commercial-open-case="1"', $old);
 
     $boss = $this->policy('303', ['views' => ['seguimiento'], 'scope' => ['seguimiento' => 'all'], 'actions' => ['ver_ticket', 'seguimiento_supervisar']]);
-    $team = CommercialFollowUpView::page(['sg_empleado' => '202'], $this->db, new Settings($this->db), $boss, 'https://panel.test/public', $now);
+    $team = CommercialFollowUpView::page(['sg_empleado' => '202'], $this->db, new Settings($this->db), $boss, 'https://panel.test/public', $now, '');
     self::assertStringContainsString('data-commercial-open-case="3"', $team);
     self::assertStringNotContainsString('data-commercial-open-case="2"', $team);
     self::assertStringContainsString('data-follow-up-decide', $team);
@@ -333,6 +334,33 @@ final class CommercialFollowUpTest extends TestCase
     $broken->help((int) $this->incident(2, 'gestion')['id'], $policy, $now);
   }
 
+  public function testTrialIsOnlyForOnePerson(): void
+  {
+    // Una corrida anterior con todo el equipo dejó una alerta de otra persona: la prueba no la toca.
+    $this->run_('2026-12-21 08:00');
+    $this->task(1, '2026-12-21 08:05', ['id_empleado' => '202', 'nombre_empleado' => 'Consultor Dos', 'correo_empleado' => '202@example.test']);
+    $this->run_('2026-12-21 08:40');
+    $this->emails = $this->whatsapps = [];
+
+    $this->run_('2026-12-21 09:00', '101');
+    $this->task(2, '2026-12-21 09:05');
+    self::assertSame(1, $this->run_('2026-12-21 11:30', '101')['tareas'], 'Solo las tareas a cargo de esa persona.');
+    foreach ($this->emails as $email) self::assertSame(['101@example.test'], (array) $email['para'], 'Los avisos de supervisión también le llegan solo a ella.');
+    self::assertSame(['+573000000101'], array_values(array_unique(array_column($this->whatsapps, 'telefono'))));
+    self::assertSame(['abierta', 1], [$this->incident(1, 'gestion')['estado'], (int) $this->incident(1, 'gestion')['nivel']]);
+
+    // Al activarlo para todos empieza de nuevo: lo que pasó durante la prueba no sale de golpe.
+    $this->task(3, '2026-12-21 10:00', ['id_empleado' => '202']);
+    self::assertSame(0, $this->run_('2026-12-21 16:00', '')['avisos']);
+    self::assertSame(self::at('2026-12-21 16:00'), FollowUpPolicy::from(new Settings($this->db))->since());
+
+    $boss = $this->policy('303', ['views' => ['seguimiento'], 'scope' => ['seguimiento' => 'all']]);
+    $page = CommercialFollowUpView::page(['sg_nivel' => 'anteriores'], $this->db, new Settings($this->db), $boss, 'https://panel.test/public', self::at('2026-12-21 16:05'), '101');
+    self::assertStringContainsString('data-follow-up-trial', $page);
+    self::assertStringContainsString('data-commercial-open-case="2"', $page);
+    self::assertStringNotContainsString('data-commercial-open-case="1"', $page);
+  }
+
   public function testTestNoticesOnlyReachWhoAsksForThem(): void
   {
     $this->task(1, '2026-12-21 08:05');
@@ -363,7 +391,7 @@ final class CommercialFollowUpTest extends TestCase
   public function testSimulationSavesAndSendsNothing(): void
   {
     $this->task(1, '2026-12-21 08:00');
-    $rows = (new FollowUpRunner($this->db, new Settings($this->db)))->simulate(self::at('2026-12-20 00:00'), self::at('2026-12-21 10:30'));
+    $rows = (new FollowUpRunner($this->db, new Settings($this->db), null, null, ''))->simulate(self::at('2026-12-20 00:00'), self::at('2026-12-21 10:30'));
     self::assertSame([1, 3, 'Supervisión'], [$rows[0]['tarea'], $rows[0]['nivel'], $rows[0]['avisa']]);
     self::assertSame('Primera gestión: lleva 2 h 30 min y el límite es 1 h de horario laboral', $rows[0]['motivo']);
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents'));

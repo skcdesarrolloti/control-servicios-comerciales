@@ -23,7 +23,8 @@ final class FollowUpRunner
     private Database $db,
     private Settings $settings,
     private ?CommercialCallsNotifier $notifier = null,
-    private ?TaskEventReader $reader = null
+    private ?TaskEventReader $reader = null,
+    private string $only = FollowUpTrial::EMPLOYEE
   ) {
   }
 
@@ -33,10 +34,11 @@ final class FollowUpRunner
     if (!FollowUpPolicy::from($this->settings)->clock()->isOpen($now)) {
       return ['abierto' => false, 'tareas' => 0, 'avisos' => 0, 'cerradas' => 0];
     }
-    $policy = FollowUpPolicy::start($this->settings, $now);
+    $policy = FollowUpPolicy::start($this->settings, $now, $this->only);
     [$tasks, $controls] = $this->evaluate($policy, 0, $now);
     $incidents = new FollowUpIncidents($this->db);
     $notifier = $this->notifier ?? new CommercialCallsNotifier($this->db, $this->settings);
+    $supervisors = FollowUpTrial::supervisors($this->db, $this->only);
     $sent = 0;
     foreach ($tasks as $id => $task) {
       $employee = TaskEventReader::state($task)['empleado'];
@@ -46,7 +48,7 @@ final class FollowUpRunner
           if ($to === 'responsable') {
             $notifier->followUpAlert($id, $task, $notice);
           } else {
-            $notifier->followUpEscalated($id, $task, $notice);
+            $notifier->followUpEscalated($id, $task, $notice, $supervisors);
           }
           $sent++;
         } catch (\Throwable $exception) {
@@ -54,7 +56,7 @@ final class FollowUpRunner
         }
       }
     }
-    return ['abierto' => true, 'tareas' => count($tasks), 'avisos' => $sent, 'cerradas' => $incidents->closeMissing(array_keys($tasks), $now)];
+    return ['abierto' => true, 'tareas' => count($tasks), 'avisos' => $sent, 'cerradas' => $incidents->closeMissing(array_keys($tasks), $now, $this->only)];
   }
 
   /**
@@ -102,7 +104,8 @@ final class FollowUpRunner
   private function evaluate(FollowUpPolicy $policy, int $since, int $now): array
   {
     $reader = $this->reader ?? new TaskEventReader($this->db);
-    $tasks = $reader->openTasks($since);
+    // Durante la prueba, solo las tareas a cargo de esa persona (FollowUpTrial).
+    $tasks = array_filter($reader->openTasks($since), fn(array $task): bool => FollowUpTrial::includes((string) $task['id_empleado'], $this->only));
     $events = $reader->events($tasks);
     $engine = new FollowUpEngine($policy);
     $controls = [];

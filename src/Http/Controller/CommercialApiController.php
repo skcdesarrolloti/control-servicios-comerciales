@@ -1326,10 +1326,10 @@ final class CommercialApiController
     try {
       $task = $this->taskRow($ticketPk);
       $times = $closures->pausesInARow($task);
-      if ($times >= 2) {
+      if ($times >= 2 && \SCM\Commercial\FollowUp\FollowUpTrial::includes((string) ($task['id_empleado'] ?? ''))) {
         (new \SCM\Commercial\Calls\CommercialCallsNotifier($this->db, $this->settings))->followUpEscalated($ticketPk, $task, [
           'nivel' => 3, 'motivo' => 'Se ha postergado ' . $times . ' veces seguidas sin avance', 'limite' => '', 'accion' => '', 'clave' => 'postergada' . $times . '.' . date('Ymd'),
-        ]);
+        ], \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($this->db));
       }
     } catch (\Throwable $exception) {
       error_log('[cierres:postergaciones] ' . $exception->getMessage());

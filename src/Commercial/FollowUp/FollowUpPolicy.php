@@ -91,13 +91,17 @@ final class FollowUpPolicy
     return max(0, (int) ($this->stored['desde'] ?? 0));
   }
 
-  /** La primera corrida real fija desde cuándo cuentan: las tareas anteriores nunca generan una avalancha de avisos. */
-  public static function start(Settings $settings, int $now): self
+  /**
+   * La primera corrida real fija desde cuándo cuentan: las tareas anteriores nunca generan una avalancha de avisos. Al pasar
+   * de la prueba con una persona a todo el equipo (FollowUpTrial) vuelve a empezar, por lo mismo.
+   */
+  public static function start(Settings $settings, int $now, string $only = FollowUpTrial::EMPLOYEE): self
   {
     $stored = $settings->get(self::SETTING, []);
     $stored = is_array($stored) ? $stored : [];
-    if ((int) ($stored['desde'] ?? 0) <= 0) {
+    if ((int) ($stored['desde'] ?? 0) <= 0 || (string) ($stored['solo'] ?? '') !== $only) {
       $stored['desde'] = $now;
+      $stored['solo'] = $only;
       $settings->set(self::SETTING, $stored, 0, true);
       $settings->refresh();
     }

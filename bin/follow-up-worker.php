@@ -10,6 +10,8 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 //   php bin/follow-up-worker.php --probar=ID_EMPLEADO --tarea=N   envía de verdad los dos avisos, solo a esa persona
 //   php bin/follow-up-worker.php                                  revisa, guarda y avisa
 //
+// Mientras FollowUpTrial::EMPLOYEE tenga un id_empleado, todo esto es solo para las tareas y los avisos de esa persona.
+//
 // La primera corrida real fija desde cuándo se avisa: los atrasos anteriores se guardan, pero no se envían.
 // Cron cada 5 minutos:
 //   */5 * * * * /usr/bin/php /home/u350704768/public_html/dashboard-comercial/bin/follow-up-worker.php
@@ -49,7 +51,8 @@ try {
     $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant(\SCM\Core\App::db(), \SCM\Commercial\MiniMaxChat::fromConfig($scmConfig ?? []));
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
-  echo '[' . date('Y-m-d H:i') . '] ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  $trial = \SCM\Commercial\FollowUp\FollowUpTrial::EMPLOYEE;
+  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

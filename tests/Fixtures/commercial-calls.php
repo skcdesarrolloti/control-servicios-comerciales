@@ -80,7 +80,7 @@ if ($followUp) {
 }
 $html = SCM\Views\CommercialDashboardView::render([
   'bucket' => $followUp ? 'seguimiento' : 'llamadas',
-  'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL) : '',
+  'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL, null, '') : '',
   'policy' => $policy,
   'visible_views' => array_values(array_filter(array_keys(SCM\Commercial\CommercialAccessPolicy::VIEWS), static fn(string $view): bool => $view === 'llamadas' || $policy->canManage())),
   'calls_html' => SCM\Views\CommercialCallsView::page($_GET, new SCM\Commercial\Calls\CommercialCallsService($db, $settings, $policy, $config), $policy),

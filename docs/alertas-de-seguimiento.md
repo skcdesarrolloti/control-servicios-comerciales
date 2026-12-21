@@ -4,6 +4,8 @@ El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en
 
 Son permanentes y cubren todas las tareas de arriendo abiertas (`Arriendo` y `Arriendo o venta`). Captación, venta y avalúo no entran.
 
+> **En prueba.** Mientras `FollowUpTrial::EMPLOYEE` (`src/Commercial/FollowUp/FollowUpTrial.php`) tenga un `id_empleado` (hoy `1`), el cron solo revisa las tareas a cargo de esa persona y todos los avisos, también los de supervisión, le llegan solo a ella. Para activarlo a todo el equipo se deja en `''`: ese día vuelve a empezar la cuenta.
+
 ## Qué se controla
 
 Minutos de horario laboral: lunes a viernes de 8 a 12 y de 14 a 18, sábado de 8 a 12, sin domingos ni festivos (`BusinessHoursClock`).
