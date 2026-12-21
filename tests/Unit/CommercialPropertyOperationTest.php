@@ -422,6 +422,33 @@ final class CommercialPropertyOperationTest extends TestCase
     $this->operations($this->entry('publicar'))->publish($this->code);
   }
 
+  public function testPublishingAgainKeepsTheFirstPublicationDateAndRenewsTheUpdateTerm(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $columns = array_column($this->db->getResults('PRAGMA table_info(wp_jet_cct_inmuebles)'), 'name');
+    foreach (['fecha_publicacion', 'fecha_actualizacion'] as $column) if (!in_array($column, $columns, true)) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column . ' TEXT');
+    foreach (['_thumbnail_id'=>'55','video_del_inmueble'=>'https://youtu.be/abcdefghijk'] as $key => $value) $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    $dates = fn(): array => $this->db->getRow('SELECT fecha_publicacion, fecha_actualizacion FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]);
+    $start = time();
+
+    // La primera vez, la fecha es la de hoy.
+    $this->operations($this->entry('publicar'))->publish($this->code);
+    self::assertGreaterThanOrEqual($start, (int) $dates()['fecha_publicacion']);
+    self::assertSame((string) $dates()['fecha_publicacion'], $this->meta('fecha-publicado'));
+
+    // Se arrendó y vuelve a estar disponible: conserva la fecha original y el plazo de actualización empieza hoy.
+    $first = $start - 400 * 86400;
+    foreach (['Arrendado', 'En borrador'] as $state) {
+      $this->db->update('wp_postmeta', ['meta_value'=>$state], ['post_id'=>$this->code,'meta_key'=>'estado']);
+      $this->db->update('wp_postmeta', ['meta_value'=>(string) $first], ['post_id'=>$this->code,'meta_key'=>'fecha-publicado']);
+      $this->db->update('wp_jet_cct_inmuebles', ['estado'=>$state,'fecha_publicacion'=>$state === 'Arrendado' ? (string) $first : '','fecha_actualizacion'=>''], ['codigo'=>(string) $this->code]);
+      $this->operations($this->entry('publicar'))->publish($this->code);
+      self::assertSame((string) $first, (string) $dates()['fecha_publicacion'], $state);
+      self::assertSame((string) $first, $this->meta('fecha-publicado'), $state);
+      self::assertGreaterThanOrEqual($start, (int) $dates()['fecha_actualizacion'], 'No sale vencido apenas se publica.');
+    }
+  }
+
   public function testPublishingAgainAPphPropertyKeepsThePartnerThatAlreadyGotThePoints(): void
   {
     $_SESSION['scm_user_cargo'] = '11';

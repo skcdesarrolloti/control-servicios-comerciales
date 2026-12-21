@@ -205,8 +205,14 @@ final class CommercialPropertyOperationService
       $now = time(); $date = date('Y-m-d H:i:s', $now);
       $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>$date, 'cct_modified'=>$date];
       $this->db->update($this->db->table('posts'), ['post_status'=>'publish', 'post_modified'=>$date, 'post_modified_gmt'=>gmdate('Y-m-d H:i:s', $now)], ['ID'=>$code]);
-      foreach (['estado'=>'Publico', 'fecha-publicado'=>(string) $now, 'publicado-portales'=>'Si', 'destinador-portales'=>'1'] as $key => $value) $this->setMeta($code, $key, $value);
-      if ($context['cct']) $this->update('jet_cct_inmuebles', ['estado'=>'Publico', 'fecha_publicacion'=>$now, 'cct_modified'=>$date], ['_ID'=>(int) $context['cct']['_ID']]);
+      // La fecha de publicación es la de la primera vez y no cambia al publicar de nuevo (Reportes cuenta las captaciones
+      // con ella); cada publicación queda en el historial. Si solo está en el post o en el CCT, se completa el otro.
+      $firstPublished = PropertyUpdateState::timestamp($context['cct']['fecha_publicacion'] ?? null) ?: PropertyUpdateState::timestamp($this->meta($code, 'fecha-publicado'));
+      $publishedAt = $firstPublished > 0 ? $firstPublished : $now;
+      // Al publicarlo de nuevo se revisaron sus datos: el plazo de actualización empieza hoy, no en la fecha original.
+      $renewed = $firstPublished > 0;
+      foreach (['estado'=>'Publico', 'fecha-publicado'=>(string) $publishedAt, 'publicado-portales'=>'Si', 'destinador-portales'=>'1'] + ($renewed ? ['fecha-actualizado'=>(string) $now] : []) as $key => $value) $this->setMeta($code, $key, $value);
+      if ($context['cct']) $this->update('jet_cct_inmuebles', ['estado'=>'Publico', 'fecha_publicacion'=>$publishedAt, 'cct_modified'=>$date] + ($renewed ? ['fecha_actualizacion'=>$now] : []), ['_ID'=>(int) $context['cct']['_ID']]);
       // Volver a publicar (estaba arrendado, vendido…): la tarea de la captación ya se cerró la primera vez, así que no se
       // toca ni se le repite al cliente la bienvenida.
       $previous = (string) $context['state'];
