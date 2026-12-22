@@ -87,7 +87,7 @@ final class CommercialHighlightsTest extends TestCase
     $luis = $this->highlights()->quotas('800')['finca_raiz_gold'];
     self::assertSame(2, $luis['portal_in_use']);
     self::assertSame(0, $luis['available'], 'Luis tiene 2 libres, pero el portal ya llegó a 2 de 2.');
-    $this->expectExceptionMessage('Finca Raiz Gold llegó a su límite general: 2 de 2 cupos en uso.');
+    $this->expectExceptionMessage('Finca Raíz · Destacado Gold llegó a su límite general: 2 de 2 cupos en uso.');
     $this->highlights()->request('3', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
   }
 
@@ -97,7 +97,7 @@ final class CommercialHighlightsTest extends TestCase
       ['4', 'finca_raiz_gold', 'Precio', '700', 'Solo se puede destacar un inmueble público.'],
       ['5', 'finca_raiz_gold', 'Otra', '700', 'Elige la razón del destacado.'],
       ['5', 'portal_x', 'Precio', '700', 'Elige un portal válido.'],
-      ['1', 'finca_raiz_gold', 'Precio', '700', 'El inmueble ya está destacado en Finca Raiz Gold.'],
+      ['1', 'finca_raiz_gold', 'Precio', '700', 'El inmueble ya está destacado en Finca Raíz · Destacado Gold.'],
       ['5', 'mercado_libre_destacados', 'Precio', '700', 'No tienes cupos asignados en Mercado Libre.'],
       ['5', 'finca_raiz_gold', 'Precio', '', 'No se pudo identificar tu usuario de funcionario para descontar el cupo.'],
     ];
@@ -115,7 +115,7 @@ final class CommercialHighlightsTest extends TestCase
   public function testRequestSavesTracesAndNotifiesTheManager(): void
   {
     $result = $this->highlights()->request('5', 'finca_raiz_gold', 'Ubicacion', true, false, '700', 'Ana Consultora');
-    self::assertStringContainsString('Finca Raiz Gold', $result['message']);
+    self::assertStringContainsString('Finca Raíz · Destacado Gold', $result['message']);
     $request = $this->db->getRow('SELECT * FROM wp_skc_destacado_solicitudes');
     self::assertSame(['5', 'finca_raiz_gold', 'Ubicacion', 'Si', 'No', 'pendiente', '700'], [$request['codigo_inmueble'], $request['portal'], $request['razon'], $request['oportunidad'], $request['negociable'], $request['estado'], $request['solicitado_por_id']]);
     self::assertSame('Si', $this->db->getVar("SELECT marcado_destacado FROM wp_jet_cct_inmuebles WHERE codigo = '5'"));
@@ -125,14 +125,14 @@ final class CommercialHighlightsTest extends TestCase
 
     self::assertCount(1, $this->sent, 'Un solo correo.');
     self::assertSame(['destacados@x.test'], $this->sent[0]['to']);
-    self::assertSame('Destacar el inmueble #5 en Finca Raiz Gold', $this->sent[0]['subject']);
+    self::assertSame('Destacar el inmueble #5 en Finca Raíz · Destacado Gold', $this->sent[0]['subject']);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $this->sent[0]['html']);
 
     // WhatsApp al encargado (marcado en el aviso), con el contacto de quien lo pidió en una sola variable.
     self::assertCount(1, $this->whatsapps);
     self::assertSame(['+573001112233', CommercialHighlights::TEMPLATE_REQUESTED], [$this->whatsapps[0]['phone'], $this->whatsapps[0]['template']]);
     self::assertSame(
-      ['Encargada', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Ubicación · Oportunidad: Sí · Negociable: No', 'Ana Consultora · Correo: ana@x.test · Celular: 3009998877'],
+      ['Encargada', '5', 'Apartamento en Cabecera', 'Finca Raíz · Destacado Gold', 'Ubicación · Oportunidad: Sí · Negociable: No', 'Ana Consultora · Correo: ana@x.test · Celular: 3009998877'],
       array_column($this->whatsapps[0]['components'][0]['parameters'], 'text')
     );
     // Botón dinámico: el enlace firmado de la persona, que inicia su sesión y abre Por activar.
@@ -141,7 +141,7 @@ final class CommercialHighlightsTest extends TestCase
     self::assertSame(['destination' => 'destacados_pendientes', 'employee' => '900'], StaffPanelLink::verify($button['parameters'][0]['text']));
     self::assertStringContainsString('https://panel.test/public/index.php?tab=destacados_portales&amp;dp_tab=pendientes', $this->sent[0]['html'], 'El correo lleva a Promoción › Destacados en portales.');
 
-    $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raiz Gold.');
+    $this->expectExceptionMessage('El inmueble ya tiene una solicitud pendiente en Finca Raíz · Destacado Gold.');
     $this->highlights()->request('5', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
   }
 
@@ -155,7 +155,7 @@ final class CommercialHighlightsTest extends TestCase
     } catch (\InvalidArgumentException $error) {
       self::assertSame('Solo puedes cancelar tus solicitudes.', $error->getMessage());
     }
-    self::assertSame('Solicitud de Proppit cancelada.', $this->highlights()->cancel($id, '700', 'Ana Consultora'));
+    self::assertSame('Solicitud de Proppit · Superdestacado cancelada.', $this->highlights()->cancel($id, '700', 'Ana Consultora'));
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_skc_destacado_solicitudes'));
     self::assertSame('No', $this->db->getVar("SELECT marcado_destacado FROM wp_jet_cct_inmuebles WHERE codigo = '5'"));
     self::assertSame(1, $this->highlights()->quotas('700')['proppit_promocionados']['available'], 'El cupo vuelve a quedar libre.');
@@ -164,19 +164,19 @@ final class CommercialHighlightsTest extends TestCase
   public function testReleaseFreesTheQuotaAndTellsWhoHadIt(): void
   {
     $message = $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
-    self::assertSame('Destacado de Finca Raiz Gold liberado en el inmueble #2. El cupo ya se gastó al activarlo y vuelve cuando se renueve el plan: Finca Raiz Gold (' . CommercialHighlightPeriod::day((int) CommercialHighlightPeriod::renewal('finca_raiz_gold', time())) . ').', $message);
+    self::assertSame('Destacado de Finca Raíz · Destacado Gold liberado en el inmueble #2. El cupo ya se gastó al activarlo y vuelve cuando se renueve el plan: Finca Raíz · Destacado Gold (' . CommercialHighlightPeriod::day((int) CommercialHighlightPeriod::renewal('finca_raiz_gold', time())) . ').', $message);
     $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '2'");
     self::assertSame(['No', 'No', 'No'], [$property['finca_raiz_gold'], $property['destacado'], $property['marcado_destacado']]);
     self::assertSame(2, $this->highlights()->quotas('700')['finca_raiz_gold']['used'], 'En Finca Raíz el cupo se gasta al activar: liberar no lo devuelve.');
-    self::assertStringContainsString('Se liberó el cupo de destacado de Finca Raiz Gold', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
+    self::assertStringContainsString('Se liberó el cupo de destacado de Finca Raíz · Destacado Gold', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
     self::assertCount(1, $this->sent);
     self::assertSame(['ana@x.test', 'destacados@x.test'], $this->sent[0]['to'], 'Quien tenía el cupo y el encargado, en un solo correo.');
     // WhatsApp a quien tenía el cupo (siempre) y al encargado marcado, con el contacto de quien lo liberó.
     self::assertSame(['+573009998877', '+573001112233'], array_column($this->whatsapps, 'phone'));
     self::assertSame([CommercialHighlights::TEMPLATE_RELEASED], array_values(array_unique(array_column($this->whatsapps, 'template'))));
-    self::assertSame(['Ana', '2', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Luis Consultor · Correo: luis@x.test'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
+    self::assertSame(['Ana', '2', 'Apartamento en Cabecera', 'Finca Raíz · Destacado Gold', 'Luis Consultor · Correo: luis@x.test'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
 
-    $this->expectExceptionMessage('El inmueble no está destacado en Finca Raiz Gold.');
+    $this->expectExceptionMessage('El inmueble no está destacado en Finca Raíz · Destacado Gold.');
     $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
   }
 
@@ -184,7 +184,7 @@ final class CommercialHighlightsTest extends TestCase
   {
     $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '5']);
     self::assertSame(0, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
-    self::assertSame('Destacado de Proppit liberado en el inmueble #5.', $this->highlights()->release('5', 'proppit_promocionados', '700', 'Ana Consultora'));
+    self::assertSame('Destacado de Proppit · Superdestacado liberado en el inmueble #5.', $this->highlights()->release('5', 'proppit_promocionados', '700', 'Ana Consultora'));
     self::assertSame(1, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
   }
 
@@ -218,7 +218,7 @@ final class CommercialHighlightsTest extends TestCase
     $this->sent = $this->whatsapps = [];
 
     $message = $this->highlights()->complete($id, '900', 'Encargada Destacados');
-    self::assertSame('El inmueble #5 quedó destacado en Finca Raiz Gold con el cupo de Ana Consultora.', $message);
+    self::assertSame('El inmueble #5 quedó destacado en Finca Raíz · Destacado Gold con el cupo de Ana Consultora.', $message);
     $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '5'");
     self::assertSame(['Si', 'Si', 'No', 'Si', 'No'], [$property['finca_raiz_gold'], $property['destacado'], $property['marcado_destacado'], $property['oportunidad'], $property['negociable']]);
     $history = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles_destacados WHERE id_inmueble = '5'");
@@ -233,7 +233,7 @@ final class CommercialHighlightsTest extends TestCase
     self::assertStringContainsString('https://sucasainmobiliaria.com.co/inmuebles/inmueble-5', $this->sent[0]['html']);
     self::assertCount(1, $this->whatsapps, 'WhatsApp siempre a quien lo pidió.');
     self::assertSame(['+573009998877', CommercialHighlights::TEMPLATE_ACTIVATED], [$this->whatsapps[0]['phone'], $this->whatsapps[0]['template']]);
-    self::assertSame(['Ana', '5', 'Apartamento en Cabecera', 'Finca Raiz Gold', 'Encargada Destacados · Correo: destacados@x.test · Celular: 3001112233'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
+    self::assertSame(['Ana', '5', 'Apartamento en Cabecera', 'Finca Raíz · Destacado Gold', 'Encargada Destacados · Correo: destacados@x.test · Celular: 3001112233'], array_column($this->whatsapps[0]['components'][0]['parameters'], 'text'));
     self::assertSame('mis_destacados', StaffPanelLink::verify($this->whatsapps[0]['components'][1]['parameters'][0]['text'])['destination'] ?? '', 'Abre Mis destacados de quien lo pidió.');
 
     $this->expectExceptionMessage('La solicitud ya no está pendiente o no existe.');
@@ -243,7 +243,7 @@ final class CommercialHighlightsTest extends TestCase
   public function testCompletingNeedsAFreeQuotaOfTheRequester(): void
   {
     $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => '3', 'portal' => 'proppit_promocionados', 'estado' => 'pendiente', 'solicitado_por_id' => '800', 'solicitado_por_nombre' => 'Luis Consultor']);
-    $this->expectExceptionMessage('No hay cupos libres de Proppit para Luis Consultor. Asignados: 0, usados: 0.');
+    $this->expectExceptionMessage('No hay cupos libres de Proppit · Superdestacado para Luis Consultor. Asignados: 0, usados: 0.');
     $this->highlights()->complete((int) $this->db->getVar('SELECT id FROM wp_skc_destacado_solicitudes'), '900', 'Encargada Destacados');
   }
 
@@ -255,7 +255,7 @@ final class CommercialHighlightsTest extends TestCase
     // En el portal: el 1 (ya está), el 2 (falta), el 4 (arrendado), el 5 (con solicitud) y uno que no existe. El 3 ya no está allá.
     $codes = ['1', '2', '2', ' 4 ', '5', '999', 'x'];
     $compared = $this->highlights()->compareWithPortal('proppit_promocionados', $codes);
-    self::assertSame(['label' => 'Proppit', 'in_portal' => 5, 'matching' => 1, 'missing' => ['2'], 'pending' => ['5'], 'extra' => ['3'], 'unknown' => ['4', '999']], $compared);
+    self::assertSame(['label' => 'Proppit · Superdestacado', 'in_portal' => 5, 'matching' => 1, 'missing' => ['2'], 'pending' => ['5'], 'extra' => ['3'], 'unknown' => ['4', '999']], $compared);
 
     $result = $this->highlights()->registerActive('proppit_promocionados', $codes, 'Encargada Destacados');
     self::assertSame(['registered' => ['2'], 'skipped' => ['5', '4', '999']], $result);
@@ -284,7 +284,7 @@ final class CommercialHighlightsTest extends TestCase
     $filters = CommercialHighlightsAdmin::filters(['dp_tab' => 'pendientes']);
     $pending = $admin->pending($filters);
     self::assertSame(1, $pending['total']);
-    self::assertSame(['3', 'Finca Raiz Gold', 'Precio', 'Luis Consultor'], [$pending['rows'][0]['codigo_inmueble'], $pending['rows'][0]['portal_label'], $pending['rows'][0]['razon_label'], $pending['rows'][0]['solicitado_por_nombre']]);
+    self::assertSame(['3', 'Finca Raíz · Destacado Gold', 'Precio', 'Luis Consultor'], [$pending['rows'][0]['codigo_inmueble'], $pending['rows'][0]['portal_label'], $pending['rows'][0]['razon_label'], $pending['rows'][0]['solicitado_por_nombre']]);
     self::assertSame(0, $admin->pending(CommercialHighlightsAdmin::filters(['dp_portal' => 'proppit_promocionados']))['total']);
 
     $active = $admin->active(CommercialHighlightsAdmin::filters(['dp_tab' => 'activos']));
@@ -298,7 +298,7 @@ final class CommercialHighlightsTest extends TestCase
 
     $history = $admin->history(CommercialHighlightsAdmin::filters(['dp_tab' => 'historial', 'dp_funcionario' => '700']));
     self::assertSame(2, $history['total']);
-    self::assertSame(['Finca Raiz Gold'], $history['rows'][0]['portals']);
+    self::assertSame(['Finca Raíz · Destacado Gold'], $history['rows'][0]['portals']);
     self::assertSame(['pendientes' => 1, 'activos' => 2, 'cupos' => 2, 'historial' => 2, 'premium' => 0], $admin->counts());
   }
 
@@ -310,11 +310,11 @@ final class CommercialHighlightsTest extends TestCase
       $admin->updateQuotas('800', ['finca_raiz_gold' => '4']);
       self::fail('Debía rechazar pasar el límite general.');
     } catch (\InvalidArgumentException $error) {
-      self::assertSame('Finca Raiz Gold pasa el límite general: quedarían 7 de 6 cupos asignados.', $error->getMessage());
+      self::assertSame('Finca Raíz · Destacado Gold pasa el límite general: quedarían 7 de 6 cupos asignados.', $error->getMessage());
     }
     self::assertSame('Cupos de Luis Consultor guardados.', $admin->updateQuotas('800', ['finca_raiz_gold' => '3', 'proppit_promocionados' => '2']));
     self::assertSame(['3', '2'], array_map('strval', array_values($this->db->getRow("SELECT finca_raiz_gold, proppit_promocionados FROM wp_jet_cct_funcionarios WHERE id_empleado = '800'"))));
-    foreach ([['800', ['finca_raiz_gold' => '-1'], 'Los cupos de Finca Raiz Gold deben ser un número entre 0 y 10000.'], ['900', ['finca_raiz_gold' => '1'], 'No se encontró la persona activa con cupos de destacados.']] as [$who, $values, $message]) {
+    foreach ([['800', ['finca_raiz_gold' => '-1'], 'Los cupos de Finca Raíz · Destacado Gold deben ser un número entre 0 y 10000.'], ['900', ['finca_raiz_gold' => '1'], 'No se encontró la persona activa con cupos de destacados.']] as [$who, $values, $message]) {
       try {
         $admin->updateQuotas($who, $values);
         self::fail('Debía rechazar: ' . $message);

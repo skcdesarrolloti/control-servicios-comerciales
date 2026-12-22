@@ -43,32 +43,32 @@ final class CommercialPropertiesRepository
       'history_column' => 'mercado_libre_destacados',
     ],
     'proppit_promocionados' => [
-      'label' => 'Proppit',
+      'label' => 'Proppit · Superdestacado',
       'property_column' => 'proppit_promocionado',
       'history_column' => 'proppit_promocionados',
     ],
     'ciencuadras_ascendidos' => [
-      'label' => 'Ciencuadras Ascendido',
+      'label' => 'Ciencuadras · Ascendido',
       'property_column' => 'ciencuadras_ascendido',
       'history_column' => 'ciencuadras_ascendidos',
     ],
     'ciencuadras_destacados' => [
-      'label' => 'Ciencuadras Destacado',
+      'label' => 'Ciencuadras · Destacado',
       'property_column' => 'ciencuadras_destacado',
       'history_column' => 'ciencuadras_destacados',
     ],
     'finca_raiz_silver' => [
-      'label' => 'Finca Raiz Silver',
+      'label' => 'Finca Raíz · Asciende tu anuncio',
       'property_column' => 'finca_raiz_silver',
       'history_column' => 'finca_raiz_silver',
     ],
     'finca_raiz_gold' => [
-      'label' => 'Finca Raiz Gold',
+      'label' => 'Finca Raíz · Destacado Gold',
       'property_column' => 'finca_raiz_gold',
       'history_column' => 'finca_raiz_gold',
     ],
     'finca_raiz_black' => [
-      'label' => 'Finca Raiz Black',
+      'label' => 'Finca Raíz · Destacado Black',
       'property_column' => 'finca_raiz_black',
       'history_column' => 'finca_raiz_black',
     ],
@@ -1100,7 +1100,7 @@ final class CommercialPropertiesRepository
       } elseif ($destacado === 'portal_proppit') {
         $where[] = "i.`proppit_promocionado` = 'Si'";
       } elseif (str_starts_with($destacado, 'producto_') && isset(self::PORTALS[substr($destacado, 9)])) {
-        // Un producto exacto (Finca Raíz Gold, Ciencuadras Ascendido…): su columna sale de PORTALS, nunca de la dirección.
+        // Un producto exacto (Finca Raíz · Destacado Gold, Ciencuadras Ascendido…): su columna sale de PORTALS, nunca de la dirección.
         $where[] = 'i.`' . self::PORTALS[substr($destacado, 9)]['property_column'] . "` = 'Si'";
       } elseif ($destacado === 'solicitud_pendiente') {
         $where[] = 'EXISTS (SELECT 1 FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s WHERE s.`codigo_inmueble` = i.`codigo` AND s.`estado` = 'pendiente')";

@@ -73,8 +73,8 @@ final class CommercialHighlightPeriodTest extends TestCase
     self::assertSame('28/02/2027', $day(CommercialHighlightPeriod::renewal('finca_raiz_silver', self::at('2027-02-10 12:00'))), 'Febrero no tiene 29.');
     self::assertSame('28/02/2027', $day(CommercialHighlightPeriod::start('finca_raiz_silver', self::at('2027-03-15 12:00'))));
     self::assertNull(CommercialHighlightPeriod::start('proppit_promocionados', $this->now));
-    self::assertSame('En el portal es «Asciende tu anuncio». Dura 24 horas. Cupos del mes: se renuevan el 29/12/2026.', CommercialHighlightPeriod::note('finca_raiz_silver', $this->now));
-    self::assertSame('En el portal es «Superdestacado». No vence: el cupo vuelve al liberarlo.', CommercialHighlightPeriod::note('proppit_promocionados', $this->now));
+    self::assertSame('Dura 24 horas. Cupos del mes: se renuevan el 29/12/2026.', CommercialHighlightPeriod::note('finca_raiz_silver', $this->now));
+    self::assertSame('No vence: el cupo vuelve al liberarlo.', CommercialHighlightPeriod::note('proppit_promocionados', $this->now));
   }
 
   public function testFinishedHighlightsAreClearedAndTheRestStay(): void
@@ -98,7 +98,7 @@ final class CommercialHighlightPeriodTest extends TestCase
     self::assertSame(['No', 'Si', 'Si'], [$rows['2']['finca_raiz_gold'], $rows['2']['proppit_promocionado'], $rows['2']['destacado']], 'Proppit no vence.');
     self::assertSame(['Si', 'Si', 'Si'], [$rows['3']['finca_raiz_gold'], $rows['4']['finca_raiz_silver'], $rows['6']['finca_raiz_black']]);
     $log = $this->db->getRow("SELECT * FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = '2'");
-    self::assertSame(['Terminó el destacado en Finca Raiz Gold: dura 30 días y se cumplieron el 19/12/2026.', '700', self::at('2026-12-19 15:00')], [$log['observacion'], $log['id_empleado'], (int) $log['fecha']]);
+    self::assertSame(['Terminó el destacado en Finca Raíz · Destacado Gold: dura 30 días y se cumplieron el 19/12/2026.', '700', self::at('2026-12-19 15:00')], [$log['observacion'], $log['id_empleado'], (int) $log['fecha']]);
     self::assertSame([], $this->highlights()->expireFinished(), 'La segunda vez no hay nada.');
     self::assertCount(1, $this->highlights(self::at('2026-12-22 09:00'))->expireFinished(), 'El 4 cumple sus 24 horas a las 9.');
   }
@@ -179,7 +179,7 @@ final class CommercialHighlightPeriodTest extends TestCase
     $rows = array_column((new CommercialHighlightsAdmin($this->db))->pending(CommercialHighlightsAdmin::filters([]))['rows'], null, 'codigo_inmueble');
     self::assertSame([['20', '22', '23'], true, 'https://portal.test/20', false, null], [array_map('strval', array_keys($rows)), $rows['20']['publicado'], $rows['20']['anuncio'], $rows['22']['publicado'], $rows['23']['publicado']], 'Finca Raíz va primero.');
     $summary = (new CommercialHighlightsAdmin($this->db))->pendingSummary($this->now);
-    self::assertSame(['finca_raiz_gold', 'finca_raiz_silver', 'proppit_promocionados'], array_keys($summary));
+    self::assertSame(['finca_raiz_silver', 'finca_raiz_gold', 'proppit_promocionados'], array_keys($summary));
     self::assertSame([1, '01/12/2026', '29/12/2026', null], [$summary['finca_raiz_gold']['total'], $summary['finca_raiz_gold']['desde'], CommercialHighlightPeriod::day((int) $summary['finca_raiz_gold']['se_pierde']), $summary['proppit_promocionados']['se_pierde']]);
   }
 

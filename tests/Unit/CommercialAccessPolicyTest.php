@@ -337,7 +337,7 @@ final class CommercialAccessPolicyTest extends TestCase
     self::assertStringNotContainsString('data-commercial-release-highlight', $plain, 'Sin destacar no hay nada que liberar.');
     self::assertStringNotContainsString('data-commercial-highlight-open', $without);
     self::assertStringNotContainsString('data-commercial-release-highlight', $without);
-    self::assertStringContainsString('Finca Raiz Gold', $without, 'Los portales activos se siguen mostrando.');
+    self::assertStringContainsString('Finca Raíz · Destacado Gold', $without, 'Los portales activos se siguen mostrando.');
 
     $rented = CommercialDashboardView::renderPropertyCards([['estado' => 'Arrendado'] + $public], $this->policy(['views' => ['inmuebles'], 'actions' => ['destacados_gestionar']]));
     self::assertStringNotContainsString('data-commercial-highlight-open', $rented, 'Solo se destaca un inmueble público.');

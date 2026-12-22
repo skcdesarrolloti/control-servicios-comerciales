@@ -552,7 +552,7 @@ final class CommercialHighlightsAgent
       . 'inmobiliarios con los cupos libres de una persona del equipo, para que se arrienden o vendan más rápido. Reglas: '
       . '1) Usa solo códigos de la lista y portales de la lista, sin pasar los cupos de cada portal. '
       . '2) Cada inmueble va a un solo portal, y solo a uno de sus «portales», que es donde está publicado. '
-      . '3) Los portales de nivel 3 y 2 (Finca Raiz Black y Gold) son los más visibles: van a los inmuebles de mayor valor (estrato alto, precio alto). '
+      . '3) Los portales de nivel 3 y 2 (Finca Raíz Black y Gold) son los más visibles: van a los inmuebles de mayor valor (estrato alto, precio alto). '
       . '4) Prefiere inmuebles con más días publicados, precio por m² por debajo del sector (m2_vs_sector negativo), oportunidad o negociable, y los que nunca se han destacado. Evita los que tienen precio_o_area_por_revisar. '
       . '5) Los que duran 24 horas son un empujón de un día: van a inmuebles con buen precio, oportunidad o negociable. Los que duran 30 días o no vencen, a los que llevan más tiempo publicados. '
       . '6) razon es una de: Precio, Ubicacion, Fotos, Oportunidad, Rotacion. '
@@ -733,8 +733,7 @@ final class CommercialHighlightsAgent
       foreach ($summary as $portal => $row) {
         $limit = $row['se_pierde'] !== null ? 'Antes del ' . CommercialHighlightPeriod::day($row['se_pierde']) : '';
         $urgent = $row['se_pierde'] !== null ? min($urgent ?? $row['se_pierde'], $row['se_pierde']) : $urgent;
-        $product = CommercialHighlightPeriod::product($portal);
-        $rows .= '<tr><td style="padding:8px;border-bottom:1px solid #e5e9f2;font-weight:bold;">' . $e($row['label']) . ($product !== '' ? '<br><span style="color:#5b6b8c;font-size:12px;font-weight:normal;">' . $e($product) . '</span>' : '') . '</td>'
+        $rows .= '<tr><td style="padding:8px;border-bottom:1px solid #e5e9f2;font-weight:bold;">' . $e($row['label']) . '</td>'
           . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;text-align:center;">' . $row['total'] . '</td>'
           . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($row['desde']) . '</td>'
           . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($limit) . '</td></tr>';
@@ -784,7 +783,7 @@ final class CommercialHighlightsAgent
     }
   }
 
-  /** «#46061 Finca Raiz Gold, #93136 Proppit…» en una sola línea (Meta no acepta saltos en una variable). @param list<array<string,mixed>> $made */
+  /** «#46061 Finca Raíz · Destacado Gold, #93136 Proppit…» en una sola línea (Meta no acepta saltos en una variable). @param list<array<string,mixed>> $made */
   public static function listLine(array $made): string
   {
     $items = array_map(static fn(array $pick): string => '#' . $pick['codigo'] . ' ' . $pick['portal_label'], array_slice($made, 0, self::WHATSAPP_ITEMS));

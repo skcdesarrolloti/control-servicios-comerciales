@@ -156,7 +156,7 @@ final class CommercialPropertyViewsTest extends TestCase
 
   public function testMyRequestsShowQuotasAndFilterByStateAndPortal(): void
   {
-    $quotas = ['finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 1, 'available' => 1]];
+    $quotas = ['finca_raiz_gold' => ['label' => 'Finca Raíz · Destacado Gold', 'assigned' => 3, 'used' => 1, 'pending' => 1, 'available' => 1]];
     $requests = [
       ['id' => 1, 'codigo_inmueble' => '10', 'inmueble_id' => 10, 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente'],
       ['id' => 2, 'codigo_inmueble' => '11', 'inmueble_id' => 11, 'portal' => 'proppit_promocionados', 'estado' => 'destacado'],
@@ -182,7 +182,7 @@ final class CommercialPropertyViewsTest extends TestCase
   public function testHomeRemindsUnusedQuotasEveryVisit(): void
   {
     $quotas = [
-      'finca_raiz_gold' => ['label' => 'Finca Raiz Gold', 'assigned' => 3, 'used' => 1, 'pending' => 0, 'available' => 2],
+      'finca_raiz_gold' => ['label' => 'Finca Raíz · Destacado Gold', 'assigned' => 3, 'used' => 1, 'pending' => 0, 'available' => 2],
       'proppit_promocionados' => ['label' => 'Proppit', 'assigned' => 1, 'used' => 1, 'pending' => 0, 'available' => 0],
     ];
     $html = CommercialDashboardView::renderHighlightQuotaReminder($quotas, 'http://x');

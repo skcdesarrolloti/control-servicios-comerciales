@@ -10,14 +10,16 @@ Diagnóstico del 21-dic-2026: de 218 cupos repartidos solo 54 estaban activos. L
 
 Visto en las cuentas el 22-dic-2026. Las reglas están en `CommercialHighlightPeriod` y, iguales, en `portales-sucasa` (`app/Services/HighlightPeriod.php`): si cambia un plan, se cambian en los dos.
 
-| Aquí | En el portal | Contratado | Se renueva | Dura |
+| Cupo (como se llama en el portal) | Columna en la base | Contratado | Se renueva | Dura |
 |---|---|---|---|---|
-| Finca Raiz Silver | Asciende tu anuncio | 56 al mes | El 29 | 24 horas |
-| Finca Raiz Gold | Gold | 28 al mes | El 29 | 30 días |
-| Finca Raiz Black | Black | 28 al mes | El 29 | 30 días |
-| Ciencuadras Ascendido | Ascendidos | 180 por 3 meses (60 al mes) | El 4 | 1 día |
-| Ciencuadras Destacado | Destacados | 180 por 3 meses (60 al mes) | El 4 | 1 mes |
-| Proppit | Superdestacado | 200 a la vez | No aplica | No vence |
+| Finca Raíz · Asciende tu anuncio | `finca_raiz_silver` | 56 al mes | El 29 | 24 horas |
+| Finca Raíz · Destacado Gold | `finca_raiz_gold` | 28 al mes | El 29 | 30 días |
+| Finca Raíz · Destacado Black | `finca_raiz_black` | 28 al mes | El 29 | 30 días |
+| Ciencuadras · Ascendido | `ciencuadras_ascendidos` | 180 por 3 meses (60 al mes) | El 4 | 1 día |
+| Ciencuadras · Destacado | `ciencuadras_destacados` | 180 por 3 meses (60 al mes) | El 4 | 1 mes |
+| Proppit · Superdestacado | `proppit_promocionados` | 200 a la vez | No aplica | No vence |
+
+Los nombres salen de `CommercialPropertiesRepository::PORTALS` y, iguales, de `WordPressHighlightService::MARKETS` en `portales-sucasa`. Las columnas de la base no se renombran: las comparten varios sistemas. `finca_raiz_silver` guarda «Asciende tu anuncio» porque el contrato no incluye «Destacado Silver», que en Finca Raíz es otro producto; si algún día se contrata, necesita su propia columna.
 
 - **Finca Raíz y Ciencuadras:** cada activación gasta un cupo del mes, aunque el destacado termine o se libere antes. «Usados» son las activaciones registradas desde la última renovación. Así el agente no vuelve a gastar el mismo cupo cada día con los que duran 24 horas.
 - **Proppit:** «Usados» son los que siguen destacados. Al liberar uno, el cupo queda libre. El 22-dic había 93 en el portal y solo 13 registrados aquí: el límite general se dejó en 120 (200 menos los 80 sin registrar).

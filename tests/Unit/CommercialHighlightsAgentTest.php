@@ -106,7 +106,7 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertSame(1, (new CommercialHighlightsAdmin($this->db))->counts()['pendientes'], 'Solo la del inmueble 15, que sigue público.');
 
     $preview = $this->highlights()->cancelNonPublic(true);
-    self::assertSame(['18', 'Proppit', 'Arrendado', '700'], [$preview[0]['codigo'], $preview[0]['label'], $preview[0]['estado_inmueble'], $preview[0]['solicitado_por_id']]);
+    self::assertSame(['18', 'Proppit · Superdestacado', 'Arrendado', '700'], [$preview[0]['codigo'], $preview[0]['label'], $preview[0]['estado_inmueble'], $preview[0]['solicitado_por_id']]);
     self::assertSame('pendiente', $this->db->getVar("SELECT estado FROM wp_skc_destacado_solicitudes WHERE codigo_inmueble = '18'"), 'La vista previa no cambia nada.');
 
     self::assertCount(1, $this->highlights()->cancelNonPublic());
@@ -139,7 +139,7 @@ final class CommercialHighlightsAgentTest extends TestCase
     $this->db->update('wp_jet_cct_funcionarios', ['finca_raiz_black' => 3], ['id_empleado' => '600']);
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario' => '600'], ['codigo' => '11']);
     $message = $this->highlights()->highlightNow('11', 'finca_raiz_black', 'Ubicacion', false, true, '600', 'Dani Promoción');
-    self::assertStringContainsString('quedó destacado en Finca Raiz Black con el cupo de Dani Promoción', $message);
+    self::assertStringContainsString('quedó destacado en Finca Raíz · Destacado Black con el cupo de Dani Promoción', $message);
     self::assertSame('Si', $this->db->getVar("SELECT finca_raiz_black FROM wp_jet_cct_inmuebles WHERE codigo = '11'"));
     self::assertSame(['destacado', '600', '600'], array_values($this->db->getRow("SELECT estado, solicitado_por_id, completado_por_id FROM wp_skc_destacado_solicitudes WHERE codigo_inmueble = '11'")));
     self::assertSame(['used' => 1, 'pending' => 0, 'available' => 2], array_intersect_key($this->highlights()->quotas('600')['finca_raiz_black'], array_flip(['used', 'pending', 'available'])));
@@ -217,7 +217,7 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertSame(['ana@x.test', 'destacados@x.test'], $this->sent[0]['to'], 'Ana como destinataria y el encargado en copia.');
     self::assertSame('Destacados pedidos con tus cupos libres: 3', $this->sent[0]['subject']);
     self::assertStringContainsString('Se cancelaron solas 1 solicitud', $this->sent[0]['html']);
-    self::assertStringContainsString('#18 en Proppit (Arrendado)', $this->sent[0]['html']);
+    self::assertStringContainsString('#18 en Proppit · Superdestacado (Arrendado)', $this->sent[0]['html']);
     self::assertStringContainsString('Construimos confianza, protegemos su patrimonio.', $this->sent[0]['html']);
 
     self::assertArrayNotHasKey('700', array_column($this->agent()->plan(false), null, 'id'), 'Con los cupos llenos no vuelve a pedir.');
@@ -243,7 +243,7 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertSame(['+573009998877', CommercialHighlightsAgent::TEMPLATE], [$owner['phone'], $owner['template']]);
     $values = array_column($owner['components'][0]['parameters'], 'text');
     self::assertSame(['Ana', 'Ana Consultora', '3'], array_slice($values, 0, 3));
-    self::assertMatchesRegularExpression('/^#\d+ (Proppit|Finca Raiz Gold), #\d+ (Proppit|Finca Raiz Gold), #\d+ (Proppit|Finca Raiz Gold)$/', $values[3]);
+    self::assertMatchesRegularExpression('/^#\d+ (Proppit · Superdestacado|Finca Raíz · Destacado Gold), #\d+ (Proppit · Superdestacado|Finca Raíz · Destacado Gold), #\d+ (Proppit · Superdestacado|Finca Raíz · Destacado Gold)$/', $values[3]);
     self::assertSame(['destination' => CommercialHighlightsAgent::OWNER_DESTINATION, 'employee' => '700'], StaffPanelLink::verify($owner['components'][1]['parameters'][0]['text']));
     self::assertSame('+573001112233', $copy['phone']);
     self::assertSame('Encargada', $copy['components'][0]['parameters'][0]['text']);

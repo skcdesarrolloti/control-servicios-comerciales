@@ -208,7 +208,7 @@ Ejemplos:
 - `{{1}}` Laura
 - `{{2}}` 84016
 - `{{3}}` Apartamento en Cabecera
-- `{{4}}` Finca Raiz Gold
+- `{{4}}` Finca Raíz · Destacado Gold
 - `{{5}}` Ubicación · Oportunidad: Sí · Negociable: No (en Meta, como ejemplo, basta `Ubicación`)
 - `{{6}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
@@ -234,7 +234,7 @@ Ejemplos:
 - `{{1}}` Laura
 - `{{2}}` 84016
 - `{{3}}` Apartamento en Cabecera
-- `{{4}}` Finca Raiz Gold, Proppit
+- `{{4}}` Finca Raíz · Destacado Gold, Proppit
 - `{{5}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
 
 ### `scm_destacado_activado_funcionario_v1`
@@ -259,7 +259,7 @@ Ejemplos:
 - `{{1}}` Jocabeth
 - `{{2}}` 84016
 - `{{3}}` Apartamento en Cabecera
-- `{{4}}` Finca Raiz Gold
+- `{{4}}` Finca Raíz · Destacado Gold
 - `{{5}}` Laura Gómez · Correo: laura@ejemplo.com · Celular: 3007654321
 
 ### `scm_destacados_agente_funcionario_v1`
@@ -289,7 +289,7 @@ Ejemplos:
 - `{{1}}` Jocabeth
 - `{{2}}` Jocabeth Cantillo Devoz
 - `{{3}}` 35
-- `{{4}}` #46061 Finca Raiz Gold, #93136 Finca Raiz Gold, #72667 Ciencuadras Ascendido y 32 más
+- `{{4}}` #46061 Finca Raíz · Destacado Gold, #93136 Finca Raíz · Destacado Gold, #72667 Ciencuadras Ascendido y 32 más
 
 ## Revisión del valor por m² (precios atípicos)
 

@@ -233,7 +233,7 @@ final class HighlightsAdminView
         : ((string) ($row['anuncio'] ?? '') !== '' ? '<a href="' . $e((string) $row['anuncio']) . '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold"><span class="text-primary">Ver en ' . $e($site) . '</span><span class="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">open_in_new</span></a>' : '');
       $rows .= '<tr class="border-t border-surface-container align-top">' . $check
         . '<td class="px-4 py-3">' . self::property($code, $row, $baseUrl) . '</td>'
-        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span>' . self::portalProduct((string) ($row['portal'] ?? '')) . $listing . '</td>'
+        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span>' . self::portalDuration((string) ($row['portal'] ?? '')) . $listing . '</td>'
         . '<td class="px-4 py-3"><span class="block text-xs font-semibold">' . $e($row['razon_label']) . '</span><span class="flex flex-wrap gap-1 mt-1">' . $chips . '</span></td>'
         . '<td class="px-4 py-3 text-xs"><span class="block font-semibold">' . $e((string) ($row['solicitado_por_nombre'] ?? '')) . '</span><span class="text-secondary">' . $e(self::date((string) ($row['requested_at'] ?? ''))) . '</span></td>'
         . '<td class="px-4 py-3 text-right">' . $action . '</td></tr>';
@@ -272,11 +272,11 @@ final class HighlightsAdminView
     return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container shadow-xs space-y-3" data-highlight-pending-portals><div class="flex flex-wrap gap-2">' . $pills . '</div>' . $warning . '</section>';
   }
 
-  /** Qué se activa en el portal, cuando no se llama igual que aquí, y cuánto dura. */
-  private static function portalProduct(string $portal): string
+  /** Cuánto dura el destacado, debajo del nombre del cupo. */
+  private static function portalDuration(string $portal): string
   {
-    $parts = array_filter([CommercialHighlightPeriod::product($portal), CommercialHighlightPeriod::duration($portal)]);
-    return $parts === [] ? '' : '<span class="block text-[11px] text-secondary mt-1">' . PromotionUi::e(implode(' · ', $parts)) . '</span>';
+    $duration = CommercialHighlightPeriod::duration($portal);
+    return $duration === '' ? '' : '<span class="block text-[11px] text-secondary mt-1">Dura ' . PromotionUi::e($duration) . '</span>';
   }
 
   /** @param array<string,mixed> $context */
