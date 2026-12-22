@@ -1,0 +1,336 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use PDO;
+use PHPUnit\Framework\TestCase;
+use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialOwnerRequestNotifier;
+use SCM\Commercial\CommercialOwnerRequests;
+use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Commercial\OwnerNotices\OwnerNoticeAccess;
+use SCM\Commercial\OwnerNotices\OwnerNoticeMessenger;
+use SCM\Commercial\OwnerNotices\OwnerNotices;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+use SCM\Http\Controller\PublicOwnerNoticePageController;
+use SCM\Support\FileRateLimiter;
+use SCM\Views\CommercialOwnerNoticesView;
+
+final class OwnerNoticesTest extends TestCase
+{
+  private Database $db;
+  private int $now;
+  /** @var list<array{to:mixed,subject:string,html:string,options:array<string,mixed>}> */
+  private array $mails = [];
+  /** @var list<array{phone:string,template:string,values:list<string>,button:string}> */
+  private array $messages = [];
+  /** @var list<list<int>> */
+  private array $requested = [];
+
+  protected function setUp(): void
+  {
+    $this->now = time();
+    foreach (['SCM_APP_SECRET' => 'secreto-de-prueba', 'SCM_VERSION' => 'test', 'SCM_BASE_URL' => 'https://panel.test/public'] as $name => $value) defined($name) || define($name, $value);
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    // UNIX_TIMESTAMP es de MySQL: la usa PropertyUpdateState::referenceSql.
+    $pdo->sqliteCreateFunction('UNIX_TIMESTAMP', static fn($value) => $value === null || $value === '' ? null : strtotime((string) $value), 1);
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, estado TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, barrio TEXT, precio_arriendo TEXT, precio_venta TEXT, fecha_actualizacion INTEGER, fecha_publicacion INTEGER, cct_modified TEXT, cct_created TEXT, id_funcionario TEXT, id_propietario TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_propietarios (_ID INTEGER PRIMARY KEY, nombre TEXT, correo TEXT, celular TEXT, indicativo TEXT, bloqueo_email INTEGER, bloqueo_whatsapp INTEGER, permite_aviso_email INTEGER DEFAULT 1, permite_aviso_whatsapp INTEGER DEFAULT 1)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT DEFAULT "Si")');
+    $pdo->exec('CREATE TABLE wp_jet_cct_solicitudes_actualizacion (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha INTEGER, fecha_actualizacion INTEGER, propietario TEXT, mensaje TEXT, id_inmueble TEXT, estado TEXT, id_funcionario TEXT, id_propietario TEXT, tipo_solicitud TEXT, precio_solicitado TEXT, respuesta TEXT, id_empleado_atendio TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_historial_del_inmueble (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha INTEGER, funcionario TEXT, id_empleado TEXT, id_inmueble TEXT, tipo_reporte TEXT, observacion TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_tickets (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, tema_ayuda TEXT, estado_comercial TEXT, celular_solicitante TEXT, correo_solicitante TEXT, cct_created TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_cotizacion_inmuebles (_ID INTEGER PRIMARY KEY AUTOINCREMENT, inmuebles TEXT, cct_created TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_confi_sistema (_ID INTEGER PRIMARY KEY AUTOINCREMENT, funcion TEXT, valor TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, departamento TEXT)');
+    $this->db = new Database($pdo);
+    foreach ([['1', 'Royner Prueba', 'prueba@example.test', '3000000001'], ['5', 'Laura Consultora', 'laura@example.test', '3001112233'], ['8', 'Pedro Consultor', 'pedro@example.test', '3004445566']] as [$id, $name, $mail, $phone]) {
+      $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => $id, 'nombre' => $name, 'correo' => $mail, 'celular' => $phone]);
+    }
+    foreach ([[10, 'Ana Propietaria', 'ana@example.test', '3101112233'], [11, 'Beto Dueño', 'beto@example.test', '3102223344'], [12, 'Caro Sin Avisos', 'caro@example.test', '3103334455']] as [$id, $name, $mail, $phone]) {
+      $this->db->insert('wp_jet_cct_propietarios', ['_ID' => $id, 'nombre' => $name, 'correo' => $mail, 'celular' => $phone]);
+    }
+    // Plazos por defecto: arriendo avisa a los 80 días y vence a los 90; venta, 110 y 120.
+    $this->property('84016', 85, '5', '10');
+    $this->property('84017', 82, '5', '10', 'Venta/Arriendo');
+    $this->property('84018', 81, '5', '10');
+    $this->property('90001', 40, '5', '11');
+    $this->property('90002', 130, '8', '11');
+    $this->property('90003', 115, '8', '11', 'Venta');
+  }
+
+  private function property(string $code, int $days, string $employee, string $owner, string $business = 'Arriendo', string $state = 'Publico'): void
+  {
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'estado' => $state, 'tipo_inmueble' => 'Apartamento', 'tipo_negocio' => $business, 'barrio' => 'Manga', 'precio_arriendo' => '1800000', 'precio_venta' => '350000000',
+      'fecha_actualizacion' => $this->now - $days * 86400 - 60, 'fecha_publicacion' => $this->now - 300 * 86400, 'id_funcionario' => $employee, 'id_propietario' => $owner]);
+  }
+
+  private function service(string $only = '', bool $works = true): OwnerNotices
+  {
+    $messenger = new OwnerNoticeMessenger($this->db, function ($to, string $subject, string $html, array $options) use ($works): void {
+      if (!$works) throw new \RuntimeException('cola caída');
+      $this->mails[] = compact('to', 'subject', 'html', 'options');
+    }, function (string $phone, string $template, array $components) use ($works): void {
+      if (!$works) throw new \RuntimeException('cola caída');
+      $this->messages[] = ['phone' => $phone, 'template' => $template, 'values' => array_column($components[0]['parameters'], 'text'), 'button' => $components[1]['parameters'][0]['text']];
+    });
+    return new OwnerNotices($this->db, new Settings($this->db), $messenger, function (array $ids): void { $this->requested[] = $ids; }, $only);
+  }
+
+  private function group(): int
+  {
+    return OwnerNoticeAccess::verify($this->messages[array_key_last($this->messages)]['button']);
+  }
+
+  public function testOneMessagePerOwnerWithEveryPropertyThatIsAboutToExpire(): void
+  {
+    $result = $this->service()->run($this->now);
+    self::assertSame(['mensajes' => 2, 'inmuebles' => 3], $result, 'El 84017 (mixto, 100 días) y el 90001 van al día; el 90002 ya venció y no sale solo.');
+    self::assertSame(['ana@example.test', 'beto@example.test'], array_column($this->mails, 'to'));
+    self::assertSame(['+573101112233', '+573102223344'], array_column($this->messages, 'phone'));
+    self::assertStringContainsString('#84016', $this->mails[0]['html']);
+    self::assertStringContainsString('#84018', $this->mails[0]['html']);
+    self::assertStringContainsString('Laura Consultora', $this->mails[0]['html']);
+    self::assertStringContainsString('SKC SuCasa Inmobiliaria', $this->mails[0]['html']);
+    self::assertSame(OwnerNoticeMessenger::TEMPLATE, $this->messages[0]['template']);
+    self::assertSame('#84016, #84018', $this->messages[0]['values'][1]);
+    self::assertSame(['Beto Dueño', '#90003 · Apartamento en Manga', OwnerNoticeMessenger::day($this->now + 5 * 86400 - 60), 'Venta $ 350.000.000', 'Pedro Consultor · Correo: pedro@example.test · Celular: 3004445566'], $this->messages[1]['values']);
+
+    self::assertSame(['mensajes' => 0, 'inmuebles' => 0], $this->service()->run($this->now + 300), 'Correr otra vez no repite.');
+    self::assertCount(2, $this->mails);
+  }
+
+  public function testNoSecondMessageToTheSameOwnerWithinThreeDays(): void
+  {
+    $this->service()->run($this->now);
+    $this->property('84019', 80, '5', '10');
+    self::assertSame(0, $this->service()->run($this->now + 3600)['mensajes']);
+    self::assertSame(1, $this->service()->run($this->now + 3 * 86400 + 60)['mensajes'], 'Pasados tres días, sí.');
+  }
+
+  public function testItRespectsBlockedChannelsAndPendingRequests(): void
+  {
+    $this->db->update('wp_jet_cct_propietarios', ['bloqueo_email' => 1], ['_ID' => 10]);
+    $this->db->update('wp_jet_cct_propietarios', ['permite_aviso_email' => 0, 'permite_aviso_whatsapp' => 0], ['_ID' => 11]);
+    $this->db->insert('wp_jet_cct_solicitudes_actualizacion', ['id_inmueble' => '84018', 'estado' => CommercialOwnerRequests::PENDING]);
+    self::assertSame(['mensajes' => 1, 'inmuebles' => 1], $this->service()->run($this->now));
+    self::assertSame([], $this->mails, 'Bloqueó el correo.');
+    self::assertSame('#84016 · Apartamento en Manga', $this->messages[0]['values'][1], 'El 84018 ya tiene una solicitud sin atender.');
+  }
+
+  public function testInTrialNothingReachesTheOwner(): void
+  {
+    $trial = $this->service('1');
+    self::assertSame(['mensajes' => 0, 'inmuebles' => 0], $trial->run($this->now), 'Automáticos, solo los inmuebles de esa persona.');
+    $this->property('70001', 85, '1', '10');
+    $trial->run($this->now);
+    self::assertSame(['prueba@example.test'], array_column($this->mails, 'to'));
+    self::assertStringContainsString('PRUEBA', $this->mails[0]['subject']);
+    self::assertSame('+573000000001', $this->messages[0]['phone']);
+    // A mano, cualquier inmueble, pero también a esa persona.
+    self::assertStringContainsString('Al propietario no se le envió nada', $trial->sendOne('90002', '8', false, $this->now)['message']);
+    self::assertSame(['prueba@example.test', 'prueba@example.test'], array_column($this->mails, 'to'));
+    // La respuesta de prueba no crea solicitudes ni historial.
+    self::assertSame(1, $trial->answer($this->group(), ['90002' => ['respuesta' => 'igual']], false, $this->now));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_solicitudes_actualizacion'));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble'));
+    self::assertSame([], $this->requested);
+    // Al activarlo, lo de la prueba no cuenta como avisado.
+    self::assertStringContainsString('Aviso enviado al propietario', $this->service()->sendOne('90002', '8', false, $this->now)['message']);
+  }
+
+  public function testIfTheQueueIsDownItIsNotCountedAsSent(): void
+  {
+    self::assertSame(0, $this->service(works: false)->run($this->now)['mensajes']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_owner_notices'));
+    self::assertSame(2, $this->service()->run($this->now)['mensajes'], 'En la siguiente corrida sale.');
+  }
+
+  public function testTheEmailTellsHowManyPeopleAskedOnlyWhenThereAreSome(): void
+  {
+    $date = date('Y-m-d H:i:s', $this->now - 10 * 86400);
+    foreach (['310 555 0001', '3105550001', '3105550002'] as $phone) $this->db->insert('wp_jet_cct_tickets', ['id_inmueble' => '84016', 'tema_ayuda' => 'Arriendo', 'celular_solicitante' => $phone, 'cct_created' => $date]);
+    $this->db->insert('wp_jet_cct_tickets', ['id_inmueble' => '84016', 'tema_ayuda' => 'Captacion', 'celular_solicitante' => '3105550009', 'cct_created' => $date]);
+    $this->db->insert('wp_jet_cct_cotizacion_inmuebles', ['inmuebles' => serialize(['84016', '90001']), 'cct_created' => $date]);
+    $this->service()->run($this->now);
+    self::assertStringContainsString('2 personas preguntaron por él y lo incluimos en 1 cotización', $this->mails[0]['html']);
+    self::assertSame(1, substr_count($this->mails[0]['html'], 'En los últimos 90 días'), 'El 84018 no tiene nada que contar.');
+    self::assertStringNotContainsString('3105550001', $this->mails[0]['html']);
+  }
+
+  public function testTheAnswerCreatesTheRequestAndTheCycleEndsWhenThePropertyIsUpdated(): void
+  {
+    $service = $this->service();
+    $service->run($this->now);
+    $group = OwnerNoticeAccess::verify($this->messages[0]['button']);
+    self::assertCount(2, $service->open($group, $this->now));
+    self::assertSame(1, $service->answer($group, ['84016' => ['respuesta' => 'cambios', 'precio' => '1.700.000', 'detalle' => '<b>Pinté</b> la sala'], '90003' => ['respuesta' => 'retirar']], false, $this->now), 'Solo los del mensaje.');
+    $request = $this->db->getRow('SELECT * FROM wp_jet_cct_solicitudes_actualizacion');
+    self::assertSame(['84016', 'precio', '1700000', '5', '10', CommercialOwnerRequests::PENDING], [$request['id_inmueble'], $request['tipo_solicitud'], $request['precio_solicitado'], $request['id_funcionario'], $request['id_propietario'], $request['estado']]);
+    self::assertSame('Sigue disponible, con cambios. Pinté la sala', $request['mensaje']);
+    self::assertSame([[1]], $this->requested);
+    self::assertStringContainsString('Precio pedido: $ 1.700.000', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
+    self::assertSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo = 84016'), 'La respuesta no cambia el inmueble.');
+
+    $listing = $service->listing([], '5', false, $this->now);
+    self::assertSame('respondieron', $listing['grupo']);
+    self::assertSame(['respondieron' => 1, 'por_llamar' => 0, 'esperando' => 1, 'sin_avisar' => 0, 'terminados' => 0], $listing['counts']);
+    self::assertSame(1, $service->pendingCount('5', false, $this->now));
+
+    // El consultor/a lo actualiza y el otro se arrienda: los dos terminan solos.
+    $this->db->update('wp_jet_cct_inmuebles', ['fecha_actualizacion' => $this->now + 100], ['codigo' => '84016']);
+    $this->db->update('wp_jet_cct_inmuebles', ['estado' => 'Arrendado'], ['codigo' => '84018']);
+    $done = $service->listing(['grupo_aviso' => 'terminados'], '5', false, $this->now + 200);
+    self::assertEqualsCanonicalizing([['84016', 'renovado', ''], ['84018', 'retirado', 'Arrendado']], array_map(static fn(array $row): array => [$row['codigo'], $row['cierre'], $row['cierre_detalle']], $done['rows']));
+    self::assertSame(0, $service->pendingCount('5', false, $this->now + 200));
+    self::assertFalse($service->open($group, $this->now + 200)[1]['abierto'], 'Un inmueble arrendado ya no se confirma.');
+  }
+
+  public function testEachPropertyIsAnsweredOnceAndTheAnswerIsValidated(): void
+  {
+    $service = $this->service();
+    $service->run($this->now);
+    $group = OwnerNoticeAccess::verify($this->messages[0]['button']);
+    foreach ([[[], 'Elija una respuesta'], [['84016' => ['respuesta' => 'otra']], 'Elija una respuesta'], [['84016' => ['respuesta' => 'cambios']], 'qué cambió'], [['84016' => ['respuesta' => 'cambios', 'precio' => '1700']], 'precio completo']] as [$answers, $message]) {
+      try {
+        $service->answer($group, $answers, false, $this->now);
+        self::fail('Debía rechazarse: ' . $message);
+      } catch (\InvalidArgumentException $exception) {
+        self::assertStringContainsString($message, $exception->getMessage());
+      }
+    }
+    self::assertSame(1, $service->answer($group, ['84016' => ['respuesta' => 'igual', 'precio' => '$ 1.750.000']], false, $this->now));
+    self::assertSame('cambios', $service->open($group, $this->now)[0]['respuesta'], 'Si escribió otro precio, algo cambió.');
+    $this->expectException(\InvalidArgumentException::class);
+    $service->answer($group, ['84016' => ['respuesta' => 'retirar']], false, $this->now);
+  }
+
+  public function testAnOwnerWhoAsksToStopGetsNoMoreNotices(): void
+  {
+    $service = $this->service();
+    $service->run($this->now);
+    self::assertSame(0, $service->answer(OwnerNoticeAccess::verify($this->messages[0]['button']), [], true, $this->now));
+    $this->property('84020', 95, '5', '10');
+    $later = $this->now + 30 * 86400;
+    self::assertNotContains('10', array_column(array_merge(...$service->due($later)), 'id_propietario'));
+    $this->expectExceptionMessage('pidió no recibir');
+    $service->sendOne('84020', '5', false, $this->now);
+  }
+
+  public function testAfterThreeDaysTheConsultantCallsAndRegistersTheAnswer(): void
+  {
+    $service = $this->service();
+    $service->run($this->now);
+    $later = $this->now + 4 * 86400;
+    $listing = $service->listing(['grupo_aviso' => 'por_llamar'], '5', false, $later);
+    self::assertCount(2, $listing['rows']);
+    $id = (int) $listing['rows'][0]['id'];
+    self::assertStringContainsString('Falta despublicar', $service->register($id, ['respuesta' => 'retirar', 'detalle' => 'Lo arrendó'], '5', false, $later)['message']);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_solicitudes_actualizacion'), 'Lo atiende quien lo registró.');
+    self::assertStringContainsString('lo registró Laura Consultora', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
+    $this->expectException(CommercialSignAccessDenied::class);
+    $service->register((int) $listing['rows'][1]['id'], ['respuesta' => 'igual'], '8', false, $later);
+  }
+
+  public function testManualNoticeRules(): void
+  {
+    $service = $this->service();
+    foreach ([['90001', '5', 'está al día'], ['99999', '5', 'no está público'], ['90002', '5', 'tus inmuebles']] as [$code, $employee, $message]) {
+      try {
+        $service->sendOne($code, $employee, false, $this->now);
+        self::fail($message);
+      } catch (\RuntimeException | \InvalidArgumentException $exception) {
+        self::assertStringContainsString($message, $exception->getMessage());
+      }
+    }
+    self::assertStringContainsString('correo y WhatsApp', $service->sendOne('90002', '5', true, $this->now)['message']);
+    self::assertStringContainsString('sin confirmar desde', $this->mails[0]['html'], 'Ya venció.');
+    $this->expectExceptionMessage('ya se le avisó');
+    $service->sendOne('90002', '8', false, $this->now);
+  }
+
+  public function testWithoutTeamScopeEachOneSeesOnlyTheirOwn(): void
+  {
+    $service = $this->service();
+    self::assertSame(['84018', '84016'], array_column($service->listing(['grupo_aviso' => 'sin_avisar'], '5', false, $this->now)['rows'], 'codigo'));
+    self::assertCount(4, $service->listing(['grupo_aviso' => 'sin_avisar'], '5', true, $this->now)['rows']);
+    self::assertSame(['90003', '90002'], array_column($service->listing(['grupo_aviso' => 'sin_avisar', 'id_funcionario' => '8'], '5', true, $this->now)['rows'], 'codigo'));
+    self::assertSame([], $service->listing([], '', false, $this->now)['rows'], 'Si no se sabe quién es, nada.');
+  }
+
+  public function testSeveralAnswersAreOneNoticeForTheConsultant(): void
+  {
+    $requests = new CommercialOwnerRequests($this->db, static function (): void {});
+    $base = ['tipo' => 'actualizacion', 'precio' => 0, 'mensaje' => 'Sigue disponible, todo igual.', 'propietario' => 'Ana Propietaria', 'id_propietario' => '10', 'id_funcionario' => '5'];
+    $ids = array_map(fn(string $code): int => $requests->create(['codigo' => $code] + $base, $this->now), ['84016', '84017', '84018', '90002']);
+    $notifier = new CommercialOwnerRequestNotifier($this->db, new Settings($this->db), function ($to, string $subject, string $html, array $options): void { $this->mails[] = compact('to', 'subject', 'html', 'options'); },
+      function (string $phone, string $template, array $components): void { $this->messages[] = ['phone' => $phone, 'template' => $template, 'values' => array_column($components[0]['parameters'], 'text'), 'button' => $components[1]['parameters'][0]['text']]; });
+    self::assertSame(['correo' => 2, 'whatsapp' => 2], $notifier->createdTogether($ids));
+    self::assertSame([['laura@example.test'], ['pedro@example.test']], array_column($this->mails, 'to'));
+    self::assertStringContainsString('respondió por <b>3 inmuebles</b>', $this->mails[0]['html']);
+    self::assertSame(['Laura', 'Ana Propietaria', 'actualización de 3 inmuebles', '84016, #84017, #84018', 'El detalle de cada inmueble está en el panel'], $this->messages[0]['values']);
+    self::assertSame('90002', $this->messages[1]['values'][3]);
+  }
+
+  public function testTheLinkIsSignedAndExpires(): void
+  {
+    $reference = OwnerNoticeAccess::reference(7);
+    self::assertSame(7, OwnerNoticeAccess::verify($reference));
+    self::assertSame(0, OwnerNoticeAccess::verify('8' . substr($reference, 1)));
+    self::assertSame(0, OwnerNoticeAccess::verify(OwnerNoticeAccess::reference(7, $this->now - 1)));
+    self::assertSame(0, OwnerNoticeAccess::verify(\SCM\Support\PublicTaskAccess::reference(7)), 'El enlace de una tarea no sirve aquí.');
+  }
+
+  public function testThePublicPageShowsNoPersonalDataAndTakesTheAnswer(): void
+  {
+    $service = $this->service();
+    $service->run($this->now);
+    $directory = sys_get_temp_dir() . '/scm-owner-notice-' . bin2hex(random_bytes(4));
+    $page = new PublicOwnerNoticePageController($service, new FileRateLimiter($directory), 'http://x/assets', '');
+    $open = static function (array $query, array $post = [], string $method = 'GET') use ($page): string {
+      ob_start();
+      @$page->handle($query, $post, $method, '127.0.0.1');
+      return (string) ob_get_clean();
+    };
+    $link = ['c' => $this->messages[0]['button']];
+    $html = $open($link);
+    self::assertStringContainsString('#84016 · Apartamento en Manga', $html);
+    self::assertStringContainsString('name="inmueble[84018][respuesta]"', $html);
+    foreach (['Ana', '310111', 'ana@example', 'Calle'] as $private) self::assertStringNotContainsString($private, $html);
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_owner_notices WHERE respondido > 0'), 'Abrir el enlace no responde.');
+    self::assertStringContainsString('Cuéntenos qué cambió (inmueble #84016)', $open($link, ['inmueble' => ['84016' => ['respuesta' => 'cambios', 'detalle' => '']]], 'POST'));
+    self::assertStringContainsString('falta 1 inmueble', $open($link, ['inmueble' => ['84016' => ['respuesta' => 'igual']]], 'POST'));
+    self::assertStringContainsString('Ya nos respondió: Sigue disponible y todo está igual.', $open($link));
+    self::assertStringContainsString('Este enlace venció', $open(['c' => 'x']));
+    array_map('unlink', glob($directory . '/*') ?: []);
+    @rmdir($directory);
+  }
+
+  public function testTheViewOffersWhatEachOneCanDo(): void
+  {
+    $service = $this->service('1');
+    $html = CommercialOwnerNoticesView::render($service->listing(['grupo_aviso' => 'sin_avisar'], '5', true, $this->now), [], null, 'http://x', [['id' => '8', 'name' => 'Pedro']]);
+    self::assertStringContainsString('En prueba.', $html);
+    self::assertStringContainsString('data-owner-notice-send="84016"', $html);
+    self::assertStringContainsString('<option value="8">Pedro</option>', $html);
+    self::assertDoesNotMatchRegularExpression('/-slate-\d/', $html);
+    $live = $this->service();
+    $live->run($this->now);
+    $live->answer(OwnerNoticeAccess::verify($this->messages[0]['button']), ['84016' => ['respuesta' => 'retirar'], '84018' => ['respuesta' => 'igual', 'detalle' => '<script>x</script>']], false, $this->now);
+    $html = CommercialOwnerNoticesView::render($live->listing([], '5', false, $this->now), [], null, 'http://x');
+    self::assertStringContainsString('data-commercial-property-unpublish="84016"', $html);
+    self::assertStringContainsString('data-commercial-property-operation="actualizar" data-property-code="84018"', $html);
+    self::assertStringNotContainsString('<script>', $html);
+  }
+
+  public function testItStartsOnlyForWhoIsMarkedInPermissions(): void
+  {
+    self::assertSame('1', OwnerNotices::TRIAL_EMPLOYEE, 'Nace en prueba.');
+    self::assertContains('avisos_propietario', CommercialAccessPolicy::OPT_IN_SUBVIEWS['inmuebles']);
+    self::assertNotContains('avisos_propietario', CommercialAccessPolicy::defaultSubviews('inmuebles'));
+    self::assertContains(OwnerNotices::ACTION, CommercialAccessPolicy::OPT_IN_ACTIONS);
+  }
+}

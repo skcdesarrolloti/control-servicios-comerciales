@@ -414,6 +414,8 @@ final class CommercialActionRouter
       'commercial_property_publish' => 'propertyPublish',
       'commercial_property_unpublish' => 'propertyUnpublish',
       'commercial_owner_request_close' => 'ownerRequestClose',
+      'commercial_owner_notice_send' => 'ownerNoticeSend',
+      'commercial_owner_notice_register' => 'ownerNoticeRegister',
       'commercial_property_price_check' => 'propertyPriceCheck',
       'commercial_price_review_resolve' => 'priceReviewResolve',
       'commercial_price_review_recalculate' => 'priceReviewRecalculate',

@@ -209,6 +209,22 @@ final class CommercialOwnerRequests
   }
 
   /**
+   * Guarda una solicitud como las del menú del propietario (la crea la respuesta de un aviso a propietarios). No avisa.
+   * @param array{codigo:string,tipo:string,mensaje:string,precio:int,propietario:string,id_propietario:string,id_funcionario:string} $data
+   */
+  public function create(array $data, int $now): int
+  {
+    if (!isset(self::TYPES[$data['tipo']]) || trim($data['codigo']) === '') throw new \InvalidArgumentException('Solicitud inválida.');
+    $date = date('Y-m-d H:i:s', $now);
+    // Sin la columna tipo_solicitud el tipo va al inicio del mensaje, como lo pone el menú del propietario.
+    $message = ($this->has('tipo_solicitud') ? '' : '[' . array_search($data['tipo'], self::PORTAL_LABELS, true) . '] ') . $data['mensaje'];
+    $this->db->insert($this->db->table(self::TABLE), $this->only(['cct_status' => 'publish', 'cct_author_id' => '1', 'cct_created' => $date, 'cct_modified' => $date, 'fecha' => $now, 'propietario' => $data['propietario'],
+      'mensaje' => $message, 'id_inmueble' => $data['codigo'], 'estado' => self::PENDING, 'id_funcionario' => $data['id_funcionario'], 'id_propietario' => $data['id_propietario'], 'tipo_solicitud' => $data['tipo']]
+      + ($data['precio'] > 0 ? ['precio_solicitado' => (string) $data['precio']] : [])));
+    return (int) $this->db->lastInsertId();
+  }
+
+  /**
    * Cierra una solicitud sin hacer la acción (ya estaba hecha, no procede…), con la respuesta para el propietario, que
    * le llega por correo.
    * @return array{id:int,message:string}

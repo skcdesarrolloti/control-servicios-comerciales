@@ -92,6 +92,7 @@ final class CommercialApiController
     $navigation = $this->tickets->scopedNavigation($bucket, $filters, $currentEmployeeFilter, $this->policy);
     $tabCounts = $navigation['tabs'];
     $tabCounts += $this->policy->canView('inmuebles') ? (new CommercialPropertiesRepository($this->db))->menuCounts($this->policy->canSeeAll('inmuebles')) : [];
+    $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
     if ($bucket === 'anadir_aviso') {
@@ -177,6 +178,9 @@ final class CommercialApiController
         // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
         $propOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propFilters, $canSeeAll);
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['owner_requests']['counts']['pendientes'] ?? 0), 'pagination' => []];
+      } elseif ($propFilters['property_subtab'] === 'avisos_propietario') {
+        $propOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
+        $propResult = ['rows' => [], 'total' => \SCM\Views\CommercialOwnerNoticesView::pending($propOptions['owner_notices']), 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'precios_atipicos') {
         $propOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($this->policy));
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['price_reviews']['counts']['pendiente'] ?? 0), 'pagination' => []];
@@ -3170,6 +3174,32 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[solicitudes-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo cerrar la solicitud. Intenta de nuevo.', 500); }
   }
 
+  /** Inmuebles › Avisos a propietarios: enviar a mano el aviso de un inmueble. @param array<string,mixed> $input */
+  public function ownerNoticeSend(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team): array => $notices->sendOne(trim((string) ($input['codigo'] ?? '')), $employee, $team, time()));
+  }
+
+  /** Inmuebles › Avisos a propietarios: registrar lo que el propietario respondió por teléfono. @param array<string,mixed> $input */
+  public function ownerNoticeRegister(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team): array => $notices->register((int) ($input['id'] ?? 0), $input, $employee, $team, time()));
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\OwnerNotices\OwnerNotices,string,bool):array<string,mixed> $work */
+  private function ownerNotice(array $input, \Closure $work): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', 'avisos_propietario') || !$this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::ACTION)) JsonResponse::error('No tienes permiso para avisar a los propietarios.', 403);
+    $employee = trim(\SCM\Core\Auth::employeeId());
+    if ($employee === '') JsonResponse::error('No se pudo identificar al funcionario.', 403);
+    try {
+      JsonResponse::success($work(new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings), $employee, $this->policy->canSeeAll('inmuebles')));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[avisos-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
+  }
+
   /**
    * Publicar inmueble: revisión en vivo del valor por m² con lo que trae el formulario (sin el listado de muestras). Solo
    * para quien puede publicar ese inmueble.
@@ -3384,7 +3414,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -3404,6 +3434,7 @@ final class CommercialApiController
       'estado_solicitud' => $clean('estado_solicitud'),
       'tipo_solicitud' => $clean('tipo_solicitud'),
       'estado_revision' => $clean('estado_revision'),
+      'grupo_aviso' => $clean('grupo_aviso'),
       'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',
