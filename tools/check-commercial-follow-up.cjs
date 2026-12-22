@@ -132,6 +132,43 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 
+    // Ofertas de compra (tarea de venta): la oferta, la respuesta del propietario y su historial.
+    await page.route(endpoint, async route => {
+      const body = route.request().postData() || '';
+      if (!body.includes('commercial_ticket_detail')) return route.continue();
+      const html = await (await page.request.get(endpoint + '?ventana_tarea=904')).text();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { html } }) });
+    });
+    await page.locator('[data-commercial-open-case="902"]').click();
+    await page.locator('[data-commercial-purchase-offers]').click();
+    const offers = page.locator('[data-purchase-offers]');
+    await offers.waitFor();
+    assert.equal(await offers.locator('[data-offer="paso"] option').count(), 1, 'Sin ofertas solo se puede registrar una nueva');
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => (document.querySelector('.swal2-validation-message') || {}).textContent?.includes('valor completo'));
+    await offers.locator('[data-offer="valor"]').fill('320000000');
+    assert.equal(await offers.locator('[data-offer="valor"]').inputValue(), '320.000.000');
+    await offers.locator('[data-offer="forma_pago"]').selectOption('Crédito hipotecario');
+    await page.locator('.swal2-confirm').click();
+    await page.locator('.swal2-toast').waitFor();
+    await page.locator('[data-commercial-purchase-offers]').click();
+    await offers.locator('[data-offer-item]').waitFor();
+    await offers.locator('[data-offer="paso"]').selectOption('contraoferta');
+    assert.ok(await offers.locator('[data-offer="codigo"]').isHidden() && await offers.locator('[data-offer="oferta"]').isVisible(), 'Una respuesta va sobre una oferta');
+    await offers.locator('[data-offer="valor"]').fill('335000000');
+    await offers.locator('[data-offer="detalle"]').fill('Acepta si firma este mes');
+    await page.screenshot({ path: 'output/purchase-offers.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.locator('.swal2-popup').evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Las ofertas no se desbordan en móvil');
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.locator('.swal2-confirm').click();
+    await page.locator('.swal2-toast').waitFor();
+    await page.locator('[data-commercial-purchase-offers]').click();
+    await page.waitForFunction(() => (document.querySelector('[data-offer-item]') || {}).textContent?.includes('335.000.000'));
+    await page.locator('.swal2-cancel').click();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto(endpoint + '?tab=seguimiento');
+
     // Cerrar una tarea de arriendo: según qué pasó se pide solo lo que aplica (el envío se simula).
     let closed = '';
     await page.route(endpoint, async route => {

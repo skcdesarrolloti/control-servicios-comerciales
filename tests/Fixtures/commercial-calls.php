@@ -93,6 +93,10 @@ $quality = ($_GET['tab'] ?? '') === 'calidad';
 if ($quality) $db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::SURVEYS);
 if ($followUp) {
   $db->pdo()->exec("CREATE TABLE IF NOT EXISTS wp_scm_followup_incidents (id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo))");
+  // Tarea de venta con inmueble, sin alerta: para probar las ofertas de compra (?ventana_tarea=904).
+  if ((int) $db->getVar('SELECT COUNT(*) FROM wp_jet_cct_tickets WHERE _ID = 904') === 0) {
+    $db->insert('wp_jet_cct_tickets', ['_ID' => 904, 'fecha' => time() - 86400, 'tema_ayuda' => 'Venta', 'estado' => 'Nuevo', 'estado_comercial' => 'Nuevo', 'solicitante' => 'Nora Prueba', 'id_empleado' => '101', 'nombre_empleado' => 'Consultora Uno', 'id_inmueble' => '90001']);
+  }
   if ((int) $db->getVar('SELECT COUNT(*) FROM wp_scm_followup_incidents') === 0) {
     $settings->set(SCM\Commercial\FollowUp\FollowUpPolicy::SETTING, ['desde' => time() - 30 * 86400]);
     foreach ([[901, 'gestion', 3, 'Laura Prueba', '101', 'Consultora Uno'], [902, 'cotizacion', 2, 'Pedro Prueba', '202', 'Consultor Dos'], [903, 'seguimiento', 1, 'Marta Prueba', '101', 'Consultora Uno']] as [$id, $rule, $level, $client, $owner, $name]) {
