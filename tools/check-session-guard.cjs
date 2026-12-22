@@ -52,6 +52,16 @@ const fixture = 'http://127.0.0.1:8777/tests/Fixtures/session-guard.php';
     assert.equal(await page.locator('[name=nota]').inputValue(), 'Nota larga que no se puede perder');
     await page.evaluate(() => Swal.close());
 
+    // El tiempo límite de la petición vence mientras escribe la contraseña: igual se guarda.
+    await server('close');
+    const slow = page.evaluate(() => { const c = new AbortController(); setTimeout(() => c.abort(), 800); const b = new FormData(); b.set('nonce', nonce); b.set('nota', 'lenta'); return fetch('/public/api.php', { method: 'POST', body: b, signal: c.signal }).then(r => r.json()); });
+    await dialog.waitFor();
+    await page.waitForTimeout(1300);
+    await enter('kellys', 'clave-de-prueba');
+    assert.equal((await slow).data.nota, 'lenta');
+    // Un formulario enviado sin fetch lleva el token nuevo.
+    assert.notEqual(await page.evaluate(() => { const f = document.createElement('form'); f.action = '/public/api.php'; f.innerHTML = '<input name="nonce" value="viejo">'; f.target = 'nada'; f.onsubmit = e => e.preventDefault(); document.body.append(f); f.requestSubmit(); return f.elements.nonce.value; }), 'viejo');
+
     // Después de renovar, las peticiones salen con el token nuevo a la primera (también las del calendario, en el encabezado).
     requests.length = 0;
     assert.equal((await page.evaluate(() => window.calendar())).success, true);

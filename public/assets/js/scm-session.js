@@ -1,5 +1,6 @@
 /*
- * Sesión cerrada sin perder el trabajo. Vigila las peticiones a las API del panel (api, calendar-api, precaptacion-api):
+ * Sesión cerrada sin perder el trabajo. Este archivo y scm-session.css son iguales en el panel comercial y en el
+ * inmobiliario: un cambio se copia tal cual en el otro. Vigila las peticiones a las API del panel (data-apis):
  * si la sesión se cerró, abre una ventana para entrar de nuevo encima de lo que haya (sin recargar: siguen los textos, los
  * archivos y las ventanas abiertas) y, al entrar, repite sola la petición que se quedó esperando. Si la persona ya volvió
  * a entrar en otra pestaña, solo renueva el token y sigue, sin preguntar.
@@ -13,15 +14,17 @@
   var data = (document.currentScript && document.currentScript.dataset) || {};
   var nativeFetch = window.fetch.bind(window);
   var host = null;
-  try { if (window.parent !== window && window.parent.SCMSession) host = window.parent.SCMSession; } catch (_error) {}
+  // Solo la del mismo panel: el otro tiene sus propios tokens.
+  try { if (window.parent !== window && window.parent.SCMSession && window.parent.SCMSession.url === data.url) host = window.parent.SCMSession; } catch (_error) {}
+  var apis = String(data.apis || "api").split(",");
   var tokens = null, pending = null, dialog = null, recheck = null;
   var quietUntil = 0, lastCheck = Date.now(), lastActivity = Date.now();
 
   function kindOf(input) {
     try {
       var url = new URL(typeof input === "string" ? input : input.url || String(input), window.location.href);
-      var match = url.origin === window.location.origin && url.pathname.match(/\/(api|calendar-api|precaptacion-api)\.php$/);
-      return match ? (match[1] === "precaptacion-api" ? "precaptacion" : "panel") : "";
+      var name = url.origin === window.location.origin ? (url.pathname.match(/([^/]+)\.php$/) || [])[1] : "";
+      return apis.indexOf(name) === -1 ? "" : (name === "precaptacion-api" ? "precaptacion" : "panel");
     } catch (_error) { return ""; }
   }
 
@@ -37,6 +40,16 @@
     }
     return next;
   }
+
+  // Los formularios que se envían sin fetch (exportar a Excel) también salen con el token nuevo.
+  function freshForm(form) {
+    var kind = tokens ? kindOf(form.getAttribute("action") || window.location.href) : "";
+    var input = kind && form.querySelector('input[name="nonce"]');
+    if (input && tokens[kind]) input.value = tokens[kind];
+  }
+  document.addEventListener("submit", function (event) { freshForm(event.target); }, true);
+  var nativeSubmit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { freshForm(this); return nativeSubmit.call(this); };
 
   function call(options) {
     lastCheck = Date.now();
@@ -126,12 +139,17 @@
     if (!kind) return nativeFetch(input, options);
     return nativeFetch(input, withToken(options, kind)).then(function (response) {
       if (response.status !== 401 && response.headers.get("X-SCM-Auth") !== "csrf-expired") return response;
+      var since = Date.now(), aborted = options && options.signal && options.signal.aborted;
       return renew().then(function (result) {
-        return result ? nativeFetch(input, withToken(options, kind)) : response;
+        if (!result) return response;
+        var again = withToken(options, kind);
+        // El tiempo límite de la petición corrió mientras la persona escribía su contraseña: no cuenta para la repetición.
+        if (!aborted && again && again.signal && again.signal.aborted && Date.now() - since > 1000) { again = Object.assign({}, again); delete again.signal; }
+        return nativeFetch(input, again);
       }, function () { return response; });
     });
   };
-  window.SCMSession = { renew: renew };
+  window.SCMSession = { renew: renew, url: data.url || "" };
   function onActivity(callback) {
     ["pointerdown", "keydown", "input"].forEach(function (name) { document.addEventListener(name, callback, { passive: true, capture: true }); });
   }
