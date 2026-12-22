@@ -723,7 +723,8 @@ final class CommercialHighlightsAgent
       $summary = (new CommercialHighlightsAdmin($this->db, $this->highlights))->pendingSummary($this->now);
       $to = array_values(array_filter((new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
       $total = array_sum(array_column($summary, 'total'));
-      if ($total === 0 || $to === []) {
+      $toRemove = count((new CommercialHighlightsAdmin($this->db, $this->highlights))->toRemove());
+      if (($total === 0 && $toRemove === 0) || $to === []) {
         return;
       }
       $e = static fn(string $value): string => EmailTemplate::e($value);
@@ -738,14 +739,16 @@ final class CommercialHighlightsAgent
           . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($row['desde']) . '</td>'
           . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($limit) . '</td></tr>';
       }
-      $body = $p('Hay <b>' . $total . '</b> ' . ($total === 1 ? 'destacado' : 'destacados') . ' por activar en los portales.' . ($urgent !== null ? ' Lo de Finca Raíz que no se active antes del <b>' . $e(CommercialHighlightPeriod::day($urgent)) . '</b> se pierde.' : ''))
+      $leaving = $toRemove === 0 ? '' : $p('Además hay <b>' . $toRemove . '</b> por retirar en Proppit: se liberaron aquí, pero allá siguen ocupando el cupo. Quítalos allá y confírmalo en Por activar.');
+      $body = $total === 0 ? $leaving : $p('Hay <b>' . $total . '</b> ' . ($total === 1 ? 'destacado' : 'destacados') . ' por activar en los portales.' . ($urgent !== null ? ' Lo de Finca Raíz que no se active antes del <b>' . $e(CommercialHighlightPeriod::day($urgent)) . '</b> se pierde.' : ''))
         . '<table style="width:100%;border-collapse:collapse;font-size:13px;color:#061d49;margin:0 0 16px;text-align:left;"><tr style="background:#f3f5fa;"><th style="padding:8px;">Portal</th><th style="padding:8px;text-align:center;">Por activar</th><th style="padding:8px;">Desde</th><th style="padding:8px;">Actívalos</th></tr>' . $rows . '</table>'
         . $p('Actívalos en el portal y márcalos en Inmuebles › Destacados › Por activar.')
-        . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+        . $leaving;
+      $body .= $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
       $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';
       $button = $base === '' ? '' : '<div style="text-align:center;">' . EmailTemplate::buttons([['url' => $base . '/index.php?tab=destacados_portales&dp_tab=pendientes', 'label' => 'Abrir Por activar']]) . '</div>';
       $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Destacados por activar', $body . $button));
-      ($this->enqueue)($to, 'Destacados por activar: ' . $total . ($urgent !== null ? ' (Finca Raíz, antes del ' . CommercialHighlightPeriod::day($urgent) . ')' : ''), $html, ['source_module' => 'inmuebles-destacados-agente', 'provider' => 'email_smtp', 'dedupe_key' => self::EVENT . ':recordatorio:' . date('Ymd', $this->now)]);
+      ($this->enqueue)($to, ($total === 0 ? 'Destacados por retirar: ' . $toRemove : 'Destacados por activar: ' . $total) . ($urgent !== null ? ' (Finca Raíz, antes del ' . CommercialHighlightPeriod::day($urgent) . ')' : ''), $html, ['source_module' => 'inmuebles-destacados-agente', 'provider' => 'email_smtp', 'dedupe_key' => self::EVENT . ':recordatorio:' . date('Ymd', $this->now)]);
     } catch (\Throwable $error) {
       error_log('[commercial-destacados-agente] recordatorio: ' . $error->getMessage());
     }

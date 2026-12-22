@@ -360,6 +360,7 @@
     if (portal.pending) return "Tiene una solicitud pendiente";
     if (!portal.assigned) return "No tienes cupos asignados";
     if (portal.limit && portal.portal_in_use >= portal.limit) return "Límite general lleno (" + portal.portal_in_use + " de " + portal.limit + ")";
+    if (portal.portal_free === 0) return "El portal no tiene cupos libres";
     if (!portal.available) return "Sin cupos libres";
     return "";
   }
@@ -438,7 +439,7 @@
       (portals.length > 1 ? option("todos", "Todos los portales (" + portals.length + ")", false) : "");
     var dialog = highlightDialog("liberar",
       '<form class="bg-white w-full max-w-md rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]">' +
-        highlightHeader("star_half", "Liberar destacado del inmueble #" + code, "El inmueble deja de contar como destacado y se avisa al encargado para que lo retire del portal. En Proppit el cupo queda libre; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.") +
+        highlightHeader("star_half", "Liberar destacado del inmueble #" + code, "Esto no lo quita del portal: se avisa al encargado para que lo retire. En Proppit el cupo vuelve cuando se confirme que se quitó allá; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.") +
         '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
           '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Qué portal liberas? *</legend><div class="grid gap-2">' + options + "</div></fieldset>" +
           '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p>' +
@@ -450,6 +451,16 @@
     highlightBind(dialog, button, function (body) {
       return request("commercial_highlight_release", { codigo: code, portal: body.get("portal") || "" });
     });
+  }
+
+  // Por activar › Por retirar: lo liberado aquí que sigue destacado en el portal.
+  function openHighlightRemoved(button) {
+    var code = button.getAttribute("data-code") || "", portal = button.getAttribute("data-portal") || "", keep = button.getAttribute("data-action") === "dejar";
+    var dialog = highlightDialog("retirado", highlightAdminForm(keep ? "undo" : "done", keep ? "Dejar destacado el inmueble #" + code : "El inmueble #" + code + " ya no está destacado",
+      keep ? "Sigue destacado en " + portal + "." : "Confirma solo si ya lo quitaste en " + portal + ".",
+      '<p class="text-sm text-on-surface leading-relaxed">' + (keep ? "Vuelve a contar como destacado, con el cupo de quien lo tenía." : "El cupo queda libre para otro inmueble. Esto no lo quita del portal: hazlo allá primero.") + "</p>",
+      keep ? "Dejarlo destacado" : "Ya lo quité", keep ? "undo" : "done"));
+    highlightBind(dialog, button, function () { return request("commercial_highlight_removed", { request_id: button.getAttribute("data-highlight-removed") || "", accion: keep ? "dejar" : "quitado" }); });
   }
 
   // Inmuebles › Destacados en portales (HighlightsAdminView): activar solicitudes, cupos por persona, Premium y reportes.
@@ -2797,6 +2808,8 @@
       openHighlightAgent(highlightAgent);
       return;
     }
+    var highlightRemoved = event.target.closest("[data-highlight-removed]");
+    if (highlightRemoved) { event.preventDefault(); openHighlightRemoved(highlightRemoved); return; }
     var highlightCompare = event.target.closest("[data-highlight-portal-compare]");
     if (highlightCompare) { event.preventDefault(); openHighlightCompare(highlightCompare); return; }
     var highlightBulk = event.target.closest("[data-highlight-bulk-complete]");

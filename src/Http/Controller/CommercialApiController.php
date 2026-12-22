@@ -2757,7 +2757,24 @@ final class CommercialApiController
     }
     [$employeeId, $employeeName] = $this->highlightActor();
     try {
-      $message = (new CommercialHighlights($this->db, $this->settings))->release(trim((string) ($input['codigo'] ?? '')), trim((string) ($input['portal'] ?? '')), $employeeId, $employeeName);
+      $message = (new CommercialHighlights($this->db, $this->settings))->release(trim((string) ($input['codigo'] ?? '')), trim((string) ($input['portal'] ?? '')), $employeeId, $employeeName, ($input['quitado'] ?? '') === 'Si' && $this->canAdministerHighlights());
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok(['message' => $message]);
+  }
+
+  /**
+   * Por retirar: ya se quitó del portal (accion = quitado) o se deja destacado (accion = dejar).
+   * @param array<string,mixed> $input request_id, accion
+   */
+  public function confirmHighlightRemoved(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    [$employeeId, $employeeName] = $this->highlightActor();
+    try {
+      $message = (new CommercialHighlights($this->db, $this->settings))->confirmRemoved((int) ($input['request_id'] ?? 0), ($input['accion'] ?? '') === 'dejar', $employeeId, $employeeName);
     } catch (\InvalidArgumentException | \RuntimeException $error) {
       JsonResponse::error($error->getMessage(), 422);
     }

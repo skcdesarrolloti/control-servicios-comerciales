@@ -22,7 +22,7 @@ Visto en las cuentas el 22-dic-2026. Las reglas están en `CommercialHighlightPe
 Los nombres salen de `CommercialPropertiesRepository::PORTALS` y, iguales, de `WordPressHighlightService::MARKETS` en `portales-sucasa`. Las columnas de la base no se renombran: las comparten varios sistemas. `finca_raiz_silver` guarda «Asciende tu anuncio» porque el contrato no incluye «Destacado Silver», que en Finca Raíz es otro producto; si algún día se contrata, necesita su propia columna.
 
 - **Finca Raíz y Ciencuadras:** cada activación gasta un cupo del mes, aunque el destacado termine o se libere antes. «Usados» son las activaciones registradas desde la última renovación. Así el agente no vuelve a gastar el mismo cupo cada día con los que duran 24 horas.
-- **Proppit:** «Usados» son los que siguen destacados. Al liberar uno, el cupo queda libre. El 22-dic había 93 en el portal y solo 13 registrados aquí: el límite general se dejó en 120 (200 menos los 80 sin registrar).
+- **Proppit:** «Usados» son los que siguen destacados allá, también los que se liberaron aquí y falta quitar. El 22-dic había 93 en el portal y solo 13 registrados aquí: el límite general se dejó en 120 (200 menos los 80 sin registrar).
 - **Vencimiento:** `CommercialHighlights::expireFinished` quita la marca de los destacados que ya terminaron en el portal y lo deja en el historial del inmueble con la fecha en que terminó. Corre con el agente y, cada hora, en `portales-sucasa` (`highlights:expire`). No avisa: en el portal no hay nada que retirar. Las marcas que había antes están en `docs/respaldos/destacados-marcas-antes-de-vencer-2026-12-22.json`.
 - Lo que se activa en el portal sin marcarlo aquí no cuenta como usado. Para que la cuenta cuadre, hay que marcarlo en *Por activar* o con *Destacar ya*.
 
@@ -91,6 +91,12 @@ En *Inmuebles › Destacados en portales*, quien tiene **Administrar destacados*
 3. Al final muestra cuántas solicitudes pidió para cada persona y si eligió la IA o el orden calculado.
 
 Se puede usar las veces que se quiera: solo llena cupos libres.
+
+### Liberar y «Por retirar»
+
+Liberar aquí no cambia nada en el portal. En Finca Raíz y Ciencuadras el cupo ya se gastó, así que no vuelve hasta la renovación. En Proppit los cupos son a la vez: el inmueble queda **por retirar** (`por_retirar` en las solicitudes), sigue ocupando el cupo de quien lo tenía y sale arriba en *Por activar*. Quien administra lo quita en Proppit y pulsa **Ya lo quité** (`retirado`, vuelve el cupo) o **Dejarlo destacado**.
+
+Nadie puede pedir más de lo que de verdad queda en el portal: `CommercialHighlights::portalFree` lo saca de los contratos del panel de portales (`portal_contracts`), menos lo activado y pedido después del último cálculo. Sin contrato vigente, no limita.
 
 ### Botón «Comparar con Proppit»
 

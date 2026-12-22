@@ -38,7 +38,7 @@ final class CommercialHighlights
   /** Vista que abre el botón de cada WhatsApp (StaffPanelLink, con inicio de sesión). */
   private const BUTTON_DESTINATION = [
     self::REQUESTED_EVENT => 'destacados_pendientes',
-    self::RELEASED_EVENT => 'destacados_historial',
+    self::RELEASED_EVENT => 'destacados_pendientes',
     self::ACTIVATED_EVENT => 'mis_destacados',
   ];
   /** Panel de portales (portales-sucasa): queda para revisar la actividad de los portales (Promoción › Dashboard portales). */
@@ -48,6 +48,10 @@ final class CommercialHighlights
 
   /** Estado de la solicitud que se canceló sola porque el inmueble dejó de estar público (portales-sucasa solo mira 'pendiente'). */
   public const CANCELLED = 'cancelada';
+  /** Liberado aquí pero todavía destacado en el portal (cupos a la vez): ocupa el cupo hasta confirmar que se quitó allá. */
+  public const TO_REMOVE = 'por_retirar';
+  /** Ya se quitó del portal. */
+  public const REMOVED = 'retirado';
   /** Días que se espera una solicitud de un inmueble que no está publicado en ese portal antes de cancelarla sola. */
   public const UNPUBLISHED_DAYS = 3;
   /** Estados del inmueble que cuentan como público. */
@@ -110,7 +114,7 @@ final class CommercialHighlights
 
   /**
    * Cupos de la persona en cada portal.
-   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int,limit:int,portal_in_use:int,note:string}>
+   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int,limit:int,portal_in_use:int,portal_free:?int,note:string}>
    */
   public function quotas(string $employeeId): array
   {
@@ -125,6 +129,7 @@ final class CommercialHighlights
       }
     }
     $limits = $this->limits();
+    $free = $this->portalFree();
     $out = [];
     foreach (CommercialPropertiesRepository::PORTALS as $key => $portal) {
       $assigned = max(0, (int) ($assignedRow[$key] ?? 0));
@@ -135,7 +140,10 @@ final class CommercialHighlights
       if ($limits[$key] > 0) {
         $available = min($available, max(0, $limits[$key] - $inUse));
       }
-      $out[$key] = ['label' => (string) $portal['label'], 'assigned' => $assigned, 'used' => $used, 'pending' => $pending, 'available' => $available, 'limit' => $limits[$key], 'portal_in_use' => $inUse, 'note' => CommercialHighlightPeriod::note($key, $this->now())];
+      if (isset($free[$key])) {
+        $available = min($available, $free[$key]);
+      }
+      $out[$key] = ['label' => (string) $portal['label'], 'assigned' => $assigned, 'used' => $used, 'pending' => $pending, 'available' => $available, 'limit' => $limits[$key], 'portal_in_use' => $inUse, 'portal_free' => $free[$key] ?? null, 'note' => CommercialHighlightPeriod::note($key, $this->now())];
     }
     return $out;
   }
@@ -225,6 +233,12 @@ final class CommercialHighlights
       }
       if ($quota['limit'] > 0 && $quota['portal_in_use'] >= $quota['limit']) {
         throw new \InvalidArgumentException($label . ' llegó a su límite general: ' . $quota['portal_in_use'] . ' de ' . $quota['limit'] . ' cupos en uso.');
+      }
+      if ($quota['portal_free'] === 0) {
+        throw new \InvalidArgumentException($label . ' no tiene cupos libres en el portal. ' . $quota['note']);
+      }
+      if ($this->toRemove($propCode, $portal) !== null) {
+        throw new \InvalidArgumentException('El inmueble se liberó aquí, pero sigue destacado en ' . $label . '. En Por activar › Por retirar se puede dejar destacado o confirmar que ya se quitó.');
       }
       if ($quota['available'] <= 0) {
         throw new \InvalidArgumentException('No tienes cupos sin asignar en ' . $label . '. Tienes ' . $quota['assigned'] . ', usados ' . $quota['used'] . ' y pendientes ' . $quota['pending'] . '.');
@@ -387,16 +401,17 @@ final class CommercialHighlights
   }
 
   /**
-   * Libera el cupo del inmueble en un portal o en todos ('todos'). Con el permiso, sobre cualquier inmueble (las acciones
+   * Libera el destacado del inmueble en un portal o en todos ('todos'). Donde los cupos son a la vez (Proppit) el inmueble queda
+   * «por retirar»: allá sigue destacado, así que el cupo vuelve al confirmar que se quitó (confirmRemoved) o de una vez con $removed. Con el permiso, sobre cualquier inmueble (las acciones
    * del inmueble dependen del permiso, no de quién lo tiene). Avisa al encargado para que lo retire del portal.
    */
-  public function release(string $code, string $portal, string $employeeId, string $employeeName): string
+  public function release(string $code, string $portal, string $employeeId, string $employeeName, bool $removed = false): string
   {
     $employeeId = trim($employeeId);
     $released = [];
     $holders = [];
     $property = [];
-    $this->locked(function () use ($code, $portal, $employeeId, $employeeName, &$released, &$holders, &$property): void {
+    $this->locked(function () use ($code, $portal, $employeeId, $employeeName, $removed, &$released, &$holders, &$property): void {
       $property = $this->property($code, true);
       if ($property === null) {
         throw new \InvalidArgumentException('Inmueble no encontrado.');
@@ -420,6 +435,9 @@ final class CommercialHighlights
         if ($holder !== '' && $holder !== $employeeId) {
           $holders[$holder] = $holder;
         }
+        if (!$removed && in_array($key, self::COMPARABLE_PORTALS, true)) {
+          $this->leaveToRemove($property, $propCode, $key, $holder !== '' ? $holder : $employeeId, $employeeName);
+        }
       }
       $remaining = array_diff_key($active, $released) !== [];
       $pending = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` WHERE `codigo_inmueble` = ? AND `estado` = 'pendiente'", [$propCode]) > 0;
@@ -434,7 +452,117 @@ final class CommercialHighlights
     $labels = implode(', ', array_map(static fn(array $info): string => (string) $info['label'], $released));
     $this->notify(self::RELEASED_EVENT, $property, $labels, $employeeName, [], $employeeId, array_values($holders));
     $this->whatsapp(self::RELEASED_EVENT, self::TEMPLATE_RELEASED, $property, $labels, [date('YmdHi')], $employeeId, $employeeName, array_values($holders), []);
-    return 'Destacado de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.' . self::spentNote(array_keys($released), $this->now());
+    return 'Destacado de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.' . self::spentNote(array_keys($released), $this->now())
+      . (!$removed && array_intersect(array_keys($released), self::COMPARABLE_PORTALS) !== [] ? ' El cupo de Proppit vuelve cuando se quite allá y se confirme en Por activar › Por retirar.' : '');
+  }
+
+  /** @param array<string,mixed> $property */
+  private function leaveToRemove(array $property, string $code, string $portal, string $holderId, string $releasedBy): void
+  {
+    if ($this->toRemove($code, $portal) !== null) {
+      return;
+    }
+    $name = trim((string) $this->db->getVar('SELECT `nombre` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$holderId]));
+    $this->db->insert($this->db->table('skc_destacado_solicitudes'), [
+      'codigo_inmueble' => $code,
+      'inmueble_id' => (int) $property['_ID'],
+      'portal' => $portal,
+      // Quién lo liberó, para saber a quién preguntarle; el cupo es de solicitado_por.
+      'razon' => mb_substr('Lo liberó ' . $releasedBy, 0, 180),
+      'oportunidad' => 'No',
+      'negociable' => 'No',
+      'estado' => self::TO_REMOVE,
+      'solicitado_por_id' => $holderId,
+      'solicitado_por_nombre' => $name !== '' ? $name : 'Funcionario',
+      'quota_consumida' => 'No',
+      'requested_at' => date('Y-m-d H:i:s', $this->now()),
+    ]);
+  }
+
+  /** @return array<string,mixed>|null la fila «por retirar» del inmueble en ese portal */
+  private function toRemove(string $code, string $portal): ?array
+  {
+    return $this->db->getRow('SELECT * FROM `' . $this->db->table('skc_destacado_solicitudes') . '` WHERE `codigo_inmueble` = ? AND `portal` = ? AND `estado` = ? LIMIT 1', [$code, $portal, self::TO_REMOVE]);
+  }
+
+  /**
+   * Cierra un «por retirar»: ya se quitó en el portal (el cupo vuelve) o, con $keep, se deja destacado con el cupo que tenía.
+   * Solo aquí: no cambia nada en el portal.
+   */
+  public function confirmRemoved(int $id, bool $keep, string $actorId, string $actorName): string
+  {
+    $table = $this->db->table('skc_destacado_solicitudes');
+    $row = $id > 0 ? $this->db->getRow("SELECT * FROM `{$table}` WHERE `id` = ? AND `estado` = ? LIMIT 1", [$id, self::TO_REMOVE]) : null;
+    if ($row === null) {
+      throw new \InvalidArgumentException('Ese inmueble ya no está por retirar.');
+    }
+    $code = (string) $row['codigo_inmueble'];
+    $label = (string) (CommercialPropertiesRepository::PORTALS[(string) $row['portal']]['label'] ?? $row['portal']);
+    if ($keep) {
+      // registerActive cierra la fila y respeta de quién era el cupo.
+      if ($this->registerActive((string) $row['portal'], [$code], $actorName)['registered'] === []) {
+        throw new \InvalidArgumentException('El inmueble no se puede dejar destacado: ya no está público.');
+      }
+      return 'El inmueble #' . $code . ' sigue destacado en ' . $label . '.';
+    }
+    $this->locked(function () use ($table, $row, $code, $label, $actorId, $actorName): void {
+      $this->closeToRemove($table, (int) $row['id'], self::REMOVED, $actorId, $actorName);
+      $this->history($code, $actorId, $actorName, 'Se confirmó que ya no está destacado en ' . $label . ': el cupo vuelve a estar libre.', $this->now());
+    });
+    return 'El inmueble #' . $code . ' ya no está en ' . $label . ': el cupo quedó libre.';
+  }
+
+  private function closeToRemove(string $table, int $id, string $state, string $actorId, string $actorName): void
+  {
+    $this->db->update($table, ['estado' => $state, 'completado_por_id' => $actorId, 'completado_por_nombre' => $actorName, 'completed_at' => date('Y-m-d H:i:s', $this->now())], ['id' => $id]);
+  }
+
+  /** Cuántos siguen ocupando el cupo en el portal aunque aquí ya se liberaron (de una persona o de todas). */
+  private function toRemoveCount(string $portal, ?string $employeeId = null): int
+  {
+    if (!in_array($portal, self::COMPARABLE_PORTALS, true)) {
+      return 0;
+    }
+    $inmuebles = $this->db->table('jet_cct_inmuebles');
+    return (int) $this->db->getVar('SELECT COUNT(DISTINCT s.`codigo_inmueble`) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON " . self::onePropertySql($inmuebles)
+      . " WHERE s.`portal` = ? AND s.`estado` = ? AND COALESCE(i.`" . CommercialPropertiesRepository::PORTALS[$portal]['property_column'] . "`, 'No') <> 'Si' AND " . self::publicSql() . ($employeeId !== null ? ' AND TRIM(s.`solicitado_por_id`) = ?' : ''),
+      array_merge([$portal, self::TO_REMOVE], $employeeId !== null ? [$employeeId] : []));
+  }
+
+  /**
+   * Cupos que de verdad quedan en cada portal, según los contratos del panel de portales (portal_contracts, que recalcula lo
+   * usado cada hora), menos lo activado y lo pedido después. Sin contrato vigente o sin dato, el portal no sale: no se limita.
+   * @return array<string,int>
+   */
+  public function portalFree(): array
+  {
+    $free = [];
+    try {
+      $today = date('Y-m-d', $this->now());
+      foreach ($this->db->getResults('SELECT `usage`, `usage_at` FROM `portal_contracts` WHERE `archived_at` IS NULL AND (`starts_on` IS NULL OR `starts_on` <= ?) AND (`ends_on` IS NULL OR `ends_on` >= ?) ORDER BY `starts_on` DESC, `id` DESC', [$today, $today]) as $row) {
+        $at = (int) strtotime((string) ($row['usage_at'] ?? '') . ' UTC');
+        foreach (json_decode((string) ($row['usage'] ?? ''), true) ?: [] as $item) {
+          $portal = (string) ($item['product'] ?? '');
+          if (isset($free[$portal]) || !isset(CommercialPropertiesRepository::PORTALS[$portal])) {
+            continue;
+          }
+          if (($item['cycle'] ?? '') === 'simultaneous') {
+            $free[$portal] = max(0, (int) ($item['quantity'] ?? 0) - $this->portalInUse($portal));
+            continue;
+          }
+          $start = CommercialHighlightPeriod::start($portal, $this->now());
+          // Si el cupo del mes se renovó después del último cálculo, ese dato ya no vale.
+          if (!isset($item['remaining']) || $at <= 0 || (($item['cycle'] ?? '') === 'month' && $start !== null && $at < $start)) {
+            continue;
+          }
+          $since = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles_destacados') . '` WHERE `' . CommercialPropertiesRepository::PORTALS[$portal]['history_column'] . "` = 'Si' AND `fecha` > ?", [$at]);
+          $free[$portal] = max(0, (int) $item['remaining'] - $since - $this->pendingInPortal($portal));
+        }
+      }
+    } catch (\Throwable) {
+      // Sin la tabla de contratos no se limita por esto.
+    }
+    return $free;
   }
 
   /** Al liberar un portal con cupos por mes, el cupo ya se gastó: dice cuándo vuelve. @param list<string> $portals */
@@ -644,8 +772,12 @@ final class CommercialHighlights
           $result['skipped'][] = $code;
           continue;
         }
-        $holderId = trim((string) ($property['id_funcionario'] ?? ''));
-        $holderName = trim((string) ($property['funcionario'] ?? ''));
+        $leaving = $this->toRemove($code, $portal);
+        $holderId = trim((string) ($leaving['solicitado_por_id'] ?? '')) ?: trim((string) ($property['id_funcionario'] ?? ''));
+        $holderName = trim((string) ($leaving['solicitado_por_nombre'] ?? '')) ?: trim((string) ($property['funcionario'] ?? ''));
+        if ($leaving !== null) {
+          $this->closeToRemove($this->db->table('skc_destacado_solicitudes'), (int) $leaving['id'], self::CANCELLED, '', $actorName);
+        }
         $row = [
           'fecha' => $now,
           'id_inmueble' => $code,
@@ -792,7 +924,7 @@ final class CommercialHighlights
           WHERE TRIM(i.`estado`) = 'Publico' AND i.`{$info['property_column']}` = 'Si'
             AND COALESCE(NULLIF(TRIM(d.`id_empleado`), ''), NULLIF(TRIM(i.`id_funcionario`), '')) = ?",
         [$employeeId]
-      );
+      ) + $this->toRemoveCount($portal, $employeeId);
     } catch (\Throwable) {
       // Sin la tabla del historial de destacados, el cupo es del consultor/a del inmueble.
       return (int) $this->db->getVar('SELECT COUNT(DISTINCT `codigo`) FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE TRIM(`estado`) = 'Publico' AND `{$info['property_column']}` = 'Si' AND TRIM(`id_funcionario`) = ?", [$employeeId]);
@@ -820,12 +952,19 @@ final class CommercialHighlights
     $active = $start !== null
       ? (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles_destacados') . '` WHERE `' . CommercialPropertiesRepository::PORTALS[$portal]['history_column'] . "` = 'Si' AND `fecha` >= ?", [$start])
       : (int) $this->db->getVar("SELECT COUNT(DISTINCT `codigo`) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
-    $pending = (int) $this->db->getVar(
+    return $active + $this->toRemoveCount($portal) + $this->pendingInPortal($portal);
+  }
+
+  /** Solicitudes de todo el equipo por activar en el portal. */
+  private function pendingInPortal(string $portal): int
+  {
+    $column = CommercialPropertiesRepository::PORTALS[$portal]['property_column'];
+    $inmuebles = $this->db->table('jet_cct_inmuebles');
+    return (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON " . self::onePropertySql($inmuebles) . "
         WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
       [$portal]
     );
-    return $active + $pending;
   }
 
   /** De quién es el cupo activo del inmueble en ese portal: quien lo pidió (último destacado) o su consultor/a. @param array<string,mixed> $property */
@@ -939,7 +1078,7 @@ final class CommercialHighlights
       $place = trim(implode(', ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? '')), trim((string) ($property['ciudad'] ?? ''))])));
       $what = [
         self::REQUESTED_EVENT => ['Solicitud de destacado', 'Destacar el inmueble #', ' pidió destacar el inmueble ', 'Actívalo en el portal y márcalo como destacado en Inmuebles › Destacados en portales.', 'pendientes'],
-        self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo también del portal. En Proppit el cupo queda libre para otro inmueble; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.', 'historial'],
+        self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo también del portal. En Proppit el cupo vuelve cuando lo quites allá y lo confirmes en Por activar › Por retirar; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.', 'pendientes'],
         self::ACTIVATED_EVENT => ['Destacado activado', 'Inmueble destacado: #', ' activó el destacado del inmueble ', 'Ya cuenta como uno de los cupos de quien lo pidió. En Finca Raíz y Ciencuadras termina solo al cumplir su tiempo; en Proppit sigue hasta que se libere desde la tarjeta del inmueble.', 'activos'],
       ][$event];
       [$title, $subjectStart, $verb, $next, $tab] = $what;

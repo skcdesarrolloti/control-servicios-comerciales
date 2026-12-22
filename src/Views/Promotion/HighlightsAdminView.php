@@ -48,6 +48,7 @@ final class HighlightsAdminView
       'error' => $error,
       'policy' => $policy,
       'by_portal' => $filters['tab'] === 'pendientes' && $error === '' ? $admin->pendingSummary() : [],
+      'to_remove' => $filters['tab'] === 'pendientes' && $error === '' ? $admin->toRemove() : [],
       'can_admin' => $policy->canAct('destacados_administrar'),
       // El límite general de cada portal es configuración (Configuración › Inmuebles › Cupos de destacados): solo administradores.
       'can_limits' => $policy->canManage(),
@@ -204,7 +205,7 @@ final class HighlightsAdminView
   private static function pending(array $context, string $baseUrl): string
   {
     $data = $context['data'];
-    $top = self::pendingPortals($context, $baseUrl);
+    $top = self::toRemove($context, $baseUrl) . self::pendingPortals($context, $baseUrl);
     if ($data['rows'] === []) {
       return $top . self::empty('task_alt', 'No hay solicitudes por activar', 'Cuando alguien pida destacar un inmueble, aparece aquí para activarlo en el portal.');
     }
@@ -245,6 +246,27 @@ final class HighlightsAdminView
       : '';
     $headers = $context['can_admin'] ? ['', 'Inmueble', 'Portal', 'Razón', 'Lo pidió', ''] : ['Inmueble', 'Portal', 'Razón', 'Lo pidió', ''];
     return $top . $bulk . self::table($headers, $rows, 'Confirma solo después de activarlo en el portal: se descuenta el cupo de quien lo pidió y se le avisa.') . self::pager($context, $baseUrl);
+  }
+
+  /** Liberados aquí que siguen destacados en el portal: quitarlos allá y confirmarlo. @param array<string,mixed> $context */
+  private static function toRemove(array $context, string $baseUrl): string
+  {
+    $list = is_array($context['to_remove'] ?? null) ? $context['to_remove'] : [];
+    if ($list === []) {
+      return '';
+    }
+    $e = static fn($value): string => PromotionUi::e($value);
+    $rows = '';
+    foreach ($list as $row) {
+      $code = (string) $row['codigo_inmueble'];
+      $button = static fn(string $action, string $icon, string $text, string $class): string => '<button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ' . $class . '" data-highlight-removed="' . $e((string) $row['id']) . '" data-action="' . $action . '" data-code="' . $e($code) . '" data-portal="' . $e($row['portal_label']) . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . $icon . '</span>' . $text . '</button>';
+      $rows .= '<tr class="border-t border-surface-container align-top"><td class="px-4 py-3">' . self::property($code, $row, $baseUrl) . '</td>'
+        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span></td>'
+        . '<td class="px-4 py-3 text-xs"><span class="block font-semibold">Cupo de ' . $e((string) $row['solicitado_por_nombre']) . '</span><span class="text-secondary">' . $e((string) $row['razon']) . ' · ' . $e(self::date((string) $row['requested_at'])) . '</span></td>'
+        . '<td class="px-4 py-3 text-right"><div class="flex flex-wrap justify-end gap-2">' . ($context['can_admin'] ? $button('quitado', 'done', 'Ya lo quité', 'bg-primary hover:bg-primary/90 text-white') . $button('dejar', 'undo', 'Dejarlo destacado', 'bg-surface-container-low hover:bg-surface-container text-on-surface') : '') . '</div></td></tr>';
+    }
+    return '<section class="space-y-2" data-highlight-to-remove><h2 class="text-base font-bold text-on-surface">Por retirar del portal <span class="px-2 py-0.5 rounded-full text-xs bg-primary-container text-on-surface">' . $e((string) count($list)) . '</span></h2>'
+      . self::table(['Inmueble', 'Portal', 'Quién lo tenía', ''], $rows, 'Se liberaron aquí, pero allá siguen destacados y ocupando el cupo. Quítalos en el portal y confírmalo: hasta entonces nadie puede usar ese cupo.') . '</section>';
   }
 
   /** Por activar por portal (cada uno filtra la lista) y hasta cuándo hay para no perder los cupos de Finca Raíz. @param array<string,mixed> $context */
@@ -396,6 +418,7 @@ final class HighlightsAdminView
     $cards = '';
     foreach ($portals as $key => $portal) {
       $note = CommercialHighlightPeriod::note((string) $key, time());
+      $real = array_key_exists('portal_free', $portal) && $portal['portal_free'] !== null ? (int) $portal['portal_free'] : null;
       $limit = (int) $portal['limit'];
       $assigned = (int) $portal['assigned'];
       $base = $limit > 0 ? $limit : $assigned;
@@ -407,6 +430,7 @@ final class HighlightsAdminView
         . '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container text-on-surface">' . $e($percent . '%') . '</span></div>'
         . '<div class="h-1.5 rounded-full bg-surface-container overflow-hidden" role="presentation"><div class="h-full rounded-full ' . ((int) ($portal['over'] ?? 0) > 0 ? 'bg-error' : 'bg-inverse-surface') . '" style="width:' . $percent . '%"></div></div>'
         . '<div class="grid grid-cols-4 gap-1 text-center">' . $stat('Usados', (string) $portal['used']) . $stat('Pend.', (string) $portal['pending']) . $stat('Disp.', (string) ($portal['available'] ?? 0), 'text-primary') . $stat('Libres', $portal['unassigned'] === null ? '—' : (string) $portal['unassigned']) . '</div>'
+        . ($real !== null ? '<p class="text-[11px] font-semibold ' . ($real === 0 ? 'text-error' : 'text-on-surface') . '">' . ($real === 0 ? 'Sin cupos libres en el portal' : 'Quedan ' . $e((string) $real) . ' por pedir en el portal') . '</p>' : '')
         . ($note !== '' ? '<p class="text-[11px] text-secondary leading-snug">' . $e($note) . '</p>' : '')
         . '</article>';
     }

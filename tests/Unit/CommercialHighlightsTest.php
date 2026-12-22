@@ -180,12 +180,66 @@ final class CommercialHighlightsTest extends TestCase
     $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
   }
 
-  public function testReleasingProppitDoesFreeTheQuota(): void
+  public function testReleasingProppitKeepsTheQuotaUntilItIsRemovedInThePortal(): void
   {
     $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '5']);
     self::assertSame(0, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
-    self::assertSame('Destacado de Proppit · Superdestacado liberado en el inmueble #5.', $this->highlights()->release('5', 'proppit_promocionados', '700', 'Ana Consultora'));
+    $message = $this->highlights()->release('5', 'proppit_promocionados', '800', 'Luis Consultor');
+    self::assertStringContainsString('vuelve cuando se quite allá', $message);
+    $quota = $this->highlights()->quotas('700')['proppit_promocionados'];
+    self::assertSame([1, 0], [$quota['used'], $quota['available']], 'Allá sigue destacado: el cupo todavía no está libre.');
+    $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
+    [$row] = $admin->toRemove();
+    self::assertSame(['5', '700', 'Ana Consultora', 'Lo liberó Luis Consultor'], [$row['codigo_inmueble'], $row['solicitado_por_id'], $row['solicitado_por_nombre'], $row['razon']]);
+    self::assertSame(1, $admin->quotaBoard(CommercialHighlightsAdmin::filters(['dp_tab' => 'cupos']))['portals']['proppit_promocionados']['used'], 'El tablero cuenta igual.');
+    try {
+      $this->highlights()->request('5', 'proppit_promocionados', 'Precio', false, false, '700', 'Ana Consultora');
+      self::fail('No se puede pedir otra vez mientras sigue allá.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('Por retirar', $error->getMessage());
+    }
+    // Dejarlo destacado lo devuelve a quien lo tenía.
+    self::assertSame('El inmueble #5 sigue destacado en Proppit · Superdestacado.', $this->highlights()->confirmRemoved((int) $row['id'], true, '900', 'Encargada'));
+    self::assertSame(['Si', []], [$this->db->getVar("SELECT proppit_promocionado FROM wp_jet_cct_inmuebles WHERE codigo = '5'"), $admin->toRemove()]);
+    self::assertSame(1, $this->highlights()->quotas('700')['proppit_promocionados']['used']);
+    // Quitado de verdad: ahora sí vuelve el cupo.
+    $this->highlights()->release('5', 'proppit_promocionados', '700', 'Ana Consultora');
+    $this->highlights()->confirmRemoved((int) $admin->toRemove()[0]['id'], false, '900', 'Encargada');
     self::assertSame(1, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
+    // Quien ya lo quitó allá lo libera en un solo paso.
+    $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '5']);
+    self::assertSame('Destacado de Proppit · Superdestacado liberado en el inmueble #5.', $this->highlights()->release('5', 'proppit_promocionados', '900', 'Encargada', true));
+    self::assertSame([], $admin->toRemove());
+    $this->expectExceptionMessage('Ese inmueble ya no está por retirar.');
+    $this->highlights()->confirmRemoved((int) $row['id'], false, '900', 'Encargada');
+  }
+
+  public function testNobodyCanAskForMoreThanThePortalReallyHas(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE portal_contracts (id INTEGER PRIMARY KEY, starts_on TEXT, ends_on TEXT, usage TEXT, usage_at TEXT, archived_at TEXT)');
+    $usage = static fn(int $remaining): string => (string) json_encode([['product' => 'finca_raiz_gold', 'cycle' => 'month', 'quantity' => 28, 'remaining' => $remaining], ['product' => 'proppit_promocionados', 'cycle' => 'simultaneous', 'quantity' => 1, 'remaining' => 1]]);
+    $this->db->insert('portal_contracts', ['usage' => $usage(1), 'usage_at' => gmdate('Y-m-d H:i:s', time() + 60)]);
+    $quota = $this->highlights()->quotas('800')['finca_raiz_gold'];
+    self::assertSame([2, 1, 1], [$quota['assigned'], $quota['available'], $quota['portal_free']], 'Luis tiene 2, pero en el portal queda 1.');
+    $this->highlights()->request('3', 'finca_raiz_gold', 'Precio', false, false, '800', 'Luis Consultor');
+    self::assertSame(0, $this->highlights()->portalFree()['finca_raiz_gold'], 'Lo pedido ya cuenta.');
+    self::assertSame(1, $this->highlights()->portalFree()['proppit_promocionados']);
+    $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '1']);
+    self::assertSame(0, $this->highlights()->portalFree()['proppit_promocionados']);
+    $this->highlights()->release('1', 'proppit_promocionados', '700', 'Ana Consultora');
+    self::assertSame(0, $this->highlights()->portalFree()['proppit_promocionados'], 'Liberado aquí, pero allá sigue.');
+    // Un dato de antes de la renovación, o un contrato vencido, no limita.
+    $this->db->update('portal_contracts', ['usage_at' => gmdate('Y-m-d H:i:s', (int) CommercialHighlightPeriod::start('finca_raiz_gold', time()) - 60)], ['id' => 1]);
+    self::assertArrayNotHasKey('finca_raiz_gold', $this->highlights()->portalFree());
+    $this->db->update('portal_contracts', ['usage_at' => gmdate('Y-m-d H:i:s', time() + 60)], ['id' => 1]);
+    try {
+      $this->highlights()->request('5', 'finca_raiz_gold', 'Precio', false, false, '700', 'Ana Consultora');
+      self::fail('El portal no tiene más.');
+    } catch (\InvalidArgumentException $error) {
+      self::assertStringContainsString('no tiene cupos libres en el portal', $error->getMessage());
+    }
+    $this->db->update('portal_contracts', ['ends_on' => '2020-01-01'], ['id' => 1]);
+    self::assertSame([], $this->highlights()->portalFree());
   }
 
   public function testReleasingAllKeepsTheRequestMarkWhilePending(): void
@@ -294,7 +348,7 @@ final class CommercialHighlightsTest extends TestCase
     $board = $admin->quotaBoard(['q' => '']);
     self::assertSame(['Ana Consultora', 'Luis Consultor'], array_column($board['employees'], 'nombre'), 'Solo los cargos con cupos (la encargada no).');
     self::assertSame(['assigned' => 3, 'used' => 2, 'pending' => 0, 'available' => 1], array_intersect_key($board['employees'][0]['portals']['finca_raiz_gold'], array_flip(['assigned', 'used', 'pending', 'available'])));
-    self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null, 'available' => 2, 'over' => 0], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1]));
+    self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null, 'available' => 2, 'over' => 0], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1, 'portal_free' => 1]));
 
     $history = $admin->history(CommercialHighlightsAdmin::filters(['dp_tab' => 'historial', 'dp_funcionario' => '700']));
     self::assertSame(2, $history['total']);

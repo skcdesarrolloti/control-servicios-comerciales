@@ -141,6 +141,20 @@ final class CommercialHighlightsAdmin
     return $out;
   }
 
+  /**
+   * Liberados aquí que siguen destacados en el portal: hay que quitarlos allá y confirmarlo para que vuelva el cupo.
+   * @return list<array<string,mixed>>
+   */
+  public function toRemove(): array
+  {
+    $inmuebles = $this->db->table('jet_cct_inmuebles');
+    return array_map(static function (array $row): array {
+      $row['portal_label'] = (string) (CommercialPropertiesRepository::PORTALS[(string) $row['portal']]['label'] ?? $row['portal']);
+      return $row;
+    }, $this->db->getResults('SELECT s.*, i.`tipo_inmueble`, i.`tipo_negocio`, i.`ciudad`, i.`barrio`, i.`direccion`, i.`estado` AS inmueble_estado FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON " . CommercialHighlights::onePropertySql($inmuebles)
+      . ' WHERE s.`estado` = ? AND ' . CommercialHighlights::publicSql() . ' ORDER BY s.`requested_at`, s.`id`', [CommercialHighlights::TO_REMOVE]));
+  }
+
   /** Conteos del menú: por activar y activos de todo el equipo. @return array<string,int> */
   public function menuCounts(): array
   {
@@ -246,8 +260,10 @@ final class CommercialHighlightsAdmin
       $employees[] = ['id_empleado' => $id, 'nombre' => trim((string) ($person['nombre'] ?? '')), 'rol' => trim((string) ($person['rol'] ?? '')), 'gestion' => trim((string) ($person['gestion'] ?? '')), 'portals' => $portals, 'totals' => $totals];
     }
     $summary = [];
+    $free = $this->highlights->portalFree();
     foreach (CommercialPropertiesRepository::PORTALS as $key => $info) {
       $summary[$key] = [
+        'portal_free' => $free[$key] ?? null,
         'label' => (string) $info['label'],
         'limit' => (int) ($limits[$key] ?? 0),
         'assigned' => $assignedTotals[$key],
@@ -605,6 +621,11 @@ final class CommercialHighlightsAdmin
           WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$info['property_column']}`, 'No') <> 'Si' AND " . CommercialHighlights::publicSql() . ' GROUP BY TRIM(s.`solicitado_por_id`)', [$key]) as $row) {
         $pending[$key][(string) ($row['holder'] ?? '')] = (int) $row['total'];
       }
+    }
+    // Lo liberado que sigue en el portal todavía usa el cupo (CommercialHighlights::usedBy).
+    foreach ($this->toRemove() as $row) {
+      $holder = trim((string) $row['solicitado_por_id']);
+      $used[(string) $row['portal']][$holder] = ($used[(string) $row['portal']][$holder] ?? 0) + 1;
     }
     return [$used, $pending];
   }

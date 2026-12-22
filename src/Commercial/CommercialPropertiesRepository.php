@@ -1288,9 +1288,11 @@ final class CommercialPropertiesRepository
               FROM `{$requestsTable}` s
          LEFT JOIN `{$inmueblesTable}` i ON (i.`codigo` = s.`codigo_inmueble` OR CAST(i.`_ID` AS CHAR) = s.`codigo_inmueble`)
              WHERE s.`solicitado_por_id` = ?
+               -- Lo liberado que falta quitar del portal no es una solicitud suya (CommercialHighlights::confirmRemoved).
+               AND s.`estado` NOT IN (?, ?)
           ORDER BY s.`requested_at` DESC
              LIMIT {$limit}";
-    $rows = $this->db->getResults($sql, [$employeeId]);
+    $rows = $this->db->getResults($sql, [$employeeId, CommercialHighlights::TO_REMOVE, CommercialHighlights::REMOVED]);
     return $this->attachPhotoUrls($rows);
   }
 
