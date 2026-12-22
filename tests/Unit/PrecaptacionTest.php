@@ -619,16 +619,17 @@ final class PrecaptacionTest extends TestCase
 
   public function testTaskFromPrecaptacionIsAlsoRecordedAsACall(): void
   {
-    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cct_llamadas (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha TEXT, id_empleado TEXT, sucursal TEXT, cliente TEXT, celular TEXT, email TEXT, indicativo TEXT, tipo_inmueble TEXT, destinacion TEXT, medio TEXT, tema_ayuda TEXT, barrio TEXT, descripcion TEXT, observacion TEXT, merece_ticket TEXT, id_ticket TEXT, id_pph TEXT, tarjeta_pph TEXT, nombre_pph TEXT)');
+    $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_cct_llamadas (_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, fecha TEXT, id_empleado TEXT, sucursal TEXT, cliente TEXT, celular TEXT, email TEXT, indicativo TEXT, tipo_inmueble TEXT, destinacion TEXT, medio TEXT, tema_ayuda TEXT, barrio TEXT, descripcion TEXT, observacion TEXT, merece_ticket TEXT, id_ticket TEXT, id_pph TEXT, tarjeta_pph TEXT, nombre_pph TEXT, modalidad_oferta TEXT)');
     $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN id_llamada TEXT');
     $this->db->insert('wp_jet_cct_tickets', ['_ID'=>77,'asunto'=>'Captación']);
     $ticket = ['fecha'=>'1765400000','id_empleado'=>'202','sucursal'=>'1','solicitante'=>'Contacto de prueba','celular_solicitante'=>'3001234567','correo_solicitante'=>'',
-      'indicativo'=>'57','tipo_inmueble'=>'Casa','destinacion'=>'Arriendo','medio'=>'Por ruta','tema_ayuda'=>'Captacion','descripcion'=>'Ofrece su casa','id_pph'=>0,'tarjeta_pph'=>'','nombre_pph'=>''];
+      'indicativo'=>'57','tipo_inmueble'=>'Casa','destinacion'=>'Arriendo','modalidad_oferta'=>'Arriendo','medio'=>'Por ruta','tema_ayuda'=>'Captacion','descripcion'=>'Ofrece su casa','id_pph'=>0,'tarjeta_pph'=>'','nombre_pph'=>''];
     $register = new \ReflectionMethod(LegacyPanel::class, 'registrar_llamada_de_tarea');
     $callId = $register->invoke(null, 'wp_jet_cct_tickets', 77, $ticket, ['barrio'=>'El Poblado'], 1);
     self::assertGreaterThan(0, $callId);
     $call = $this->db->getRow('SELECT * FROM wp_jet_cct_cct_llamadas WHERE _ID = ?', [$callId]);
     self::assertSame(['Si', '77', 'Por ruta', 'Captacion', '202', '101'], [$call['merece_ticket'], $call['id_ticket'], $call['medio'], $call['tema_ayuda'], $call['id_empleado'], $call['cct_author_id']]);
+    self::assertSame('Arriendo', $call['modalidad_oferta']);
     self::assertSame((string) $callId, $this->db->getVar('SELECT id_llamada FROM wp_jet_cct_tickets WHERE _ID = 77'));
   }
 

@@ -164,6 +164,9 @@ final class CommercialPropertyOperationTest extends TestCase
     $record = $this->db->getRow('SELECT * FROM wp_jet_cct_actualizaciones WHERE id_inmueble=?', [(string) $this->code]);
     self::assertSame(['1','Precio','El propietario bajó el canon.','101','Casa'], [$record['actualizaciones'],$record['observacion_actualizacion'],$record['evidencia_texto'],$record['cct_author_id'],$record['tipo_publicacion']]);
     self::assertSame('Actualizado', $this->db->getVar("SELECT tipo_reporte FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? ORDER BY _ID DESC", [(string) $this->code]));
+    self::assertStringContainsString('Precio de arriendo: $ 1.500.000 → $ 1.700.000.', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble=? ORDER BY _ID DESC", [(string) $this->code]));
+    $change = $this->db->getResults("SELECT campo, anterior, nuevo, origen, id_empleado FROM wp_scm_property_changes WHERE codigo=? AND origen<>'ingresar'", [(string) $this->code]);
+    self::assertSame([['campo'=>'precio_arriendo','anterior'=>'1500000','nuevo'=>'1700000','origen'=>'actualizar','id_empleado'=>'101']], $change, 'Solo queda lo que cambió, con el valor anterior.');
     $to = array_map(static fn(array $mail) => $mail['to'], $this->mails);
     self::assertContains('owner@example.test', $to);
     self::assertContains('consultor@example.test', $this->recipients());
@@ -183,6 +186,35 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertSame(CommercialPropertyOperationService::TEMPLATE_STAFF, $staff['template']);
     self::assertSame(['Laura', (string) $this->code, 'Propietario de prueba', 'actualizado', 'Funcionario de prueba', 'Precio. El propietario bajó el canon.'], array_column($staff['components'][0]['parameters'], 'text'));
     self::assertCount(2, $this->whatsapps, 'Quien actualiza no recibe su propio WhatsApp.');
+  }
+
+  public function testUpdatingOnlyThePhotosIsRecordedButDoesNotRenewTheTerm(): void
+  {
+    $this->makePublic();
+    $_SESSION['scm_user_cargo'] = '11';
+    $old = (string) (time() - 100 * 86400);
+    $rule = static fn(Database $db, string $mode, string $trial): bool => (new Settings($db, false, 'control_servicios_comerciales_config'))->set('commercial_property_photo_term', ['modo'=>$mode, 'prueba'=>$trial]) === null;
+    $rule($this->db, 'prueba', '101');
+    $this->db->update('wp_jet_cct_inmuebles', ['fecha_actualizacion'=>$old], ['codigo'=>(string) $this->code]);
+    $entry = $this->entry('actualizar');
+    self::assertStringContainsString('no renueva el plazo', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)));
+    $result = $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('1',32),'observacion_actualizacion'=>'Fotos']));
+    self::assertStringContainsString('las fotos no lo renuevan', $result['message']);
+    self::assertSame([$old, ''], [$this->db->getVar('SELECT fecha_actualizacion FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]), $this->meta('fecha-actualizado')]);
+    self::assertSame('Fotos', $this->db->getVar('SELECT observacion_actualizacion FROM wp_jet_cct_actualizaciones WHERE id_inmueble=?', [(string) $this->code]), 'La actualización sí queda registrada.');
+
+    // Mientras está en prueba con otra persona (o apagada), al resto del equipo las fotos le renuevan el plazo como siempre.
+    $rule($this->db, 'prueba', '999');
+    self::assertStringNotContainsString('no renueva el plazo', CommercialPropertyEntryView::render($entry, 0, 'actualizar', $this->code, $this->operations($entry)));
+    $result = $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('3',32),'observacion_actualizacion'=>'Fotos']));
+    self::assertStringNotContainsString('las fotos', $result['message']);
+    self::assertGreaterThan((int) $old, (int) $this->db->getVar('SELECT fecha_actualizacion FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]));
+
+    $rule($this->db, 'activa', '');
+    $this->db->update('wp_jet_cct_inmuebles', ['fecha_actualizacion'=>$old], ['codigo'=>(string) $this->code]);
+    $result = $this->operations($entry)->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat('2',32),'observacion_actualizacion'=>'Precio']));
+    self::assertStringNotContainsString('las fotos', $result['message']);
+    self::assertGreaterThan((int) $old, (int) $this->db->getVar('SELECT fecha_actualizacion FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]));
   }
 
   public function testUpdatingAnswersTheOwnersRequestInTheSameEmail(): void

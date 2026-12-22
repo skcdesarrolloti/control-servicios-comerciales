@@ -150,7 +150,9 @@ final class CommercialSettingsService
       'plantillas_mandato' => $section === 'plantillas_mandato' ? $this->mandateTemplates()->load() : [],
       'club_pph' => $section === 'club_pph' ? (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->load() : [],
       'avisos' => ['values' => $signs] + ($section === 'avisos' ? ['per_sign' => CommercialSignService::perSignEmployees($this->db), 'employees' => (new CommercialInternalNotifications($this->db, $this->settings))->employees()] : []),
-      'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
+      // Plazos de actualización y la regla de las fotos, que se prueba con una persona antes de activarla (PropertyPhotoTerm).
+      'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)] + ($section === 'actualizaciones' ? ['fotos' => ['modo' => ($photos = PropertyPhotoTerm::load($this->settings))->mode, 'prueba' => $photos->trial, 'modos' => PropertyPhotoTerm::MODES,
+        'funcionarios' => array_map(static fn(array $person): array => ['id' => $person['id'], 'nombre' => $person['nombre']], (new CommercialInternalNotifications($this->db, $this->settings))->employees())]] : []),
       // Revisión del valor por m² al publicar (CommercialPriceReview): variación máxima y muestras mínimas.
       'precio_m2' => \SCM\Commercial\PriceReview\CommercialPriceReview::settingsFrom($this->settings),
       'destacados' => ['portals' => $highlights],
@@ -768,6 +770,7 @@ final class CommercialSettingsService
       }
       $clean[$type] = ['alerta' => $warning, 'vencido' => $due];
     }
+    if (is_array($data['fotos'] ?? null)) PropertyPhotoTerm::save($this->settings, $data['fotos'], array_column((new CommercialInternalNotifications($this->db, $this->settings))->employees(), 'id'), Auth::userId());
     $this->settings->set(self::PROPERTY_UPDATE_SETTING, $clean, Auth::userId());
     $this->settings->refresh();
     return 'Plazos de actualización de inmuebles guardados.';

@@ -293,6 +293,7 @@ final class CommercialQuotesTest extends TestCase
     self::assertSame('SI', $taskHistory['fue_editada']);
 
     self::assertSame(['correo' => true, 'whatsapp' => true], $result['enviado']);
+    self::assertSame(['Si', 'Si'], [$quote['envio_correo'], $quote['envio_whatsapp']], 'Queda guardado por dónde salió.');
     self::assertTrue($result['pdf']);
     self::assertStringContainsString('con el PDF', $result['message']);
     self::assertSame('laura@example.test', $this->emails[0]['to']);
@@ -424,6 +425,7 @@ final class CommercialQuotesTest extends TestCase
     $this->db->insert('wp_jet_cct_clientes', ['nombre' => 'Laura Cliente', 'celular' => '3001234567', 'bloqueo_whatsapp' => '1', 'bloqueo_email' => '0']);
     $result = $this->create();
     self::assertSame(['correo' => true, 'whatsapp' => false], $result['enviado']);
+    self::assertSame(['envio_correo' => 'Si', 'envio_whatsapp' => 'No'], $this->db->getRow('SELECT envio_correo, envio_whatsapp FROM wp_jet_cct_cotizacion_inmuebles WHERE _ID = ?', [$result['id']]));
     self::assertSame([], $this->whatsapps);
   }
 

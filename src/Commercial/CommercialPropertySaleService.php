@@ -156,6 +156,7 @@ final class CommercialPropertySaleService
     $pdo = $this->db->pdo();
     $own = !$pdo->inTransaction();
     if ($own) {
+      (new PropertyChangeLog($this->db))->install();
       $pdo->beginTransaction();
     }
     try {
@@ -172,6 +173,7 @@ final class CommercialPropertySaleService
       ]);
       // 3. El inmueble (CCT y post).
       if ($propertyId > 0) {
+        (new PropertyChangeLog($this->db))->record($code, PropertyChangeLog::diff($property, ['precio_venta' => (string) $value]), 'venta', $actorId, $now);
         $this->update('jet_cct_inmuebles', $propertyId, ['estado' => self::SOLD, 'precio_venta' => (string) $value, 'fecha_actualizacion' => $now, 'cct_modified' => $stamp]);
       }
       foreach (['estado' => self::SOLD, 'fecha-despublicado' => (string) $saleTs, 'valor-venta' => (string) $value, 'publicado-portales' => 'No'] as $key => $meta) {

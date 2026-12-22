@@ -334,7 +334,7 @@ final class Module
           $assigned = self::employee((string) ($input['asignado'] ?? $input['id_empleado'] ?? Auth::employeeId()));
           if (($assigned['activo'] ?? '') !== 'Si') wp_send_json_error(['message'=>'Selecciona un funcionario activo.'], 422);
           // Preserve the existing medium/origin while deriving identity from the saved record.
-          foreach (['solicitante'=>'contacto','correo_solicitante'=>'correo','celular_solicitante'=>'celular','medio'=>'origen','tipo_inmueble'=>'tipo_inmueble','destinacion'=>'categoria'] as $target => $source) $input[$target] = $row[$source] ?? '';
+          foreach (['solicitante'=>'contacto','correo_solicitante'=>'correo','celular_solicitante'=>'celular','medio'=>'origen','tipo_inmueble'=>'tipo_inmueble','destinacion'=>'categoria','modalidad_oferta'=>'categoria'] as $target => $source) $input[$target] = $row[$source] ?? '';
           // El origen de la precaptación (glosario 185: "Ruta", "Club PPH") se guarda en la tarea con el nombre de la lista
           // única de Medios ("Ruta" -> "Por ruta"), para que el registro coincida con el glosario "Medio de llamada".
           if (self::$settings instanceof Settings) $input['medio'] = (new MedioCatalog(self::db(), self::$settings))->canonical((string) $input['medio']);

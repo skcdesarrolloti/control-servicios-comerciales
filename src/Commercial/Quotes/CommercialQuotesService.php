@@ -486,6 +486,12 @@ final class CommercialQuotesService
         error_log('[cotizaciones:aviso] ' . $exception->getMessage());
       }
     }
+    // Por dónde le salió al cliente (bin/add-quote-link-fields.php): crear la cotización no es haberla enviado.
+    try {
+      $this->repository->updateQuote($id, ['envio_correo' => $sent['correo'] ? 'Si' : 'No', 'envio_whatsapp' => $sent['whatsapp'] ? 'Si' : 'No']);
+    } catch (\Throwable $exception) {
+      error_log('[cotizaciones:envio] ' . $exception->getMessage());
+    }
     $channels = array_keys(array_filter($sent));
     return [
       'id' => $id,

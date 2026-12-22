@@ -133,6 +133,34 @@ const rename = body => Object.entries(NAMES).reduce((text, [from, to]) => text.r
     await page.goto(endpoint + '?tab=calidad');
     await shot('calidad', page.locator('[data-quality-row]').first(), undefined, 0);
 
+    // Llamada: si el cliente no dijo cuándo lo necesita queda «Por confirmar».
+    const urgency = await context.newPage();
+    await urgency.goto(endpoint);
+    await urgency.locator('[data-ccl-new]').click();
+    const callForm = urgency.locator('#commercial-call-modal [data-ccl-form]');
+    await callForm.waitFor();
+    await callForm.locator('[name="tema_ayuda"]').selectOption('Arriendo');
+    await callForm.locator('[data-ccl-smart-text]').fill('Laura Pérez busca arriendo, celular 300 765 43 21');
+    await callForm.locator('[data-ccl-smart-fill]').click();
+    await callForm.locator('[data-ccl-smart-status][data-state="warn"]').waitFor();
+    const clientType = callForm.locator('[data-ccl-topic-field="cliente"][data-ccl-linked-hide]');
+    await clientType.scrollIntoViewIfNeeded();
+    await shot('inmediato', clientType, undefined, 14, urgency);
+    await urgency.close();
+
+    // Configuración › Inmuebles › Actualizaciones: la regla de las fotos, en prueba con una persona.
+    const config = await context.newPage();
+    await config.route('**/calendar-api.php**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data: [] }) }));
+    await config.goto('http://127.0.0.1:8769/tests/Fixtures/commercial-calendar.php');
+    await config.locator('#commercial-config-trigger').click();
+    await config.locator('[data-commercial-config-action="inmuebles"]').click();
+    await config.locator('[data-config-tab="actualizaciones"]').click();
+    const updates = config.locator('[data-config-pane="actualizaciones"]');
+    await updates.locator('[name="fotos_modo"]').first().waitFor();
+    await updates.locator('[name="fotos_prueba"]').selectOption({ index: 1 });
+    await shot('actualizaciones', updates.locator('h4').first(), updates.locator('[data-photo-trial]'), 16, config);
+    await config.close();
+
     // Reporte: qué pasó con los clientes de arriendo (cifras de ejemplo).
     const report = await context.newPage();
     await report.route('**/*', async route => {

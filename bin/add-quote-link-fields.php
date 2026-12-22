@@ -7,6 +7,9 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 // vista pública firmada, public/cotizacion.php), url_pdf (su PDF) e inmueble_consultado (el que preguntó el cliente). El panel los llena al crear cada cotización; así los
 // pueden abrir el portal del cliente y los demás paneles. Ver docs/cct-agregar-columnas.md.
 //
+// También envio_correo y envio_whatsapp: Si cuando el aviso al cliente salió a la cola por ese canal, No cuando no se pudo
+// (sin correo o celular válido, o bloqueado por el cliente). Antes toda cotización creada contaba como enviada.
+//
 // Uso: php bin/add-quote-link-fields.php                        (solo muestra lo que haría)
 //      php bin/add-quote-link-fields.php --aplicar              (crea los campos; respalda antes en storage/data/cct-backups/)
 //      php bin/add-quote-link-fields.php --aplicar --rellenar   (además llena los enlaces de las cotizaciones que no los tienen)
@@ -26,6 +29,8 @@ try {
     'url_pdf' => ['URL del PDF de la cotización'],
     // Código del inmueble por el que preguntó el cliente: va de primero y marcado en la vista y el PDF.
     'inmueble_consultado' => ['Inmueble consultado'],
+    'envio_correo' => ['Enviada por correo'],
+    'envio_whatsapp' => ['Enviada por WhatsApp'],
   ]], $apply);
   echo implode("\n", $result['lines']), "\n";
 } catch (Throwable $error) {

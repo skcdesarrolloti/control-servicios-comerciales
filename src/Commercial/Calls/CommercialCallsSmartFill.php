@@ -14,7 +14,8 @@ use SCM\Commercial\MiniMaxChat;
  * - MiniMax llena lo demás, solo con valores de las listas del formulario (lo que no coincide se deja vacío).
  * - Nombre, celular y correo de la IA solo quedan si aparecen en lo dictado o en lo que transcribió de la captura
  *   (grounded) y si no son de un funcionario activo; el correo se corrige si el proveedor quedó mal ("gmial.con").
- * - Merece tarea siempre; no comisionista y cliente inmediato salvo que el cliente diga lo contrario.
+ * - Merece tarea siempre y no comisionista, salvo que el cliente diga lo contrario. Si no dijo cuándo necesita el inmueble,
+ *   queda "Por confirmar": nunca se supone que es inmediato.
  * - El presupuesto solo sale de lo que dijo el cliente (nunca del precio del inmueble); si dijo que no tiene, queda en No.
  * - También lee capturas del chat de WhatsApp (hasta 3): se procesan en memoria y van a MiniMax como data URL en base64,
  *   nunca se guardan ni se registran. La IA devuelve además la transcripción de lo que escribió el cliente para pasarle
@@ -22,7 +23,7 @@ use SCM\Commercial\MiniMaxChat;
  */
 final class CommercialCallsSmartFill
 {
-  public const FIXED = ['comisionista' => 'No', 'cliente_inmediato' => 'Si', 'merece_ticket' => 'Si'];
+  public const FIXED = ['comisionista' => 'No', 'cliente_inmediato' => CommercialCallsService::UNCONFIRMED, 'merece_ticket' => 'Si'];
   public const MAX_IMAGES = 3;
   public const MAX_IMAGE_BYTES = 4194304;
   public const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -406,6 +407,7 @@ final class CommercialCallsSmartFill
     if ($email !== '') $out['email'] = $email;
     // Tipo de cliente: solo cuando lo dijo claro; si no, quedan los valores de siempre (FIXED).
     if (MedioResolver::key($text('comisionista')) === 'si') $out['comisionista'] = 'Si';
+    if (MedioResolver::key($text('cliente_inmediato')) === 'si') $out['cliente_inmediato'] = 'Si';
     if (MedioResolver::key($text('cliente_inmediato')) === 'no') {
       $out['cliente_inmediato'] = 'No';
       $month = $pick($text('mes_inmueble'), is_array($options['meses'] ?? null) ? $options['meses'] : []);
@@ -477,7 +479,7 @@ final class CommercialCallsSmartFill
       'proposito' => array_values(array_filter($options['propositos'] ?? [], static fn($item): bool => is_string($item) && mb_strtolower($item) !== 'otro')),
     ];
     $json = json_encode($lists, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
-    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble; uno solo, el que más le interesa), otros_barrios (arreglo con los demás barrios donde dijo que también buscaría), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; si dio un rango, el valor más alto; vacío si no lo dijo), presupuesto_minimo (el valor más bajo, solo si dio un rango), incluye_administracion (Si o No, solo si dijo si ese valor ya incluye la administración), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), proposito (para qué quiere el inmueble quien busca: vivir, su negocio, invertir; solo si lo dijo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (No solo si dijo que lo necesita más adelante; si no, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
+    $fields = "cliente (nombre completo de la persona), celular (solo dígitos, sin indicativo), celular_wsp (solo si dio otro número de WhatsApp), email, indicativo (código de país, 57 para Colombia), medio, tema_ayuda, tipo_inmueble, destinacion, uso, id_inmueble (código del inmueble si lo menciona), barrio (el barrio o sector donde busca o donde está su inmueble; uno solo, el que más le interesa), otros_barrios (arreglo con los demás barrios donde dijo que también buscaría), presupuesto (pesos, solo dígitos, lo que puede pagar en arriendo o compra; si dio un rango, el valor más alto; vacío si no lo dijo), presupuesto_minimo (el valor más bajo, solo si dio un rango), incluye_administracion (Si o No, solo si dijo si ese valor ya incluye la administración), tiene_presupuesto (No solo si dijo que aún no tiene presupuesto definido; si no, vacío), precio (pesos, solo dígitos, el valor de su inmueble si quiere que se lo arrienden o vendan), factores_importantes (arreglo), proposito (para qué quiere el inmueble quien busca: vivir, su negocio, invertir; solo si lo dijo), comisionista (Si solo si dijo que es comisionista o que busca para un cliente suyo; si no, vacío), cliente_inmediato (Si solo si dijo que lo necesita ya o lo antes posible; No solo si dijo que lo necesita más adelante; si no dijo cuándo, vacío), mes_inmueble (el mes en que lo necesita, si lo dijo) y descripcion (dos o tres frases en tercera persona con lo que busca: zona, características y condiciones).\n"
       . "Para medio, tema_ayuda, tipo_inmueble, destinacion, uso, proposito, mes_inmueble y factores_importantes usa exactamente un valor de estas listas o déjalo vacío. tema_ayuda: Arriendo o Venta si busca un inmueble; Captacion si ofrece su inmueble para arrendar o vender.\n"
       . "Nombre, celular y correo son los datos que más se equivocan: cópialos exactamente como aparecen, letra por letra y dígito por dígito, sin completarlos, corregirlos ni deducirlos (no armes el correo con el nombre ni el nombre con el correo). cliente: nombre y apellidos tal como los dijo o escribió, sin títulos (señor, doña), apodos ni emojis; nunca el nombre del funcionario, de la inmobiliaria (SKC SuCasa) ni de un portal. celular: el del cliente, en Colombia 10 dígitos que empiezan por 3; nunca el de la inmobiliaria ni el del funcionario. Si un dato no está completo o no lo lees con seguridad, déjalo vacío: es mejor vacío que equivocado.\nListas: {$json}";
     if ($images !== []) {

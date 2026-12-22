@@ -57,6 +57,17 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 6. Relaciones 941/658 y `funcion-agregar-inmueble` (ya cubierto por `save()`).
 7. Correos "Inmueble #X actualizado": propietario, `comercial_correo` (fijo en WP → aquí evento interno `inmueble_actualizado`) y consultor/a asignado.
 
+**Historial de cambios (2026-12-22):** al ingresar, editar, actualizar, publicar o vender, `PropertyChangeLog` guarda en
+`wp_scm_property_changes` (se crea sola) cada precio o característica que cambia, con el valor anterior, el nuevo, quién y
+desde dónde. Lo anterior a esa fecha no se reconstruye. Los cambios salen también en el historial del inmueble.
+
+**Las fotos y el plazo (2026-12-22, en prueba):** actualizar solo las fotos no confirma el precio ni que siga disponible, así
+que no renueva el plazo (`PropertyPhotoTerm`). Nace **en prueba** con el funcionario 1; a los demás las fotos les siguen
+renovando. Se cambia de persona o se activa para todos en Configuración › Inmuebles › Actualizaciones.
+
+**Código con dos fichas:** `php bin/fix-duplicate-property-row.php` lista los repetidos y, con `--codigo=… --aplicar`,
+respalda y borra la ficha que sobra (107370 en diciembre de 2026).
+
 **Por hacer:**
 - [ ] `CommercialPropertyUpdateService` (o modo `actualizar` del ingreso) con los pasos de arriba en una transacción.
 - [ ] Formulario precargado (mismo `draftDefaults` ampliado) + paso/bloque final con motivo (glosario 514), información adicional y evidencia (como Despublicar).

@@ -85,6 +85,12 @@ final class CommercialPropertyOperationService
     return $reasons;
   }
 
+  /** Regla de las fotos y el plazo (apagada, en prueba o activa): Configuración › Inmuebles › Actualizaciones. */
+  public function photoTerm(): PropertyPhotoTerm
+  {
+    return PropertyPhotoTerm::load($this->settings);
+  }
+
   /** @return array{id:string,name:string} Consultor/a asignado al inmueble. */
   public function assignedConsultant(int $code): array
   {
@@ -137,11 +143,11 @@ final class CommercialPropertyOperationService
       if (!$owner) throw new \InvalidArgumentException('No se encontró el propietario.');
       $document = [];
       if ($storeDocument) { $document = $storeDocument(); $files[] = $document['url']; $data['uso-suelo'] = $document['url']; }
-      $propertyId = $this->entry->writeProperty($code, $data, $owner, $assigned, $context['cct'] ?: null, $document, $actorId, null);
+      $propertyId = $this->entry->writeProperty($code, $data, $owner, $assigned, $context['cct'] ?: null, $document, $actorId, null, $operation);
       if ($operation === 'actualizar') {
         $evidence = '';
         if ($storeEvidence) { $evidence = $storeEvidence()['url']; $files[] = $evidence; }
-        $attended = $this->recordUpdate($code, $propertyId, $data, $actor, $reason, $notes, $evidence, (int) $v('id_actualizacion'), $answer);
+        $attended = $this->recordUpdate($code, $propertyId, $data, $actor, $reason, $notes, $evidence, (int) $v('id_actualizacion'), $answer, PropertyChangeLog::describe($this->entry->lastChanges()));
       }
       $pdo->commit();
     } catch (\Throwable $exception) {
@@ -153,6 +159,7 @@ final class CommercialPropertyOperationService
     if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''), $attended > 0 ? $answer : '');
     if ($operation === 'editar') $attended = (new CommercialOwnerRequests($this->db, $this->enqueue))->answerAfterEditing((string) $code, $actorId, $answer);
     $result = $this->result($operation, $code);
+    if ($operation === 'actualizar' && !$this->photoTerm()->renews($reason, $actorId)) $result['message'] .= ' El plazo de actualización sigue igual: las fotos no lo renuevan.';
     if ($attended > 0) $result['message'] .= ' La solicitud del propietario quedó atendida.';
     return $result;
   }
@@ -164,17 +171,22 @@ final class CommercialPropertyOperationService
     return ['id_inmueble'=>$code, 'operacion'=>$operation, 'message'=>$message];
   }
 
-  /** Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. Devuelve cuántas solicitudes atendió. */
-  private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId, string $answer = ''): int
+  /**
+   * Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. Devuelve
+   * cuántas solicitudes atendió. Si a quien actualiza se le aplica la regla de las fotos (PropertyPhotoTerm), cambiarlas
+   * queda registrado, pero no renueva el plazo de actualización.
+   */
+  private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId, string $answer = '', string $changes = ''): int
   {
     $now = time(); $date = date('Y-m-d H:i:s', $now);
     $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
     $updates = (int) $this->meta($code, 'actualizaciones') + 1;
-    foreach (['fecha-actualizado'=>(string) $now, 'actualizaciones'=>(string) $updates, 'observacion_actualizacion'=>$reason, 'actualizado-por-nombre'=>$actorName, 'actualizado_por'=>$actorId] as $key => $value) $this->setMeta($code, $key, $value);
-    $this->update('jet_cct_inmuebles', ['fecha_actualizacion'=>$now, 'cct_modified'=>$date], ['_ID'=>$propertyId]);
+    $renews = $this->photoTerm()->renews($reason, $actorId);
+    foreach (($renews ? ['fecha-actualizado'=>(string) $now] : []) + ['actualizaciones'=>(string) $updates, 'observacion_actualizacion'=>$reason, 'actualizado-por-nombre'=>$actorName, 'actualizado_por'=>$actorId] as $key => $value) $this->setMeta($code, $key, $value);
+    $this->update('jet_cct_inmuebles', ($renews ? ['fecha_actualizacion'=>$now] : []) + ['cct_modified'=>$date], ['_ID'=>$propertyId]);
     $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>$date, 'cct_modified'=>$date];
     $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
-      'tipo_reporte'=>'Actualizado', 'tipo_de_reporte_his'=>'Actualizado', 'observacion'=>'El inmueble ha sido actualizado. ' . $reason . '.' . ($notes !== '' ? ' ' . $notes : '')]);
+      'tipo_reporte'=>'Actualizado', 'tipo_de_reporte_his'=>'Actualizado', 'observacion'=>'El inmueble ha sido actualizado. ' . $reason . '.' . ($changes !== '' ? ' ' . $changes . '.' : '') . ($notes !== '' ? ' ' . $notes : '')]);
     $this->insert('jet_cct_actualizaciones', $common + ['id_inmueble'=>(string) $code, 'fecha'=>$now, 'actualizaciones'=>$updates, 'observacion_actualizacion'=>$reason,
       'empleado'=>$actorName, 'id_empleado'=>$actorId, 'evidencia_texto'=>$notes, 'evidencia_imagen'=>$evidence,
       'categoria_publicacion'=>(string) ($data['tipo_oferta_1'] ?? ''), 'tipo_publicacion'=>(string) ($data['tipo_inmueble_1'] ?? ''), 'destinacion_publicacion'=>(string) ($data['destinacion_1'] ?? '')]);
@@ -430,6 +442,7 @@ final class CommercialPropertyOperationService
 
   private function receipts(): string
   {
+    (new PropertyChangeLog($this->db))->install();
     $receipt = $this->db->table('scm_property_entry_requests');
     $mysql = $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
     if (!$mysql || !$this->db->getVar('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$receipt])) $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS `' . $receipt . '` (request_id VARCHAR(32) PRIMARY KEY,user_id BIGINT NOT NULL,ticket_id BIGINT NOT NULL,property_id BIGINT NOT NULL DEFAULT 0,created_at VARCHAR(19) NOT NULL)' . ($mysql ? ' ENGINE=InnoDB' : ''));

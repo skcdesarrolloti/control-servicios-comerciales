@@ -15,6 +15,10 @@ Actividades comerciales › Llamadas (`CommercialCallsService`, `CommercialCalls
 | Arriendo/venta: **¿Para qué lo quiere?** (propósito), comisionista, cliente inmediato (y mes) | Sí | El propósito sí |
 | Descripción | No | Resumen sí |
 
+**Cliente inmediato** tiene Sí, No y **Por confirmar** (2026-12-22). El llenado con IA ya no pone Sí por defecto: si el cliente no dijo cuándo lo necesita queda Por confirmar, y Reportes no lo cuenta como inmediato.
+
+**¿Para qué ofrece el inmueble?** (captación) se guarda en `modalidad_oferta`, en la llamada y en la tarea, además de la frase de la descripción. Las tareas de precaptación la toman de su categoría.
+
 Uso y factores solo salen en arriendo y venta: en captación y avalúo no aplican (describen lo que busca un cliente). En avalúo quedan tipo, destinación y barrio, opcionales.
 
 El presupuesto es lo que dice el cliente: nunca se copia del precio del inmueble.
@@ -64,4 +68,4 @@ Las tareas cerradas no cuentan: con todo cerrado, la llamada nueva sigue el fluj
 
 ## En el servidor
 
-`php bin/add-call-fields.php --aplicar` crea `barrio` y `proposito` en `cct_llamadas`, `proposito` en `tickets` y, en los dos, `barrios_pedidos`, `presupuesto_minimo` e `incluye_administracion` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.
+`php bin/add-call-fields.php --aplicar` crea `barrio` y `proposito` en `cct_llamadas`, `proposito` en `tickets` y, en los dos, `barrios_pedidos`, `presupuesto_minimo`, `incluye_administracion` y `modalidad_oferta` (respalda antes; no toca lo que ya existe). Mientras falten, el panel funciona igual pero no guarda esos datos.

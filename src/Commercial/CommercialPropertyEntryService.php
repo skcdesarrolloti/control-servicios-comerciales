@@ -18,6 +18,15 @@ final class CommercialPropertyEntryService
 
   public function __construct(private Database $db, private CommercialAccessPolicy $policy, private array $config = []) {}
 
+  /** @var array<string,array{0:string,1:string}> Lo que cambió en el último writeProperty (PropertyChangeLog::diff). */
+  private array $lastChanges = [];
+
+  /** @return array<string,array{0:string,1:string}> */
+  public function lastChanges(): array
+  {
+    return $this->lastChanges;
+  }
+
   /**
    * Nombres visibles de los campos: los del export de JetFormBuilder vienen sin tildes, con "Ticket" y etiquetas
    * repetidas ("Inicio"/"Final"). Se corrigen aquí (no en el JSON, que regenera tools/import-property-entry-form.cjs).
@@ -730,6 +739,7 @@ final class CommercialPropertyEntryService
     $receipt = $this->db->table('scm_property_entry_requests');
     $mysql = $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
     if (!$mysql || !$this->db->getVar('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$receipt])) $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS `' . $receipt . '` (request_id VARCHAR(32) PRIMARY KEY,user_id BIGINT NOT NULL,ticket_id BIGINT NOT NULL,property_id BIGINT NOT NULL DEFAULT 0,created_at VARCHAR(19) NOT NULL)' . ($mysql ? ' ENGINE=InnoDB' : ''));
+    (new PropertyChangeLog($this->db))->install();
     $pdo = $this->db->pdo();
     $document = [];
     $pdo->beginTransaction();
@@ -792,8 +802,9 @@ final class CommercialPropertyEntryService
    * captación y la tarea, y deja como consultor/a a $employee (el asignado, no quien edita).
    * @param array<string,mixed> $data @param array<string,mixed> $owner @param array<string,mixed> $employee
    * @param array<string,mixed>|null $property Fila del CCT si ya existe. @param array{url?:string} $document Uso del suelo nuevo.
+   * @param string $origin Desde dónde se escribe (ingresar, editar, actualizar o publicar), para el historial de cambios.
    */
-  public function writeProperty(int $code, array $data, array $owner, array $employee, ?array $property, array $document, string $authorId, ?int $taskId = null): int
+  public function writeProperty(int $code, array $data, array $owner, array $employee, ?array $property, array $document, string $authorId, ?int $taskId = null, string $origin = 'ingresar'): int
   {
     $date = date('Y-m-d H:i:s');
     $entry = $taskId !== null;
@@ -831,6 +842,8 @@ final class CommercialPropertyEntryService
     foreach ($definition['cct_map'] as $field => $column) if ($column !== '' && $column !== '_ID' && !in_array($field, $keep, true)) $cct[$column] = is_array($data[$field] ?? '') ? serialize($data[$field]) : ($data[$field] ?? '');
     $cct = array_merge($common, $cct, $entry ? $definition['cct_defaults'] : [], ['codigo'=>$code,'propietario'=>$owner['nombre'],'presenta_aviso'=>$data['presenta-aviso'],'referencia_catastral'=>$data['referencia_catastral'],'estrato'=>$data['estrato'],'procedencia'=>$data['procedencia']], $entry ? ['id_ticket'=>$taskId] : [], $entry ? [] : ['id_funcionario'=>$employee['id_empleado'],'funcionario'=>$employee['nombre']]);
     if (in_array('id_copropiedad', $this->columns('jet_cct_inmuebles'), true)) $cct['id_copropiedad'] = $data['id_copropiedad'];
+    $this->lastChanges = PropertyChangeLog::diff($property ?? [], $cct);
+    (new PropertyChangeLog($this->db))->record($code, $this->lastChanges, $origin, $authorId);
     if ($property) { $propertyId = (int) $property['_ID']; unset($cct['cct_created']); $this->update('jet_cct_inmuebles', $cct, ['_ID'=>$propertyId]); }
     else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
     $this->setMeta($code, 'id_inmueble_data', $propertyId);

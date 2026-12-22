@@ -218,6 +218,9 @@ final class CommercialCallsService
     return array_values(array_filter(self::neighborhoodList($saved), static fn(string $name): bool => $fromProperty || MedioResolver::key($name) !== $key));
   }
 
+  /** Cuando el cliente no dijo si lo necesita ya o más adelante. Reportes no lo cuenta como inmediato ni como «más adelante». */
+  public const UNCONFIRMED = 'Por confirmar';
+
   /** Lista de Configuración › Motivos con el propósito del cliente (para qué quiere el inmueble). */
   public const PURPOSE_LIST = 'proposito';
 
@@ -694,7 +697,7 @@ final class CommercialCallsService
     $topic = $choice('tema_ayuda', $options['temas'], 'el motivo');
     $offer = isset(self::CLIENT_TOPICS[$topic]);
     // Tipo de cliente (comisionista, inmediato) solo aplica a arriendo y venta.
-    $immediate = $offer ? $yesNo('cliente_inmediato', 'si el cliente es inmediato') : '';
+    $immediate = $offer ? $choice('cliente_inmediato', ['Si', 'No', self::UNCONFIRMED], 'si el cliente es inmediato') : '';
     // Arriendo y venta: siempre se responde si pregunta por un inmueble con código; con Sí, el código.
     $code = (int) $text('id_inmueble');
     if ($offer && $yesNo('tiene_codigo', 'si pregunta por un inmueble con código') === 'Si' && $code <= 0) {
@@ -707,8 +710,9 @@ final class CommercialCallsService
     // En captación la llamada solo lleva tipo, destinación y barrio: sin uso, factores ni precio.
     $listing = in_array($topic, self::LISTING_TOPICS, true);
     $description = is_scalar($input['descripcion'] ?? null) ? trim(strip_tags((string) $input['descripcion'])) : '';
+    $offered = $listing ? $choice('oferta', array_keys(self::CLIENT_TOPICS), 'para qué ofrece el inmueble') : '';
     if ($listing) {
-      $description = self::offerNote($choice('oferta', array_keys(self::CLIENT_TOPICS), 'para qué ofrece el inmueble'), $description);
+      $description = self::offerNote($offered, $description);
     }
     // Uso y factores solo describen a quien busca en arriendo o venta (ni captación ni avalúo).
     $factors = $offer ? $this->factorsFrom($input, 'factores_importantes') : [];
@@ -726,6 +730,7 @@ final class CommercialCallsService
       'cliente_inmediato' => $immediate,
       'mes_inmueble' => $immediate === 'No' ? $choice('mes_inmueble', $options['meses'], 'el mes en que necesita el inmueble') : '',
       'proposito' => $offer ? $this->purpose($input) : '',
+      'modalidad_oferta' => $offered,
       'tipo_inmueble' => $choice('tipo_inmueble', $options['tipos'], 'el tipo de inmueble', $detailed),
       'destinacion' => $choice('destinacion', $options['destinaciones'], 'la destinación', $detailed),
       'uso' => $offer ? $this->listed('uso', $input, 'uso') : '',
@@ -743,8 +748,8 @@ final class CommercialCallsService
   }
 
   /**
-   * Captación: para qué ofrece el inmueble (arriendo, venta o ambos). La llamada no tiene columna propia,
-   * así que queda al inicio de la descripción si no lo dice ya (commercial-calls.js arma la misma frase).
+   * Captación: para qué ofrece el inmueble (arriendo, venta o ambos). Va en su columna (modalidad_oferta, bin/add-call-fields.php)
+   * y también al inicio de la descripción si no lo dice ya (commercial-calls.js arma la misma frase).
    */
   /** Lo que la llamada anotó en su descripción ("Ofrece su inmueble para arrendar…"), para traerlo a la tarea. */
   public static function offerFrom(string $description): string
@@ -1027,7 +1032,8 @@ final class CommercialCallsService
       throw new \InvalidArgumentException('Selecciona el tema de la tarea.');
     }
     $offer = isset(self::CLIENT_TOPICS[$topic]);
-    // Captación: para qué ofrece el inmueble, al inicio del resumen (como en la llamada).
+    // Captación: para qué ofrece el inmueble, en su columna y al inicio del resumen (como en la llamada).
+    $offered = '';
     if (in_array($topic, self::LISTING_TOPICS, true)) {
       $offered = $text('oferta');
       if (!isset(self::CLIENT_TOPICS[$offered])) {
@@ -1083,6 +1089,7 @@ final class CommercialCallsService
       'id_inmueble' => $inmueble > 0 && $offer ? (string) $inmueble : '',
       'tipo_inmueble' => $text('tipo_inmueble'),
       'destinacion' => $text('destinacion'),
+      'modalidad_oferta' => $offered,
       'uso' => $offer ? $this->listed('uso', $input, 'uso', trim((string) ($call['uso'] ?? ''))) : '',
       'medio' => $medio,
       'precio' => in_array($topic, self::LISTING_TOPICS, true) ? self::amount($text('precio')) : '',

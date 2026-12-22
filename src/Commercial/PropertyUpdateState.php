@@ -38,6 +38,15 @@ final class PropertyUpdateState
   }
 
   /**
+   * ¿Este motivo de «¿Qué se actualizó?» (glosario 514) confirma los datos del inmueble? Todos menos las fotos: cambiarlas no
+   * dice nada del precio, las condiciones ni de que siga disponible. A quién se le aplica lo decide PropertyPhotoTerm.
+   */
+  public static function renews(string $reason): bool
+  {
+    return preg_match('/\bfotos?\b|fotograf/iu', $reason) !== 1;
+  }
+
+  /**
    * La fecha desde la que cuenta el plazo y de qué columna salió ('' si no hay ninguna).
    * @param array<string,mixed> $row
    * @return array{timestamp:int,column:string}

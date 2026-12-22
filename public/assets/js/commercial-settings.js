@@ -67,6 +67,18 @@
     return '<input class="w-24 px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm text-right" type="number" name="' + esc(name) + '" value="' + esc(value == null ? "" : String(value)) + '" min="' + esc(String(min)) + '" max="' + esc(String(max)) + '" step="' + esc(String(step || 1)) + '" required>';
   }
 
+  // Regla de las fotos y el plazo de actualización (PropertyPhotoTerm): apagada, en prueba con una persona o activa.
+  function photoRule(rule) {
+    var help = { apagada: "Cambiar las fotos renueva el plazo, como siempre.", prueba: "Para ensayar: solo se le aplica a lo que actualice el funcionario que elijas. A los demás las fotos les siguen renovando el plazo.", activa: "Se le aplica a todo el equipo. Un inmueble vencido no se puede cotizar aunque le cambien las fotos." };
+    if (!rule.modos) return "";
+    return '<h4 class="mt-5 text-sm font-bold text-on-surface">Actualizar solo las fotos no renueva el plazo</h4><p class="mt-1 mb-3 text-xs text-secondary">Cambiar las fotos no confirma el precio ni que el inmueble siga disponible.</p>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Regla de las fotos">' + Object.keys(rule.modos).map(function (mode) {
+        return '<label class="flex items-start gap-2 p-3 rounded-2xl border border-surface-container bg-surface-container-lowest cursor-pointer"><input type="radio" name="fotos_modo" value="' + esc(mode) + '"' + (rule.modo === mode ? " checked" : "") + ' class="mt-1"><span><strong class="block text-sm text-on-surface">' + esc(rule.modos[mode]) + '</strong><span class="block text-[11px] leading-snug text-secondary">' + esc(help[mode] || "") + "</span></span></label>";
+      }).join("") + '</div><label class="mt-3 block text-xs font-semibold text-secondary" data-photo-trial>¿Con qué funcionario se ensaya?<select name="fotos_prueba" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm font-normal text-on-surface"><option value="">Selecciona</option>' + (rule.funcionarios || []).map(function (person) {
+        return '<option value="' + esc(person.id) + '"' + (person.id === rule.prueba ? " selected" : "") + ">" + esc(person.nombre || "Funcionario " + person.id) + "</option>";
+      }).join("") + "</select></label>";
+  }
+
   function tableHtml(headers, rows) {
     return '<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container">' +
       headers.map(function (header, index) { return '<th class="py-2 px-2' + (index ? " text-right" : "") + '">' + esc(header) + "</th>"; }).join("") +
@@ -800,16 +812,26 @@
           tableHtml(["Tipo de negocio", "Alerta (días)", "Vencido (días)"], Object.keys(labels).map(function (type) {
             var row = limits[type] || {};
             return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(labels[type]) + '</td><td class="py-2 px-2 text-right">' + numberField("alerta:" + type, row.alerta, 0, 730) + '</td><td class="py-2 px-2 text-right">' + numberField("vencido:" + type, row.vencido, 1, 730) + "</td></tr>";
-          })) + "</form>";
+          })) + photoRule(settings.fotos || {}) + "</form>";
+      },
+      bind: function (pane) {
+        function sync() {
+          var mode = pane.querySelector('[name="fotos_modo"]:checked');
+          var trial = pane.querySelector("[data-photo-trial]");
+          if (trial) trial.style.display = mode && mode.value === "prueba" ? "" : "none";
+        }
+        pane.addEventListener("change", sync);
+        sync();
       },
       collect: function (form) {
         var limits = {};
-        form.querySelectorAll("input[name]").forEach(function (input) {
+        form.querySelectorAll('input[name*=":"]').forEach(function (input) {
           var parts = input.name.split(":");
           limits[parts[1]] = limits[parts[1]] || {};
           limits[parts[1]][parts[0]] = Number(input.value);
         });
-        return { limits: limits };
+        var mode = form.querySelector('[name="fotos_modo"]:checked');
+        return { limits: limits, fotos: mode ? { modo: mode.value, prueba: form.querySelector('[name="fotos_prueba"]').value } : null };
       },
     },
     precio_m2: {

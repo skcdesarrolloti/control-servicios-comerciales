@@ -211,6 +211,7 @@ final class CommercialCallsTest extends TestCase
   {
     $row = $this->row($this->create(['tema_ayuda' => 'Captacion', 'oferta' => 'Venta', 'celular' => '3001000003', 'comisionista' => '', 'cliente_inmediato' => '', 'mes_inmueble' => 'Febrero']));
     self::assertSame(['', '', ''], [$row['comisionista'], $row['cliente_inmediato'], $row['mes_inmueble']]);
+    self::assertSame('Venta', $row['modalidad_oferta'], 'Para qué ofrece el inmueble va en su columna.');
     $this->expectExceptionMessage('si el cliente es inmediato');
     $this->create(['tema_ayuda' => 'Venta', 'celular' => '3001000004', 'cliente_inmediato' => '']);
   }
@@ -1075,7 +1076,7 @@ final class CommercialCallsTest extends TestCase
     self::assertSame('3001234567', $result['campos']['celular']);
     self::assertSame('laura.gomez@gmail.com', $result['campos']['email'], 'El correo dictado se arma con sus puntos.');
     self::assertSame('57', $result['campos']['indicativo']);
-    self::assertSame(['comisionista' => 'No', 'cliente_inmediato' => 'Si', 'merece_ticket' => 'Si'], array_intersect_key($result['campos'], CommercialCallsSmartFill::FIXED));
+    self::assertSame(['comisionista' => 'No', 'cliente_inmediato' => 'Por confirmar', 'merece_ticket' => 'Si'], array_intersect_key($result['campos'], CommercialCallsSmartFill::FIXED));
     self::assertFalse($result['ia']);
     self::assertStringContainsString('MINIMAX_API_KEY', $result['aviso']);
     self::assertSame('smartFill', CommercialActionRouter::CALL_ACTIONS['commercial_calls_smart_fill']);
@@ -1270,7 +1271,11 @@ final class CommercialCallsTest extends TestCase
     $result = $this->service()->smartFill('Soy comisionista, busco arriendo para un cliente mío para febrero, cel 3001112233', $chat);
     self::assertSame(['Si', 'No', 'Febrero'], [$result['campos']['comisionista'], $result['campos']['cliente_inmediato'], $result['campos']['mes_inmueble']]);
     $quiet = $this->service()->smartFill('Busca arriendo de apartamento, cel 3001112233', static fn(): string => '{"tema_ayuda": "Arriendo"}');
-    self::assertSame(['No', 'Si'], [$quiet['campos']['comisionista'], $quiet['campos']['cliente_inmediato']]);
+    self::assertSame(['No', 'Por confirmar'], [$quiet['campos']['comisionista'], $quiet['campos']['cliente_inmediato']], 'Si no dijo cuándo, no se supone que es inmediato.');
+    $now = $this->service()->smartFill('Necesito arriendo ya mismo, cel 3001112233', static fn(): string => '{"tema_ayuda": "Arriendo", "cliente_inmediato": "Sí"}');
+    self::assertSame('Si', $now['campos']['cliente_inmediato']);
+    $row = $this->row($this->create(['cliente_inmediato' => 'Por confirmar', 'mes_inmueble' => '', 'celular' => '3001000077']));
+    self::assertSame(['Por confirmar', ''], [$row['cliente_inmediato'], $row['mes_inmueble']], 'Por confirmar se puede guardar y no pide el mes.');
   }
 
   public function testSmartFillCleansNamesAndEmails(): void

@@ -283,7 +283,7 @@ final class CommercialCallsView
       . '<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
       . self::purposeField($options['propositos'] ?? [], '')
       . self::selectField('comisionista', '¿Es comisionista?', $yesNo, '', true)
-      . self::selectField('cliente_inmediato', '¿Cliente inmediato?', $yesNo, '', true)
+      . self::selectField('cliente_inmediato', '¿Cliente inmediato?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true)
       . '<div data-ccl-month hidden>' . self::selectField('mes_inmueble', 'Mes en que necesita el inmueble', $options['meses'], '', false) . '</div>'
       . '</div></div>'
       // La descripción se arma sola con los datos de arriba mientras nadie la escriba a mano (commercial-calls.js).
@@ -433,7 +433,7 @@ final class CommercialCallsView
       . self::selectField('prioridad', 'Prioridad', $options['prioridades'], 'Prioridad comercial', true)
       . self::selectField('tema_ayuda', 'Tema', $options['temas'], $topic, true)
       // Captación: para qué ofrece el inmueble, traído de la llamada (su descripción lo dice).
-      . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), CommercialCallsService::offerFrom((string) ($call['descripcion'] ?? '')), true) . '</div>'
+      . '<div data-ccl-topic-field="captacion" hidden>' . self::selectField('oferta', '¿Para qué ofrece el inmueble?', array_keys(CommercialCallsService::CLIENT_TOPICS), trim((string) ($call['modalidad_oferta'] ?? '')) ?: CommercialCallsService::offerFrom((string) ($call['descripcion'] ?? '')), true) . '</div>'
       . '<div data-ccl-topic-field="codigo" hidden>' . self::input('id_inmueble', 'Código del inmueble', $v('id_inmueble'), 'text', false, 'inputmode="numeric" data-ccl-property-code') . '<p class="ccl-hint" data-ccl-property-result role="status" hidden></p></div>'
       . self::needed(self::selectField('tipo_inmueble', 'Tipo de inmueble', $options['tipos'], $v('tipo_inmueble'), false))
       . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], $v('destinacion'), false))

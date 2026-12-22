@@ -3106,6 +3106,8 @@ final class LegacyPanel
             'id_inmueble' => $id_inmueble,
             'tipo_inmueble' => sanitize_text_field($request['tipo_inmueble'] ?? ''),
             'destinacion' => sanitize_text_field($request['destinacion'] ?? ''),
+            // Para qué ofrece el inmueble: la categoría de la precaptación (Arriendo, Venta o Arriendo o venta).
+            'modalidad_oferta' => sanitize_text_field($request['modalidad_oferta'] ?? ''),
             'uso' => sanitize_text_field($request['uso'] ?? ''),
             'medio' => sanitize_text_field($request['medio'] ?? ''),
             'precio' => sanitize_text_field($request['precio'] ?? ''),
@@ -3204,6 +3206,7 @@ final class LegacyPanel
             'indicativo' => (string) $ticket['indicativo'],
             'tipo_inmueble' => (string) $ticket['tipo_inmueble'],
             'destinacion' => (string) $ticket['destinacion'],
+            'modalidad_oferta' => (string) ($ticket['modalidad_oferta'] ?? ''),
             'medio' => (string) $ticket['medio'],
             'tema_ayuda' => (string) $ticket['tema_ayuda'],
             'barrio' => (string) ($precaptacion['barrio'] ?? ''),
