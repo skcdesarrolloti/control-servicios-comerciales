@@ -542,7 +542,7 @@
         "<li>Quita la marca de los destacados que ya cumplieron su tiempo en Finca Raíz y Ciencuadras.</li>" +
         "<li>Con los cupos libres de cada persona, la IA elige <strong>sus propios inmuebles</strong> públicos (con foto, publicados en ese portal, sin destacar ni pedir) y escribe por qué. Los que duran un día los reparte en el mes.</li>" +
         "<li>Las solicitudes quedan en Por activar a nombre de quien tiene el cupo, y a cada uno le llega un correo y un WhatsApp con la lista.</li>" +
-        "<li>No usa Mercado Libre ni los cupos de quien activa los destacados.</li></ul>",
+        "<li>Los cupos de quien activa (Finca Raíz Black) los llena con los mejores inmuebles de todo el equipo. No usa Mercado Libre.</li></ul>",
       "Llenar cupos", "auto_awesome", true));
     var form = dialog.querySelector("form"), error = dialog.querySelector("[data-highlight-error]");
     var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };

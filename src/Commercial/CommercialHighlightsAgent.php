@@ -35,8 +35,9 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  *
  * El cron corre run(); el botón de Inmuebles › Destacados en portales corre start() y luego runPerson() por persona.
  *
- * No toma los cupos de quien activa los destacados (permiso destacados_administrar): esa persona los usa con
- * «Destacar ya». Mercado Libre ya no se usa (SKIPPED_PORTALS).
+ * Los cupos de quien activa los destacados (permiso destacados_administrar: los Finca Raíz Black) son de todo el equipo:
+ * se llenan primero y con los mejores inmuebles de cualquiera, también de quien no tiene cupos. Mercado Libre ya no se usa
+ * (SKIPPED_PORTALS).
  */
 final class CommercialHighlightsAgent
 {
@@ -77,6 +78,8 @@ final class CommercialHighlightsAgent
   /** @var array{groups:array<string,float>,prices:array<string,list<float>>}|null */
   private ?array $market = null;
   private CommercialPortalListings $listings;
+  /** @var array<string,true> inmuebles ya elegidos en esta corrida: cada uno va a un solo portal */
+  private array $taken = [];
 
   /**
    * @param (\Closure(list<array{role:string,content:string}>,int,float):string)|null $chat
@@ -143,7 +146,7 @@ final class CommercialHighlightsAgent
     $people = [];
     foreach ($this->people() as $person) {
       $slots = $this->slots($person['id']);
-      if ($slots !== [] && !$this->approves($person)) {
+      if ($slots !== []) {
         $people[] = ['id' => $person['id'], 'nombre' => $person['nombre'], 'slots' => $slots];
       }
     }
@@ -184,6 +187,7 @@ final class CommercialHighlightsAgent
   public function plan(bool $useAi = true): array
   {
     $out = [];
+    $this->taken = [];
     foreach ($this->people() as $person) {
       $entry = $this->planFor($person, $useAi);
       if ($entry !== null) {
@@ -203,12 +207,13 @@ final class CommercialHighlightsAgent
     if ($entry['slots'] === []) {
       return null;
     }
-    if ($this->approves($person)) {
-      $entry['skipped'] = 'Activa los destacados: usa sus cupos con «Destacar ya».';
-      return $entry;
-    }
     $this->market ??= $this->market();
-    $candidates = array_values(array_filter($this->candidates($person['id'], $this->market), fn(array $candidate): bool => $this->portalsFor($candidate, $entry['slots']) !== []));
+    $shared = $this->approves($person);
+    $candidates = array_values(array_filter($this->candidates($shared ? null : $person['id'], $this->market), fn(array $candidate): bool => !isset($this->taken[$candidate['codigo']]) && $this->portalsFor($candidate, $entry['slots']) !== []));
+    if ($shared) {
+      // De todo el inventario, a la IA solo le llegan los primeros: primero los de mayor valor.
+      usort($candidates, static fn(array $a, array $b): int => [(float) $b['valor'] >= 0.75, $b['puntaje'], $a['codigo']] <=> [(float) $a['valor'] >= 0.75, $a['puntaje'], $b['codigo']]);
+    }
     if ($candidates === []) {
       $entry['skipped'] = 'No tiene inmuebles públicos para destacar (con foto, publicados en esos portales, sin destacar ni pedir y sin movimiento de destacado en ' . self::COOLDOWN_DAYS . ' días).';
       return $entry;
@@ -224,6 +229,9 @@ final class CommercialHighlightsAgent
       }
     }
     $entry['picks'] = $this->fill($entry['slots'], $candidates, $picks);
+    foreach ($entry['picks'] as $pick) {
+      $this->taken[(string) $pick['codigo']] = true;
+    }
     return $entry;
   }
 
@@ -307,7 +315,7 @@ final class CommercialHighlightsAgent
 
   // ── Candidatos ──────────────────────────────────────────────────────────
 
-  /** Personas activas con cupos de destacados. @return list<array{id:string,nombre:string,correo:string,celular:string,cargo:string}> */
+  /** Personas activas con cupos de destacados; primero quien activa, que reparte los Black entre todo el equipo. @return list<array{id:string,nombre:string,correo:string,celular:string,cargo:string}> */
   private function people(): array
   {
     $ids = CommercialHighlightsAdmin::QUOTA_CARGO_IDS;
@@ -319,6 +327,7 @@ final class CommercialHighlightsAgent
         $out[] = ['id' => $id, 'nombre' => trim((string) ($row['nombre'] ?? '')) ?: $id, 'correo' => trim((string) ($row['correo'] ?? '')), 'celular' => trim((string) ($row['celular'] ?? '')), 'cargo' => trim((string) ($row['id_cargo'] ?? ''))];
       }
     }
+    usort($out, fn(array $a, array $b): int => $this->approves($b) <=> $this->approves($a));
     return $out;
   }
 
@@ -371,18 +380,18 @@ final class CommercialHighlightsAgent
   }
 
   /**
-   * Inmuebles públicos de la persona que se pueden pedir, con su puntaje, del mejor al peor.
+   * Inmuebles públicos de la persona (o de todo el equipo, con null) que se pueden pedir, con su puntaje, del mejor al peor.
    * @param array{groups:array<string,float>,prices:array<string,list<float>>} $market
    * @return list<array<string,mixed>>
    */
-  private function candidates(string $employeeId, array $market): array
+  private function candidates(?string $employeeId, array $market): array
   {
     $columns = implode(', ', array_map(static fn(array $info): string => 'i.`' . $info['property_column'] . '`', CommercialPropertiesRepository::PORTALS));
     $rows = $this->db->getResults(
       'SELECT i.`_ID`, i.`codigo`, i.`tipo_inmueble`, i.`tipo_negocio`, i.`ciudad`, i.`barrio`, i.`estrato`, i.`precio_arriendo`, i.`precio_venta`, i.`area_privada`, i.`area_construida`, i.`habitaciones`, i.`banos`, i.`fecha_publicacion`, i.`fecha_retoque`, i.`foto_portada`, i.`oportunidad`, i.`negociable`, ' . $columns
-      . ' FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . CommercialHighlights::publicSql() . " AND TRIM(i.`id_funcionario`) = ? AND TRIM(COALESCE(i.`foto_portada`, '')) <> ''"
+      . ' FROM `' . $this->db->table('jet_cct_inmuebles') . '` i WHERE ' . CommercialHighlights::publicSql() . ($employeeId === null ? '' : ' AND TRIM(i.`id_funcionario`) = ?') . " AND TRIM(COALESCE(i.`foto_portada`, '')) <> ''"
       . ' AND NOT EXISTS (SELECT 1 FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s WHERE s.`codigo_inmueble` = i.`codigo` AND s.`estado` = 'pendiente')",
-      [$employeeId]
+      $employeeId === null ? [] : [$employeeId]
     );
     $rows = array_values(array_filter($rows, static function (array $row): bool {
       foreach (CommercialPropertiesRepository::PORTALS as $info) {
@@ -540,7 +549,7 @@ final class CommercialHighlightsAgent
       return $item;
     }, $shortlist);
     $system = 'Eres el agente de destacados de SKC SuCasa Inmobiliaria (Colombia). Eliges qué inmuebles destacar en portales '
-      . 'inmobiliarios con los cupos libres de un consultor/a, para que se arrienden o vendan más rápido. Reglas: '
+      . 'inmobiliarios con los cupos libres de una persona del equipo, para que se arrienden o vendan más rápido. Reglas: '
       . '1) Usa solo códigos de la lista y portales de la lista, sin pasar los cupos de cada portal. '
       . '2) Cada inmueble va a un solo portal, y solo a uno de sus «portales», que es donde está publicado. '
       . '3) Los portales de nivel 3 y 2 (Finca Raiz Black y Gold) son los más visibles: van a los inmuebles de mayor valor (estrato alto, precio alto). '

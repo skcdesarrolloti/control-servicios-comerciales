@@ -55,8 +55,8 @@ Avisa como una activación: a los marcados y al propietario. No envía el aviso 
 2. Los que duran un día (Asciende tu anuncio y Ascendidos) los reparte en el mes del plan, para que siempre haya alguno arriba. En los últimos 6 días pide los que falten, porque lo que no se usa se pierde.
    Revisa los cupos libres de cada persona activa con cupos (`CommercialHighlights::quotas`, la misma cuenta del popup). Hay dos excepciones:
    - **Mercado Libre** no se llena: ya no se usa (`SKIPPED_PORTALS`).
-   - **No toma los cupos de quien activa los destacados** (cargo con `destacados_administrar` o de acceso total). Esa persona los usa con *Destacar ya*.
-3. Busca **solo los inmuebles de esa persona** (`id_funcionario`) que cumplan todo esto:
+   - **Los cupos de quien activa los destacados** (cargo con `destacados_administrar` o de acceso total: los Finca Raíz Black) son de todo el equipo. Se llenan primero, con los inmuebles de mayor valor de cualquier consultor/a, también de quien no tiene cupos. Esa persona puede seguir usando *Destacar ya*.
+3. Busca **solo los inmuebles de esa persona** (`id_funcionario`), salvo en los cupos de quien activa, que cumplan todo esto:
    - estén públicos y tengan foto de portada;
    - estén publicados en el portal del cupo, según el panel de portales (`CommercialPortalListings`: lo que publicó el panel o lo que se vio en la última lectura diaria);
    - no estén destacados en ningún portal ni tengan una solicitud pendiente;

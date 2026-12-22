@@ -51,7 +51,7 @@ final class CommercialHighlightsAgentTest extends TestCase
     // Ana (consultora) tiene 3 Proppit (uno lo ocupa el inmueble 14), 1 Gold y 5 Mercado Libre (ya no se usa). Dani activa
     // los destacados.
     $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'id_cargo' => '9', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'celular' => '3009998877', 'activo' => 'Si', 'proppit_promocionados' => 3, 'finca_raiz_gold' => 1, 'mercado_libre_destacados' => 5]);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '600', 'id_cargo' => '6', 'nombre' => 'Dani Promoción', 'correo' => 'dani@x.test', 'activo' => 'Si', 'finca_raiz_black' => 3]);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '600', 'id_cargo' => '6', 'nombre' => 'Dani Promoción', 'correo' => 'dani@x.test', 'activo' => 'Si', 'finca_raiz_black' => 0]);
     $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'id_cargo' => '4', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'celular' => '3001112233', 'activo' => 'Si']);
     $day = 86400;
     $properties = [
@@ -136,6 +136,7 @@ final class CommercialHighlightsAgentTest extends TestCase
 
   public function testWhoActivatesCanHighlightDirectlyWithTheirQuota(): void
   {
+    $this->db->update('wp_jet_cct_funcionarios', ['finca_raiz_black' => 3], ['id_empleado' => '600']);
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario' => '600'], ['codigo' => '11']);
     $message = $this->highlights()->highlightNow('11', 'finca_raiz_black', 'Ubicacion', false, true, '600', 'Dani Promoción');
     self::assertStringContainsString('quedó destacado en Finca Raiz Black con el cupo de Dani Promoción', $message);
@@ -149,8 +150,7 @@ final class CommercialHighlightsAgentTest extends TestCase
   {
     $plan = $this->agent()->plan(false);
     $byId = array_column($plan, null, 'id');
-    self::assertSame('Activa los destacados: usa sus cupos con «Destacar ya».', $byId['600']['skipped'], 'Los cupos de quien activa los usa esa persona.');
-    self::assertSame([], $byId['600']['picks']);
+    self::assertArrayNotHasKey('600', $byId, 'Sin cupos no sale.');
 
     $ana = $byId['700'];
     self::assertSame(['proppit_promocionados' => 2, 'finca_raiz_gold' => 1], $ana['slots'], 'Mercado Libre ya no se usa.');
@@ -162,6 +162,20 @@ final class CommercialHighlightsAgentTest extends TestCase
     $first = array_values(array_filter($ana['picks'], static fn(array $pick): bool => $pick['codigo'] === '10'))[0];
     self::assertSame(['proppit_promocionados', 'Oportunidad', true, 'orden'], [$first['portal'], $first['razon'], $first['oportunidad'], $first['fuente']]);
     self::assertStringContainsString('Publicado hace 400 días, nunca destacado', $first['por_que']);
+  }
+
+  public function testTheQuotasOfWhoActivatesGoToTheBestPropertiesOfTheWholeTeam(): void
+  {
+    $this->db->update('wp_jet_cct_funcionarios', ['finca_raiz_black' => 2], ['id_empleado' => '600']);
+    $this->db->update('wp_jet_cct_inmuebles', ['estrato' => '6'], ['codigo' => '17']);
+    $plan = $this->agent()->plan(false);
+    self::assertSame(['600', '700'], array_column($plan, 'id'), 'Los Black van primero.');
+    $black = array_column($plan[0]['picks'], 'codigo');
+    sort($black);
+    self::assertSame(['11', '17'], $black, 'Los de mayor valor de todo el equipo, también de otro consultor/a.');
+    self::assertSame(['finca_raiz_black'], array_values(array_unique(array_column($plan[0]['picks'], 'portal'))));
+    self::assertSame([], array_intersect($black, array_column($plan[1]['picks'], 'codigo')), 'Un inmueble no va a dos portales en la misma corrida.');
+    self::assertSame('600', $this->agent()->start()['people'][0]['id'], 'El botón del panel también los llena.');
   }
 
   public function testTheAiChoosesAndOnlyValidChoicesAreKept(): void
@@ -243,7 +257,7 @@ final class CommercialHighlightsAgentTest extends TestCase
   {
     $start = $this->agent()->start();
     self::assertCount(1, $start['cancelled'], 'Primero cancela lo que ya no está público.');
-    self::assertSame([['id' => '700', 'nombre' => 'Ana Consultora', 'slots' => ['proppit_promocionados' => 2, 'finca_raiz_gold' => 1]]], $start['people'], 'Sin Dani, que activa los destacados.');
+    self::assertSame([['id' => '700', 'nombre' => 'Ana Consultora', 'slots' => ['proppit_promocionados' => 2, 'finca_raiz_gold' => 1]]], $start['people'], 'Sin Dani, que no tiene cupos.');
     self::assertSame('Solicitudes de destacado canceladas: 1', $this->sent[0]['subject'], 'A Ana le llega la cancelación.');
     self::assertSame([], $this->whatsapps, 'La cancelación sola no va por WhatsApp.');
 
