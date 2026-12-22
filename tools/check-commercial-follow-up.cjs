@@ -108,6 +108,27 @@ const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php';
     assert.equal(await field('habitaciones').locator('[data-req-value]').inputValue(), '2');
     assert.ok((await card.locator('details').innerText()).includes('Historial de cambios'));
     await page.locator('.swal2-cancel').click();
+    // Origen y canal: parte del medio, pide soporte y motivo, y deja la corrección en el historial.
+    await page.locator('[data-commercial-task-origin]').click();
+    const origin = page.locator('[data-task-origin]');
+    await origin.waitFor();
+    await origin.locator('[data-origin="origen"]').selectOption('instagram');
+    await origin.locator('[data-origin="canal"]').selectOption('whatsapp');
+    await page.locator('.swal2-confirm').click();
+    await page.waitForFunction(() => (document.querySelector('.swal2-validation-message') || {}).textContent?.includes('cómo lo sabemos'));
+    await origin.locator('[data-origin="soporte"]').selectOption('cliente');
+    await origin.locator('[data-origin="motivo"]').fill('Vio la historia en Instagram');
+    await page.screenshot({ path: 'output/task-origin.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.locator('.swal2-popup').evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'El origen no se desborda en móvil');
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.locator('.swal2-confirm').click();
+    await page.locator('.swal2-toast').waitFor();
+    await page.locator('[data-commercial-task-origin]').click();
+    await origin.waitFor();
+    assert.equal(await origin.locator('[data-origin="origen"]').inputValue(), 'instagram');
+    assert.ok((await origin.locator('details').textContent()).includes('Vio la historia en Instagram'));
+    await page.locator('.swal2-cancel').click();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto(endpoint + '?tab=seguimiento');
 

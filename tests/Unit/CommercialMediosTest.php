@@ -78,6 +78,18 @@ final class CommercialMediosTest extends TestCase
     return (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_medios_log');
   }
 
+  public function testSettingsShowAndCorrectTheEquivalenceWithoutTouchingRecords(): void
+  {
+    $this->installed();
+    $service = new CommercialSettingsService($this->db, $this->settings, new CommercialAccessPolicy($this->settings, $this->db, ["13"]), []);
+    $medios = $service->loadMedios();
+    self::assertSame(["finca_raiz", "conservar"], [$medios["equivalencias"]["Finca Raíz"]["origen"], $medios["equivalencias"]["Finca Raíz"]["decision"]]);
+    $before = $this->logCount();
+    $service->save("medios", ["op" => "equivalence", "nombre" => "Publicidad", "origen" => "google", "canal" => "", "nota" => "Solo se paga Google"]);
+    self::assertSame("google", $service->loadMedios()["equivalencias"]["Publicidad"]["origen"]);
+    self::assertSame($before, $this->logCount(), "No reescribe registros.");
+  }
+
   public function testResolverMatchesNamesSlugsAndAliasesIgnoringCaseAndAccents(): void
   {
     $resolver = new MedioResolver(MedioSeed::rows());

@@ -1079,6 +1079,52 @@ final class CommercialApiController
   }
 
   /**
+   * Origen y canal de la tarea (TaskOrigin).
+   * @param array<string,mixed> $input
+   */
+  public function taskOrigin(array $input): never
+  {
+    [$task, $origin] = $this->originTask($input);
+    try {
+      JsonResponse::success($origin->view($task));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** @param array<string,mixed> $input */
+  public function taskOriginSave(array $input): never
+  {
+    [$task, $origin] = $this->originTask($input);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      $note = $origin->save($task, $input, trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    if ($note !== '') $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
+    JsonResponse::success(['message' => $note !== '' ? 'Origen y canal guardados.' : 'No hubo cambios en el origen ni en el canal.']);
+  }
+
+  /**
+   * @param array<string,mixed> $input
+   * @return array{0:array<string,mixed>,1:\SCM\Commercial\Medios\TaskOrigin}
+   */
+  private function originTask(array $input): array
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $this->authorize(\SCM\Commercial\Medios\TaskOrigin::ACTION, 'No tienes permiso para corregir el origen de la tarea.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->taskRow($ticketPk);
+    if ($task === []) {
+      JsonResponse::error('La tarea ya no existe.', 404);
+    }
+    return [$task, new \SCM\Commercial\Medios\TaskOrigin($this->db, $this->settings)];
+  }
+
+  /**
    * Ficha del cliente: lo que busca y qué tan importante es cada dato (ClientRequirements).
    * @param array<string,mixed> $input
    */

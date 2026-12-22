@@ -236,6 +236,17 @@ async function closeSwal(page) {
   await page.locator('[data-medios-root] [data-medios-not-ready]').waitFor();
   assert(await page.locator('[data-medios-root] [data-medio-row]').count() >= 42, 'Falta la lista inicial de medios');
   assert(!(await page.locator('[data-medios-root] [data-medios-add], [data-medios-root] [data-medios-action]').count()), 'Sin instalar no se debe poder editar la lista');
+  // Origen y canal de cada medio: se corrige con motivo y no reescribe registros.
+  const publicity = page.locator('[data-medios-root] [data-medio-row="Publicidad"]');
+  assert((await publicity.innerText()).includes('Origen por confirmar'), 'Publicidad no dice el origen');
+  await publicity.locator('[data-medios-equivalence]').click();
+  await page.locator('[data-eq-origin]').selectOption('google');
+  await page.locator('[data-medios-panel-confirm]').click();
+  await page.waitForFunction(() => (document.querySelector('[data-medios-panel-error]') || {}).textContent?.includes('por qué'));
+  await page.locator('[data-eq-note]').fill('Solo pagamos anuncios en Google');
+  await page.screenshot({ path: 'output/medios-equivalence.png' });
+  await page.locator('[data-medios-panel-confirm]').click();
+  await page.waitForFunction(() => document.querySelector('[data-medios-equivalence="Publicidad"]')?.closest('[data-medio-row]').innerText.includes('Google'));
   assert(!(await page.locator('.swal2-confirm').isVisible()), 'Medios no lleva botón Guardar');
   await page.locator('.swal2-cancel').click();
   await page.locator('.swal2-container').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});

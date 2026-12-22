@@ -69,7 +69,7 @@ final class CommercialSettingsService
   public const PROMOTION_SECTIONS = ['video' => ['videos_inmuebles', 'videos_editar'], 'banner_revista' => ['banner_revista', 'banner_editar']];
 
   /** Operaciones de la sección "medios" (todas guardan, salvo preview, que solo cuenta). */
-  public const MEDIOS_OPS = ['add', 'rename', 'toggle', 'merge', 'aliases', 'alias_raw', 'rewrite_raw', 'preview'];
+  public const MEDIOS_OPS = ['add', 'rename', 'toggle', 'merge', 'aliases', 'alias_raw', 'rewrite_raw', 'preview', 'equivalence'];
 
   private Database $db;
   private Settings $settings;
@@ -221,6 +221,13 @@ final class CommercialSettingsService
       $out['error'] = 'No se pudieron contar los registros por medio.';
     }
     $out['history'] = $catalog->history(12);
+    // Qué origen y qué canal dice cada medio; no cambia los registros (MedioEquivalences).
+    $equivalences = new \SCM\Commercial\Medios\MedioEquivalences($this->db);
+    $out['equivalencias'] = [];
+    foreach ($out['medios'] as $medio) $out['equivalencias'][$medio['nombre']] = $equivalences->of($medio['nombre'], $medio['aliases']);
+    $out['origenes'] = \SCM\Commercial\Medios\MedioEquivalences::origins();
+    $out['canales'] = \SCM\Commercial\Medios\MedioEquivalences::channels();
+    $out['decisiones'] = \SCM\Commercial\Medios\MedioEquivalences::DECISIONS;
     // ¿La analítica web ya clasificó las visitas con la versión vigente de la lista?
     $out['analytics_pending'] = false;
     if (TrackerSchema::isReady($this->settings)) {
@@ -270,6 +277,10 @@ final class CommercialSettingsService
         $aliases = $catalog->setAliases($id, is_array($data['aliases'] ?? null) ? array_values(array_map('strval', array_filter($data['aliases'], 'is_scalar'))) : $text('aliases'));
         $this->lastResult = ['aliases' => $aliases];
         return 'Alias guardados (' . count($aliases) . ').' . $analytics;
+      case 'equivalence':
+        $medio = $catalog->canonical($text('nombre'));
+        $saved = (new \SCM\Commercial\Medios\MedioEquivalences($this->db))->save($medio, $text('origen'), $text('canal'), $text('nota'), trim(Auth::employeeId()), time(), array_column($catalog->all(), 'aliases', 'nombre')[$medio] ?? []);
+        return $saved ? 'Origen y canal de «' . $medio . '» guardados. Los registros no cambian: solo cómo se cuentan en los informes.' : 'No hubo cambios.';
       case 'alias_raw':
         $catalog->aliasRaw($text('value'), $target);
         return 'Valor agregado como alias; los registros no cambian.' . $analytics;

@@ -1324,6 +1324,7 @@
 
   // ── Configuración › Medios ────────────────────────────────────────────
   var MEDIOS_ACTIONS = { rename: "Renombrar", aliases: "Alias", merge: "Unir con…", toggle: "" };
+  // Renombrar y unir reescriben registros; el origen y el canal no.
 
   function number(value) { return Number(value || 0).toLocaleString("es-CO"); }
 
@@ -1349,6 +1350,13 @@
     var button = function (attrs, text, tone) {
       return '<button type="button" class="px-2 py-1 rounded-lg text-xs font-semibold ' + (tone || "bg-surface-container text-on-surface hover:bg-surface-container-high") + '" ' + attrs + ">" + esc(text) + "</button>";
     };
+    var equivalence = function (row) {
+      var data = (settings.equivalencias || {})[row.nombre];
+      if (!data) return "";
+      var origin = (settings.origenes || {})[data.origen], channel = (settings.canales || {})[data.canal];
+      return '<span class="block text-on-surface">' + (origin ? esc(origin) : '<span class="text-secondary">Origen por confirmar</span>') + (channel ? ' <span class="text-secondary">· ' + esc(channel) + "</span>" : "") + "</span>" +
+        '<span class="block text-[11px] leading-snug text-secondary">' + esc((settings.decisiones || {})[data.decision] || "") + (data.nota ? ". " + esc(data.nota) : "") + '</span><button type="button" class="mt-1 text-[11px] font-semibold text-primary hover:underline" data-medios-equivalence="' + esc(row.nombre) + '">Cambiar</button>';
+    };
     var html = '<p class="hidden" data-medios-status role="status" aria-live="polite"></p>' + intro("Una sola lista de medios (cómo llegó el cliente o la visita) para las columnas <strong>medio</strong> de llamadas, tareas, cierres, contratos, estudios y solicitudes, el glosario <strong>Medio de llamada</strong> de los formularios, el Generador UTM y la analítica web. Renombrar o unir cambia los registros con ese nombre exacto y deja el nombre anterior como alias.");
     if (!ready) {
       html += '<p class="text-sm rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2" data-medios-not-ready>La lista todavía no está instalada en la base: pide a sistemas que ejecuten <code>php bin/medios-normalize.php --apply</code>. Mientras tanto se muestra la lista inicial y no se puede editar.</p>';
@@ -1364,7 +1372,7 @@
     }
     html += '<section><h4 class="text-sm font-bold text-on-surface mb-1">Lista (' + medios.length + ")</h4>" +
       '<div class="overflow-x-auto max-h-[38vh] overflow-y-auto border border-surface-container rounded-xl"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wider text-secondary border-b border-surface-container bg-surface-container-low">' +
-      '<th class="py-2 px-2">Medio</th><th class="py-2 px-2">Valor UTM</th><th class="py-2 px-2">Alias</th><th class="py-2 px-2 text-right">Registros</th><th class="py-2 px-2"></th></tr></thead><tbody class="divide-y divide-surface-container">' +
+      '<th class="py-2 px-2">Medio</th><th class="py-2 px-2">Origen y canal</th><th class="py-2 px-2">Valor UTM</th><th class="py-2 px-2">Alias</th><th class="py-2 px-2 text-right">Registros</th><th class="py-2 px-2"></th></tr></thead><tbody class="divide-y divide-surface-container">' +
       medios.map(function (row) {
         var actions = ready ? Object.keys(MEDIOS_ACTIONS).map(function (action) {
           var text = action === "toggle" ? (row.activo ? "Desactivar" : "Activar") : MEDIOS_ACTIONS[action];
@@ -1373,6 +1381,7 @@
         }).join(" ") : "";
         return '<tr data-medio-row="' + esc(row.nombre) + '"' + (row.activo ? "" : ' class="opacity-60"') + '><td class="py-2 px-2 font-medium text-on-surface">' + esc(row.nombre) +
           (row.activo ? "" : ' <span class="text-[10px] font-bold uppercase text-secondary">inactivo</span>') + "</td>" +
+          '<td class="py-2 px-2 text-xs">' + equivalence(row) + "</td>" +
           '<td class="py-2 px-2"><code class="text-xs">' + esc(row.slug) + "</code></td>" +
           '<td class="py-2 px-2 text-xs text-secondary">' + esc((row.aliases || []).join(", ")) + "</td>" +
           '<td class="py-2 px-2 text-right">' + number(usage[row.nombre]) + "</td>" +
@@ -1515,6 +1524,22 @@
         }).catch(function (problem) {
           add.disabled = false;
           status("error", problem.message);
+        });
+        return;
+      }
+      var equal = event.target.closest("[data-medios-equivalence]");
+      if (equal) {
+        var name = equal.getAttribute("data-medios-equivalence");
+        var now = (state.settings.equivalencias || {})[name] || {};
+        var list = function (attr, label, help, options, chosen) {
+          return '<label class="block"><span class="block text-xs font-semibold text-on-surface mb-1">' + label + '</span><select class="w-full px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" ' + attr + '><option value="">Este medio no lo dice</option>' + Object.keys(options || {}).map(function (key) {
+            return '<option value="' + esc(key) + '"' + (key === chosen ? " selected" : "") + ">" + esc(options[key]) + "</option>";
+          }).join("") + '</select><span class="block mt-1 text-[11px] text-secondary">' + help + "</span></label>";
+        };
+        openPanel("Origen y canal de «" + name + "»", '<p class="text-sm text-secondary">Los registros no cambian. Esto dice cómo se cuentan en los informes, también los anteriores.</p>' +
+          list("data-eq-origin", "Origen", "Dónde nos conoce la persona.", state.settings.origenes, now.origen) + list("data-eq-channel", "Canal", "Por dónde nos escribe o llama.", state.settings.canales, now.canal) +
+          '<label class="block"><span class="block text-xs font-semibold text-on-surface mb-1">Por qué se cambia</span><input class="w-full px-2 py-1.5 rounded-lg border border-outline-variant/40 text-sm" type="text" maxlength="300" data-eq-note></label>', "Guardar", function (box) {
+          return { op: "equivalence", nombre: name, origen: box.querySelector("[data-eq-origin]").value, canal: box.querySelector("[data-eq-channel]").value, nota: box.querySelector("[data-eq-note]").value };
         });
         return;
       }
