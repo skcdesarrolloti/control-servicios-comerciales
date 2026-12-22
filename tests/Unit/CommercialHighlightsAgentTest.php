@@ -14,6 +14,8 @@ use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Core\Database;
 use SCM\Core\Settings;
+use SCM\Support\StaffPanelLink;
+use SCM\Views\Promotion\HighlightsAdminView;
 
 /**
  * Cupos que se quedaban sin usar: solicitudes de inmuebles que ya no están públicos (se cancelan solas), «Destacar ya» de
@@ -25,6 +27,8 @@ final class CommercialHighlightsAgentTest extends TestCase
   private Database $db;
   /** @var list<array{to:list<string>,subject:string,html:string,options:array<string,mixed>}> */
   private array $sent = [];
+  /** @var list<array{phone:string,template:string,components:list<array<string,mixed>>}> */
+  private array $whatsapps = [];
 
   protected function setUp(): void
   {
@@ -46,9 +50,9 @@ final class CommercialHighlightsAgentTest extends TestCase
 
     // Ana (consultora) tiene 3 Proppit (uno lo ocupa el inmueble 14), 1 Gold y 5 Mercado Libre (ya no se usa). Dani activa
     // los destacados.
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'id_cargo' => '9', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'activo' => 'Si', 'proppit_promocionados' => 3, 'finca_raiz_gold' => 1, 'mercado_libre_destacados' => 5]);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '700', 'id_cargo' => '9', 'nombre' => 'Ana Consultora', 'correo' => 'ana@x.test', 'celular' => '3009998877', 'activo' => 'Si', 'proppit_promocionados' => 3, 'finca_raiz_gold' => 1, 'mercado_libre_destacados' => 5]);
     $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '600', 'id_cargo' => '6', 'nombre' => 'Dani Promoción', 'correo' => 'dani@x.test', 'activo' => 'Si', 'finca_raiz_black' => 3]);
-    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'id_cargo' => '4', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'activo' => 'Si']);
+    $this->db->insert('wp_jet_cct_funcionarios', ['id_empleado' => '900', 'id_cargo' => '4', 'nombre' => 'Encargada Destacados', 'correo' => 'destacados@x.test', 'celular' => '3001112233', 'activo' => 'Si']);
     $day = 86400;
     $properties = [
       // codigo, estado, de quién, estrato, arriendo, m², días publicado, foto, oportunidad
@@ -89,6 +93,8 @@ final class CommercialHighlightsAgentTest extends TestCase
   {
     return new CommercialHighlightsAgent($this->db, $this->highlights(), $chat, static fn(string $cargo): bool => $cargo === '6', $this->settings(), function (array $to, string $subject, string $html, array $options = []): void {
       $this->sent[] = ['to' => $to, 'subject' => $subject, 'html' => $html, 'options' => $options];
+    }, function (string $phone, string $template, array $components): void {
+      $this->whatsapps[] = ['phone' => $phone, 'template' => $template, 'components' => $components];
     }, self::NOW);
   }
 
@@ -210,5 +216,56 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertTrue($policy->cargoCanAct('11', 'destacados_administrar'), 'Los cargos con acceso total tienen todo.');
     self::assertFalse($policy->cargoCanAct('20', 'destacados_administrar'), 'Sin configuración, las acciones opcionales no van.');
     self::assertContains(CommercialHighlightsAgent::EVENT, CommercialInternalNotifications::events());
+  }
+
+  public function testOwnerAndCopiesGetAWhatsAppWithTheirOwnLink(): void
+  {
+    $this->agent()->run(true, false);
+    self::assertCount(2, $this->whatsapps, 'Ana (dueña de los cupos) y la encargada marcada.');
+    [$owner, $copy] = $this->whatsapps;
+    self::assertSame(['+573009998877', CommercialHighlightsAgent::TEMPLATE], [$owner['phone'], $owner['template']]);
+    $values = array_column($owner['components'][0]['parameters'], 'text');
+    self::assertSame(['Ana', 'Ana Consultora', '3'], array_slice($values, 0, 3));
+    self::assertMatchesRegularExpression('/^#\d+ (Proppit|Finca Raiz Gold), #\d+ (Proppit|Finca Raiz Gold), #\d+ (Proppit|Finca Raiz Gold)$/', $values[3]);
+    self::assertSame(['destination' => CommercialHighlightsAgent::OWNER_DESTINATION, 'employee' => '700'], StaffPanelLink::verify($owner['components'][1]['parameters'][0]['text']));
+    self::assertSame('+573001112233', $copy['phone']);
+    self::assertSame('Encargada', $copy['components'][0]['parameters'][0]['text']);
+    self::assertSame(['destination' => CommercialHighlightsAgent::COPY_DESTINATION, 'employee' => '900'], StaffPanelLink::verify($copy['components'][1]['parameters'][0]['text']));
+    self::assertSame(['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'], StaffPanelLink::DESTINATIONS[CommercialHighlightsAgent::OWNER_DESTINATION]);
+    $twelve = array_map(static fn(int $n): array => ['codigo' => (string) $n, 'portal_label' => 'Proppit'], range(1, 12));
+    self::assertSame('#1 Proppit, #2 Proppit, #3 Proppit, #4 Proppit, #5 Proppit, #6 Proppit, #7 Proppit, #8 Proppit y 4 más', CommercialHighlightsAgent::listLine($twelve));
+  }
+
+  public function testThePanelButtonRunsPersonByPerson(): void
+  {
+    $start = $this->agent()->start();
+    self::assertCount(1, $start['cancelled'], 'Primero cancela lo que ya no está público.');
+    self::assertSame([['id' => '700', 'nombre' => 'Ana Consultora', 'slots' => ['proppit_promocionados' => 2, 'finca_raiz_gold' => 1]]], $start['people'], 'Sin Dani, que activa los destacados.');
+    self::assertSame('Solicitudes de destacado canceladas: 1', $this->sent[0]['subject'], 'A Ana le llega la cancelación.');
+    self::assertSame([], $this->whatsapps, 'La cancelación sola no va por WhatsApp.');
+
+    $ana = $this->agent()->runPerson('700');
+    self::assertNotNull($ana);
+    self::assertCount(3, array_filter($ana['picks'], static fn(array $pick): bool => (int) ($pick['request_id'] ?? 0) > 0));
+    self::assertSame('Destacados pedidos con tus cupos libres: 3', $this->sent[1]['subject']);
+    self::assertCount(2, $this->whatsapps);
+    self::assertNull($this->agent()->runPerson('999'), 'Solo personas con cupos de destacados.');
+    self::assertSame('No tiene cupos libres.', $this->agent()->runPerson('700')['skipped'] ?? '');
+  }
+
+  public function testTheButtonShowsOnlyToWhoActivatesHighlights(): void
+  {
+    $admin = new CommercialHighlightsAdmin($this->db);
+    $filters = CommercialHighlightsAdmin::filters([]);
+    $context = ['filters' => $filters, 'counts' => $admin->counts(), 'employees' => [], 'data' => $admin->pending($filters), 'error' => '', 'can_admin' => true];
+    self::assertStringContainsString('data-highlight-agent-run', HighlightsAdminView::render($context, '/public'));
+    self::assertStringNotContainsString('data-highlight-agent-run', HighlightsAdminView::render(['can_admin' => false] + $context, '/public'));
+    $router = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Api/CommercialActionRouter.php');
+    self::assertStringContainsString("'commercial_highlight_agent_person' => 'highlightAgentPerson'", $router);
+    $controller = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
+    foreach (['highlightAgentStart', 'highlightAgentPerson'] as $method) {
+      $body = substr($controller, (int) strpos($controller, 'public function ' . $method), 400);
+      self::assertStringContainsString('$this->authorizeHighlightAdmin();', $body, $method . ' valida el permiso en el servidor.');
+    }
   }
 }

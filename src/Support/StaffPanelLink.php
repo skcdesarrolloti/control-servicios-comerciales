@@ -22,6 +22,8 @@ final class StaffPanelLink
     'destacados_activos' => ['tab' => 'destacados_portales', 'dp_tab' => 'activos'],
     'destacados_historial' => ['tab' => 'destacados_portales', 'dp_tab' => 'historial'],
     'mis_destacados' => ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'],
+    // Lo que pidió el agente de destacados con los cupos de la persona (Inmuebles › Mis solicitudes de destacado).
+    'destacados_mis_solicitudes' => ['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'],
     self::QUOTES_TO_AUTHORIZE => ['tab' => 'cotizaciones', 'ca_estado' => 'pendiente'],
     self::BILLING_COMMERCIAL => ['tab' => 'cuentas_cobro'],
     self::BILLING_SIGNS => ['tab' => 'reportes_avisos', 'rc_estado' => 'cuentas_avisos'],

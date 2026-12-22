@@ -63,7 +63,10 @@ final class HighlightsAdminView
       . '<div><div class="flex items-center gap-2.5 flex-wrap"><h1 class="text-xl sm:text-2xl font-bold text-on-surface">Destacados en portales</h1>'
       . '<span class="px-3 py-0.5 rounded-full text-xs font-semibold bg-primary-container text-on-surface">' . $e(number_format((int) $counts['pendientes'])) . ' por activar</span></div>'
       . '<p class="text-sm text-secondary mt-1 max-w-3xl">Activa en el portal lo que pidió el equipo y márcalo aquí como destacado, reparte los cupos de cada persona, libera los que ya no se usan y lleva la promoción Premium.</p></div></div>'
-      . ($context['can_admin'] ? '' : '<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low text-secondary text-xs font-semibold self-start lg:self-center"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">visibility</span>Solo consulta</span>')
+      // El agente de destacados (CommercialHighlightsAgent) también se corre aquí, además del cron de cada mañana.
+      . ($context['can_admin']
+        ? '<button type="button" data-highlight-agent-run class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm cursor-pointer self-start lg:self-center" data-scm-tip="Llenar cupos libres" data-scm-tip-detail="El agente con IA pide destacados con los cupos libres de cada persona, usando sus propios inmuebles."><span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>Llenar cupos libres</button>'
+        : '<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low text-secondary text-xs font-semibold self-start lg:self-center"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">visibility</span>Solo consulta</span>')
       . '</div>';
 
     $html .= '<nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="Destacados en portales">';

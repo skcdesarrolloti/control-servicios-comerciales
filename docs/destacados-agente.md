@@ -45,11 +45,22 @@ Avisa como una activación: a los marcados y al propietario. No envía el aviso 
    - Lo que la IA no llene, o todo si la IA no responde, se completa con el orden calculado.
    - En ese caso, Finca Raíz Black y Gold toman primero los inmuebles de mayor valor (estrato alto o precio alto dentro de su negocio).
 6. Crea cada solicitud **a nombre de quien tiene el cupo**, con las mismas validaciones y el mismo candado que una solicitud del panel. Oportunidad y negociable se toman del inmueble, y el porqué queda en el historial del inmueble.
-7. Envía **un correo por persona** con lo que se pidió a su nombre y lo que se le canceló solo.
-   - Va con copia a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados, para activarlas).
+7. Avisa a cada persona lo que se pidió a su nombre y lo que se le canceló solo:
+   - **un correo**, con copia a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados, para activarlas);
+   - **un WhatsApp** (`scm_destacados_agente_funcionario_v1`, plantilla en `docs/plantillas-whatsapp-inmuebles.md`) para la persona, siempre, y para los marcados si sus copias van por WhatsApp. El botón abre, con su sesión, sus solicitudes o *Por activar*. Si solo hubo cancelaciones, va solo el correo.
    - No se envía un aviso por cada solicitud.
 
 Si una solicitud no conviene, la persona la cancela en *Inmuebles › Mis solicitudes de destacado* y el cupo queda libre. El agente no vuelve a proponer ese inmueble en 30 días.
+
+### Botón «Llenar cupos libres»
+
+En *Promoción › Destacados en portales*, quien tiene **Administrar destacados** ve el botón **Llenar cupos libres**. Hace lo mismo que el cron, en el momento y con la IA del servidor:
+
+1. Cancela lo que ya no está público y dice a quiénes hay que llenarles cupos (`commercial_highlight_agent_start`).
+2. Va persona por persona (`commercial_highlight_agent_person`), cada una en su propia petición, para no pasar el tiempo de una petición web mientras la IA elige. El loader muestra en quién va.
+3. Al final muestra cuántas solicitudes pidió para cada persona y si eligió la IA o el orden calculado.
+
+Se puede usar las veces que se quiera: solo llena cupos libres.
 
 ### Uso
 

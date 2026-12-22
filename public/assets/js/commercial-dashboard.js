@@ -475,6 +475,69 @@
     highlightBind(dialog, button, function () { return request("commercial_highlight_complete", { request_id: id }); });
   }
 
+  // Llenar cupos libres (Promoción › Destacados en portales): el agente de destacados persona por persona, cada una en su
+  // propia petición para no pasar el tiempo de una petición web con la IA (CommercialHighlightsAgent::start/runPerson).
+  function openHighlightAgent(button) {
+    var dialog = highlightDialog("agente", highlightAdminForm("auto_awesome", "Llenar cupos libres",
+      "El agente pide destacados con los cupos libres de cada persona.",
+      '<ul class="text-sm text-on-surface leading-relaxed list-disc pl-5 space-y-1.5" data-highlight-agent-body>' +
+        "<li>Cancela las solicitudes de inmuebles que ya no están públicos y devuelve esos cupos.</li>" +
+        "<li>Con los cupos libres de cada persona, la IA elige <strong>sus propios inmuebles</strong> públicos (con foto, sin destacar ni pedir) y escribe por qué.</li>" +
+        "<li>Las solicitudes quedan en Por activar a nombre de quien tiene el cupo, y a cada uno le llega un correo y un WhatsApp con la lista.</li>" +
+        "<li>No usa Mercado Libre ni los cupos de quien activa los destacados.</li></ul>",
+      "Llenar cupos", "auto_awesome", true));
+    var form = dialog.querySelector("form"), error = dialog.querySelector("[data-highlight-error]");
+    var close = function () { dialog.remove(); if (document.contains(button)) button.focus(); };
+    var done = false;
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog || event.target.closest("[data-highlight-cancel]")) { close(); if (done) window.location.reload(); }
+    });
+    dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); close(); if (done) window.location.reload(); } });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var send = form.querySelector("[data-highlight-submit]");
+      if (!send || send.disabled) return;
+      send.disabled = true;
+      error.hidden = true;
+      var loader = window.SCMLoader;
+      var show = function (title, detail) { if (loader) loader.show({ title: title, detail: detail, icon: "ai" }); };
+      var results = [], cancelled = 0;
+      show("Revisando los cupos libres", "Cancelamos lo que ya no está público y vemos quién tiene cupos. No cierres esta ventana.");
+      sendRequest("commercial_highlight_agent_start", {}).then(function (data) {
+        cancelled = Number(data.cancelled) || 0;
+        var people = data.people || [];
+        return people.reduce(function (chain, person, index) {
+          return chain.then(function () {
+            show("El agente está eligiendo inmuebles", "Persona " + (index + 1) + " de " + people.length + ": " + person.nombre + " (" + person.cupos + " cupos libres). No cierres esta ventana.");
+            return sendRequest("commercial_highlight_agent_person", { id_empleado: person.id })
+              .then(function (row) { results.push(row); })
+              .catch(function (err) { results.push({ nombre: person.nombre, creadas: 0, fallidas: 0, omitida: (err && err.message) || "No se pudo." }); });
+          });
+        }, Promise.resolve());
+      }).then(function () {
+        if (loader) loader.hide();
+        done = true;
+        var total = results.reduce(function (sum, row) { return sum + (Number(row.creadas) || 0); }, 0);
+        var rows = results.map(function (row) {
+          var detail = row.omitida ? escapeHtml(row.omitida) : (Number(row.creadas) || 0) + " solicitudes" + (row.fallidas ? " · " + row.fallidas + " no se pudieron" : "") + (row.ia ? " · eligió la IA" : " · orden calculado");
+          return '<li class="flex items-start justify-between gap-3 py-2 border-b border-surface-container last:border-0"><span class="font-semibold">' + escapeHtml(row.nombre || "") + '</span><span class="text-secondary text-right">' + detail + "</span></li>";
+        }).join("");
+        dialog.querySelector("[data-highlight-agent-body]").outerHTML =
+          '<div class="space-y-3 text-sm text-on-surface"><p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">' +
+            (total ? "Se pidieron " + total + " destacados. Quedan en Por activar." : "No había cupos libres por llenar.") +
+            (cancelled ? " Se cancelaron solas " + cancelled + " solicitudes de inmuebles que ya no están públicos." : "") + "</p>" +
+            (rows ? '<ul class="text-xs">' + rows + "</ul>" : "") + "</div>";
+        send.remove();
+        var cancel = dialog.querySelector("[data-highlight-cancel]"); cancel.textContent = "Cerrar"; cancel.focus();
+      }).catch(function (err) {
+        if (loader) loader.hide();
+        error.textContent = (err && err.message) || "No se pudo correr el agente.";
+        error.hidden = false;
+        send.disabled = false;
+      });
+    });
+  }
+
   function openHighlightQuotas(button) {
     var id = button.getAttribute("data-highlight-admin-quotas") || "", name = button.getAttribute("data-name") || "";
     var quotas = {};
@@ -2618,6 +2681,12 @@
     if (releaseBtn) {
       event.preventDefault();
       openReleaseDialog(releaseBtn);
+      return;
+    }
+    var highlightAgent = event.target.closest("[data-highlight-agent-run]");
+    if (highlightAgent) {
+      event.preventDefault();
+      openHighlightAgent(highlightAgent);
       return;
     }
     var highlightAdmin = event.target.closest("[data-highlight-admin-complete], [data-highlight-admin-quotas], [data-highlight-admin-premium], [data-highlight-admin-reports]");

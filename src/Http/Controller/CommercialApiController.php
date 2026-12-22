@@ -2793,6 +2793,62 @@ final class CommercialApiController
     JsonResponse::ok(['message' => $message]);
   }
 
+  /** Agente de destacados que corre el botón de Promoción › Destacados en portales (el cron usa bin/highlight-agent.php). */
+  private function highlightAgent(): \SCM\Commercial\CommercialHighlightsAgent
+  {
+    $chat = \SCM\Commercial\MiniMaxChat::fromConfig($this->config);
+    $policy = $this->policy;
+    return new \SCM\Commercial\CommercialHighlightsAgent(
+      $this->db,
+      new CommercialHighlights($this->db, $this->settings),
+      $chat->isConfigured() ? $chat->complete(...) : null,
+      static fn(string $cargo): bool => $policy->cargoCanAct($cargo, 'destacados_administrar'),
+      $this->settings
+    );
+  }
+
+  /**
+   * Botón «Llenar cupos libres»: cancela las solicitudes de inmuebles que ya no están públicos y devuelve a quiénes hay
+   * que llenarles cupos. Cada persona va después en su propia petición (highlightAgentPerson).
+   * @param array<string,mixed> $input
+   */
+  public function highlightAgentStart(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    try {
+      $result = $this->highlightAgent()->start();
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados-agente] inicio: ' . $error->getMessage());
+      JsonResponse::error('No se pudo revisar los cupos libres. Intenta de nuevo en unos minutos.', 500);
+    }
+    JsonResponse::ok(['cancelled' => count($result['cancelled']), 'people' => array_map(static fn(array $person): array => ['id' => $person['id'], 'nombre' => $person['nombre'], 'cupos' => array_sum($person['slots'])], $result['people'])]);
+  }
+
+  /** @param array<string,mixed> $input id_empleado */
+  public function highlightAgentPerson(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    try {
+      $entry = $this->highlightAgent()->runPerson(trim((string) ($input['id_empleado'] ?? '')));
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados-agente] persona: ' . $error->getMessage());
+      JsonResponse::error('No se pudieron pedir los destacados de esta persona.', 500);
+    }
+    if ($entry === null) {
+      JsonResponse::error('La persona no tiene cupos de destacados.', 422);
+    }
+    $created = array_values(array_filter($entry['picks'], static fn(array $pick): bool => (int) ($pick['request_id'] ?? 0) > 0));
+    JsonResponse::ok([
+      'nombre' => $entry['nombre'],
+      'creadas' => count($created),
+      'fallidas' => count($entry['picks']) - count($created),
+      'omitida' => $entry['skipped'],
+      'ia' => $entry['ai'] === 'ok',
+    ]);
+  }
+
   /** @param array<string,mixed> $input id_empleado y cupos[portal] */
   public function saveHighlightQuotas(array $input): never
   {

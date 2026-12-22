@@ -262,6 +262,35 @@ Ejemplos:
 - `{{4}}` Finca Raiz Gold
 - `{{5}}` Laura Gómez · Correo: laura@ejemplo.com · Celular: 3007654321
 
+### `scm_destacados_agente_funcionario_v1`
+
+La envía el agente de destacados (`CommercialHighlightsAgent`, `docs/destacados-agente.md`) cuando pide destacados con los cupos libres de una persona, desde el cron o desde el botón **Llenar cupos libres**. Va una por persona y por corrida, no una por solicitud:
+
+- a **quien tiene los cupos**, siempre: su botón abre *Inmuebles › Mis solicitudes de destacado*;
+- a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados), si sus copias van por WhatsApp (de entrada sí): su botón abre *Promoción › Destacados en portales › Por activar*.
+
+Mismas opciones que las tres anteriores (Utilidad, `es_CO`, pie `SKC SuCasa Inmobiliaria`, botón de URL dinámica).
+
+Botón `Ver solicitudes` (dinámico): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_mis_solicitudes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+
+```text
+Hola {{1}}, se registraron solicitudes internas de destacado con los cupos disponibles de {{2}}.
+
+*Solicitudes registradas:* {{3}}
+*Inmuebles y portal:* {{4}}
+
+Quedan pendientes de activar en el portal. Si alguna no corresponde, puedes cancelarla en el panel y el cupo queda disponible.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Jocabeth
+- `{{2}}` Jocabeth Cantillo Devoz
+- `{{3}}` 35
+- `{{4}}` #46061 Finca Raiz Gold, #93136 Finca Raiz Gold, #72667 Ciencuadras Ascendido y 32 más
+
 ## Revisión del valor por m² (precios atípicos)
 
 Al publicar, si el valor por m² del inmueble se sale del rango del mercado (variación máxima de Configuración › Inmuebles › Revisión de precio m², 15 % de entrada), no se publica y queda una revisión en **Inmuebles › Precios atípicos** (`CommercialPriceReview`). Siempre activas; categoría Utilidad, idioma `es_CO`. El correo con el detalle (promedio y muestras) va solo a los marcados en Notificaciones internas › «Inmueble con precio por m² atípico por revisar»; el consultor/a y quien intentó publicarlo reciben aparte un correo con el valor por m² y la variación.

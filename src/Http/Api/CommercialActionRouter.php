@@ -395,6 +395,8 @@ final class CommercialActionRouter
       'commercial_highlight_release' => 'releaseHighlight',
       'commercial_highlight_complete' => 'completeHighlight',
       'commercial_highlight_quotas_save' => 'saveHighlightQuotas',
+      'commercial_highlight_agent_start' => 'highlightAgentStart',
+      'commercial_highlight_agent_person' => 'highlightAgentPerson',
       'commercial_highlight_premium' => 'toggleHighlightPremium',
       'commercial_highlight_premium_reports' => 'highlightPremiumReports',
       'commercial_highlight_premium_report_add' => 'addHighlightPremiumReport',

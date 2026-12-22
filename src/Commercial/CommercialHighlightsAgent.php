@@ -8,6 +8,9 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\EmailQueue;
 use SCM\Support\EmailTemplate;
+use SCM\Support\SharedNotificationsBridge;
+use SCM\Support\StaffPanelLink;
+use SCM\Commercial\Calls\CommercialCallsNotifier;
 
 /**
  * Agente de destacados: llena con IA los cupos libres de cada persona (docs/destacados-agente.md).
@@ -20,7 +23,9 @@ use SCM\Support\EmailTemplate;
  *    deja cupos sin llenar, se completan con el orden calculado. Cada portal de mayor nivel (Finca Raíz Black y Gold) toma
  *    primero los inmuebles de mayor valor.
  * 4. Crea las solicitudes a nombre de quien tiene el cupo (CommercialHighlights::request, con las mismas validaciones)
- *    y le manda un resumen por correo, con copia a los marcados en Notificaciones internas › destacados_agente.
+ *    y le manda un resumen por correo y WhatsApp, con copia a los marcados en Notificaciones internas › destacados_agente.
+ *
+ * El cron corre run(); el botón de Promoción › Destacados en portales corre start() y luego runPerson() por persona.
  *
  * No toma los cupos de quien activa los destacados (permiso destacados_administrar): esa persona los usa con
  * «Destacar ya». Mercado Libre ya no se usa (SKIPPED_PORTALS).
@@ -39,6 +44,13 @@ final class CommercialHighlightsAgent
   private const AI_TOKENS = 3500;
   /** Diferencia de precio por m² frente al sector (%) a partir de la cual se toma como dato mal cargado. */
   private const M2_OUTLIER = 60;
+  /** WhatsApp a quien tiene los cupos y a los marcados (plantilla en docs/plantillas-whatsapp-inmuebles.md). */
+  public const TEMPLATE = 'scm_destacados_agente_funcionario_v1';
+  /** Vista del botón: la persona abre sus solicitudes; los marcados en copia, Por activar. */
+  public const OWNER_DESTINATION = 'destacados_mis_solicitudes';
+  public const COPY_DESTINATION = 'destacados_pendientes';
+  /** Inmuebles que se nombran en el WhatsApp; los demás van como «y N más». */
+  private const WHATSAPP_ITEMS = 8;
 
   private Database $db;
   private CommercialHighlights $highlights;
@@ -49,13 +61,17 @@ final class CommercialHighlightsAgent
   private ?Settings $settings;
   /** @var callable(list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
+  /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
+  private $whatsapp;
   private int $now;
+  /** @var array{groups:array<string,float>,prices:array<string,list<float>>}|null */
+  private ?array $market = null;
 
   /**
    * @param (\Closure(list<array{role:string,content:string}>,int,float):string)|null $chat
    * @param (\Closure(string):bool)|null $isApprover
    */
-  public function __construct(Database $db, CommercialHighlights $highlights, ?\Closure $chat = null, ?\Closure $isApprover = null, ?Settings $settings = null, ?callable $enqueue = null, ?int $now = null)
+  public function __construct(Database $db, CommercialHighlights $highlights, ?\Closure $chat = null, ?\Closure $isApprover = null, ?Settings $settings = null, ?callable $enqueue = null, ?callable $whatsapp = null, ?int $now = null)
   {
     $this->db = $db;
     $this->highlights = $highlights;
@@ -65,11 +81,18 @@ final class CommercialHighlightsAgent
     $this->enqueue = $enqueue ?? static function (array $to, string $subject, string $html, array $options) use ($db): void {
       (new EmailQueue($db))->enqueue($to, $subject, $html, $options);
     };
+    $this->whatsapp = $whatsapp ?? static function (string $phone, string $template, array $components, array $options) use ($db): void {
+      $bridge = new SharedNotificationsBridge($db);
+      $queue = $bridge->queue();
+      if ($queue !== null) {
+        $queue->enqueueWhatsAppOfficialTemplate($phone, $template, $components, $options + ['project_code' => $bridge->projectCode(), 'created_by' => 'control-servicios-comerciales']);
+      }
+    };
     $this->now = $now ?? time();
   }
 
   /**
-   * Corre el agente. Sin $apply solo dice qué haría (no cancela, no pide, no avisa).
+   * Corre el agente completo (cron). Sin $apply solo dice qué haría (no cancela, no pide, no avisa).
    * @return array{cancelled:list<array<string,mixed>>,people:list<array<string,mixed>>}
    */
   public function run(bool $apply, bool $useAi = true): array
@@ -77,55 +100,145 @@ final class CommercialHighlightsAgent
     $cancelled = $this->highlights->cancelNonPublic(!$apply);
     $people = $this->plan($useAi);
     if ($apply) {
+      $gone = self::byRequester($cancelled);
       foreach ($people as $index => $person) {
         $people[$index] = $this->apply($person);
+        $this->notifyPerson($people[$index], $gone[$person['id']] ?? []);
+        unset($gone[$person['id']]);
       }
-      $this->notify($people, $cancelled);
+      foreach ($gone as $id => $rows) {
+        $this->notifyPerson($this->person((string) $id), $rows);
+      }
     }
     return ['cancelled' => $cancelled, 'people' => $people];
   }
 
   /**
+   * Primer paso del botón del panel: cancela las solicitudes de inmuebles que ya no están públicos (y se lo avisa a quien
+   * las pidió) y dice a quiénes hay que llenarles cupos. El resto va persona por persona (runPerson), cada una en su
+   * propia petición, para no pasar el tiempo de una petición web con las consultas a la IA.
+   * @return array{cancelled:list<array<string,mixed>>,people:list<array{id:string,nombre:string,slots:array<string,int>}>}
+   */
+  public function start(): array
+  {
+    $cancelled = $this->highlights->cancelNonPublic();
+    foreach (self::byRequester($cancelled) as $id => $rows) {
+      $this->notifyPerson($this->person((string) $id), $rows);
+    }
+    $people = [];
+    foreach ($this->people() as $person) {
+      $slots = $this->slots($person['id']);
+      if ($slots !== [] && !$this->approves($person)) {
+        $people[] = ['id' => $person['id'], 'nombre' => $person['nombre'], 'slots' => $slots];
+      }
+    }
+    return ['cancelled' => $cancelled, 'people' => $people];
+  }
+
+  /**
+   * Llena los cupos libres de una persona, crea sus solicitudes y le avisa (correo y WhatsApp). null si no es alguien
+   * con cupos de destacados.
+   * @return array<string,mixed>|null
+   */
+  public function runPerson(string $employeeId, bool $useAi = true): ?array
+  {
+    $person = null;
+    foreach ($this->people() as $row) {
+      if ($row['id'] === trim($employeeId)) {
+        $person = $row;
+      }
+    }
+    if ($person === null) {
+      return null;
+    }
+    $entry = $this->planFor($person, $useAi);
+    if ($entry === null) {
+      return ['id' => $person['id'], 'nombre' => $person['nombre'], 'slots' => [], 'picks' => [], 'skipped' => 'No tiene cupos libres.', 'ai' => ''];
+    }
+    if ($entry['picks'] !== []) {
+      $entry = $this->apply($entry);
+      $this->notifyPerson($entry, []);
+    }
+    return $entry;
+  }
+
+  /**
    * Lo que pediría el agente por persona: sus cupos libres por portal y los inmuebles elegidos.
-   * @return list<array{id:string,nombre:string,correo:string,slots:array<string,int>,picks:list<array<string,mixed>>,skipped:string,ai:string}>
+   * @return list<array{id:string,nombre:string,correo:string,celular:string,slots:array<string,int>,picks:list<array<string,mixed>>,skipped:string,ai:string}>
    */
   public function plan(bool $useAi = true): array
   {
     $out = [];
-    $market = $this->market();
     foreach ($this->people() as $person) {
-      $entry = ['id' => $person['id'], 'nombre' => $person['nombre'], 'correo' => $person['correo'], 'slots' => [], 'picks' => [], 'skipped' => '', 'ai' => ''];
-      foreach ($this->highlights->quotas($person['id']) as $portal => $quota) {
-        if (!in_array($portal, self::SKIPPED_PORTALS, true) && (int) $quota['available'] > 0) {
-          $entry['slots'][$portal] = (int) $quota['available'];
-        }
-      }
-      if ($entry['slots'] === []) {
-        continue;
-      }
-      if ($this->isApprover !== null && ($this->isApprover)($person['cargo'])) {
-        $entry['skipped'] = 'Activa los destacados: usa sus cupos con «Destacar ya».';
+      $entry = $this->planFor($person, $useAi);
+      if ($entry !== null) {
         $out[] = $entry;
-        continue;
       }
-      $candidates = $this->candidates($person['id'], $market);
-      if ($candidates === []) {
-        $entry['skipped'] = 'No tiene inmuebles públicos para destacar (con foto, sin destacar ni pedir y sin movimiento de destacado en ' . self::COOLDOWN_DAYS . ' días).';
-        $out[] = $entry;
-        continue;
+    }
+    return $out;
+  }
+
+  /**
+   * @param array{id:string,nombre:string,correo:string,celular:string,cargo:string} $person
+   * @return array{id:string,nombre:string,correo:string,celular:string,slots:array<string,int>,picks:list<array<string,mixed>>,skipped:string,ai:string}|null null si no tiene cupos libres
+   */
+  private function planFor(array $person, bool $useAi): ?array
+  {
+    $entry = ['id' => $person['id'], 'nombre' => $person['nombre'], 'correo' => $person['correo'], 'celular' => $person['celular'], 'slots' => $this->slots($person['id']), 'picks' => [], 'skipped' => '', 'ai' => ''];
+    if ($entry['slots'] === []) {
+      return null;
+    }
+    if ($this->approves($person)) {
+      $entry['skipped'] = 'Activa los destacados: usa sus cupos con «Destacar ya».';
+      return $entry;
+    }
+    $this->market ??= $this->market();
+    $candidates = $this->candidates($person['id'], $this->market);
+    if ($candidates === []) {
+      $entry['skipped'] = 'No tiene inmuebles públicos para destacar (con foto, sin destacar ni pedir y sin movimiento de destacado en ' . self::COOLDOWN_DAYS . ' días).';
+      return $entry;
+    }
+    $picks = [];
+    if ($useAi && $this->chat !== null) {
+      try {
+        $picks = $this->aiPicks($entry['slots'], $candidates);
+        $entry['ai'] = 'ok';
+      } catch (\Throwable $error) {
+        $entry['ai'] = 'La IA no respondió (' . $error->getMessage() . '): se eligió con el orden calculado.';
+        error_log('[commercial-destacados-agente] IA: ' . $error->getMessage());
       }
-      $picks = [];
-      if ($useAi && $this->chat !== null) {
-        try {
-          $picks = $this->aiPicks($entry['slots'], $candidates);
-          $entry['ai'] = 'ok';
-        } catch (\Throwable $error) {
-          $entry['ai'] = 'La IA no respondió (' . $error->getMessage() . '): se eligió con el orden calculado.';
-          error_log('[commercial-destacados-agente] IA: ' . $error->getMessage());
-        }
+    }
+    $entry['picks'] = $this->fill($entry['slots'], $candidates, $picks);
+    return $entry;
+  }
+
+  /** Cupos libres de la persona por portal, sin los portales que ya no se usan. @return array<string,int> */
+  private function slots(string $employeeId): array
+  {
+    $slots = [];
+    foreach ($this->highlights->quotas($employeeId) as $portal => $quota) {
+      if (!in_array($portal, self::SKIPPED_PORTALS, true) && (int) $quota['available'] > 0) {
+        $slots[$portal] = (int) $quota['available'];
       }
-      $entry['picks'] = $this->fill($entry['slots'], $candidates, $picks);
-      $out[] = $entry;
+    }
+    return $slots;
+  }
+
+  /** @param array{cargo:string} $person */
+  private function approves(array $person): bool
+  {
+    return $this->isApprover !== null && ($this->isApprover)($person['cargo']);
+  }
+
+  /**
+   * @param list<array<string,mixed>> $cancelled
+   * @return array<string,list<array<string,mixed>>> id_empleado => sus solicitudes canceladas
+   */
+  private static function byRequester(array $cancelled): array
+  {
+    $out = [];
+    foreach ($cancelled as $row) {
+      $out[(string) $row['solicitado_por_id']][] = $row;
     }
     return $out;
   }
@@ -160,16 +273,16 @@ final class CommercialHighlightsAgent
 
   // ── Candidatos ──────────────────────────────────────────────────────────
 
-  /** Personas activas con cupos de destacados. @return list<array{id:string,nombre:string,correo:string,cargo:string}> */
+  /** Personas activas con cupos de destacados. @return list<array{id:string,nombre:string,correo:string,celular:string,cargo:string}> */
   private function people(): array
   {
     $ids = CommercialHighlightsAdmin::QUOTA_CARGO_IDS;
-    $rows = $this->db->getResults('SELECT `id_empleado`, `nombre`, `correo`, `id_cargo` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE `activo` = 'Si' AND TRIM(`id_cargo`) IN (" . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY `nombre`', $ids);
+    $rows = $this->db->getResults('SELECT `id_empleado`, `nombre`, `correo`, `celular`, `id_cargo` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE `activo` = 'Si' AND TRIM(`id_cargo`) IN (" . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY `nombre`', $ids);
     $out = [];
     foreach ($rows as $row) {
       $id = trim((string) ($row['id_empleado'] ?? ''));
       if ($id !== '') {
-        $out[] = ['id' => $id, 'nombre' => trim((string) ($row['nombre'] ?? '')) ?: $id, 'correo' => trim((string) ($row['correo'] ?? '')), 'cargo' => trim((string) ($row['id_cargo'] ?? ''))];
+        $out[] = ['id' => $id, 'nombre' => trim((string) ($row['nombre'] ?? '')) ?: $id, 'correo' => trim((string) ($row['correo'] ?? '')), 'celular' => trim((string) ($row['celular'] ?? '')), 'cargo' => trim((string) ($row['id_cargo'] ?? ''))];
       }
     }
     return $out;
@@ -502,51 +615,85 @@ final class CommercialHighlightsAgent
   // ── Aviso ───────────────────────────────────────────────────────────────
 
   /**
-   * Un correo por persona con lo que se pidió a su nombre y lo que se le canceló solo; los marcados en el aviso, en copia.
-   * @param list<array<string,mixed>> $people
-   * @param list<array<string,mixed>> $cancelled
+   * Avisa a la persona lo que se pidió a su nombre y lo que se le canceló solo: un correo con los marcados del aviso en
+   * copia y, si se pidió algo, un WhatsApp para ella (siempre) y para los marcados que reciben copias por WhatsApp.
+   * @param array<string,mixed>|null $person
+   * @param list<array<string,mixed>> $gone
    */
-  private function notify(array $people, array $cancelled): void
+  private function notifyPerson(?array $person, array $gone): void
   {
-    if ($this->settings === null) {
+    if ($this->settings === null || $person === null) {
       return;
     }
+    $made = array_values(array_filter((array) ($person['picks'] ?? []), static fn(array $pick): bool => (int) ($pick['request_id'] ?? 0) > 0));
+    if ($made === [] && $gone === []) {
+      return;
+    }
+    $id = (string) $person['id'];
+    $notifications = new CommercialInternalNotifications($this->db, $this->settings);
+    $batch = substr(md5(implode(',', array_merge(array_column($made, 'request_id'), array_column($gone, 'id')))), 0, 10);
     try {
-      $copies = (new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT);
-      $byPerson = [];
-      foreach ($cancelled as $row) {
-        $byPerson[(string) $row['solicitado_por_id']][] = $row;
-      }
-      $names = [];
-      foreach ($people as $person) {
-        $names[(string) $person['id']] = $person;
-      }
-      foreach (array_unique(array_merge(array_keys($names), array_map('strval', array_keys($byPerson)))) as $id) {
-        $person = $names[$id] ?? $this->employee($id);
-        $made = array_values(array_filter((array) ($person['picks'] ?? []), static fn(array $pick): bool => (int) ($pick['request_id'] ?? 0) > 0));
-        $gone = $byPerson[$id] ?? [];
-        if ($person === null || ($made === [] && $gone === [])) {
-          continue;
-        }
-        $to = array_values(array_filter(array_merge([(string) ($person['correo'] ?? '')], $copies), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
-        if ($to === []) {
-          continue;
-        }
-        ($this->enqueue)($to, 'Destacados pedidos con tus cupos libres: ' . count($made), $this->email((string) $person['nombre'], $made, $gone), ['source_module' => 'inmuebles-destacados-agente', 'provider' => 'email_smtp', 'dedupe_key' => self::EVENT . ':' . $id . ':' . date('Ymd', $this->now)]);
+      $to = array_values(array_filter(array_merge([(string) ($person['correo'] ?? '')], $notifications->emails(self::EVENT)), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+      if ($to !== []) {
+        $subject = $made !== [] ? 'Destacados pedidos con tus cupos libres: ' . count($made) : 'Solicitudes de destacado canceladas: ' . count($gone);
+        ($this->enqueue)($to, $subject, $this->email((string) $person['nombre'], $made, $gone), ['source_module' => 'inmuebles-destacados-agente', 'provider' => 'email_smtp', 'dedupe_key' => self::EVENT . ':' . $id . ':' . $batch]);
       }
     } catch (\Throwable $error) {
-      error_log('[commercial-destacados-agente] aviso: ' . $error->getMessage());
+      error_log('[commercial-destacados-agente] correo: ' . $error->getMessage());
+    }
+    if ($made !== []) {
+      $this->whatsappPerson($person, $made, $notifications, $batch);
     }
   }
 
-  /** @return array{id:string,nombre:string,correo:string,picks:list<array<string,mixed>>}|null */
-  private function employee(string $id): ?array
+  /**
+   * WhatsApp (TEMPLATE) a quien tiene los cupos, siempre, y a los marcados del aviso si sus copias van por WhatsApp. El
+   * botón lleva el enlace firmado de cada uno (StaffPanelLink): la persona abre sus solicitudes; los marcados, Por activar.
+   * @param array<string,mixed> $person
+   * @param list<array<string,mixed>> $made
+   */
+  private function whatsappPerson(array $person, array $made, CommercialInternalNotifications $notifications, string $batch): void
+  {
+    try {
+      $id = (string) $person['id'];
+      $people = [$id => ['id' => $id, 'nombre' => (string) $person['nombre'], 'celular' => (string) ($person['celular'] ?? ''), 'destino' => self::OWNER_DESTINATION]];
+      foreach ($notifications->recipients(self::EVENT, 'whatsapp') as $copy) {
+        $people[$copy['id']] ??= ['id' => $copy['id'], 'nombre' => $copy['nombre'], 'celular' => $copy['celular'], 'destino' => self::COPY_DESTINATION];
+      }
+      $list = self::listLine($made);
+      foreach ($people as $recipient) {
+        $phone = CommercialCallsNotifier::phone($recipient['celular'], '57');
+        if ($phone === '') {
+          continue;
+        }
+        $values = [trim((string) strtok($recipient['nombre'], ' ')) ?: 'equipo', (string) $person['nombre'], (string) count($made), $list];
+        $components = [
+          ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => trim((string) preg_replace('/\s+/u', ' ', $value)) ?: '-'], $values)],
+          ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => StaffPanelLink::reference($recipient['destino'], $recipient['id'])]]],
+        ];
+        ($this->whatsapp)($phone, self::TEMPLATE, $components, ['source_module' => 'inmuebles-destacados-agente-whatsapp', 'dedupe_key' => self::EVENT . ':' . $id . ':' . $batch . ':whatsapp:' . $recipient['id'], 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
+      }
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados-agente] whatsapp: ' . $error->getMessage());
+    }
+  }
+
+  /** «#46061 Finca Raiz Gold, #93136 Proppit…» en una sola línea (Meta no acepta saltos en una variable). @param list<array<string,mixed>> $made */
+  public static function listLine(array $made): string
+  {
+    $items = array_map(static fn(array $pick): string => '#' . $pick['codigo'] . ' ' . $pick['portal_label'], array_slice($made, 0, self::WHATSAPP_ITEMS));
+    $rest = count($made) - count($items);
+    return implode(', ', $items) . ($rest > 0 ? ' y ' . $rest . ' más' : '');
+  }
+
+  /** @return array{id:string,nombre:string,correo:string,celular:string,picks:list<array<string,mixed>>}|null */
+  private function person(string $id): ?array
   {
     if ($id === '') {
       return null;
     }
-    $row = $this->db->getRow('SELECT `nombre`, `correo` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE TRIM(`id_empleado`) = ? AND `activo` = 'Si' LIMIT 1", [$id]);
-    return $row === null ? null : ['id' => $id, 'nombre' => trim((string) ($row['nombre'] ?? '')), 'correo' => trim((string) ($row['correo'] ?? '')), 'picks' => []];
+    $row = $this->db->getRow('SELECT `nombre`, `correo`, `celular` FROM `' . $this->db->table('jet_cct_funcionarios') . "` WHERE TRIM(`id_empleado`) = ? AND `activo` = 'Si' LIMIT 1", [$id]);
+    return $row === null ? null : ['id' => $id, 'nombre' => trim((string) ($row['nombre'] ?? '')), 'correo' => trim((string) ($row['correo'] ?? '')), 'celular' => trim((string) ($row['celular'] ?? '')), 'picks' => []];
   }
 
   /**
