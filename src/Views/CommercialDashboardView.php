@@ -1382,13 +1382,13 @@ final class CommercialDashboardView
             <span>Promoción</span>
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
           </button>
-          <div class="absolute right-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl py-space-xs min-w-[260px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="promocion">
+          <div class="absolute left-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl py-space-xs min-w-[260px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="promocion">
             <?php $promoGroups = self::promotionGroups($policy); ?>
             <div class="flex items-start gap-1">
             <?php foreach (self::PROMOTION_COLUMNS as $promoColumn): ?>
               <?php $promoColumn = array_intersect_key($promoGroups, array_flip($promoColumn)); ?>
               <?php if ($promoColumn === []) continue; ?>
-              <div class="min-w-[250px] border-l first:border-l-0 border-surface-container pl-1 first:pl-0">
+              <div class="w-[220px] xl:w-[250px] border-l first:border-l-0 border-surface-container pl-1 first:pl-0">
               <?php foreach ($promoColumn as $promoTitle => $promoItems): ?>
                 <div class="px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary" data-promotion-group><?php echo esc_html($promoTitle); ?></div>
                 <?php foreach ($promoItems as $promoKey => $promoLabel): ?>
