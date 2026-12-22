@@ -899,7 +899,7 @@
     var code = "#" + (row.codigo || row.id);
     var title = String(row.titulo || "Inmueble");
     var chip = code + " · " + (row.barrio || (title.length > 28 ? title.slice(0, 27) + "…" : title));
-    var detail = [row.propietario ? "Propietario: " + row.propietario : "Sin propietario registrado", row.direccion].filter(Boolean).join(" · ");
+    var detail = [row.propietario ? "Propietario: " + row.propietario : "Sin propietario registrado", row.direccion, row.estado && row.estado !== "Publico" ? row.estado : ""].filter(Boolean).join(" · ");
     return '<option value="' + esc(row.id) + '"' + (selected ? " selected" : "") + ' data-chip="' + esc(chip) + '" data-detail="' + esc(detail) + '">' + esc(code + " · " + title) + "</option>";
   }
 
@@ -965,10 +965,10 @@
         }).join("") + "</select>") +
         (report.solo_tarea
           ? '<small class="scm-cal-hint">Solo los inmuebles de la tarea (cotizados o ingresados).</small>'
-          : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, título o dirección">') +
+          : field("Buscar inmueble", '<input class="scm-input" data-report-search placeholder="Código, propietario, título o dirección">') +
             '<small class="scm-cal-hint" data-report-status>' + (report.evento && report.evento.id_ticket
               ? ((report.inmuebles || []).length ? "Arriba están los inmuebles de la tarea #" + esc(report.evento.id_ticket) + "; busca si es otro." : "La tarea #" + esc(report.evento.id_ticket) + " no tiene inmuebles vinculados: búscalo por código, título o dirección.")
-              : "Busca el inmueble por código, título o dirección.") + "</small>") +
+              : "Busca el inmueble por código, propietario, título o dirección. Salen todos, también los arrendados.") + "</small>") +
         field("Inmuebles", '<select class="scm-select" name="id_inmueble" multiple data-close-on-pick data-placeholder="Buscar por código, barrio o propietario" data-report-properties>' + optionsHtml() + "</select>") +
         '<small class="scm-cal-hint">' + (report.captacion ? "Si ya está ingresado, elígelo. Si aún no, deja el inmueble vacío y escribe abajo la dirección visitada." : "Elige todos los que se mostraron en la visita (hasta " + maxProperties + "): cada uno queda con su historial. Obligatorio solo si cobras transporte.") + "</small>" +
         // Captación: el inmueble por captar todavía no existe en el inventario; el transporte se cobra con su dirección.
@@ -1072,20 +1072,42 @@
           applyPropertyZone();
         }
         if (!search) return;
-        search.addEventListener("input", function () {
+        var latest = 0;
+        var listText = function (text) {
+          select.dataset.empty = text;
+          if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(select);
+        };
+        // pick: desde «Buscar inmueble» el primero queda elegido; escribiendo en «Inmuebles» se elige de la lista.
+        var searchFor = function (term, pick) {
           window.clearTimeout(timer);
-          var term = search.value.trim();
-          if (term.length < 2) return;
+          var turn = ++latest;
+          if (term.length < 2) { listText("Escribe el código, propietario, título o dirección."); return; }
+          listText("Buscando…");
           timer = window.setTimeout(function () {
             status.textContent = "Buscando...";
             api("buscar_inmuebles_reporte", { id_evento: options.eventId, termino: term }).then(function (json) {
+              if (turn !== latest) return;
+              if (!json || json.success === false) throw new Error("No se pudo buscar.");
               var rows = rowsFrom(json);
               var current = pickedProperties();
               rows.forEach(function (row) { known[String(row.id)] = row; });
-              rebuild(current.length ? current : (rows[0] ? [String(rows[0].id)] : []));
+              select.dataset.empty = "No se encontraron inmuebles con «" + term + "».";
+              rebuild(current.length || !pick ? current : (rows[0] ? [String(rows[0].id)] : []));
               status.textContent = rows.length ? rows.length + " inmueble(s) encontrado(s)." : "No se encontraron inmuebles.";
-            }).catch(function () { status.textContent = "No se pudo buscar."; });
+            }).catch(function () {
+              if (turn !== latest) return;
+              status.textContent = "No se pudo buscar.";
+              listText("No se pudo buscar. Intenta de nuevo.");
+            });
           }, 300);
+        };
+        select.dataset.empty = "Escribe el código, propietario, título o dirección.";
+        search.addEventListener("input", function () { searchFor(search.value.trim(), true); });
+        // El buscador del propio campo «Inmuebles» solo filtraba lo ya cargado: escribir ahí un código decía «Sin
+        // coincidencias» aunque el inmueble existiera. Ahora busca en todos, igual que el de arriba.
+        popup.addEventListener("input", function (event) {
+          var box = select.nextElementSibling;
+          if (box && event.target.classList.contains("scm-ms-input") && box.contains(event.target)) searchFor(event.target.value.trim(), false);
         });
       },
       preConfirm: function () {

@@ -12,7 +12,7 @@ use SCM\Core\Settings;
  * cobra un porcentaje del canon más la administración del contrato (wp_jet_cct_contratos_arrendamiento).
  *
  * - Primera vez: el contrato no tiene antes otro contrato del mismo inmueble que no sea desistido.
- * - Solo cuentan los contratos entregados desde START, para no volver a pagar lo que ya se pagó a mano.
+ * - Solo cuentan los contratos entregados desde START (más los de EARLIER_CONTRACTS), para no volver a pagar lo que ya se pagó a mano.
  * - El consultor/a la cobra desde Mis reportes: se crea un reporte comercial (tipo Captacion, con `id_contrato`) con el valor
  *   que calcula el sistema y sigue el flujo normal de cuentas de cobro.
  * - Un inmueble no se ofrece si ya tiene un reporte de arriendo o entrega (los que se hacían a mano) o si un administrador lo
@@ -24,6 +24,12 @@ final class CommercialRentCommissionService
   public const PERCENT = 2;
   /** Fecha de entrega desde la que se cuenta (decidida el 2026-12-02 para no pagar dos veces lo anterior). */
   public const START = '2026-12-02';
+  /**
+   * Contratos entregados antes de START que sí se cobran por aquí, por su `_ID`: revisados uno a uno, sin reporte de arriendo
+   * anterior. Las demás reglas (primer contrato, sin reporte ni marca de ya pagado) les aplican igual.
+   * - 802: contrato 863, inmueble 151187, entregado el 2026-11-24 (pedido el 2026-12-22).
+   */
+  public const EARLIER_CONTRACTS = [802];
   public const SETTINGS_KEY = 'comisiones_arriendo_pagadas';
   public const OBSERVATION = 'Captación por inmueble arrendado por primera vez';
   public const REPORT_TYPE = 'Captacion';
@@ -117,7 +123,7 @@ final class CommercialRentCommissionService
               LEFT JOIN `{$properties}` i ON i.`_ID` = (SELECT MAX(x.`_ID`) FROM `{$properties}` x WHERE x.`codigo` = c.`id_inmueble`)
              WHERE c.`estado` IN ('Entregado', 'Por recibir', 'Recibido')
                AND TRIM(COALESCE(c.`id_inmueble`, '')) <> ''
-               AND (c.`fecha` >= ? OR c.`fecha_entrega` >= ?)
+               AND (c.`fecha` >= ? OR c.`fecha_entrega` >= ? OR c.`_ID` IN (" . implode(',', self::EARLIER_CONTRACTS) . "))
                AND NOT EXISTS (SELECT 1 FROM `{$contracts}` p WHERE p.`id_inmueble` = c.`id_inmueble` AND p.`_ID` < c.`_ID` AND COALESCE(p.`estado`, '') <> 'Desistido')";
     $start = (int) strtotime(self::START . ' 00:00:00');
     $args = [$start, $start];
@@ -143,7 +149,7 @@ final class CommercialRentCommissionService
       }
       // Fecha de entrega; si no está escrita, la del contrato.
       $delivered = (int) $row['fecha_entrega'] > 0 ? (int) $row['fecha_entrega'] : (int) $row['fecha'];
-      if ($delivered < $start) {
+      if ($delivered < $start && !in_array((int) $row['_ID'], self::EARLIER_CONTRACTS, true)) {
         continue;
       }
       $item = [

@@ -53,7 +53,18 @@ final class Module
   public static function nonce(): string { return $_SESSION['scm_csrf']['precaptacion_nonce'] ?? self::$csrf->token('precaptacion_nonce'); }
   public static function verify(string $nonce): void
   {
-    if (!self::$csrf->verify('precaptacion_nonce', $nonce, false)) JsonResponse::error('La sesión del formulario venció. Recarga la página.', 403);
+    if (self::$csrf->verify('precaptacion_nonce', $nonce, false)) return;
+    // La sesión cambió con el formulario abierto (se cerró y se volvió a entrar en otra pestaña). Si es la misma persona que lo
+    // abrió se le da un token nuevo y PrecapFetch (precaptacion.js) reintenta solo: no pierde lo escrito. Otro sitio no puede
+    // leer esta respuesta, así que la protección sigue igual.
+    $owner = trim((string) (is_scalar($_POST['empleado'] ?? null) ? $_POST['empleado'] : ''));
+    if (self::sameEmployee($owner)) JsonResponse::error('La sesión del formulario venció. Vuelve a guardar.', 403, ['nonce'=>self::nonce()]);
+    JsonResponse::error('En este navegador se cambió de usuario. Copia lo que escribiste y recarga la página.', 403);
+  }
+  /** Si quien abrió el formulario es quien tiene la sesión ahora. */
+  public static function sameEmployee(string $owner): bool
+  {
+    return $owner !== '' && hash_equals(Auth::employeeId(), $owner);
   }
   public static function employee(string $id): array
   {

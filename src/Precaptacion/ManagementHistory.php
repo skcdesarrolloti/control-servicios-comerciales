@@ -69,6 +69,25 @@ final class ManagementHistory
         return '(SELECT g.`' . $field . '` FROM `' . $this->table() . '` g WHERE g.precaptacion_id = `' . $sourceTable . '`._ID ORDER BY g.id DESC LIMIT 1)';
     }
 
+    /** Tope de la próxima llamada: más allá casi siempre es un año mal escrito. */
+    public const NEXT_CALL_MAX = '+1 year';
+
+    /**
+     * Fecha de la próxima llamada lista para guardar. El mensaje dice qué quedó mal, sobre todo el año (se escribe «206» y el
+     * campo guarda 0206), que a simple vista no se nota.
+     */
+    public static function nextCall(string $next, \DateTimeImmutable $now): string
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $next);
+        if (!$date || $date->format('Y-m-d\TH:i') !== $next) throw new \InvalidArgumentException('La fecha de la próxima llamada no es válida. Elígela de nuevo en el calendario.');
+        $year = (int) $date->format('Y');
+        if ($year < (int) $now->format('Y') || $date > $now->modify(self::NEXT_CALL_MAX)) {
+            throw new \InvalidArgumentException('Revisa el año de la próxima llamada: quedó ' . $date->format('d/m/Y') . ' y estamos en ' . $now->format('Y') . '. Puede ser hasta dentro de un año.');
+        }
+        if ($date <= $now) throw new \InvalidArgumentException('La próxima llamada quedó para el ' . $date->format('d/m/Y') . ' a las ' . strtr($date->format('g:i a'), ['am'=>'a. m.', 'pm'=>'p. m.']) . ', que ya pasó. Pon una fecha y hora que no hayan pasado.');
+        return $date->format('Y-m-d H:i:s');
+    }
+
     public function validate(array $input): array
     {
         $outcome = (string) ($input['resultado_contacto'] ?? '');
@@ -77,11 +96,8 @@ final class ManagementHistory
         if ($merit === 'Si' && $outcome !== 'contactado') throw new \InvalidArgumentException('Confirma el contacto antes de crear una tarea.');
         $next = trim((string) ($input['proximo_contacto'] ?? ''));
         if ($merit === 'Seguir llamando' && $next === '') throw new \InvalidArgumentException('Programa la próxima llamada para continuar el seguimiento.');
-        if ($next !== '') {
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $next);
-            if (!$date || $date->format('Y-m-d\TH:i') !== $next || $date <= new \DateTimeImmutable()) throw new \InvalidArgumentException('La próxima llamada debe tener una fecha y hora futuras.');
-            $next = $date->format('Y-m-d H:i:s');
-        }
+        // La fecha solo cuenta si se sigue llamando: con «No avanza» o «Merece tarea» una fecha vieja no debe impedir guardar.
+        if ($merit === 'Seguir llamando') $next = self::nextCall($next, new \DateTimeImmutable());
         return ['outcome'=>$outcome,'state'=>$outcome === 'contactado' && $merit === 'Seguir llamando' ? 'seguimiento' : $outcome,
             'merit'=>$merit,'next_contact_at'=>$merit === 'Seguir llamando' ? $next : null];
     }

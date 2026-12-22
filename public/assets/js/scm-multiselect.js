@@ -8,6 +8,7 @@
  * línea en la lista, que también se busca). Con data-close-on-pick la lista se cierra al elegir.
  * Con data-allow-create el buscador ofrece «Agregar …» cuando lo escrito no está en la lista (sin tildes ni mayúsculas),
  * así nunca se repite una opción; el servidor debe aceptar y crear el valor nuevo.
+ * Con data-empty="…" cambia el texto de cuando no hay coincidencias (una lista que se busca en el servidor dice «Buscando…»).
  * Con data-max="1" se elige una sola (la nueva reemplaza a la anterior).
  */
 (function () {
@@ -97,7 +98,7 @@
       }
       if (!items.length && !list.children.length && !create) {
         var empty = document.createElement("li"); empty.className = "scm-ms-empty";
-        empty.textContent = options().length && options().every(function (option) { return option.selected; }) ? "Ya elegiste todas las opciones." : "Sin coincidencias.";
+        empty.textContent = options().length && options().every(function (option) { return option.selected; }) ? "Ya elegiste todas las opciones." : (select.dataset.empty || "Sin coincidencias.");
         list.append(empty);
       }
       items.forEach(function (option, index) {

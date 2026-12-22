@@ -9,6 +9,7 @@ use SCM\Core\Csrf;
 use SCM\Core\Settings;
 use SCM\Precaptacion\DatabaseAdapter;
 use SCM\Precaptacion\FormView;
+use SCM\Precaptacion\ManagementHistory;
 use SCM\Precaptacion\Module;
 use SCM\Precaptacion\LegacyPanel;
 use SCM\Precaptacion\Repository;
@@ -290,6 +291,28 @@ final class PrecaptacionTest extends TestCase
         self::fail('Aceptó una próxima llamada inválida.');
       } catch (\InvalidArgumentException $exception) { self::assertNotEmpty($exception->getMessage()); }
     }
+  }
+
+  public function testNextCallMessageSaysWhatIsWrongWithTheDate(): void
+  {
+    $now = new \DateTimeImmutable('2026-12-22 08:00');
+    self::assertSame('2026-12-23 10:00:00', ManagementHistory::nextCall('2026-12-23T10:00', $now));
+    foreach (['0206-12-23T10:00' => 'Revisa el año de la próxima llamada: quedó 23/12/0206 y estamos en 2026', '2062-12-23T10:00' => 'Revisa el año',
+      '2026-12-22T07:30' => 'quedó para el 22/12/2026 a las 7:30 a. m., que ya pasó', '2026-02-30T10:00' => 'no es válida'] as $date => $message) {
+      try {
+        ManagementHistory::nextCall($date, $now);
+        self::fail('Aceptó ' . $date);
+      } catch (\InvalidArgumentException $exception) { self::assertStringContainsString($message, $exception->getMessage()); }
+    }
+    // Si ya no se sigue llamando, una fecha vieja que venga en el formulario no impide guardar.
+    self::assertNull(Module::history()->validate(['resultado_contacto'=>'contactado','merece_ticket'=>'No','proximo_contacto'=>'2020-01-01T10:00'])['next_contact_at']);
+  }
+
+  public function testExpiredFormIsRenewedOnlyForTheSamePerson(): void
+  {
+    self::assertTrue(Module::sameEmployee((string) $_SESSION['scm_employee_id']));
+    self::assertFalse(Module::sameEmployee('otro'));
+    self::assertFalse(Module::sameEmployee(''));
   }
 
   public function testTaskFromPrecaptacionNotifiesLikeCallsAfterCommit(): void

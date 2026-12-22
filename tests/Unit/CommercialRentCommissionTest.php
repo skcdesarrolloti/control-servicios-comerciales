@@ -80,6 +80,17 @@ final class CommercialRentCommissionTest extends TestCase
     self::assertCount(4, $this->service->contracts(), 'El administrador ve los de todos.');
   }
 
+  public function testReviewedEarlierContractsCanBeChargedOnce(): void
+  {
+    $before = strtotime(CommercialRentCommissionService::START . ' 10:00:00 -8 days');
+    $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => 13037, 'codigo' => '151187', 'id_funcionario' => '1508', 'funcionario' => 'Kellys', 'id_ticket' => '10819']);
+    $this->db->insert('wp_jet_cct_contratos_arrendamiento', ['_ID' => CommercialRentCommissionService::EARLIER_CONTRACTS[0], 'estado' => 'Entregado', 'fecha' => $before, 'fecha_entrega' => $before, 'id_inmueble' => '151187', 'valor_canon' => '1.150.000', 'valor_administracion' => '250.000']);
+    self::assertSame([['151187', 28000, 'por_cobrar']], array_map(static fn(array $item): array => [$item['id_inmueble'], $item['valor'], $item['estado']], $this->service->contracts('1508')));
+    $this->service->charge('1508', 802, 'Kellys');
+    $this->expectException(\DomainException::class);
+    $this->service->charge('1508', 802, 'Kellys');
+  }
+
   public function testChargeCreatesTheReportOnceWithTheSystemValue(): void
   {
     $created = $this->service->charge('5', 1, 'Jocabeth Cantillo');

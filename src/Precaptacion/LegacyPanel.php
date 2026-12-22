@@ -4793,6 +4793,24 @@ final class LegacyPanel
                     const third = outcome === 'no_contesto' && Number(form.dataset.precapUnanswered || 0) >= 2;
                     return { admin: admin, outcome: outcome, third: third, merit: outcome === 'contactado' ? checked('merece_ticket') : '' };
                 };
+                // Próxima llamada: el año mal escrito (0206) o la hora que ya pasó se avisan en el campo, antes de guardar
+                // (las mismas reglas de ManagementHistory::nextCall).
+                const checkNextCall = (input) => {
+                    const now = new Date();
+                    const limit = new Date(now); limit.setFullYear(limit.getFullYear() + 1);
+                    const local = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                    input.max = local(limit);
+                    let problem = '';
+                    if (!input.disabled && input.value) {
+                        const year = Number(input.value.split('-')[0]);
+                        if (year < now.getFullYear() || input.value > local(limit)) {
+                            problem = 'Revisa el año: quedó ' + input.value.split('-')[0] + ' y estamos en ' + now.getFullYear() + '. Puede ser hasta dentro de un año.';
+                        } else if (input.value <= local(now)) {
+                            problem = 'Esa fecha y hora ya pasaron: elige una que no haya pasado.';
+                        }
+                    }
+                    input.setCustomValidity(problem);
+                };
                 const syncTicketField = (scope) => {
                     // Editar resultado: tres preguntas (qué hiciste, si contestó, qué sigue) y solo los campos que esas respuestas piden.
                     const form = scope && (scope.matches && scope.matches('[data-precaptaciones-precap-form]') ? scope : scope.querySelector('[data-precaptaciones-precap-form]'));
@@ -4819,7 +4837,10 @@ final class LegacyPanel
                     const other = form.querySelector('[name="motivo_otro"]');
                     if (other) other.required = show.otro;
                     const next = form.querySelector('[name="proximo_contacto"]');
-                    if (next) next.required = show.next;
+                    if (next) {
+                        next.required = show.next;
+                        checkNextCall(next);
+                    }
                     const contact = form.querySelector('[data-precap-contact]');
                     if (contact && state.admin) contact.open = true;
                     const notes = form.querySelector('[data-precap-notes-label]');
@@ -5007,7 +5028,7 @@ final class LegacyPanel
                     }
 
                     try {
-                        const response = await fetch(window.Precaptaciones.ajaxUrl, {
+                        const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             signal: controller.signal,
@@ -5135,7 +5156,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_promocionado_por");
                         data.append("nonce", normalizarPromocionadoButton.dataset.nonce || "");
 
-                        fetch(window.Precaptaciones.ajaxUrl, {
+                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5191,7 +5212,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_competencia");
                         data.append("nonce", normalizarCompetenciaButton.dataset.nonce || "");
 
-                        fetch(window.Precaptaciones.ajaxUrl, {
+                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5247,7 +5268,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_razon_creado");
                         data.append("nonce", normalizarRazonCreadoButton.dataset.nonce || "");
 
-                        fetch(window.Precaptaciones.ajaxUrl, {
+                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5313,7 +5334,7 @@ final class LegacyPanel
                         data.append("nonce", estadoButton.dataset.nonce || "");
                         data.append("id_precaptacion", estadoButton.dataset.id || "");
 
-                        fetch(window.Precaptaciones.ajaxUrl, {
+                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5359,7 +5380,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_marcar_antiguas_no_contactadas");
                         data.append("nonce", bulkButton.dataset.nonce || "");
 
-                        fetch(window.Precaptaciones.ajaxUrl, {
+                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5413,6 +5434,10 @@ final class LegacyPanel
                     }
                 });
 
+                document.addEventListener("input", (event) => {
+                    if (event.target.matches('[data-precaptaciones-precap-form] [name="proximo_contacto"]')) checkNextCall(event.target);
+                });
+
                 document.addEventListener("change", (event) => {
                     if (event.target.matches("[data-precaptaciones-precap-form] [name=merece_ticket], [data-precaptaciones-precap-form] [name=tipo_gestion], [data-precaptaciones-precap-form] [name=resultado_contacto], [data-precaptaciones-precap-form] [name=motivo_cierre]")) {
                         syncTicketField(event.target.closest(".precaptaciones-precap-modal"));
@@ -5453,7 +5478,7 @@ final class LegacyPanel
                             message.textContent = "";
                         }
                         try {
-                            const response = await fetch(window.Precaptaciones.ajaxUrl, {
+                            const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                                 method: "POST",
                                 credentials: "same-origin",
                                 body: new FormData(ticketForm)
@@ -5514,7 +5539,7 @@ final class LegacyPanel
                     }
 
                     try {
-                        const response = await fetch(window.Precaptaciones.ajaxUrl, {
+                        const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: (() => {
@@ -5572,11 +5597,12 @@ final class LegacyPanel
                             message.className = "precaptaciones-precap-modal__message is-error";
                             message.textContent = error.message || "No se pudo guardar.";
                         }
-                        await showNotice("error", "No se pudo guardar", error.message || "No se pudo guardar.");
+                        // El botón vuelve antes del aviso: detrás se veía «Guardando…» como si siguiera en proceso.
                         if (button) {
                             button.disabled = false;
                             button.textContent = originalText;
                         }
+                        await showNotice("error", "No se pudo guardar", error.message || "No se pudo guardar.");
                     }
                 });
             })();

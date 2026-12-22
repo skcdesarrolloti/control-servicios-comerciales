@@ -63,7 +63,7 @@ final class CommercialCalendarApiTest extends TestCase
       'wp_jet_cct_reportes_comerciales' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, valor INTEGER, funcionario TEXT, id_empleado TEXT, id_ticket TEXT, id_cotizacion TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, sucursal TEXT, fecha_realizado INTEGER, fue_pagado TEXT, id_contrato TEXT, exportado TEXT, id_evento TEXT',
       'wp_jet_cct_historial_del_inmueble' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT, inmuebles_cotizados TEXT, id_empleado TEXT, id_inmueble TEXT, fecha INTEGER, tipo_reporte TEXT, observacion TEXT, funcionario TEXT, id_ticket TEXT, id_inmueble_data TEXT',
       'wp_jet_cct_cotizacion_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_ticket INTEGER, inmuebles TEXT',
-      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT, id_ticket TEXT, barrio TEXT, ciudad TEXT',
+      'wp_jet_cct_inmuebles' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT, direccion TEXT, id_contrato_arrendamiento TEXT, id_ticket TEXT, barrio TEXT, ciudad TEXT, estado TEXT',
       'wp_jet_cct_barrios' => '_ID INTEGER PRIMARY KEY AUTOINCREMENT, barrio TEXT, ciudad TEXT',
       'wp_jet_cct_cargos' => '_ID INTEGER PRIMARY KEY, nombre_cargo TEXT',
       'wp_options' => 'option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT',
@@ -384,6 +384,19 @@ final class CommercialCalendarApiTest extends TestCase
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_reportes_comerciales WHERE id_evento = '10'"));
     self::assertSame(8000, (int) $this->db->getVar("SELECT valor FROM wp_jet_cct_reportes_comerciales WHERE id_evento = '10'"), 'El valor sale de la configuración, no del navegador.');
     self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = 4501'));
+  }
+
+  public function testReportSearchFindsRentedPropertiesAndByOwner(): void
+  {
+    $api = $this->api('9', '100', self::MINE_ONLY);
+    $this->db->insert('wp_posts', ['ID' => 4501, 'post_title' => 'Apartamento Manga', 'post_type' => 'inmuebles', 'post_status' => 'publish']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '4501', 'estado' => 'Arrendado']);
+    $this->db->insert('wp_postmeta', ['post_id' => 4501, 'meta_key' => 'propietario', 'meta_value' => 'Yesenis Morales']);
+    foreach (['4501', 'Yesenis'] as $term) {
+      $found = $api->handle('buscar_inmuebles_reporte', ['id_evento' => 10, 'termino' => $term])['data'];
+      self::assertSame([['4501', 'Arrendado']], array_map(static fn(array $row): array => [$row['id'], $row['estado']], $found), $term);
+    }
+    self::assertTrue($api->handle('cambiar_estado', ['id_evento' => 10, 'observacion' => 'Se fijó el aviso antes de recibirlo', 'reporte' => ['tipo_reporte' => 'Aviso', 'transporte' => 'ida', 'id_inmueble' => '4501']])['success']);
   }
 
   /** @return array<int,array{0:string,1:int}> */

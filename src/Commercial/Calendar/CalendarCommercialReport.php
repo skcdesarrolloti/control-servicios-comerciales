@@ -186,8 +186,8 @@ final class CalendarCommercialReport
       throw new \InvalidArgumentException('Escribe al menos 2 caracteres para buscar.');
     }
     $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
-    $where = "(CAST(p.`ID` AS CHAR) LIKE ? ESCAPE '!' OR COALESCE(i.`codigo`, '') LIKE ? ESCAPE '!' OR p.`post_title` LIKE ? ESCAPE '!' OR COALESCE(i.`direccion`, '') LIKE ? ESCAPE '!')";
-    $rows = $this->properties($where, [$like, $like, $like, $like], 'CASE WHEN CAST(p.`ID` AS CHAR) = ? OR i.`codigo` = ? THEN 0 ELSE 1 END, p.`post_title` ASC', [$term, $term], 20);
+    $where = "(CAST(p.`ID` AS CHAR) LIKE ? ESCAPE '!' OR COALESCE(i.`codigo`, '') LIKE ? ESCAPE '!' OR p.`post_title` LIKE ? ESCAPE '!' OR COALESCE(i.`direccion`, '') LIKE ? ESCAPE '!' OR COALESCE(onm.`meta_value`, '') LIKE ? ESCAPE '!')";
+    $rows = $this->properties($where, [$like, $like, $like, $like, $like], 'CASE WHEN CAST(p.`ID` AS CHAR) = ? OR i.`codigo` = ? THEN 0 ELSE 1 END, p.`post_title` ASC', [$term, $term], 20);
     $quotes = $this->quoteMap((int) ($event['id_ticket'] ?? 0));
     return $this->withTasks($this->withZones(array_map(static fn(array $row): array => self::normalizeProperty($row, $quotes[(string) $row['id']] ?? ''), $rows)));
   }
@@ -763,7 +763,9 @@ final class CalendarCommercialReport
     $location = '';
     $group = '';
     $schema = new SchemaInspector($this->db);
-    foreach (['barrio', 'ciudad'] as $column) {
+    // El estado se muestra en la lista: un inmueble arrendado o en cualquier otro estado también se reporta (un aviso puesto
+    // antes de recibirlo, por ejemplo).
+    foreach (['barrio', 'ciudad', 'estado'] as $column) {
       if ($schema->columnExists($this->db->table('jet_cct_inmuebles'), $column)) {
         $location .= ", COALESCE(i.`{$column}`, '') AS {$column}";
         $group .= ", i.`{$column}`";
@@ -798,6 +800,7 @@ final class CalendarCommercialReport
       'propietario' => (string) ($row['propietario'] ?? ''),
       'barrio' => (string) ($row['barrio'] ?? ''),
       'ciudad' => (string) ($row['ciudad'] ?? ''),
+      'estado' => trim((string) ($row['estado'] ?? '')),
     ];
   }
 }
