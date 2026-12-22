@@ -171,8 +171,8 @@ Botón `Atender solicitud` (URL dinámica, el número de la solicitud):
 Las envía `CommercialHighlights`. Son plantillas fijas en el código y siempre están activas. Quien hace la acción no recibe su propio aviso.
 
 - **Solicitud** (botón **Destacar** de la tarjeta del inmueble): llega a los marcados en **Configuración › Notificaciones internas › Inmuebles › Solicitud de destacado en un portal** (el encargado de destacados).
-- **Liberación** (botón **Liberar destacado** de la tarjeta, o **Liberar** en Promoción › Destacados en portales): llega siempre a quien tenía el cupo y a los marcados en **Destacado liberado**.
-- **Activación** (**Marcar como destacado** en Promoción › Destacados en portales): llega siempre a quien lo pidió y a los marcados en **Destacado activado** (de entrada sin WhatsApp para los marcados). El propietario recibe un correo.
+- **Liberación** (botón **Liberar destacado** de la tarjeta, o **Liberar** en Inmuebles › Destacados en portales): llega siempre a quien tenía el cupo y a los marcados en **Destacado liberado**.
+- **Activación** (**Marcar como destacado** en Inmuebles › Destacados en portales): llega siempre a quien lo pidió y a los marcados en **Destacado activado** (de entrada sin WhatsApp para los marcados). El propietario recibe un correo.
 - De entrada, los marcados de solicitud y liberación reciben correo y WhatsApp.
 
 Meta clasificó la primera redacción como **Marketing**. Esta versión está escrita como gestión interna (solicitud, estado, registro), sin palabras promocionales, para que pase como **Utilidad**. Las variables y su orden no cambiaron.
@@ -187,7 +187,7 @@ Crea las tres plantillas con estas opciones:
 
 ### `scm_destacado_solicitado_funcionario_v1`
 
-Botón `Ver solicitud` (dinámico, abre Promoción › Destacados en portales › Por activar): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_pendientes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Ver solicitud` (dinámico, abre Inmuebles › Destacados en portales › Por activar): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_pendientes.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, se registró una solicitud interna que requiere tu gestión.
@@ -214,7 +214,7 @@ Ejemplos:
 
 ### `scm_destacado_liberado_funcionario_v1`
 
-Botón `Ver registro` (dinámico, abre Promoción › Destacados en portales › Historial): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_historial.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
+Botón `Ver registro` (dinámico, abre Inmuebles › Destacados en portales › Historial): URL fija `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir={{1}}`. URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/index.php?ir=destacados_historial.1767225600.1234.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8`.
 
 ```text
 Hola {{1}}, se actualizó el estado de un cupo asignado en un portal.
@@ -267,7 +267,7 @@ Ejemplos:
 La envía el agente de destacados (`CommercialHighlightsAgent`, `docs/destacados-agente.md`) cuando pide destacados con los cupos libres de una persona, desde el cron o desde el botón **Llenar cupos libres**. Va una por persona y por corrida, no una por solicitud:
 
 - a **quien tiene los cupos**, siempre: su botón abre *Inmuebles › Mis solicitudes de destacado*;
-- a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados), si sus copias van por WhatsApp (de entrada sí): su botón abre *Promoción › Destacados en portales › Por activar*.
+- a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados), si sus copias van por WhatsApp (de entrada sí): su botón abre *Inmuebles › Destacados en portales › Por activar*.
 
 Mismas opciones que las tres anteriores (Utilidad, `es_CO`, pie `SKC SuCasa Inmobiliaria`, botón de URL dinámica).
 

@@ -92,6 +92,7 @@ final class CommercialApiController
     $navigation = $this->tickets->scopedNavigation($bucket, $filters, $currentEmployeeFilter, $this->policy);
     $tabCounts = $navigation['tabs'];
     $tabCounts += $this->policy->canView('inmuebles') ? (new CommercialPropertiesRepository($this->db))->menuCounts($this->policy->canSeeAll('inmuebles')) : [];
+    $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
     if ($bucket === 'anadir_aviso') {
       $html = \SCM\Views\CommercialSignView::render(new \SCM\Commercial\CommercialSignService($this->db, $this->policy, $this->config), $this->policy);
@@ -170,7 +171,7 @@ final class CommercialApiController
       $ownerRequests = $propFilters['property_subtab'] === 'solicitudes_propietario';
       $propOptions = $propertiesRepo->filterOptions();
       if ($propFilters['property_subtab'] === 'mis_solicitudes') {
-        $propOptions['highlight_admin'] = \SCM\Commercial\CommercialHighlightsAdmin::overview($this->db, $this->policy);
+        $propOptions['highlight_counts'] = \SCM\Commercial\CommercialHighlightsAdmin::teamCounts($this->db, $this->policy);
       }
       if ($ownerRequests) {
         // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
@@ -205,7 +206,7 @@ final class CommercialApiController
     $topicHierarchy = $this->tickets->topicStatusHierarchy($navigation['topics']);
     JsonResponse::success([
       'html' => $html,
-      'tabs_html' => CommercialDashboardView::renderTabs($visibleViews, $bucket, $filters + ['herramienta' => (string) ($input['herramienta'] ?? '')], $tabCounts, $this->baseUrl, $topicHierarchy, $this->policy),
+      'tabs_html' => CommercialDashboardView::renderTabs($visibleViews, $bucket === 'promocion' && ($input['promocion_sub'] ?? '') === 'destacados_portales' && in_array('inmuebles', $visibleViews, true) ? 'inmuebles' : $bucket, $filters + ['herramienta' => (string) ($input['herramienta'] ?? '')], $tabCounts, $this->baseUrl, $topicHierarchy, $this->policy),
       'tab' => $bucket,
     ]);
   }
@@ -2750,7 +2751,7 @@ final class CommercialApiController
   public function releaseHighlight(array $input): never
   {
     $this->verify($input);
-    // Libera quien gestiona destacados desde la tarjeta o quien los administra en Promoción › Destacados en portales.
+    // Libera quien gestiona destacados desde la tarjeta o quien los administra en Inmuebles › Destacados en portales.
     if (!$this->canAdministerHighlights()) {
       $this->authorizeHighlights();
     }
@@ -2763,7 +2764,7 @@ final class CommercialApiController
     JsonResponse::ok(['message' => $message]);
   }
 
-  /** Promoción › Destacados en portales con el permiso de administrar (activar, cupos, liberar y Premium). */
+  /** Inmuebles › Destacados en portales con el permiso de administrar (activar, cupos, liberar y Premium). */
   private function canAdministerHighlights(): bool
   {
     return $this->policy->canView('promocion') && $this->policy->canSubview('promocion', 'destacados_portales') && $this->policy->canAct('destacados_administrar');
@@ -2793,7 +2794,7 @@ final class CommercialApiController
     JsonResponse::ok(['message' => $message]);
   }
 
-  /** Agente de destacados que corre el botón de Promoción › Destacados en portales (el cron usa bin/highlight-agent.php). */
+  /** Agente de destacados que corre el botón de Inmuebles › Destacados en portales (el cron usa bin/highlight-agent.php). */
   private function highlightAgent(): \SCM\Commercial\CommercialHighlightsAgent
   {
     $chat = \SCM\Commercial\MiniMaxChat::fromConfig($this->config);

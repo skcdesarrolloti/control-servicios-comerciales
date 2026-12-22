@@ -24,6 +24,13 @@ Visto en las cuentas el 22-dic-2026. Las reglas están en `CommercialHighlightPe
 - **Vencimiento:** `CommercialHighlights::expireFinished` quita la marca de los destacados que ya terminaron en el portal y lo deja en el historial del inmueble con la fecha en que terminó. Corre con el agente y, cada hora, en `portales-sucasa` (`highlights:expire`). No avisa: en el portal no hay nada que retirar. Las marcas que había antes están en `docs/respaldos/destacados-marcas-antes-de-vencer-2026-12-22.json`.
 - Lo que se activa en el portal sin marcarlo aquí no cuenta como usado. Para que la cuenta cuadre, hay que marcarlo en *Por activar* o con *Destacar ya*.
 
+## Dónde está todo
+
+Lo de destacados se abre desde **Inmuebles › Destacados en portales** (ya no desde Promoción; ahí solo queda para el cargo que no tiene el menú Inmuebles). Las direcciones no cambiaron (`?tab=destacados_portales&dp_tab=…`) y el permiso sigue siendo el de Promoción › Destacados en portales.
+
+- El menú y la barra que sale arriba de todas esas páginas salen de `HighlightsAdminView::links`: lo del equipo (Por activar, Inmuebles destacados, Cupos por persona, Historial y Premium) para quien lo administra, y lo de cada persona (sus inmuebles destacados y sus solicitudes).
+- **Por activar** va por portal, primero Finca Raíz. Muestra hasta cuándo hay para no perder sus cupos, el enlace al anuncio cuando el portal lo informa y un aviso si el inmueble no está publicado allá. Con **Administrar destacados** se eligen varias y se marcan de una vez, después de activarlas en el portal.
+
 ## 1. Solicitudes de inmuebles que dejaron de estar públicos
 
 - Una solicitud pendiente de un inmueble que ya no está **Público** (arrendado, vendido, desistido…) **no ocupa cupo**. Tampoco sale en *Por activar* ni cuenta para el límite general del portal (`CommercialHighlights::publicSql`).
@@ -44,18 +51,19 @@ Avisa como una activación: a los marcados y al propietario. No envía el aviso 
 
 `bin/highlight-agent.php` (`CommercialHighlightsAgent`). Corre de lunes a viernes por cron y hace esto:
 
-1. Cancela las solicitudes de inmuebles que ya no están públicos y quita la marca de los destacados que ya terminaron en el portal.
-2. Revisa los cupos libres de cada persona activa con cupos (`CommercialHighlights::quotas`, la misma cuenta del popup). Hay dos excepciones:
+1. Cancela las solicitudes de inmuebles que ya no están públicos, y las que llevan más de 3 días y no están publicadas en ese portal (`cancelUnpublished`), porque no se pueden activar. También quita la marca de los destacados que ya terminaron en el portal.
+2. Los que duran un día (Asciende tu anuncio y Ascendidos) los reparte en el mes del plan, para que siempre haya alguno arriba. En los últimos 6 días pide los que falten, porque lo que no se usa se pierde.
+   Revisa los cupos libres de cada persona activa con cupos (`CommercialHighlights::quotas`, la misma cuenta del popup). Hay dos excepciones:
    - **Mercado Libre** no se llena: ya no se usa (`SKIPPED_PORTALS`).
    - **No toma los cupos de quien activa los destacados** (cargo con `destacados_administrar` o de acceso total). Esa persona los usa con *Destacar ya*.
 3. Busca **solo los inmuebles de esa persona** (`id_funcionario`) que cumplan todo esto:
    - estén públicos y tengan foto de portada;
-   - estén publicados en el portal del cupo, según el panel de portales (`property_sync_statuses`);
+   - estén publicados en el portal del cupo, según el panel de portales (`CommercialPortalListings`: lo que publicó el panel o lo que se vio en la última lectura diaria);
    - no estén destacados en ningún portal ni tengan una solicitud pendiente;
    - no hayan tenido movimiento de destacado en los últimos 30 días (pedido, cancelado o liberado).
 4. Les da un puntaje con estos datos:
    - días publicado (hasta 35 puntos);
-   - precio por m² por debajo de la mediana del sector (hasta 25 puntos). El sector es el mismo negocio y tipo en el barrio, o en la ciudad si el barrio tiene menos de 3 inmuebles. Una diferencia de más del 60 % se toma como un dato mal cargado y no se usa.
+   - precio por m² por debajo de la mediana del sector (hasta 25 puntos). El sector es el mismo negocio y tipo en el barrio, o en la ciudad si el barrio tiene menos de 3 inmuebles. Una diferencia de más del 60 % se toma como un dato mal cargado: no se usa como argumento y resta 20 puntos.
    - oportunidad (15 puntos) y negociable (10 puntos);
    - nunca destacado (10 puntos), o sin destacar hace más de 90 días (5 puntos);
    - fotos retocadas en los últimos 60 días (5 puntos).
@@ -68,12 +76,13 @@ Avisa como una activación: a los marcados y al propietario. No envía el aviso 
    - **un correo**, con copia a los marcados en **Configuración › Notificaciones internas › Solicitudes de destacado del agente IA** (el encargado de destacados, para activarlas);
    - **un WhatsApp** (`scm_destacados_agente_funcionario_v1`, plantilla en `docs/plantillas-whatsapp-inmuebles.md`) para la persona, siempre, y para los marcados si sus copias van por WhatsApp. El botón abre, con su sesión, sus solicitudes o *Por activar*. Si solo hubo cancelaciones, va solo el correo.
    - No se envía un aviso por cada solicitud.
+8. Cada mañana manda a los marcados en ese mismo aviso **un correo con lo que falta por activar** en cada portal, desde cuándo y hasta cuándo hay para no perder los cupos de Finca Raíz. Si no hay nada pendiente, no llega.
 
 Si una solicitud no conviene, la persona la cancela en *Inmuebles › Mis solicitudes de destacado* y el cupo queda libre. El agente no vuelve a proponer ese inmueble en 30 días.
 
 ### Botón «Llenar cupos libres»
 
-En *Promoción › Destacados en portales*, quien tiene **Administrar destacados** ve el botón **Llenar cupos libres**. Hace lo mismo que el cron, en el momento y con la IA del servidor:
+En *Inmuebles › Destacados en portales*, quien tiene **Administrar destacados** ve el botón **Llenar cupos libres**. Hace lo mismo que el cron, en el momento y con la IA del servidor:
 
 1. Cancela lo que ya no está público y dice a quiénes hay que llenarles cupos (`commercial_highlight_agent_start`).
 2. Va persona por persona (`commercial_highlight_agent_person`), cada una en su propia petición, para no pasar el tiempo de una petición web mientras la IA elige. El loader muestra en quién va.

@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/bootstrap/app.php';
 
 // Agente de destacados (SCM\Commercial\CommercialHighlightsAgent, docs/destacados-agente.md): cancela solas las solicitudes
-// de inmuebles que ya no están públicos, quita la marca de los destacados que ya terminaron en el portal y llena con IA los
+// de inmuebles que ya no están públicos o que no están publicados en ese portal, quita la marca de los destacados que ya terminaron en el portal y llena con IA los
 // cupos libres de cada persona con sus propios inmuebles.
 //
 //   php bin/highlight-agent.php                    muestra lo que haría (no cancela, no pide ni avisa; sí consulta la IA)
@@ -66,7 +66,7 @@ try {
   );
   $result = $agent->run($apply, $useAi);
 
-  echo ($apply ? 'Canceladas ' : 'Se cancelarían '), count($result['cancelled']), " solicitudes de inmuebles que ya no están públicos.\n";
+  echo ($apply ? 'Canceladas ' : 'Se cancelarían '), count($result['cancelled']), " solicitudes que ya no se pueden activar.\n";
   foreach ($result['cancelled'] as $row) {
     echo "  #{$row['codigo']} {$row['label']} · {$row['estado_inmueble']} · {$row['solicitado_por_nombre']}\n";
   }

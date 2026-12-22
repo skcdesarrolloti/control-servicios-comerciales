@@ -10,6 +10,7 @@ use SCM\Commercial\CommercialHighlightPeriod;
 use SCM\Commercial\CommercialHighlights;
 use SCM\Commercial\CommercialHighlightsAdmin;
 use SCM\Commercial\CommercialHighlightsAgent;
+use SCM\Commercial\CommercialPortalListings;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Core\Database;
 
@@ -26,7 +27,7 @@ final class CommercialHighlightPeriodTest extends TestCase
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $columns = static fn(string $field, string $type): string => implode(', ', array_map(static fn(array $p): string => '`' . $p[$field] . '` ' . $type, CommercialPropertiesRepository::PORTALS));
     $quotas = implode(', ', array_map(static fn(string $k): string => "`{$k}` INTEGER DEFAULT 0", array_keys(CommercialPropertiesRepository::PORTALS)));
-    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY, codigo TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, destacado TEXT, marcado_destacado TEXT, fecha_destacado INTEGER, oportunidad TEXT, negociable TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, ciudad TEXT, barrio TEXT, estrato TEXT, precio_arriendo TEXT, precio_venta TEXT, area_privada TEXT, area_construida TEXT, habitaciones TEXT, banos TEXT, fecha_publicacion INTEGER, fecha_retoque INTEGER, foto_portada TEXT, ' . $columns('property_column', 'TEXT') . ')');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles (_ID INTEGER PRIMARY KEY, codigo TEXT, estado TEXT, id_funcionario TEXT, funcionario TEXT, destacado TEXT, marcado_destacado TEXT, fecha_destacado INTEGER, direccion TEXT, oportunidad TEXT, negociable TEXT, tipo_inmueble TEXT, tipo_negocio TEXT, ciudad TEXT, barrio TEXT, estrato TEXT, precio_arriendo TEXT, precio_venta TEXT, area_privada TEXT, area_construida TEXT, habitaciones TEXT, banos TEXT, fecha_publicacion INTEGER, fecha_retoque INTEGER, foto_portada TEXT, ' . $columns('property_column', 'TEXT') . ')');
     $pdo->exec("CREATE TABLE wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY, id_empleado TEXT, id_cargo TEXT, rol TEXT, gestion TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT, {$quotas})");
     $pdo->exec('CREATE TABLE wp_skc_destacado_solicitudes (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo_inmueble TEXT, inmueble_id INTEGER, portal TEXT, razon TEXT, oportunidad TEXT, negociable TEXT, estado TEXT, solicitado_por_id TEXT, solicitado_por_nombre TEXT, quota_consumida TEXT, requested_at TEXT, completado_por_id TEXT, completado_por_nombre TEXT, completed_at TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles_destacados (_ID INTEGER PRIMARY KEY, fecha INTEGER, id_inmueble TEXT, id_empleado TEXT, empleado TEXT, observacion_destacado TEXT, veces_destacado TEXT, oportunidad TEXT, negociable TEXT, cct_author_id TEXT, cct_created TEXT, ' . $columns('history_column', 'TEXT') . ')');
@@ -134,12 +135,13 @@ final class CommercialHighlightPeriodTest extends TestCase
 
   public function testTheAgentOnlyAsksWhereThePropertyIsPublished(): void
   {
+    $this->publishedTables();
     foreach (['10', '11', '12'] as $code) {
       $this->property($code, []);
     }
     $this->db->pdo()->exec('CREATE TABLE integrations (id INTEGER PRIMARY KEY, slug TEXT)');
     $this->db->pdo()->exec('CREATE TABLE properties (id INTEGER PRIMARY KEY, code TEXT)');
-    $this->db->pdo()->exec('CREATE TABLE property_sync_statuses (id INTEGER PRIMARY KEY, property_id INTEGER, integration_id INTEGER, environment TEXT, sync_status TEXT)');
+    $this->db->pdo()->exec('CREATE TABLE property_sync_statuses (id INTEGER PRIMARY KEY, property_id INTEGER, integration_id INTEGER, environment TEXT, sync_status TEXT, external_id TEXT, external_url TEXT)');
     $this->db->insert('integrations', ['id' => 1, 'slug' => 'fincaraiz']);
     $this->db->insert('integrations', ['id' => 2, 'slug' => 'proppit']);
     foreach ([[10, 1, 'synced'], [11, 1, 'error'], [11, 2, 'synced'], [12, 2, 'paused']] as [$code, $portal, $status]) {
@@ -153,6 +155,54 @@ final class CommercialHighlightPeriodTest extends TestCase
       $picks = $agent->plan($useAi)[0]['picks'];
       self::assertSame(['10' => 'finca_raiz_gold', '11' => 'proppit_promocionados'], array_column($picks, 'portal', 'codigo'), 'El 12 no está publicado en ninguno de los dos.');
     }
+  }
+
+  private function catalog(string $code, string $portal, int $active = 1): void
+  {
+    $this->db->insert('portal_catalog_listings', ['code' => $code, 'portal' => $portal, 'environment' => 'production', 'active' => $active, 'url' => 'https://portal.test/' . $code]);
+  }
+
+  public function testRequestsThatCannotBeActivatedAreCancelledAfterAFewDays(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE portal_catalog_listings (code TEXT, portal TEXT, environment TEXT, active INTEGER, url TEXT)');
+    $this->catalog('20', 'fincaraiz');
+    $this->catalog('21', 'fincaraiz', 0);
+    foreach ([['20', 'finca_raiz_gold', '2026-12-01'], ['21', 'finca_raiz_gold', '2026-12-01'], ['22', 'finca_raiz_silver', '2026-12-21'], ['23', 'proppit_promocionados', '2026-12-01']] as [$code, $portal, $date]) {
+      $this->property($code, []);
+      $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => $code, 'portal' => $portal, 'estado' => 'pendiente', 'solicitado_por_id' => '700', 'solicitado_por_nombre' => 'Ana', 'requested_at' => $date . ' 08:00:00']);
+    }
+    $listings = new CommercialPortalListings($this->db);
+    self::assertCount(1, $this->highlights()->cancelUnpublished($listings, true));
+    $gone = $this->highlights()->cancelUnpublished($listings);
+    self::assertSame([['21', 'no está publicado en Finca Raíz']], array_map(static fn(array $row): array => [$row['codigo'], $row['estado_inmueble']], $gone), 'El 22 se pidió ayer y de Proppit no se sabe: no se tocan.');
+    self::assertStringContainsString('porque el inmueble no está publicado en Finca Raíz. El cupo quedó libre.', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = '21'"));
+    $rows = array_column((new CommercialHighlightsAdmin($this->db))->pending(CommercialHighlightsAdmin::filters([]))['rows'], null, 'codigo_inmueble');
+    self::assertSame([['20', '22', '23'], true, 'https://portal.test/20', false, null], [array_map('strval', array_keys($rows)), $rows['20']['publicado'], $rows['20']['anuncio'], $rows['22']['publicado'], $rows['23']['publicado']], 'Finca Raíz va primero.');
+    $summary = (new CommercialHighlightsAdmin($this->db))->pendingSummary($this->now);
+    self::assertSame(['finca_raiz_gold', 'finca_raiz_silver', 'proppit_promocionados'], array_keys($summary));
+    self::assertSame([1, '01/12/2026', '29/12/2026', null], [$summary['finca_raiz_gold']['total'], $summary['finca_raiz_gold']['desde'], CommercialHighlightPeriod::day((int) $summary['finca_raiz_gold']['se_pierde']), $summary['proppit_promocionados']['se_pierde']]);
+  }
+
+  public function testOneDayHighlightsAreSpreadOverTheMonth(): void
+  {
+    $this->db->update('wp_jet_cct_funcionarios', ['finca_raiz_silver' => 10, 'finca_raiz_gold' => 4, 'proppit_promocionados' => 0], ['id_empleado' => '700']);
+    for ($code = 30; $code < 50; $code++) {
+      $this->property((string) $code, []);
+    }
+    $slots = function (string $date): array {
+      $now = self::at($date);
+      return (new CommercialHighlightsAgent($this->db, $this->highlights($now), null, null, null, null, null, $now))->plan(false)[0]['slots'] ?? [];
+    };
+    self::assertSame(['finca_raiz_silver' => 1, 'finca_raiz_gold' => 4], $slots('2026-11-29 07:30'), 'El primer día solo un Asciende; los de 30 días, todos.');
+    self::assertSame(5, $slots('2026-12-13 07:30')['finca_raiz_silver'], 'A mitad de mes van cinco de diez.');
+    self::assertSame(10, $slots('2026-12-23 07:30')['finca_raiz_silver'], 'En la última semana se pide lo que falte: lo no usado se pierde.');
+    $this->property('60', ['finca_raiz_silver' => '2026-12-12 09:00']);
+    self::assertSame(4, $slots('2026-12-13 07:30')['finca_raiz_silver'], 'Descuenta los que ya se usaron.');
+  }
+
+  private function publishedTables(): void
+  {
+    $this->db->pdo()->exec('CREATE TABLE portal_catalog_listings (code TEXT, portal TEXT, environment TEXT, active INTEGER, url TEXT)');
   }
 
   public function testTheBoardCountsTheSameAsThePerson(): void

@@ -16,7 +16,8 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  * Agente de destacados: llena con IA los cupos libres de cada persona (docs/destacados-agente.md).
  *
  * 1. Cancela solas las solicitudes pendientes de inmuebles que dejaron de estar públicos (CommercialHighlights::cancelNonPublic)
- *    y quita la marca de los destacados que ya terminaron en el portal (CommercialHighlights::expireFinished).
+ *    o que no están publicados en ese portal (cancelUnpublished), y quita la marca de los destacados que ya terminaron en
+ *    el portal (expireFinished).
  * 2. Por cada persona con cupos libres, busca SUS inmuebles públicos (id_funcionario) que no estén destacados ni pedidos,
  *    con foto, publicados en ese portal (panel de portales) y sin movimiento de destacado en los últimos COOLDOWN_DAYS días, y los ordena con los datos del inmueble:
  *    días publicado, precio por m² frente al sector, oportunidad, negociable, si nunca se ha destacado y fotos recientes.
@@ -29,7 +30,10 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  * Los cupos libres de Finca Raíz y Ciencuadras son los del mes del plan (CommercialHighlightPeriod): aunque un destacado
  * dure un día, no se vuelve a pedir otro con el mismo cupo hasta que se renueve.
  *
- * El cron corre run(); el botón de Promoción › Destacados en portales corre start() y luego runPerson() por persona.
+ * Los destacados que duran un día (Asciende tu anuncio y Ascendidos) no se piden todos el primer día: se reparten en el
+ * mes para que siempre haya alguno arriba (paced). En los últimos días se pide lo que falte, porque lo no usado se pierde.
+ *
+ * El cron corre run(); el botón de Inmuebles › Destacados en portales corre start() y luego runPerson() por persona.
  *
  * No toma los cupos de quien activa los destacados (permiso destacados_administrar): esa persona los usa con
  * «Destacar ya». Mercado Libre ya no se usa (SKIPPED_PORTALS).
@@ -41,10 +45,10 @@ final class CommercialHighlightsAgent
   public const SKIPPED_PORTALS = ['mercado_libre_destacados'];
   /** Días en que no se vuelve a proponer un inmueble que tuvo movimiento de destacado (pedido, cancelado o liberado). */
   public const COOLDOWN_DAYS = 30;
+  /** Días antes de renovarse el plan en que ya se piden todos los cupos que queden. */
+  private const PACE_LAST_DAYS = 6;
   /** Nivel del portal: los de mayor nivel toman primero los inmuebles de mayor valor. */
   private const TIER = ['finca_raiz_black' => 3, 'finca_raiz_gold' => 2];
-  /** Portal de cada cupo en el panel de portales (integrations.slug): solo se pide donde el inmueble está publicado. */
-  private const PORTAL_SLUGS = ['proppit_promocionados' => 'proppit', 'ciencuadras_ascendidos' => 'ciencuadras', 'ciencuadras_destacados' => 'ciencuadras', 'finca_raiz_silver' => 'fincaraiz', 'finca_raiz_gold' => 'fincaraiz', 'finca_raiz_black' => 'fincaraiz'];
   /** Máximo de candidatos que se le muestran a la IA por persona. */
   private const SHORTLIST_MAX = 40;
   private const AI_TOKENS = 3500;
@@ -72,8 +76,7 @@ final class CommercialHighlightsAgent
   private int $now;
   /** @var array{groups:array<string,float>,prices:array<string,list<float>>}|null */
   private ?array $market = null;
-  /** @var array<string,array<string,true>>|null portal (slug) => códigos publicados */
-  private ?array $published = null;
+  private CommercialPortalListings $listings;
 
   /**
    * @param (\Closure(list<array{role:string,content:string}>,int,float):string)|null $chat
@@ -97,6 +100,7 @@ final class CommercialHighlightsAgent
       }
     };
     $this->now = $now ?? time();
+    $this->listings = new CommercialPortalListings($db);
   }
 
   /**
@@ -105,7 +109,7 @@ final class CommercialHighlightsAgent
    */
   public function run(bool $apply, bool $useAi = true): array
   {
-    $cancelled = $this->highlights->cancelNonPublic(!$apply);
+    $cancelled = array_merge($this->highlights->cancelNonPublic(!$apply), $this->highlights->cancelUnpublished($this->listings, !$apply));
     $expired = $this->highlights->expireFinished(!$apply);
     $people = $this->plan($useAi);
     if ($apply) {
@@ -118,6 +122,7 @@ final class CommercialHighlightsAgent
       foreach ($gone as $id => $rows) {
         $this->notifyPerson($this->person((string) $id), $rows);
       }
+      $this->remindPending();
     }
     return ['cancelled' => $cancelled, 'expired' => $expired, 'people' => $people];
   }
@@ -130,7 +135,7 @@ final class CommercialHighlightsAgent
    */
   public function start(): array
   {
-    $cancelled = $this->highlights->cancelNonPublic();
+    $cancelled = array_merge($this->highlights->cancelNonPublic(), $this->highlights->cancelUnpublished($this->listings));
     $expired = $this->highlights->expireFinished();
     foreach (self::byRequester($cancelled) as $id => $rows) {
       $this->notifyPerson($this->person((string) $id), $rows);
@@ -227,11 +232,30 @@ final class CommercialHighlightsAgent
   {
     $slots = [];
     foreach ($this->highlights->quotas($employeeId) as $portal => $quota) {
-      if (!in_array($portal, self::SKIPPED_PORTALS, true) && (int) $quota['available'] > 0) {
-        $slots[$portal] = (int) $quota['available'];
+      $free = in_array($portal, self::SKIPPED_PORTALS, true) ? 0 : $this->paced($portal, $quota);
+      if ($free > 0) {
+        $slots[$portal] = $free;
       }
     }
     return $slots;
+  }
+
+  /**
+   * Cuántos cupos se piden hoy. En los que duran un día, los que tocan hasta esta fecha del mes del plan: así no se gastan
+   * todos el primer día. En los últimos PACE_LAST_DAYS días, todos los que queden.
+   * @param array<string,mixed> $quota
+   */
+  private function paced(string $portal, array $quota): int
+  {
+    $free = (int) $quota['available'];
+    $start = CommercialHighlightPeriod::start($portal, $this->now);
+    $renewal = CommercialHighlightPeriod::renewal($portal, $this->now);
+    if ($free <= 0 || CommercialHighlightPeriod::days($portal) !== 1 || $start === null || $renewal === null || $renewal - $this->now <= self::PACE_LAST_DAYS * 86400) {
+      return max(0, $free);
+    }
+    $day = intdiv($this->now - $start, 86400) + 1;
+    $due = (int) ceil((int) $quota['assigned'] * $day / max(1, (int) round(($renewal - $start) / 86400)));
+    return max(0, min($free, $due - (int) $quota['used'] - (int) $quota['pending']));
   }
 
   /** @param array{cargo:string} $person */
@@ -299,28 +323,14 @@ final class CommercialHighlightsAgent
   }
 
   /**
-   * De los portales con cupo, en cuáles está publicado el inmueble según el panel de portales (property_sync_statuses, en
-   * la misma base). Si no se puede leer o el portal no tiene ninguno publicado, no se filtra.
+   * De los portales con cupo, en cuáles está publicado el inmueble (CommercialPortalListings). Si no se sabe, vale.
    * @param array<string,mixed> $candidate
    * @param array<string,int> $slots
    * @return list<string>
    */
   private function portalsFor(array $candidate, array $slots): array
   {
-    if ($this->published === null) {
-      $this->published = [];
-      try {
-        foreach ($this->db->getResults("SELECT DISTINCT g.`slug`, p.`code` FROM `property_sync_statuses` s INNER JOIN `integrations` g ON g.`id` = s.`integration_id` INNER JOIN `properties` p ON p.`id` = s.`property_id` WHERE s.`environment` = 'production' AND s.`sync_status` = 'synced'") as $row) {
-          $this->published[(string) $row['slug']][trim((string) $row['code'])] = true;
-        }
-      } catch (\Throwable $error) {
-        error_log('[commercial-destacados-agente] publicados: ' . $error->getMessage());
-      }
-    }
-    return array_values(array_filter(array_keys($slots), function (string $portal) use ($candidate): bool {
-      $codes = $this->published[self::PORTAL_SLUGS[$portal] ?? ''] ?? [];
-      return $codes === [] || isset($codes[(string) $candidate['codigo']]);
-    }));
+    return array_values(array_filter(array_keys($slots), fn(string $portal): bool => $this->listings->isPublished((string) $candidate['codigo'], $portal) !== false));
   }
 
   /**
@@ -425,10 +435,13 @@ final class CommercialHighlightsAgent
         break;
       }
     }
+    $doubtful = false;
     $versus = $perM2 > 0 && $reference > 0 ? (int) round(($perM2 / $reference - 1) * 100) : null;
     if ($versus !== null && abs($versus) > self::M2_OUTLIER) {
-      // Tan lejos del sector suele ser un área o un precio mal cargado: no se usa como argumento.
+      // Tan lejos del sector suele ser un área o un precio mal cargado: no se usa como argumento y baja en la lista, para
+      // no gastar el cupo mostrando un dato equivocado.
       $versus = null;
+      $doubtful = true;
     }
     $list = $market['prices'][$deal] ?? [];
     $below = 0;
@@ -456,6 +469,9 @@ final class CommercialHighlightsAgent
     } elseif ($this->now - $past['ultima'] > 90 * 86400) {
       $score += 5;
     }
+    if ($doubtful) {
+      $score = max(0, $score - 20);
+    }
     $area = (float) ($row['area_privada'] ?? 0) ?: (float) ($row['area_construida'] ?? 0);
     return [
       'codigo' => trim((string) $row['codigo']),
@@ -468,6 +484,7 @@ final class CommercialHighlightsAgent
       'area_m2' => (int) round($area),
       'habitaciones' => trim((string) ($row['habitaciones'] ?? '')),
       'm2_vs_sector' => $versus,
+      'precio_o_area_por_revisar' => $doubtful,
       'dias_publicado' => $days,
       'veces_destacado' => $past['veces'],
       'fotos_recientes' => $freshPhotos,
@@ -527,7 +544,7 @@ final class CommercialHighlightsAgent
       . '1) Usa solo códigos de la lista y portales de la lista, sin pasar los cupos de cada portal. '
       . '2) Cada inmueble va a un solo portal, y solo a uno de sus «portales», que es donde está publicado. '
       . '3) Los portales de nivel 3 y 2 (Finca Raiz Black y Gold) son los más visibles: van a los inmuebles de mayor valor (estrato alto, precio alto). '
-      . '4) Prefiere inmuebles con más días publicados, precio por m² por debajo del sector (m2_vs_sector negativo), oportunidad o negociable, y los que nunca se han destacado. '
+      . '4) Prefiere inmuebles con más días publicados, precio por m² por debajo del sector (m2_vs_sector negativo), oportunidad o negociable, y los que nunca se han destacado. Evita los que tienen precio_o_area_por_revisar. '
       . '5) Los que duran 24 horas son un empujón de un día: van a inmuebles con buen precio, oportunidad o negociable. Los que duran 30 días o no vencen, a los que llevan más tiempo publicados. '
       . '6) razon es una de: Precio, Ubicacion, Fotos, Oportunidad, Rotacion. '
       . '7) por_que: una frase en español, máximo 140 caracteres, con el dato que lo justifica. '
@@ -684,6 +701,49 @@ final class CommercialHighlightsAgent
   }
 
   /**
+   * Recordatorio de la mañana a quien activa los destacados (los marcados del aviso, en un solo correo): cuántas
+   * solicitudes esperan en cada portal, desde cuándo y qué cupos se pierden si no se activan a tiempo. El agente solo pide:
+   * si nadie activa, los cupos se pierden.
+   */
+  private function remindPending(): void
+  {
+    if ($this->settings === null) {
+      return;
+    }
+    try {
+      $summary = (new CommercialHighlightsAdmin($this->db, $this->highlights))->pendingSummary($this->now);
+      $to = array_values(array_filter((new CommercialInternalNotifications($this->db, $this->settings))->emails(self::EVENT), static fn(string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+      $total = array_sum(array_column($summary, 'total'));
+      if ($total === 0 || $to === []) {
+        return;
+      }
+      $e = static fn(string $value): string => EmailTemplate::e($value);
+      $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
+      $rows = '';
+      $urgent = null;
+      foreach ($summary as $portal => $row) {
+        $limit = $row['se_pierde'] !== null ? 'Antes del ' . CommercialHighlightPeriod::day($row['se_pierde']) : '';
+        $urgent = $row['se_pierde'] !== null ? min($urgent ?? $row['se_pierde'], $row['se_pierde']) : $urgent;
+        $product = CommercialHighlightPeriod::product($portal);
+        $rows .= '<tr><td style="padding:8px;border-bottom:1px solid #e5e9f2;font-weight:bold;">' . $e($row['label']) . ($product !== '' ? '<br><span style="color:#5b6b8c;font-size:12px;font-weight:normal;">' . $e($product) . '</span>' : '') . '</td>'
+          . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;text-align:center;">' . $row['total'] . '</td>'
+          . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($row['desde']) . '</td>'
+          . '<td style="padding:8px;border-bottom:1px solid #e5e9f2;">' . $e($limit) . '</td></tr>';
+      }
+      $body = $p('Hay <b>' . $total . '</b> ' . ($total === 1 ? 'destacado' : 'destacados') . ' por activar en los portales.' . ($urgent !== null ? ' Lo de Finca Raíz que no se active antes del <b>' . $e(CommercialHighlightPeriod::day($urgent)) . '</b> se pierde.' : ''))
+        . '<table style="width:100%;border-collapse:collapse;font-size:13px;color:#061d49;margin:0 0 16px;text-align:left;"><tr style="background:#f3f5fa;"><th style="padding:8px;">Portal</th><th style="padding:8px;text-align:center;">Por activar</th><th style="padding:8px;">Desde</th><th style="padding:8px;">Actívalos</th></tr>' . $rows . '</table>'
+        . $p('Actívalos en el portal y márcalos en Inmuebles › Destacados › Por activar.')
+        . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
+      $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';
+      $button = $base === '' ? '' : '<div style="text-align:center;">' . EmailTemplate::buttons([['url' => $base . '/index.php?tab=destacados_portales&dp_tab=pendientes', 'label' => 'Abrir Por activar']]) . '</div>';
+      $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Destacados por activar', $body . $button));
+      ($this->enqueue)($to, 'Destacados por activar: ' . $total . ($urgent !== null ? ' (Finca Raíz, antes del ' . CommercialHighlightPeriod::day($urgent) . ')' : ''), $html, ['source_module' => 'inmuebles-destacados-agente', 'provider' => 'email_smtp', 'dedupe_key' => self::EVENT . ':recordatorio:' . date('Ymd', $this->now)]);
+    } catch (\Throwable $error) {
+      error_log('[commercial-destacados-agente] recordatorio: ' . $error->getMessage());
+    }
+  }
+
+  /**
    * WhatsApp (TEMPLATE) a quien tiene los cupos, siempre, y a los marcados del aviso si sus copias van por WhatsApp. El
    * botón lleva el enlace firmado de cada uno (StaffPanelLink): la persona abre sus solicitudes; los marcados, Por activar.
    * @param array<string,mixed> $person
@@ -756,7 +816,7 @@ final class CommercialHighlightsAgent
     }
     if ($gone !== []) {
       $items = implode(', ', array_map(static fn(array $row): string => '#' . $e((string) $row['codigo']) . ' en ' . $e((string) $row['label']) . ' (' . $e((string) $row['estado_inmueble']) . ')', $gone));
-      $body .= $p('Se cancelaron solas ' . count($gone) . ' ' . (count($gone) === 1 ? 'solicitud' : 'solicitudes') . ' de inmuebles que ya no están públicos y el cupo volvió a quedar libre: ' . $items . '.');
+      $body .= $p('Se cancelaron solas ' . count($gone) . ' ' . (count($gone) === 1 ? 'solicitud' : 'solicitudes') . ' que ya no se pueden activar y el cupo volvió a quedar libre: ' . $items . '.');
     }
     $body .= $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
     $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';

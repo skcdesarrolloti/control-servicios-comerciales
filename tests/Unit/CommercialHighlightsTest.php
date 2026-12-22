@@ -325,6 +325,43 @@ final class CommercialHighlightsTest extends TestCase
     $admin->addReport('5', 'Visita', 'Corta', '2026-12-03', '900', 'Encargada Destacados');
   }
 
+  public function testEverythingAboutHighlightsIsOnOneBarAndOneMenuGroup(): void
+  {
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    $settings->set('commercial_permissions', [
+      '6' => ['views' => ['inmuebles', 'promocion'], 'actions' => ['destacados_administrar'], 'subviews' => ['inmuebles' => ['publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], 'promocion' => ['destacados_portales', 'banco_piezas', 'analitica_web']]],
+      '9' => ['views' => ['inmuebles'], 'subviews' => ['inmuebles' => ['publicos', 'destacados', 'mis_solicitudes', 'mis_inmuebles']]],
+      '8' => ['views' => ['promocion'], 'subviews' => ['promocion' => ['destacados_portales', 'banco_piezas']]],
+    ], 0);
+    $as = function (string $cargo) use ($settings): CommercialAccessPolicy {
+      $_SESSION['scm_user_cargo'] = $cargo;
+      $_SESSION['scm_employee_id'] = '900';
+      return new CommercialAccessPolicy($settings, $this->db, ['11']);
+    };
+    $menu = static fn(string $html, string $name): string => substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="' . $name . '"'), 14000);
+
+    $policy = $as('6');
+    self::assertSame(['pendientes', 'activos', 'mis_solicitudes', 'cupos', 'historial', 'premium'], array_values(array_diff(array_keys(HighlightsAdminView::links($policy)), ['mis_destacados'])));
+    $bar = HighlightsAdminView::sections('mis_solicitudes', '/public', $policy, ['pendientes' => 4]);
+    self::assertStringContainsString('property_subtab=mis_solicitudes" aria-current="page"', $bar);
+    self::assertStringContainsString('dp_tab=pendientes', $bar);
+    self::assertStringNotContainsString('data-cpr-nav', $bar, 'Fuera de Promoción navega por el panel.');
+    $html = \SCM\Views\CommercialDashboardView::renderTabs(['inmuebles', 'promocion'], 'inmuebles', [], ['destacados.por_activar' => 41], '/public', [], $policy);
+    self::assertMatchesRegularExpression('#data-commercial-menu-section="destacados".*?dp_tab=pendientes.*?>41</span>#su', $menu($html, 'inmuebles'));
+    $promotion = $menu($html, 'promocion');
+    self::assertStringContainsString('data-promotion-group>Resultados</div>', $promotion);
+    self::assertStringContainsString('data-promotion-group>Piezas y material</div>', $promotion);
+    self::assertStringNotContainsString('Portales inmobiliarios', substr($promotion, 0, (int) strpos($promotion, 'data-commercial-dropdown-menu="mobile"') ?: null), 'Destacados ya está en Inmuebles: sin nada más, el grupo no sale.');
+    self::assertStringContainsString('dp_tab=pendientes', $menu($html, 'mobile'), 'El móvil lleva lo mismo.');
+
+    $own = HighlightsAdminView::links($as('9'));
+    self::assertArrayNotHasKey('pendientes', $own, 'Sin la administración, solo lo suyo.');
+    self::assertArrayHasKey('mis_solicitudes', $own);
+    $only = \SCM\Views\CommercialDashboardView::renderTabs(['promocion'], 'promocion', [], [], '/public', [], $as('8'));
+    self::assertStringContainsString('tab=destacados_portales', $menu($only, 'promocion'), 'Sin el menú Inmuebles, sigue en Promoción.');
+    unset($_SESSION['scm_user_cargo'], $_SESSION['scm_employee_id']);
+  }
+
   public function testTheAdministrationViewShowsActionsOnlyWithThePermission(): void
   {
     $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
@@ -338,6 +375,8 @@ final class CommercialHighlightsTest extends TestCase
       self::assertStringContainsString('<h1 class="text-xl sm:text-2xl font-bold text-on-surface">Destacados en portales</h1>', $html);
       self::assertStringContainsString('dp_tab=' . $tab . '" aria-current="page"', $html);
       $readOnly = HighlightsAdminView::render(['can_admin' => false] + $context, '/public');
+      self::assertSame($tab === 'pendientes', str_contains($html, 'data-highlight-bulk-complete'), 'Marcar varios, solo en Por activar.');
+      self::assertStringNotContainsString('data-highlight-bulk', $readOnly);
       self::assertStringNotContainsString($button, $readOnly, $tab . ' sin permiso');
       self::assertStringContainsString('Solo consulta', $readOnly);
     }

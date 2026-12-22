@@ -26,6 +26,8 @@ final class CommercialHighlightsAdmin
   public const QUOTA_CARGO_IDS = ['13', '14', '12', '11', '1', '6', '9', '10', '17'];
   public const REPORT_TYPES = ['Promoción premium', 'Visita', 'Otras actividades', 'Retoque'];
   public const PAGE_SIZE = 25;
+  /** Por activar va por portal, para activarlos seguidos: primero Finca Raíz, que pierde lo que no se usa. */
+  private const PENDING_ORDER = "CASE WHEN s.`portal` LIKE 'finca_raiz%' THEN 0 ELSE 1 END, s.`portal`";
   private const YES = ['Si', 'Sí', 'si', 'sí', 'SI', '1', 'true'];
 
   public function __construct(private Database $db, private ?CommercialHighlights $highlights = null)
@@ -77,23 +79,10 @@ final class CommercialHighlightsAdmin
     return $counts;
   }
 
-  /**
-   * Resumen del equipo para Inmuebles › Mis solicitudes de destacado de quien ve la administración de destacados
-   * (Promoción › Destacados en portales); null si no la ve. Si algo falla, null: la vista personal sigue saliendo.
-   * @return array{counts:array<string,int>,portals:array<string,array<string,mixed>>,can_admin:bool}|null
-   */
-  public static function overview(Database $db, CommercialAccessPolicy $policy): ?array
+  /** Conteos de la barra de destacados (HighlightsAdminView::sections); vacío para quien no ve la administración. @return array<string,int> */
+  public static function teamCounts(Database $db, CommercialAccessPolicy $policy): array
   {
-    if (!$policy->canSubview('promocion', 'destacados_portales')) {
-      return null;
-    }
-    try {
-      $admin = new self($db);
-      return ['counts' => $admin->counts(), 'portals' => $admin->quotaBoard(['q' => ''])['portals'], 'can_admin' => $policy->canAct('destacados_administrar')];
-    } catch (\Throwable $error) {
-      error_log('[commercial-destacados-admin] resumen: ' . $error->getMessage());
-      return null;
-    }
+    return $policy->canView('promocion') && $policy->canSubview('promocion', 'destacados_portales') ? (new self($db))->counts() : [];
   }
 
   /** Personas con cupos, para el filtro por funcionario. @return array<string,string> id_empleado => nombre */
@@ -115,18 +104,56 @@ final class CommercialHighlightsAdmin
   }
 
   /**
-   * Solicitudes por activar: pendientes cuyo portal aún no está activo en el inmueble, de la más antigua a la más nueva.
+   * Solicitudes por activar: pendientes cuyo portal aún no está activo en el inmueble, por portal y de la más antigua a la
+   * más nueva. publicado: si el inmueble está en ese portal (null si no se sabe); anuncio: su enlace, si el portal lo informa.
    * @param array<string,mixed> $filters
    * @return array{rows:list<array<string,mixed>>,total:int,page:int,pages:int}
    */
   public function pending(array $filters): array
   {
     [$from, $args] = $this->pendingQuery($filters);
-    return $this->page('SELECT s.*, i.`tipo_inmueble`, i.`tipo_negocio`, i.`ciudad`, i.`barrio`, i.`direccion`, i.`estado` AS inmueble_estado, i.`funcionario` ' . $from, 'ORDER BY s.`requested_at` ASC, s.`id` ASC', $from, $args, (int) $filters['page'], static function (array $row): array {
+    $listings = new CommercialPortalListings($this->db);
+    return $this->page('SELECT s.*, i.`tipo_inmueble`, i.`tipo_negocio`, i.`ciudad`, i.`barrio`, i.`direccion`, i.`estado` AS inmueble_estado, i.`funcionario` ' . $from, 'ORDER BY ' . self::PENDING_ORDER . ', s.`requested_at` ASC, s.`id` ASC', $from, $args, (int) $filters['page'], static function (array $row) use ($listings): array {
       $row['portal_label'] = (string) (CommercialPropertiesRepository::PORTALS[(string) ($row['portal'] ?? '')]['label'] ?? $row['portal'] ?? '');
       $row['razon_label'] = CommercialHighlights::REASONS[(string) ($row['razon'] ?? '')] ?? (string) ($row['razon'] ?? '');
+      $row['publicado'] = $listings->isPublished((string) ($row['codigo_inmueble'] ?? ''), (string) ($row['portal'] ?? ''));
+      $row['anuncio'] = $listings->url((string) ($row['codigo_inmueble'] ?? ''), (string) ($row['portal'] ?? ''));
       return $row;
     });
+  }
+
+  /**
+   * Por activar de cada portal: cuántas, la más antigua y, en los que pierden lo que no se usa (Finca Raíz), hasta cuándo.
+   * @return array<string,array{label:string,total:int,desde:string,se_pierde:?int}>
+   */
+  public function pendingSummary(?int $now = null): array
+  {
+    [$from, $args] = $this->pendingQuery(self::filters([]));
+    $rows = array_column($this->db->getResults('SELECT s.`portal`, COUNT(*) AS total, MIN(s.`requested_at`) AS desde ' . $from . ' GROUP BY s.`portal`', $args), null, 'portal');
+    $out = [];
+    foreach (array_keys(CommercialPortalListings::SLUGS) as $portal) {
+      if (isset($rows[$portal])) {
+        $since = strtotime((string) ($rows[$portal]['desde'] ?? ''));
+        $out[$portal] = ['label' => (string) CommercialPropertiesRepository::PORTALS[$portal]['label'], 'total' => (int) $rows[$portal]['total'], 'desde' => $since !== false ? date('d/m/Y', $since) : '', 'se_pierde' => str_starts_with($portal, 'finca_raiz_') ? CommercialHighlightPeriod::renewal($portal, $now ?? time()) : null];
+      }
+    }
+    uksort($out, static fn(string $a, string $b): int => [$out[$a]['se_pierde'] === null, $out[$a]['label']] <=> [$out[$b]['se_pierde'] === null, $out[$b]['label']]);
+    return $out;
+  }
+
+  /** Conteos del menú: por activar y activos de todo el equipo. @return array<string,int> */
+  public function menuCounts(): array
+  {
+    $out = [];
+    foreach (['destacados.por_activar' => fn() => $this->pendingQuery(self::filters([])), 'destacados.activos' => fn() => $this->activeQuery(self::filters([]))] as $key => $query) {
+      try {
+        [$from, $args] = $query();
+        $out[$key] = (int) $this->db->getVar('SELECT COUNT(*) ' . $from, $args);
+      } catch (\Throwable) {
+        // Sin sus tablas, el menú sale sin ese conteo.
+      }
+    }
+    return $out;
   }
 
   /**

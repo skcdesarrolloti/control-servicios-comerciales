@@ -730,7 +730,7 @@ final class CommercialDashboardView
 
       <!-- Second Row: Navegación de Pestañas con Dropdowns -->
       <div class="h-12 bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] px-margin flex items-center justify-between overflow-visible relative z-30">
-        <?php echo self::renderTabs($views, $bucket, $filters + ['herramienta' => (string) ($data['tools_view'] ?? '')], $tabCounts, $baseUrl, $topicHierarchy, $policy); ?>
+        <?php echo self::renderTabs($views, $bucket === 'promocion' && ($data['promotion_sub'] ?? '') === 'destacados_portales' && in_array('inmuebles', $views, true) ? 'inmuebles' : $bucket, $filters + ['herramienta' => (string) ($data['tools_view'] ?? '')], $tabCounts, $baseUrl, $topicHierarchy, $policy); ?>
         <div class="hidden 2xl:flex items-center gap-space-xs font-label-sm text-label-sm text-on-surface-variant">
           <span class="w-2 h-2 rounded-full bg-primary-container animate-pulse"></span>
           <span>Red Operativa Online</span>
@@ -1263,6 +1263,9 @@ final class CommercialDashboardView
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform">expand_more</span>
           </button>
           <div class="absolute left-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl py-space-xs min-w-[270px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="inmuebles">
+            <div class="flex items-start gap-1">
+            <div class="min-w-[270px]" data-commercial-menu-section="inventario">
+              <div class="px-3 pt-1.5 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary">Inventario</div>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'publicos')): ?>
             <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'publicos'])); ?>">
               <span class="flex items-center gap-2">
@@ -1335,25 +1338,25 @@ final class CommercialDashboardView
               <span class="font-label-sm text-[11px] bg-surface-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('todos', 'Todos')); ?></span>
             </a>
             <?php endif; ?>
-            <div class="my-1 border-t border-surface-container"></div>
-            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'destacados')): ?>
-            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'destacados'])); ?>">
-              <span class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-[18px] text-amber-500">star</span>
-                <span><?php echo $canSeeAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados'; ?></span>
-              </span>
-              <span class="font-label-sm text-[11px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('destacados', 'Portales')); ?></span>
-            </a>
-            <?php endif; ?>
-            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_solicitudes')): ?>
-            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'])); ?>">
-              <span class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-[18px] text-indigo-600">assignment_turned_in</span>
-                <?php // Siempre las de la persona (alcance «Sus solicitudes»): las del equipo están en Promoción › Destacados en portales › Por activar. ?>
-                <span>Mis solicitudes de destacado</span>
-              </span>
-              <span class="font-label-sm text-[11px] bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('mis_solicitudes', 'Cola')); ?></span>
-            </a>
+            </div>
+            <div class="min-w-[280px] border-l border-surface-container pl-1">
+            <?php // Todo lo de destacados en un solo grupo: lo del equipo para quien lo administra y lo de la persona (HighlightsAdminView::links). ?>
+            <?php // Cupos por persona, Historial y Premium están en la barra que sale arriba de todas estas páginas. ?>
+            <?php $highlightLinks = array_diff_key(\SCM\Views\Promotion\HighlightsAdminView::links($policy), ['cupos' => 1, 'historial' => 1, 'premium' => 1]); ?>
+            <?php if ($highlightLinks !== []): ?>
+            <div data-commercial-menu-section="destacados">
+              <div class="px-3 pt-1.5 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary">Destacados en portales</div>
+              <?php foreach ($highlightLinks as $highlightKey => [$highlightLabel, $highlightIcon, $highlightParams, $highlightCount]): ?>
+              <?php $highlightTotal = $tabCounts[$highlightCount] ?? ($highlightKey === 'activos' ? ($tabCounts['inmuebles.destacados'] ?? null) : null); ?>
+              <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles"<?php echo $highlightKey === 'mis_destacados' ? ' data-commercial-my-featured' : ''; ?> href="<?php echo esc_url(self::url($baseUrl, $highlightParams)); ?>">
+                <span class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true"><?php echo esc_html($highlightIcon); ?></span>
+                  <span><?php echo esc_html($highlightLabel); ?></span>
+                </span>
+                <?php if ($highlightTotal !== null): ?><span class="font-label-sm text-[11px] <?php echo $highlightKey === 'pendientes' && (int) $highlightTotal > 0 ? 'bg-primary-container' : 'bg-surface-container'; ?> text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html(number_format((int) $highlightTotal)); ?></span><?php endif; ?>
+              </a>
+              <?php endforeach; ?>
+            </div>
             <?php endif; ?>
             <div class="my-1 border-t border-surface-container"></div>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles')): ?>
@@ -1365,21 +1368,13 @@ final class CommercialDashboardView
               <span class="font-label-sm text-[11px] bg-primary-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('mis_inmuebles', 'Personal')); ?></span>
             </a>
             <?php endif; ?>
-            <?php // Mis inmuebles destacados: Mis inmuebles con la píldora Destacados. Sin todo el equipo, la vista Destacados ya es la personal. ?>
-            <?php if ((!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'mis_inmuebles')) && ($canSeeAll || ($policy instanceof CommercialAccessPolicy && !$policy->canSubview('inmuebles', 'destacados')))): ?>
-            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" data-commercial-my-featured href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'])); ?>">
-              <span class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-[18px] text-primary">star</span>
-                <span>Mis inmuebles destacados</span>
-              </span>
-              <span class="font-label-sm text-[11px] bg-primary-container text-on-surface px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('mis_destacados', 'Destacados')); ?></span>
-            </a>
-            <?php endif; ?>
+            </div>
+            </div>
           </div>
         </div>
       <?php endif; ?>
 
-      <!-- Dropdown Promoción: una entrada por subpestaña de SUBVIEWS['promocion'] que el cargo puede abrir -->
+      <!-- Dropdown Promoción: las subpestañas de SUBVIEWS['promocion'] que el cargo puede abrir, por grupos (PROMOTION_GROUPS) -->
       <?php if (in_array('promocion', $views, true)): ?>
         <div class="relative group/nav" data-commercial-dropdown="promocion">
           <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo $bucket === 'promocion' ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="promocion" data-commercial-dropdown-trigger="promocion" aria-expanded="false">
@@ -1388,18 +1383,28 @@ final class CommercialDashboardView
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
           </button>
           <div class="absolute right-0 top-full hidden group-hover/nav:block bg-surface-container-lowest shadow-[0_12px_32px_rgba(0,0,0,0.14)] rounded-2xl py-space-xs min-w-[260px] z-50 border border-outline-variant/30 text-on-surface" data-commercial-dropdown-menu="promocion">
-            <?php foreach (CommercialAccessPolicy::SUBVIEWS['promocion'] as $promoKey => $promoLabel): ?>
-              <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('promocion', $promoKey)): ?>
-              <?php [$promoIcon, $promoHint] = self::promotionMenu($promoKey); ?>
-              <a class="flex items-center gap-2.5 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="promocion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $promoKey])); ?>">
-                <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html($promoIcon); ?></span>
-                <div>
-                  <span class="block font-semibold text-on-surface"><?php echo esc_html($promoLabel); ?></span>
-                  <?php if ($promoHint !== ''): ?><span class="block text-[11px] text-secondary"><?php echo esc_html($promoHint); ?></span><?php endif; ?>
-                </div>
-              </a>
-              <?php endif; ?>
+            <?php $promoGroups = self::promotionGroups($policy); ?>
+            <div class="flex items-start gap-1">
+            <?php foreach (self::PROMOTION_COLUMNS as $promoColumn): ?>
+              <?php $promoColumn = array_intersect_key($promoGroups, array_flip($promoColumn)); ?>
+              <?php if ($promoColumn === []) continue; ?>
+              <div class="min-w-[250px] border-l first:border-l-0 border-surface-container pl-1 first:pl-0">
+              <?php foreach ($promoColumn as $promoTitle => $promoItems): ?>
+                <div class="px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary" data-promotion-group><?php echo esc_html($promoTitle); ?></div>
+                <?php foreach ($promoItems as $promoKey => $promoLabel): ?>
+                <?php [$promoIcon, $promoHint] = self::promotionMenu($promoKey); ?>
+                <a class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="promocion" href="<?php echo esc_url(self::url($baseUrl, ['tab' => $promoKey])); ?>">
+                  <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true"><?php echo esc_html($promoIcon); ?></span>
+                  <div>
+                    <span class="block font-semibold text-on-surface"><?php echo esc_html($promoLabel); ?></span>
+                    <?php if ($promoHint !== ''): ?><span class="block text-[11px] text-secondary"><?php echo esc_html($promoHint); ?></span><?php endif; ?>
+                  </div>
+                </a>
+                <?php endforeach; ?>
+              <?php endforeach; ?>
+              </div>
             <?php endforeach; ?>
+            </div>
           </div>
         </div>
       <?php endif; ?>
@@ -1717,8 +1722,16 @@ final class CommercialDashboardView
         }
       } elseif ($view === 'inmuebles') {
         foreach (self::propertyViews($policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles')) as $key => $property) {
-          if ($key !== 'mis_inmuebles' && $can('inmuebles', $key)) {
+          if (!in_array($key, ['mis_inmuebles', 'destacados', 'mis_solicitudes'], true) && $can('inmuebles', $key)) {
             $list[] = $item((string) $property['label'], 'inmuebles', ['tab' => 'inmuebles', 'property_subtab' => $key], (string) $property['icon']);
+          }
+        }
+        // Destacados: el mismo grupo del menú de escritorio (Mis destacados ya está en Mi portafolio).
+        $highlightLinks = array_diff_key(\SCM\Views\Promotion\HighlightsAdminView::links($policy), ['mis_destacados' => true]);
+        if ($highlightLinks !== []) {
+          $list[] = $heading('Destacados en portales');
+          foreach ($highlightLinks as [$label, $icon, $params]) {
+            $list[] = $item($label, 'inmuebles', $params, $icon);
           }
         }
       } elseif ($view === 'reportes_comerciales') {
@@ -1742,7 +1755,15 @@ final class CommercialDashboardView
           $list[] = ['label' => 'Reportes gerenciales', 'tab' => '', 'href' => self::managementReportsEntryUrl(), 'icon' => 'analytics', 'external' => true];
         }
       } elseif (isset(CommercialAccessPolicy::TAB_GROUPS[$view])) {
-        foreach (CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
+        if ($view === 'promocion') {
+          foreach (self::promotionGroups($policy) as $title => $items) {
+            $list[] = $heading($title);
+            foreach ($items as $key => $label) {
+              $list[] = $item($label, $view, ['tab' => $key], self::promotionMenu($key)[0]);
+            }
+          }
+        }
+        foreach ($view === 'promocion' ? [] : CommercialAccessPolicy::SUBVIEWS[$view] as $key => $label) {
           if (!$can($view, $key)) {
             continue;
           }
@@ -1752,7 +1773,7 @@ final class CommercialDashboardView
             $intelligenceListed = true;
             continue;
           }
-          $icon = $view === 'promocion' ? self::promotionMenu($key)[0] : ($view === 'notificaciones' ? (self::NOTIFICATION_MENU[$key][0] ?? 'send') : ($toolIcons[$key] ?? 'handyman'));
+          $icon = $view === 'notificaciones' ? (self::NOTIFICATION_MENU[$key][0] ?? 'send') : ($toolIcons[$key] ?? 'handyman');
           $list[] = $item($label, $view, ['tab' => $key], $icon);
         }
       } elseif ($view === 'avisos') {
@@ -4403,6 +4424,11 @@ final class CommercialDashboardView
         <?php endif; ?>
       </div>
 
+      <?php $highlightSection = ['destacados' => \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? 'activos' : 'destacados', 'mis_solicitudes' => 'mis_solicitudes'][$currentSubtab] ?? ($currentSubtab === 'mis_inmuebles' && $selectedDestacado === 'destacados' ? 'mis_destacados' : ''); ?>
+      <?php if ($highlightSection !== ''): ?>
+        <!-- Todo lo de destacados, a un clic -->
+        <?php echo \SCM\Views\Promotion\HighlightsAdminView::sections($highlightSection, $baseUrl, $policy, is_array($options['highlight_counts'] ?? null) ? $options['highlight_counts'] : []); ?>
+      <?php endif; ?>
       <?php if ($statusCounts !== []): ?>
         <!-- Mis inmuebles / Todos los inmuebles por estado -->
         <nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="<?php echo esc_attr($view['label']); ?> por estado" data-commercial-property-states>
@@ -4693,36 +4719,10 @@ final class CommercialDashboardView
     $userRequests = array_values(array_filter($byPortal, static fn(array $r): bool => $selectedState === '' || ($r['estado'] ?? '') === $selectedState));
     $totals = \SCM\Commercial\CommercialHighlights::totals($userQuotas);
     $requestsUrl = static fn(array $extra): string => self::url($baseUrl, array_merge(['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes', 'portal' => $selectedPortal, 'estado_solicitud' => $selectedState], $extra));
-    // Quien ve Promoción › Destacados en portales: resumen del equipo y accesos a la administración (CommercialHighlightsAdmin::overview).
-    $team = is_array($options['highlight_admin'] ?? null) ? $options['highlight_admin'] : null;
 
     ob_start();
 ?>
     <div class="space-y-6">
-      <?php if ($team !== null): ?>
-      <?php $adminUrl = static fn(string $tab): string => self::url($baseUrl, ['tab' => 'destacados_portales', 'dp_tab' => $tab]); ?>
-      <section class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs space-y-4" data-highlight-team-overview>
-        <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-          <div class="flex items-start gap-3">
-            <span class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">admin_panel_settings</span></span>
-            <div>
-              <h3 class="text-base font-bold text-on-surface">Destacados de todo el equipo</h3>
-              <p class="text-xs text-secondary mt-0.5 max-w-3xl"><?php echo !empty($team['can_admin']) ? 'Como administras los destacados, aquí ves lo de todo el equipo. <strong>Por activar</strong> son las solicitudes de todos que esperan que las actives en el portal; se atienden en Promoción › Destacados en portales. Más abajo están solo las tuyas.' : 'Resumen de los cupos de todo el equipo (la administración está en Promoción › Destacados en portales). Más abajo están solo las tuyas.'; ?></p>
-            </div>
-          </div>
-          <div class="flex flex-wrap gap-2 self-start">
-            <?php foreach ([['pendientes', 'pending_actions', 'Por activar del equipo'], ['activos', 'star', 'Activos del equipo'], ['cupos', 'donut_large', 'Cupos por persona']] as [$teamTab, $teamIcon, $teamLabel]): ?>
-              <a href="<?php echo esc_url($adminUrl($teamTab)); ?>" data-commercial-tab="destacados_portales" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all <?php echo $teamTab === 'pendientes' ? 'bg-primary text-white hover:bg-primary/90 shadow-xs' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'; ?>">
-                <span class="material-symbols-outlined text-[16px]" aria-hidden="true"><?php echo esc_html($teamIcon); ?></span>
-                <span><?php echo esc_html($teamLabel); ?></span>
-                <?php if ($teamTab !== 'cupos'): ?><span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold <?php echo $teamTab === 'pendientes' ? 'bg-white/20' : 'bg-surface-container-lowest text-secondary'; ?>"><?php echo esc_html(number_format((int) ($team['counts'][$teamTab] ?? 0))); ?></span><?php endif; ?>
-              </a>
-            <?php endforeach; ?>
-          </div>
-        </div>
-        <?php echo \SCM\Views\Promotion\HighlightsAdminView::portalCards($team['portals']); ?>
-      </section>
-      <?php endif; ?>
       <!-- Tarjeta Resumen de Cupos Personales -->
       <div class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-surface-container">
@@ -4731,7 +4731,7 @@ final class CommercialDashboardView
               <span class="material-symbols-outlined text-primary text-[22px]">stars</span>
               <span>Mis cupos de destacados</span>
             </h3>
-            <p class="text-xs text-secondary mt-0.5"><?php echo $totals['assigned'] > 0 ? 'Tus cupos por portal: los asignados a inmuebles (usados y pendientes) y los que aún no has asignado.' : 'No tienes cupos de destacados asignados. Los cupos de cada persona se reparten en Promoción › Destacados en portales › Cupos por persona.'; ?></p>
+            <p class="text-xs text-secondary mt-0.5"><?php echo $totals['assigned'] > 0 ? 'Tus cupos por portal: los asignados a inmuebles (usados y pendientes) y los que aún no has asignado.' : 'No tienes cupos de destacados asignados. Los cupos de cada persona se reparten en Inmuebles › Destacados en portales › Cupos por persona.'; ?></p>
           </div>
           <div class="flex items-center gap-2 flex-wrap self-start sm:self-auto" data-highlight-totals>
             <span class="px-3 py-1 rounded-full bg-surface-container text-on-surface text-xs font-semibold">Tus cupos: <strong><?php echo esc_html((string) $totals['assigned']); ?></strong></span>
@@ -6246,6 +6246,33 @@ final class CommercialDashboardView
     'campanas' => ['campaign', 'A listas completas, por lotes y con informe por campaña'],
     'plantillas_correo' => ['draft', 'Correos diseñados para las campañas'],
   ];
+
+  /**
+   * Menú Promoción por grupos. Destacados en portales va en Inmuebles › Destacados (HighlightsAdminView::links); aquí solo
+   * sale para el cargo que no tiene el menú Inmuebles.
+   */
+  private const PROMOTION_GROUPS = [
+    'Resultados' => ['analitica_web', 'redes_sociales', 'actividad_portales'],
+    'Portales inmobiliarios' => ['dashboard_portales', 'destacados_portales'],
+    'Piezas y material' => ['banco_piezas', 'videos_inmuebles', 'banner_revista', 'fichas_funcionarios', 'material_pop'],
+  ];
+  private const PROMOTION_COLUMNS = [['Resultados', 'Portales inmobiliarios'], ['Piezas y material']];
+
+  /** Grupos de Promoción con lo que el cargo puede abrir. @param mixed $policy @return array<string,array<string,string>> título => clave => nombre */
+  private static function promotionGroups($policy): array
+  {
+    $labels = CommercialAccessPolicy::SUBVIEWS['promocion'];
+    $groups = [];
+    foreach (self::PROMOTION_GROUPS as $title => $keys) {
+      foreach ($keys as $key) {
+        if ($policy instanceof CommercialAccessPolicy && (!$policy->canSubview('promocion', $key) || ($key === 'destacados_portales' && $policy->canView('inmuebles')))) {
+          continue;
+        }
+        $groups[$title][$key] = $labels[$key];
+      }
+    }
+    return $groups;
+  }
 
   /** @return array{0:string,1:string} Ícono y ayuda; una subpestaña nueva sin entrada usa el ícono del grupo. */
   private static function promotionMenu(string $key): array

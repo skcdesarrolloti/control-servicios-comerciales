@@ -8,11 +8,12 @@ use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialHighlightPeriod;
 use SCM\Commercial\CommercialHighlights;
 use SCM\Commercial\CommercialHighlightsAdmin;
+use SCM\Commercial\CommercialPortalListings;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Core\Database;
 
 /**
- * Promoción › Destacados en portales: la administración de destacados traída del panel de portales (portales-sucasa
+ * Inmuebles › Destacados (antes en el menú Promoción): la administración de destacados traída del panel de portales (portales-sucasa
  * panel/src/pages/property-highlights.js), con el estilo de Inmuebles. Pestañas: solicitudes por activar, activos, cupos
  * por persona, historial y Premium. Ver la vista pide su subpestaña; activar, liberar, cambiar cupos, Premium y
  * reportes piden además `destacados_administrar` (también en el servidor). Promoción › Dashboard portales abre el panel
@@ -45,6 +46,8 @@ final class HighlightsAdminView
       'employees' => in_array($filters['tab'], ['pendientes', 'activos', 'historial'], true) ? $admin->employees() : [],
       'data' => $data,
       'error' => $error,
+      'policy' => $policy,
+      'by_portal' => $filters['tab'] === 'pendientes' && $error === '' ? $admin->pendingSummary() : [],
       'can_admin' => $policy->canAct('destacados_administrar'),
       // El límite general de cada portal es configuración (Configuración › Inmuebles › Cupos de destacados): solo administradores.
       'can_limits' => $policy->canManage(),
@@ -70,16 +73,7 @@ final class HighlightsAdminView
         : '<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low text-secondary text-xs font-semibold self-start lg:self-center"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">visibility</span>Solo consulta</span>')
       . '</div>';
 
-    $html .= '<nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="Destacados en portales">';
-    foreach (CommercialHighlightsAdmin::TABS as $key => [$label, $icon]) {
-      $active = $key === $tab;
-      $html .= '<a data-cpr-nav href="' . $e(PromotionUi::url($baseUrl, ['tab' => 'destacados_portales', 'dp_tab' => $key])) . '"' . ($active ? ' aria-current="page"' : '')
-        . ' class="px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer ' . ($active ? 'bg-inverse-surface shadow-sm' : 'bg-surface-container hover:bg-surface-container-high') . '">'
-        // El color va en el span: los estilos de Promoción ponen `.cpr a { color: inherit }`.
-        . '<span class="flex items-center gap-2 ' . ($active ? 'text-on-secondary' : 'text-on-surface') . '"><span class="material-symbols-outlined text-[17px]" aria-hidden="true">' . $e($icon) . '</span><span>' . $e($label) . '</span>'
-        . '<span class="px-2 py-0.5 rounded-full text-label-sm ' . ($active ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary') . '">' . $e(number_format((int) ($counts[$key] ?? 0))) . '</span></span></a>';
-    }
-    $html .= '</nav>';
+    $html .= self::sections($tab, $baseUrl, $context['policy'] ?? null, $counts);
     // En Cupos por persona el buscador va debajo del resumen, como en el panel de portales.
     $html .= $tab === 'cupos' ? '' : self::filtersForm($context, $baseUrl);
     $html .= '<div class="cpr-live" data-cpr-live role="status" aria-live="polite"></div>';
@@ -95,6 +89,72 @@ final class HighlightsAdminView
       default => self::pending($context, $baseUrl),
     };
     return $html . '</div>';
+  }
+
+  /** Quien abre la administración de destacados de todo el equipo. @param mixed $policy */
+  public static function seesTeam($policy): bool
+  {
+    return $policy instanceof CommercialAccessPolicy && $policy->canView('promocion') && $policy->canSubview('promocion', 'destacados_portales');
+  }
+
+  /**
+   * Las entradas de destacados del cargo, en un solo lugar: las usan el grupo Destacados del menú Inmuebles y la barra que
+   * sale arriba de todas sus páginas. clave => [etiqueta, ícono, parámetros del enlace, conteo del menú, si es del equipo].
+   * @param mixed $policy null: solo la administración (vistas sin sesión de las pruebas)
+   * @return array<string,array{0:string,1:string,2:array<string,string>,3:string,4:bool}>
+   */
+  public static function links($policy): array
+  {
+    $team = $policy === null || self::seesTeam($policy);
+    $can = static fn(string $view): bool => $policy instanceof CommercialAccessPolicy && $policy->canView('inmuebles') && $policy->canSubview('inmuebles', $view);
+    $admin = static fn(string $key): array => [CommercialHighlightsAdmin::TABS[$key][0], CommercialHighlightsAdmin::TABS[$key][1], ['tab' => 'destacados_portales', 'dp_tab' => $key], ['pendientes' => 'destacados.por_activar', 'activos' => 'destacados.activos'][$key] ?? '', true];
+    $seesAll = $policy instanceof CommercialAccessPolicy && $policy->canSeeAll('inmuebles');
+    $links = [];
+    if ($team) {
+      $links['pendientes'] = $admin('pendientes');
+      $links['activos'] = ['Inmuebles destacados'] + $admin('activos');
+    } elseif ($can('destacados')) {
+      $links['destacados'] = [$seesAll ? 'Inmuebles destacados' : 'Mis inmuebles destacados', 'star', ['tab' => 'inmuebles', 'property_subtab' => 'destacados'], 'inmuebles.destacados', false];
+    }
+    if ($can('mis_inmuebles') && ($seesAll || !isset($links['destacados']))) {
+      $links['mis_destacados'] = ['Mis inmuebles destacados', 'person_pin', ['tab' => 'inmuebles', 'property_subtab' => 'mis_inmuebles', 'destacado' => 'destacados'], 'inmuebles.mis_destacados', false];
+    }
+    if ($can('mis_solicitudes')) {
+      $links['mis_solicitudes'] = ['Mis solicitudes de destacado', 'assignment_turned_in', ['tab' => 'inmuebles', 'property_subtab' => 'mis_solicitudes'], 'inmuebles.mis_solicitudes', false];
+    }
+    if ($team) {
+      foreach (['cupos', 'historial', 'premium'] as $key) {
+        $links[$key] = $admin($key);
+      }
+    }
+    return $links;
+  }
+
+  /**
+   * Barra de destacados: la misma en la administración, en Mis solicitudes y en los inmuebles destacados, para pasar de una
+   * a otra sin volver al menú.
+   * @param mixed $policy
+   * @param array<string,int> $counts conteos de CommercialHighlightsAdmin::counts(), si la página ya los tiene
+   */
+  public static function sections(string $current, string $baseUrl, $policy, array $counts = []): string
+  {
+    $links = self::links($policy);
+    if (count($links) < 2) {
+      return '';
+    }
+    $e = static fn($value): string => PromotionUi::e($value);
+    $inTeam = isset(CommercialHighlightsAdmin::TABS[$current]);
+    $html = '<nav class="bg-surface-container-lowest p-space-sm rounded-2xl shadow-sm flex flex-wrap items-center gap-2" aria-label="Destacados en portales" data-highlight-sections>';
+    foreach ($links as $key => [$label, $icon, $params, , $team]) {
+      $active = $key === $current;
+      // Entre pestañas de la administración se recarga solo Promoción; lo demás navega por el panel.
+      $html .= '<a ' . ($team && $inTeam ? 'data-cpr-nav' : 'data-commercial-tab="inmuebles"') . ' href="' . $e(PromotionUi::url($baseUrl, $params)) . '"' . ($active ? ' aria-current="page"' : '')
+        . ' class="px-space-md py-2 rounded-xl font-label-md text-label-md transition-all cursor-pointer ' . ($active ? 'bg-inverse-surface shadow-sm' : 'bg-surface-container hover:bg-surface-container-high') . '">'
+        // El color va en el span: los estilos de Promoción ponen `.cpr a { color: inherit }`.
+        . '<span class="flex items-center gap-2 ' . ($active ? 'text-on-secondary' : 'text-on-surface') . '"><span class="material-symbols-outlined text-[17px]" aria-hidden="true">' . $e($icon) . '</span><span>' . $e($label) . '</span>'
+        . (isset($counts[$key]) ? '<span class="px-2 py-0.5 rounded-full text-label-sm ' . ($active ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary') . '">' . $e(number_format((int) $counts[$key])) . '</span>' : '') . '</span></a>';
+    }
+    return $html . '</nav>';
   }
 
   /** @param array<string,mixed> $context */
@@ -144,11 +204,13 @@ final class HighlightsAdminView
   private static function pending(array $context, string $baseUrl): string
   {
     $data = $context['data'];
+    $top = self::pendingPortals($context, $baseUrl);
     if ($data['rows'] === []) {
-      return self::empty('task_alt', 'No hay solicitudes por activar', 'Cuando alguien pida destacar un inmueble, aparece aquí para activarlo en el portal.');
+      return $top . self::empty('task_alt', 'No hay solicitudes por activar', 'Cuando alguien pida destacar un inmueble, aparece aquí para activarlo en el portal.');
     }
     $e = static fn($value): string => PromotionUi::e($value);
     $rows = '';
+
     foreach ($data['rows'] as $row) {
       $code = (string) ($row['codigo_inmueble'] ?? '');
       $chips = '';
@@ -160,14 +222,54 @@ final class HighlightsAdminView
       $action = $context['can_admin']
         ? '<button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold cursor-pointer" data-highlight-admin-complete="' . $e((string) $row['id']) . '" data-code="' . $e($code) . '" data-portal="' . $e($row['portal_label']) . '" data-requester="' . $e((string) ($row['solicitado_por_nombre'] ?? '')) . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">star</span>Marcar como destacado</button>'
         : '';
-      $rows .= '<tr class="border-t border-surface-container align-top">'
+      $missing = ($row['publicado'] ?? null) === false;
+      $site = CommercialPortalListings::portalName((string) ($row['portal'] ?? ''));
+      // Con el permiso se marcan varios de una vez; los que no están en el portal no se pueden activar.
+      $check = $context['can_admin']
+        ? '<td class="pl-4 pr-0 py-3 w-8">' . ($missing ? '' : '<input type="checkbox" class="rounded border-outline-variant text-primary focus:ring-primary" data-highlight-bulk value="' . $e((string) $row['id']) . '" data-code="' . $e($code) . '" data-portal="' . $e($row['portal_label']) . '" aria-label="Elegir el inmueble ' . $e($code) . ' en ' . $e($row['portal_label']) . '">') . '</td>'
+        : '';
+      $listing = $missing
+        ? '<span class="flex items-center gap-1 mt-1 text-[11px] font-semibold text-error"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">error</span>No está publicado en ' . $e($site) . '</span>'
+        : ((string) ($row['anuncio'] ?? '') !== '' ? '<a href="' . $e((string) $row['anuncio']) . '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold"><span class="text-primary">Ver en ' . $e($site) . '</span><span class="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">open_in_new</span></a>' : '');
+      $rows .= '<tr class="border-t border-surface-container align-top">' . $check
         . '<td class="px-4 py-3">' . self::property($code, $row, $baseUrl) . '</td>'
-        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span>' . self::portalProduct((string) ($row['portal'] ?? '')) . '</td>'
+        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span>' . self::portalProduct((string) ($row['portal'] ?? '')) . $listing . '</td>'
         . '<td class="px-4 py-3"><span class="block text-xs font-semibold">' . $e($row['razon_label']) . '</span><span class="flex flex-wrap gap-1 mt-1">' . $chips . '</span></td>'
         . '<td class="px-4 py-3 text-xs"><span class="block font-semibold">' . $e((string) ($row['solicitado_por_nombre'] ?? '')) . '</span><span class="text-secondary">' . $e(self::date((string) ($row['requested_at'] ?? ''))) . '</span></td>'
         . '<td class="px-4 py-3 text-right">' . $action . '</td></tr>';
     }
-    return self::table(['Inmueble', 'Portal', 'Razón', 'Lo pidió', ''], $rows, 'Confirma solo después de activarlo en el portal: se descuenta el cupo de quien lo pidió y se le avisa.') . self::pager($context, $baseUrl);
+    $bulk = $context['can_admin']
+      ? '<div class="bg-surface-container-lowest px-4 py-3 rounded-2xl border border-surface-container shadow-xs flex flex-wrap items-center justify-between gap-3">'
+        . '<label class="inline-flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer"><input type="checkbox" class="rounded border-outline-variant text-primary focus:ring-primary" data-highlight-bulk-all> Elegir todos los de esta página</label>'
+        . '<button type="button" disabled class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" data-highlight-bulk-complete><span class="material-symbols-outlined text-[16px]" aria-hidden="true">done_all</span><span data-highlight-bulk-label>Marcar elegidos como destacados</span></button></div>'
+      : '';
+    $headers = $context['can_admin'] ? ['', 'Inmueble', 'Portal', 'Razón', 'Lo pidió', ''] : ['Inmueble', 'Portal', 'Razón', 'Lo pidió', ''];
+    return $top . $bulk . self::table($headers, $rows, 'Confirma solo después de activarlo en el portal: se descuenta el cupo de quien lo pidió y se le avisa.') . self::pager($context, $baseUrl);
+  }
+
+  /** Por activar por portal (cada uno filtra la lista) y hasta cuándo hay para no perder los cupos de Finca Raíz. @param array<string,mixed> $context */
+  private static function pendingPortals(array $context, string $baseUrl): string
+  {
+    $summary = is_array($context['by_portal'] ?? null) ? $context['by_portal'] : [];
+    if ($summary === []) {
+      return '';
+    }
+    $e = static fn($value): string => PromotionUi::e($value);
+    $selected = (string) $context['filters']['portal'];
+    $pills = '';
+    foreach (['' => ['label' => 'Todos', 'total' => array_sum(array_column($summary, 'total'))]] + $summary as $key => $row) {
+      $active = $selected === (string) $key;
+      $pills .= '<a data-cpr-nav href="' . $e(PromotionUi::url($baseUrl, ['tab' => 'destacados_portales', 'dp_tab' => 'pendientes'] + ($key !== '' ? ['dp_portal' => (string) $key] : []))) . '"' . ($active ? ' aria-current="true"' : '') . ' class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ' . ($active ? 'bg-inverse-surface' : 'bg-surface-container hover:bg-surface-container-high') . '">'
+        . '<span class="flex items-center gap-1.5 ' . ($active ? 'text-on-secondary' : 'text-on-surface') . '"><span>' . $e($row['label']) . '</span><span class="px-1.5 py-0.5 rounded-full text-[10px] ' . ($active ? 'bg-primary-container text-on-surface font-bold' : 'bg-surface-container-lowest text-secondary') . '">' . $e(number_format((int) $row['total'])) . '</span></span></a>';
+    }
+    $losing = array_filter($summary, static fn(array $row): bool => ($row['se_pierde'] ?? null) !== null);
+    $warning = '';
+    if ($losing !== []) {
+      $deadline = min(array_column($losing, 'se_pierde'));
+      $days = max(0, (int) ceil(($deadline - time()) / 86400));
+      $warning = '<p class="flex items-start gap-2 text-xs text-on-surface"><span class="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">schedule</span><span>Finca Raíz renueva sus cupos el <strong>' . $e(CommercialHighlightPeriod::day($deadline)) . '</strong> (' . ($days === 1 ? 'falta 1 día' : 'faltan ' . $days . ' días') . '): lo que no se active antes se pierde. Hay <strong>' . $e((string) array_sum(array_column($losing, 'total'))) . '</strong> por activar allá.</span></p>';
+    }
+    return '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container shadow-xs space-y-3" data-highlight-pending-portals><div class="flex flex-wrap gap-2">' . $pills . '</div>' . $warning . '</section>';
   }
 
   /** Qué se activa en el portal, cuando no se llama igual que aquí, y cuánto dura. */

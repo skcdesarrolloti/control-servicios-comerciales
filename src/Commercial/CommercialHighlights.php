@@ -16,7 +16,7 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  * Destacados de inmuebles en portales: cupos del funcionario, solicitar, cancelar, liberar y activar (marcar como
  * destacada una solicitud). Las tablas son las que comparte con portales-sucasa
  * (backend/app/Services/WordPressHighlightService.php, de donde se copió completeRequest); el encargado activa las
- * solicitudes en Promoción › Destacados en portales. La cuenta de cupos sigue la misma regla para que ambos digan lo mismo:
+ * solicitudes en Inmuebles › Destacados en portales. La cuenta de cupos sigue la misma regla para que ambos digan lo mismo:
  *  - asignados: la columna del portal en wp_jet_cct_funcionarios;
  *  - usados: en los portales con cupos por mes (CommercialHighlightPeriod: Finca Raíz y Ciencuadras), lo que la persona
  *    activó desde la última renovación, aunque ya haya terminado; en los demás (Proppit), sus inmuebles públicos con el
@@ -48,6 +48,8 @@ final class CommercialHighlights
 
   /** Estado de la solicitud que se canceló sola porque el inmueble dejó de estar público (portales-sucasa solo mira 'pendiente'). */
   public const CANCELLED = 'cancelada';
+  /** Días que se espera una solicitud de un inmueble que no está publicado en ese portal antes de cancelarla sola. */
+  public const UNPUBLISHED_DAYS = 3;
   /** Estados del inmueble que cuentan como público. */
   private const PUBLIC_STATES = ['Publico', 'Público', 'Publicado'];
 
@@ -279,6 +281,30 @@ final class CommercialHighlights
     $rows = $this->db->getResults("SELECT s.`id`, s.`codigo_inmueble`, s.`portal`, s.`solicitado_por_id`, s.`solicitado_por_nombre`, TRIM(COALESCE(i.`estado`, '')) AS estado_inmueble
         FROM `{$requests}` s LEFT JOIN `" . $this->db->table('jet_cct_inmuebles') . '` i ON ' . self::onePropertySql($this->db->table('jet_cct_inmuebles')) . "
        WHERE s.`estado` = 'pendiente' AND NOT " . self::publicSql() . ' ORDER BY s.`id`');
+    return $this->cancelRows($rows, $dryRun);
+  }
+
+  /**
+   * Cancela solas las solicitudes con más de UNPUBLISHED_DAYS días de inmuebles que no están publicados en ese portal
+   * (CommercialPortalListings): no se pueden activar y le ocupaban el cupo a quien las pidió. Si no se sabe si está
+   * publicado, no se toca. Mismo resultado que cancelNonPublic.
+   * @return list<array{id:int,codigo:string,portal:string,label:string,estado_inmueble:string,solicitado_por_id:string,solicitado_por_nombre:string}>
+   */
+  public function cancelUnpublished(CommercialPortalListings $listings, bool $dryRun = false): array
+  {
+    $rows = $this->db->getResults('SELECT s.`id`, s.`codigo_inmueble`, s.`portal`, s.`solicitado_por_id`, s.`solicitado_por_nombre` FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s
+       WHERE s.`estado` = 'pendiente' AND s.`requested_at` < ? ORDER BY s.`id`", [date('Y-m-d H:i:s', $this->now() - self::UNPUBLISHED_DAYS * 86400)]);
+    $rows = array_values(array_filter($rows, static fn(array $row): bool => $listings->isPublished((string) $row['codigo_inmueble'], (string) $row['portal']) === false));
+    return $this->cancelRows(array_map(static fn(array $row): array => $row + ['estado_inmueble' => 'no está publicado en ' . CommercialPortalListings::portalName((string) $row['portal'])], $rows), $dryRun);
+  }
+
+  /**
+   * @param list<array<string,mixed>> $rows solicitudes pendientes, con el motivo en estado_inmueble
+   * @return list<array{id:int,codigo:string,portal:string,label:string,estado_inmueble:string,solicitado_por_id:string,solicitado_por_nombre:string}>
+   */
+  private function cancelRows(array $rows, bool $dryRun): array
+  {
+    $requests = $this->db->table('skc_destacado_solicitudes');
     $done = [];
     foreach ($rows as $row) {
       $id = (int) $row['id'];
@@ -302,7 +328,7 @@ final class CommercialHighlights
         if ((int) $this->db->getVar("SELECT COUNT(*) FROM `{$requests}` WHERE `codigo_inmueble` = ? AND `estado` = 'pendiente'", [self::codeOf($property)]) === 0) {
           $this->db->update($this->db->table('jet_cct_inmuebles'), ['marcado_destacado' => 'No'], ['_ID' => (int) $property['_ID']]);
         }
-        $this->history(self::codeOf($property), $requesterId, $requesterName, 'Se canceló sola la solicitud de destacado en ' . $label . ' porque el inmueble pasó a ' . $state . '. El cupo quedó libre.', $now);
+        $this->history(self::codeOf($property), $requesterId, $requesterName, 'Se canceló sola la solicitud de destacado en ' . $label . ' porque el inmueble ' . (str_starts_with($state, 'no está') ? $state : 'pasó a ' . $state) . '. El cupo quedó libre.', $now);
       };
       if (!$dryRun) {
         $this->locked($cancel);
@@ -807,7 +833,7 @@ final class CommercialHighlights
       $p = static fn(string $html): string => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#061d49;text-align:center;">' . $html . '</p>';
       $place = trim(implode(', ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? '')), trim((string) ($property['ciudad'] ?? ''))])));
       $what = [
-        self::REQUESTED_EVENT => ['Solicitud de destacado', 'Destacar el inmueble #', ' pidió destacar el inmueble ', 'Actívalo en el portal y márcalo como destacado en Promoción › Destacados en portales.', 'pendientes'],
+        self::REQUESTED_EVENT => ['Solicitud de destacado', 'Destacar el inmueble #', ' pidió destacar el inmueble ', 'Actívalo en el portal y márcalo como destacado en Inmuebles › Destacados en portales.', 'pendientes'],
         self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo también del portal. En Proppit el cupo queda libre para otro inmueble; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.', 'historial'],
         self::ACTIVATED_EVENT => ['Destacado activado', 'Inmueble destacado: #', ' activó el destacado del inmueble ', 'Ya cuenta como uno de los cupos de quien lo pidió. En Finca Raíz y Ciencuadras termina solo al cumplir su tiempo; en Proppit sigue hasta que se libere desde la tarjeta del inmueble.', 'activos'],
       ][$event];
@@ -822,7 +848,7 @@ final class CommercialHighlights
       $base = defined('SCM_BASE_URL') ? rtrim((string) SCM_BASE_URL, '/') : '';
       $buttons = [];
       if ($base !== '') {
-        // La administración de destacados vive en el panel (Promoción › Destacados en portales).
+        // La administración de destacados vive en el panel (Inmuebles › Destacados en portales).
         $buttons[] = ['url' => $base . '/index.php?tab=destacados_portales&dp_tab=' . $tab, 'label' => 'Abrir destacados en portales'];
         $buttons[] = ['url' => $base . '/index.php?tab=inmuebles&property_subtab=todos&busqueda=' . rawurlencode($code), 'label' => 'Ver el inmueble en el panel'];
       }

@@ -452,7 +452,7 @@
     });
   }
 
-  // Promoción › Destacados en portales (HighlightsAdminView): activar solicitudes, cupos por persona, Premium y reportes.
+  // Inmuebles › Destacados en portales (HighlightsAdminView): activar solicitudes, cupos por persona, Premium y reportes.
   // Copia de portales-sucasa panel/src/pages/property-highlights.js con los popups de Destacar.
   var highlightCancel = '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>';
   var highlightField = "w-full rounded-xl bg-surface-container-low border border-outline-variant/40 px-3 py-2.5 text-sm text-on-surface focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary outline-none";
@@ -476,15 +476,71 @@
     highlightBind(dialog, button, function () { return request("commercial_highlight_complete", { request_id: id }); });
   }
 
-  // Llenar cupos libres (Promoción › Destacados en portales): el agente de destacados persona por persona, cada una en su
+  // Por activar: elegir varias solicitudes ya activadas en el portal y marcarlas de una vez (una petición por solicitud,
+  // con las mismas validaciones y avisos que al marcarlas una por una).
+  function highlightBulkChecks(all) {
+    return Array.prototype.slice.call(root.querySelectorAll("[data-highlight-bulk]" + (all ? "" : ":checked")));
+  }
+
+  function refreshHighlightBulk() {
+    var button = root.querySelector("[data-highlight-bulk-complete]");
+    if (!button) return;
+    var chosen = highlightBulkChecks(false).length, every = highlightBulkChecks(true).length;
+    button.disabled = !chosen;
+    button.querySelector("[data-highlight-bulk-label]").textContent = chosen ? "Marcar " + chosen + (chosen === 1 ? " como destacado" : " como destacados") : "Marcar elegidos como destacados";
+    var all = root.querySelector("[data-highlight-bulk-all]");
+    if (all) { all.checked = every > 0 && chosen === every; all.indeterminate = chosen > 0 && chosen < every; }
+  }
+
+  function openHighlightBulk(button) {
+    var items = highlightBulkChecks(false).map(function (input) { return { id: input.value, code: input.getAttribute("data-code") || "", portal: input.getAttribute("data-portal") || "" }; });
+    if (!items.length) return;
+    var list = items.map(function (item) { return "<li><strong>#" + escapeHtml(item.code) + "</strong> en " + escapeHtml(item.portal) + "</li>"; }).join("");
+    var dialog = highlightDialog("activar-varios", highlightAdminForm("done_all", "Marcar " + items.length + (items.length === 1 ? " inmueble" : " inmuebles") + " como destacados",
+      "Confirma solo si ya los activaste todos en su portal.",
+      '<div data-highlight-bulk-body class="space-y-3 text-sm text-on-surface"><p>Se descuenta un cupo de quien pidió cada uno y se les avisa a esa persona y al propietario. Esto no los activa en el portal: hazlo allá primero.</p><ul class="list-disc pl-5 max-h-48 overflow-y-auto text-xs space-y-1">' + list + "</ul></div>",
+      "Marcar como destacados", "done_all", true));
+    var form = dialog.querySelector("form"), done = false;
+    var close = function () { dialog.remove(); if (done) window.location.reload(); else if (document.contains(button)) button.focus(); };
+    dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-highlight-cancel]")) close(); });
+    dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); close(); } });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var send = form.querySelector("[data-highlight-submit]");
+      if (!send || send.disabled) return;
+      send.disabled = true;
+      var loader = window.SCMLoader, ok = 0, failed = [];
+      items.reduce(function (chain, item, index) {
+        return chain.then(function () {
+          if (loader) loader.show({ title: "Marcando destacados", detail: (index + 1) + " de " + items.length + ": #" + item.code + " en " + item.portal + ". No cierres esta ventana.", icon: "image" });
+          return sendRequest("commercial_highlight_complete", { request_id: item.id }).then(function () { ok += 1; }).catch(function (err) { failed.push("#" + item.code + " en " + item.portal + ": " + ((err && err.message) || "no se pudo")); });
+        });
+      }, Promise.resolve()).then(function () {
+        if (loader) loader.hide();
+        done = ok > 0;
+        dialog.querySelector("[data-highlight-bulk-body]").innerHTML = '<p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">' + ok + (ok === 1 ? " quedó destacado." : " quedaron destacados.") + "</p>" +
+          (failed.length ? '<div><p class="font-semibold">No se pudieron marcar:</p><ul class="list-disc pl-5 text-xs space-y-1 mt-1">' + failed.map(function (text) { return "<li>" + escapeHtml(text) + "</li>"; }).join("") + "</ul></div>" : "");
+        send.remove();
+        var cancel = dialog.querySelector("[data-highlight-cancel]"); cancel.textContent = "Cerrar"; cancel.focus();
+      });
+    });
+    var first = form.querySelector("[data-highlight-submit]"); if (first) first.focus();
+  }
+
+  root.addEventListener("change", function (event) {
+    if (event.target.matches("[data-highlight-bulk-all]")) highlightBulkChecks(true).forEach(function (input) { input.checked = event.target.checked; });
+    if (event.target.matches("[data-highlight-bulk-all], [data-highlight-bulk]")) refreshHighlightBulk();
+  });
+
+  // Llenar cupos libres (Inmuebles › Destacados en portales): el agente de destacados persona por persona, cada una en su
   // propia petición para no pasar el tiempo de una petición web con la IA (CommercialHighlightsAgent::start/runPerson).
   function openHighlightAgent(button) {
     var dialog = highlightDialog("agente", highlightAdminForm("auto_awesome", "Llenar cupos libres",
       "El agente pide destacados con los cupos libres de cada persona.",
       '<ul class="text-sm text-on-surface leading-relaxed list-disc pl-5 space-y-1.5" data-highlight-agent-body>' +
-        "<li>Cancela las solicitudes de inmuebles que ya no están públicos y devuelve esos cupos.</li>" +
+        "<li>Cancela las solicitudes de inmuebles que ya no están públicos o que no están en ese portal, y devuelve esos cupos.</li>" +
         "<li>Quita la marca de los destacados que ya cumplieron su tiempo en Finca Raíz y Ciencuadras.</li>" +
-        "<li>Con los cupos libres de cada persona, la IA elige <strong>sus propios inmuebles</strong> públicos (con foto, sin destacar ni pedir) y escribe por qué.</li>" +
+        "<li>Con los cupos libres de cada persona, la IA elige <strong>sus propios inmuebles</strong> públicos (con foto, publicados en ese portal, sin destacar ni pedir) y escribe por qué. Los que duran un día los reparte en el mes.</li>" +
         "<li>Las solicitudes quedan en Por activar a nombre de quien tiene el cupo, y a cada uno le llega un correo y un WhatsApp con la lista.</li>" +
         "<li>No usa Mercado Libre ni los cupos de quien activa los destacados.</li></ul>",
       "Llenar cupos", "auto_awesome", true));
@@ -528,7 +584,7 @@
         dialog.querySelector("[data-highlight-agent-body]").outerHTML =
           '<div class="space-y-3 text-sm text-on-surface"><p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">' +
             (total ? "Se pidieron " + total + " destacados. Quedan en Por activar." : "No había cupos libres por llenar.") +
-            (cancelled ? " Se cancelaron solas " + cancelled + " solicitudes de inmuebles que ya no están públicos." : "") +
+            (cancelled ? " Se cancelaron solas " + cancelled + " solicitudes que ya no se pueden activar." : "") +
             (expired ? " Se quitó la marca de " + expired + " destacados que ya habían terminado en el portal." : "") + "</p>" +
             (rows ? '<ul class="text-xs">' + rows + "</ul>" : "") + "</div>";
         send.remove();
@@ -1077,6 +1133,8 @@
     // El Plan estratégico es de Herramientas (permiso y endpoints), pero su botón va en el encabezado.
     if (tab === "plan_estrategico") return "plan_estrategico";
     if (["simulador_ingreso_neto", "ganancia_ocasional", "calculadora_mercado", "calculadora_aseo", "calculadora_rentabilidad", "mapa_barrios", "inteligencia_inmobiliaria", "generador_utm"].indexOf(tab) >= 0) return "herramientas";
+    // Destacados en portales es de Promoción (permiso), pero se abre desde Inmuebles › Destacados si el cargo tiene ese menú.
+    if (tab === "destacados_portales") return root.querySelector('[data-commercial-dropdown-trigger="inmuebles"]') ? "inmuebles" : "promocion";
     if (["analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
     if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";
@@ -2693,6 +2751,8 @@
       openHighlightAgent(highlightAgent);
       return;
     }
+    var highlightBulk = event.target.closest("[data-highlight-bulk-complete]");
+    if (highlightBulk) { event.preventDefault(); openHighlightBulk(highlightBulk); return; }
     var highlightAdmin = event.target.closest("[data-highlight-admin-complete], [data-highlight-admin-quotas], [data-highlight-admin-premium], [data-highlight-admin-reports]");
     if (highlightAdmin) {
       event.preventDefault();

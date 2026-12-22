@@ -196,7 +196,10 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertSame(0, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
     self::assertStringContainsString('La pidió el agente de destacados con un cupo libre: Publicado hace 400 días', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = '10'"));
 
-    self::assertCount(1, $this->sent, 'Un solo correo: el resumen de Ana, sin un aviso por solicitud.');
+    self::assertCount(2, $this->sent, 'El resumen de Ana, sin un aviso por solicitud, y el recordatorio de lo que falta por activar.');
+    self::assertSame(['destacados@x.test'], $this->sent[1]['to'], 'El recordatorio va a quien activa.');
+    self::assertStringStartsWith('Destacados por activar: 4 (Finca Raíz, antes del ', $this->sent[1]['subject']);
+    self::assertStringContainsString('Asciende tu anuncio', $this->sent[1]['html'], 'Dice cómo se llama en el portal.');
     self::assertSame(['ana@x.test', 'destacados@x.test'], $this->sent[0]['to'], 'Ana como destinataria y el encargado en copia.');
     self::assertSame('Destacados pedidos con tus cupos libres: 3', $this->sent[0]['subject']);
     self::assertStringContainsString('Se cancelaron solas 1 solicitud', $this->sent[0]['html']);

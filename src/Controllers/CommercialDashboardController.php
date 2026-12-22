@@ -81,6 +81,7 @@ final class CommercialDashboardController
     $canSeeAll = $policy->canSeeAll('inmuebles');
     $propertiesRepository = new CommercialPropertiesRepository($this->db);
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
+    $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
     $ownerRequests = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'solicitudes_propietario';
     $priceReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'precios_atipicos';
@@ -89,8 +90,8 @@ final class CommercialDashboardController
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
     if ($bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'mis_solicitudes') {
-      // Quien administra los destacados ve también el resumen del equipo.
-      $propertyOptions['highlight_admin'] = \SCM\Commercial\CommercialHighlightsAdmin::overview($this->db, $policy);
+      // Conteos de la barra de destacados para quien ve la administración del equipo.
+      $propertyOptions['highlight_counts'] = \SCM\Commercial\CommercialHighlightsAdmin::teamCounts($this->db, $policy);
     }
     if ($ownerRequests) {
       // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
@@ -153,6 +154,7 @@ final class CommercialDashboardController
       'report_sub' => $bucket === 'reportes_comerciales' ? (string) ($input['reporte_sub'] ?? '') : '',
       'tools_view' => $bucket === 'herramientas' ? (string) ($input['herramienta'] ?? '') : '',
       'tools_context' => $bucket === 'herramientas' ? \SCM\Views\CommercialToolsView::context((string) ($input['herramienta'] ?? ''), $policy, $this->db, $this->settings, $input) : [],
+      'promotion_sub' => $bucket === 'promocion' ? (string) ($input['promocion_sub'] ?? '') : '',
       'promotion_html' => $bucket === 'promocion' ? \SCM\Views\Promotion\PromotionView::page($input, $policy, $this->db, $this->settings, (string) SCM_BASE_URL, null, null, false) : '',
       'visible_views' => $visibleViews,
       'ticket_employees' => $ticketEmployees,
