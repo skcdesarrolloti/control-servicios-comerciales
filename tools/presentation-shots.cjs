@@ -148,19 +148,6 @@ const rename = body => Object.entries(NAMES).reduce((text, [from, to]) => text.r
     await shot('inmediato', clientType, undefined, 14, urgency);
     await urgency.close();
 
-    // Configuración › Inmuebles › Actualizaciones: la regla de las fotos, en prueba con una persona.
-    const config = await context.newPage();
-    await config.route('**/calendar-api.php**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, message: 'OK', data: [] }) }));
-    await config.goto('http://127.0.0.1:8769/tests/Fixtures/commercial-calendar.php');
-    await config.locator('#commercial-config-trigger').click();
-    await config.locator('[data-commercial-config-action="inmuebles"]').click();
-    await config.locator('[data-config-tab="actualizaciones"]').click();
-    const updates = config.locator('[data-config-pane="actualizaciones"]');
-    await updates.locator('[name="fotos_modo"]').first().waitFor();
-    await updates.locator('[name="fotos_prueba"]').selectOption({ index: 1 });
-    await shot('actualizaciones', updates.locator('h4').first(), updates.locator('[data-photo-trial]'), 16, config);
-    await config.close();
-
     // Reporte: qué pasó con los clientes de arriendo (cifras de ejemplo).
     const report = await context.newPage();
     await report.route('**/*', async route => {

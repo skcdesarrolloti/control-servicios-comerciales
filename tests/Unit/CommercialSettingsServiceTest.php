@@ -105,23 +105,6 @@ final class CommercialSettingsServiceTest extends TestCase
     self::assertSame(['alerta' => 50, 'vencido' => 60], CommercialSettingsService::propertyUpdateLimits($this->settings)['arriendo']);
   }
 
-  public function testThePhotoRuleStartsInTrialAndOnlyAppliesToThatPerson(): void
-  {
-    $rule = \SCM\Commercial\PropertyPhotoTerm::load(null);
-    self::assertSame('prueba', $rule->mode, 'Nace en prueba: no le cambia nada al equipo.');
-    self::assertTrue($rule->renews('Actualizacion de fotos', '101'));
-    self::assertFalse($rule->renews('Actualizacion de fotos', \SCM\Commercial\PropertyPhotoTerm::DEFAULT_TRIAL_EMPLOYEE));
-    $service = $this->service();
-    $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS wp_jet_cct_funcionarios (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_empleado TEXT, nombre TEXT, correo TEXT, celular TEXT, activo TEXT)');
-    $limits = CommercialSettingsService::PROPERTY_UPDATE_DEFAULTS;
-    $service->save('actualizaciones', ['limits' => $limits, 'fotos' => ['modo' => 'activa', 'prueba' => '']]);
-    self::assertFalse(\SCM\Commercial\PropertyPhotoTerm::load($this->settings)->renews('Actualizacion de fotos', '101'));
-    $service->save('actualizaciones', ['limits' => $limits]);
-    self::assertSame('activa', \SCM\Commercial\PropertyPhotoTerm::load($this->settings)->mode, 'Guardar solo los plazos no la cambia.');
-    $this->expectExceptionMessage('con qué funcionario se prueba');
-    $service->save('actualizaciones', ['limits' => $limits, 'fotos' => ['modo' => 'prueba', 'prueba' => 'no-existe']]);
-  }
-
   public function testTransportZonesSectionLoadsAndSaves(): void
   {
     $service = $this->service();

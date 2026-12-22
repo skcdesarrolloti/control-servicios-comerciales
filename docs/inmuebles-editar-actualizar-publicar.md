@@ -61,9 +61,7 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 `wp_scm_property_changes` (se crea sola) cada precio o característica que cambia, con el valor anterior, el nuevo, quién y
 desde dónde. Lo anterior a esa fecha no se reconstruye. Los cambios salen también en el historial del inmueble.
 
-**Las fotos y el plazo (2026-12-22, en prueba):** actualizar solo las fotos no confirma el precio ni que siga disponible, así
-que no renueva el plazo (`PropertyPhotoTerm`). Nace **en prueba** con el funcionario 1; a los demás las fotos les siguen
-renovando. Se cambia de persona o se activa para todos en Configuración › Inmuebles › Actualizaciones.
+**Las fotos también renuevan el plazo** (decisión del usuario, 2026-12-22): cualquier motivo de actualización cuenta.
 
 **Código con dos fichas:** `php bin/fix-duplicate-property-row.php` lista los repetidos y, con `--codigo=… --aplicar`,
 respalda y borra la ficha que sobra (107370 en diciembre de 2026).

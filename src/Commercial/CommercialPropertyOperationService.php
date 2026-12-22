@@ -85,12 +85,6 @@ final class CommercialPropertyOperationService
     return $reasons;
   }
 
-  /** Regla de las fotos y el plazo (apagada, en prueba o activa): Configuración › Inmuebles › Actualizaciones. */
-  public function photoTerm(): PropertyPhotoTerm
-  {
-    return PropertyPhotoTerm::load($this->settings);
-  }
-
   /** @return array{id:string,name:string} Consultor/a asignado al inmueble. */
   public function assignedConsultant(int $code): array
   {
@@ -159,7 +153,6 @@ final class CommercialPropertyOperationService
     if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''), $attended > 0 ? $answer : '');
     if ($operation === 'editar') $attended = (new CommercialOwnerRequests($this->db, $this->enqueue))->answerAfterEditing((string) $code, $actorId, $answer);
     $result = $this->result($operation, $code);
-    if ($operation === 'actualizar' && !$this->photoTerm()->renews($reason, $actorId)) $result['message'] .= ' El plazo de actualización sigue igual: las fotos no lo renuevan.';
     if ($attended > 0) $result['message'] .= ' La solicitud del propietario quedó atendida.';
     return $result;
   }
@@ -173,17 +166,15 @@ final class CommercialPropertyOperationService
 
   /**
    * Actualizar: metadatos del post, CCT, historial, jet_cct_actualizaciones y la solicitud de actualización. Devuelve
-   * cuántas solicitudes atendió. Si a quien actualiza se le aplica la regla de las fotos (PropertyPhotoTerm), cambiarlas
-   * queda registrado, pero no renueva el plazo de actualización.
+   * cuántas solicitudes atendió. Cualquier motivo renueva el plazo de actualización, también las fotos.
    */
   private function recordUpdate(int $code, int $propertyId, array $data, array $actor, string $reason, string $notes, string $evidence, int $requestId, string $answer = '', string $changes = ''): int
   {
     $now = time(); $date = date('Y-m-d H:i:s', $now);
     $actorId = (string) $actor['id_empleado']; $actorName = trim((string) ($actor['nombre'] ?? ''));
     $updates = (int) $this->meta($code, 'actualizaciones') + 1;
-    $renews = $this->photoTerm()->renews($reason, $actorId);
-    foreach (($renews ? ['fecha-actualizado'=>(string) $now] : []) + ['actualizaciones'=>(string) $updates, 'observacion_actualizacion'=>$reason, 'actualizado-por-nombre'=>$actorName, 'actualizado_por'=>$actorId] as $key => $value) $this->setMeta($code, $key, $value);
-    $this->update('jet_cct_inmuebles', ($renews ? ['fecha_actualizacion'=>$now] : []) + ['cct_modified'=>$date], ['_ID'=>$propertyId]);
+    foreach (['fecha-actualizado'=>(string) $now, 'actualizaciones'=>(string) $updates, 'observacion_actualizacion'=>$reason, 'actualizado-por-nombre'=>$actorName, 'actualizado_por'=>$actorId] as $key => $value) $this->setMeta($code, $key, $value);
+    $this->update('jet_cct_inmuebles', ['fecha_actualizacion'=>$now, 'cct_modified'=>$date], ['_ID'=>$propertyId]);
     $common = ['cct_status'=>'publish', 'cct_author_id'=>$actorId, 'cct_created'=>$date, 'cct_modified'=>$date];
     $this->insert('jet_cct_historial_del_inmueble', $common + ['fecha'=>$now, 'id_inmueble'=>(string) $code, 'id_empleado'=>$actorId, 'funcionario'=>$actorName,
       'tipo_reporte'=>'Actualizado', 'tipo_de_reporte_his'=>'Actualizado', 'observacion'=>'El inmueble ha sido actualizado. ' . $reason . '.' . ($changes !== '' ? ' ' . $changes . '.' : '') . ($notes !== '' ? ' ' . $notes : '')]);
