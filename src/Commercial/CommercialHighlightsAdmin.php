@@ -159,13 +159,15 @@ final class CommercialHighlightsAdmin
           continue;
         }
         $holder = '';
+        $since = (int) ($row['fecha_destacado'] ?? 0);
         foreach ($rows as $entry) {
           if (CommercialPropertiesRepository::isAffirmative($entry[$info['history_column']] ?? '')) {
             $holder = trim((string) ($entry['empleado'] ?? ''));
+            $since = (int) ($entry['fecha'] ?? 0) ?: $since;
             break;
           }
         }
-        $portals[] = ['key' => $key, 'label' => (string) $info['label'], 'holder' => $holder !== '' ? $holder : trim((string) ($row['funcionario'] ?? ''))];
+        $portals[] = ['key' => $key, 'label' => (string) $info['label'], 'holder' => $holder !== '' ? $holder : trim((string) ($row['funcionario'] ?? '')), 'hasta' => $since > 0 ? CommercialHighlightPeriod::expiresAt($key, $since) : null];
       }
       $latest = $rows[0] ?? [];
       $result['rows'][$index]['portals'] = $portals;
@@ -556,8 +558,10 @@ final class CommercialHighlightsAdmin
     $used = $pending = [];
     foreach (CommercialPropertiesRepository::PORTALS as $key => $info) {
       $used[$key] = $pending[$key] = [];
+      $start = CommercialHighlightPeriod::start($key, time());
       try {
-        $rows = $this->db->getResults(
+        // Con cupos por mes cuenta lo activado desde la renovación, aunque ya haya terminado (CommercialHighlights::usedBy).
+        $rows = $start !== null ? $this->db->getResults("SELECT TRIM(`id_empleado`) AS holder, COUNT(*) AS total FROM `{$history}` WHERE `{$info['history_column']}` = 'Si' AND `fecha` >= ? GROUP BY TRIM(`id_empleado`)", [$start]) : $this->db->getResults(
           "SELECT COALESCE(NULLIF(TRIM(d.`id_empleado`), ''), NULLIF(TRIM(i.`id_funcionario`), '')) AS holder, COUNT(DISTINCT i.`codigo`) AS total FROM `{$inmuebles}` i
              LEFT JOIN (SELECT `id_inmueble`, MAX(`_ID`) AS latest_id FROM `{$history}` WHERE `{$info['history_column']}` = 'Si' GROUP BY `id_inmueble`) m ON m.`id_inmueble` = i.`codigo`
              LEFT JOIN `{$history}` d ON d.`_ID` = m.latest_id

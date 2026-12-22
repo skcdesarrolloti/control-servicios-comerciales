@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views\Promotion;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\CommercialHighlightPeriod;
 use SCM\Commercial\CommercialHighlights;
 use SCM\Commercial\CommercialHighlightsAdmin;
 use SCM\Commercial\CommercialPropertiesRepository;
@@ -161,12 +162,19 @@ final class HighlightsAdminView
         : '';
       $rows .= '<tr class="border-t border-surface-container align-top">'
         . '<td class="px-4 py-3">' . self::property($code, $row, $baseUrl) . '</td>'
-        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span></td>'
+        . '<td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary whitespace-nowrap">' . $e($row['portal_label']) . '</span>' . self::portalProduct((string) ($row['portal'] ?? '')) . '</td>'
         . '<td class="px-4 py-3"><span class="block text-xs font-semibold">' . $e($row['razon_label']) . '</span><span class="flex flex-wrap gap-1 mt-1">' . $chips . '</span></td>'
         . '<td class="px-4 py-3 text-xs"><span class="block font-semibold">' . $e((string) ($row['solicitado_por_nombre'] ?? '')) . '</span><span class="text-secondary">' . $e(self::date((string) ($row['requested_at'] ?? ''))) . '</span></td>'
         . '<td class="px-4 py-3 text-right">' . $action . '</td></tr>';
     }
     return self::table(['Inmueble', 'Portal', 'Razón', 'Lo pidió', ''], $rows, 'Confirma solo después de activarlo en el portal: se descuenta el cupo de quien lo pidió y se le avisa.') . self::pager($context, $baseUrl);
+  }
+
+  /** Qué se activa en el portal, cuando no se llama igual que aquí, y cuánto dura. */
+  private static function portalProduct(string $portal): string
+  {
+    $parts = array_filter([CommercialHighlightPeriod::product($portal), CommercialHighlightPeriod::duration($portal)]);
+    return $parts === [] ? '' : '<span class="block text-[11px] text-secondary mt-1">' . PromotionUi::e(implode(' · ', $parts)) . '</span>';
   }
 
   /** @param array<string,mixed> $context */
@@ -183,7 +191,8 @@ final class HighlightsAdminView
       $portals = '';
       foreach ($row['portals'] as $portal) {
         $portals .= '<span class="inline-flex flex-col px-2.5 py-1 rounded-xl bg-primary/10 text-primary text-xs"><span class="font-semibold whitespace-nowrap">' . $e($portal['label']) . '</span>'
-          . ($portal['holder'] !== '' ? '<span class="text-[10px] text-secondary">Cupo de ' . $e($portal['holder']) . '</span>' : '') . '</span>';
+          . ($portal['holder'] !== '' ? '<span class="text-[10px] text-secondary">Cupo de ' . $e($portal['holder']) . '</span>' : '')
+          . '<span class="text-[10px] text-secondary">' . ($portal['hasta'] !== null ? 'Hasta el ' . $e(CommercialHighlightPeriod::day((int) $portal['hasta'])) : 'No vence') . '</span></span>';
       }
       $release = $context['can_admin'] && $row['portals'] !== []
         ? '<button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-commercial-release-highlight="' . $e($code) . '" data-portals="' . $e((string) json_encode(array_map(static fn(array $p): array => ['key' => $p['key'], 'label' => $p['label']], $row['portals']), JSON_UNESCAPED_UNICODE)) . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">star_half</span>Liberar</button>'
@@ -196,7 +205,7 @@ final class HighlightsAdminView
         . '<td class="px-4 py-3 text-xs"><span class="block">' . $e($since) . '</span>' . ($row['razon'] !== '' ? '<span class="text-secondary">' . $e($row['razon']) . '</span>' : '') . ($row['veces'] > 1 ? '<span class="block text-secondary">' . $e((string) $row['veces']) . ' veces destacado</span>' : '') . '</td>'
         . '<td class="px-4 py-3 text-right">' . $release . '</td></tr>';
     }
-    return self::table(['Inmueble', 'Portales activos', 'Consultor/a', 'Desde', ''], $rows, 'Liberar quita el destacado del portal elegido en el panel y le avisa a quien tenía el cupo; retíralo también del portal.') . self::pager($context, $baseUrl);
+    return self::table(['Inmueble', 'Portales activos', 'Consultor/a', 'Desde', ''], $rows, 'Finca Raíz y Ciencuadras terminan solos al cumplir su tiempo. Liberar quita el destacado antes y le avisa a quien tenía el cupo; retíralo también del portal.') . self::pager($context, $baseUrl);
   }
 
   /**
@@ -216,7 +225,7 @@ final class HighlightsAdminView
     $tiles = [
       ['Límite general', $limited === [] ? 'Sin límite' : number_format(array_sum(array_map(static fn(array $portal): int => (int) $portal['limit'], $limited))), $limited !== [] && $unlimited > 0 ? $unlimited . ' portal(es) sin límite' : 'Suma de los portales', 'bg-surface-container-low', 'text-on-surface'],
       ['Asignados', number_format($sum('assigned')), 'Cupos repartidos a personas', 'bg-surface-container', 'text-on-surface'],
-      ['Activos usados', number_format($sum('used')), 'Destacados hoy en los portales', 'bg-primary/10', 'text-primary'],
+      ['Usados', number_format($sum('used')), 'Gastados en el mes del plan o activos en Proppit', 'bg-primary/10', 'text-primary'],
       ['Pendientes', number_format($sum('pending')), 'Solicitudes por activar', 'bg-tertiary-fixed/60', 'text-on-tertiary-fixed-variant'],
       ['Disponibles asignados', number_format($sum('available')), 'Asignados que nadie ha usado', 'bg-secondary-fixed/60', 'text-on-secondary-fixed-variant'],
       ['Sin asignar', $limited === [] ? '—' : number_format(array_sum(array_map(static fn(array $portal): int => (int) ($portal['unassigned'] ?? 0), $limited))), 'Del límite, sin repartir', 'bg-surface-container-low', 'text-on-surface'],
@@ -233,7 +242,7 @@ final class HighlightsAdminView
     $html = '<section class="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container shadow-xs space-y-4" data-highlight-quota-board>'
       . '<div class="flex flex-col lg:flex-row lg:items-start justify-between gap-3"><div class="flex items-start gap-3"><span class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[22px]" aria-hidden="true">donut_large</span></span>'
       . '<div><h2 class="text-base font-bold text-on-surface">Administración de cupos</h2>'
-      . '<p class="text-xs text-secondary mt-0.5 max-w-3xl">Lo disponible de cada persona es <strong>asignados − activos − pendientes</strong>. Si el portal tiene límite general, la suma de los cupos asignados no puede pasarlo. Para cambiar los cupos de alguien usa <strong>Cupos</strong> en su fila.</p></div></div>'
+      . '<p class="text-xs text-secondary mt-0.5 max-w-3xl">Lo disponible de cada persona es <strong>asignados − usados − pendientes</strong>. En Finca Raíz y Ciencuadras cada activación gasta un cupo del mes, aunque el destacado ya haya terminado. Si el portal tiene límite general, la suma de los cupos asignados no puede pasarlo. Para cambiar los cupos de alguien usa <strong>Cupos</strong> en su fila.</p></div></div>'
       . $limitsButton . '</div>'
       . '<div class="grid gap-2.5 grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">' . $tileHtml . '</div>'
       . self::portalCards($portals)
@@ -251,7 +260,7 @@ final class HighlightsAdminView
         $values[$key] = ['label' => $portal['label'], 'assigned' => $portal['assigned'], 'in_use' => $portal['used'] + $portal['pending']];
         $personOver += (int) $portal['over'];
         if ($portal['assigned'] > 0 || $portal['used'] + $portal['pending'] > 0) {
-          $chips .= '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ' . ($portal['over'] > 0 ? 'bg-error-container text-on-error-container' : 'bg-surface-container text-on-surface') . '" title="Activos ' . $e((string) $portal['used']) . ' · Pendientes ' . $e((string) $portal['pending']) . ' · Disponibles ' . $e((string) $portal['available']) . '">'
+          $chips .= '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ' . ($portal['over'] > 0 ? 'bg-error-container text-on-error-container' : 'bg-surface-container text-on-surface') . '" title="Usados ' . $e((string) $portal['used']) . ' · Pendientes ' . $e((string) $portal['pending']) . ' · Disponibles ' . $e((string) $portal['available']) . '">'
             . $e($portal['label']) . ' <strong>' . $e(($portal['used'] + $portal['pending']) . '/' . $portal['assigned']) . '</strong></span>';
         }
       }
@@ -265,7 +274,7 @@ final class HighlightsAdminView
         . $number((int) $totals['assigned']) . $number((int) $totals['used']) . $number((int) $totals['pending']) . $number((int) $totals['available'], 'text-primary')
         . $number($personOver, $personOver > 0 ? 'text-error' : 'text-secondary') . '<td class="px-4 py-3 text-right">' . $edit . '</td></tr>';
     }
-    return $html . self::table(['Funcionario', 'Asignados', 'Usados', 'Pendientes', 'Disponibles', 'Exceso', 'Acción'], $rows, 'Cada portal muestra en uso (activos + pendientes) / cupos asignados. En rojo, quien tiene más en uso que cupos.');
+    return $html . self::table(['Funcionario', 'Asignados', 'Usados', 'Pendientes', 'Disponibles', 'Exceso', 'Acción'], $rows, 'Cada portal muestra en uso (usados + pendientes) / cupos asignados. En rojo, quien tiene más en uso que cupos.');
   }
 
   /**
@@ -278,7 +287,8 @@ final class HighlightsAdminView
     $e = static fn($value): string => PromotionUi::e($value);
     $stat = static fn(string $label, string $value, string $class = 'text-on-surface'): string => '<div><span class="block text-[10px] text-secondary">' . PromotionUi::e($label) . '</span><span class="block text-sm font-bold ' . $class . '">' . PromotionUi::e($value) . '</span></div>';
     $cards = '';
-    foreach ($portals as $portal) {
+    foreach ($portals as $key => $portal) {
+      $note = CommercialHighlightPeriod::note((string) $key, time());
       $limit = (int) $portal['limit'];
       $assigned = (int) $portal['assigned'];
       $base = $limit > 0 ? $limit : $assigned;
@@ -290,6 +300,7 @@ final class HighlightsAdminView
         . '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container text-on-surface">' . $e($percent . '%') . '</span></div>'
         . '<div class="h-1.5 rounded-full bg-surface-container overflow-hidden" role="presentation"><div class="h-full rounded-full ' . ((int) ($portal['over'] ?? 0) > 0 ? 'bg-error' : 'bg-inverse-surface') . '" style="width:' . $percent . '%"></div></div>'
         . '<div class="grid grid-cols-4 gap-1 text-center">' . $stat('Usados', (string) $portal['used']) . $stat('Pend.', (string) $portal['pending']) . $stat('Disp.', (string) ($portal['available'] ?? 0), 'text-primary') . $stat('Libres', $portal['unassigned'] === null ? '—' : (string) $portal['unassigned']) . '</div>'
+        . ($note !== '' ? '<p class="text-[11px] text-secondary leading-snug">' . $e($note) . '</p>' : '')
         . '</article>';
     }
     return '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">' . $cards . '</div>';

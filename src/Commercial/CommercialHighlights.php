@@ -18,8 +18,10 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
  * (backend/app/Services/WordPressHighlightService.php, de donde se copió completeRequest); el encargado activa las
  * solicitudes en Promoción › Destacados en portales. La cuenta de cupos sigue la misma regla para que ambos digan lo mismo:
  *  - asignados: la columna del portal en wp_jet_cct_funcionarios;
- *  - usados: inmuebles públicos con el portal activo cuyo cupo es de la persona (quien lo pidió, según la última fila
- *    de wp_jet_cct_inmuebles_destacados de ese portal; si no hay, el consultor/a del inmueble);
+ *  - usados: en los portales con cupos por mes (CommercialHighlightPeriod: Finca Raíz y Ciencuadras), lo que la persona
+ *    activó desde la última renovación, aunque ya haya terminado; en los demás (Proppit), sus inmuebles públicos con el
+ *    portal activo (quien lo pidió, según la última fila de wp_jet_cct_inmuebles_destacados de ese portal; si no hay, el
+ *    consultor/a del inmueble);
  *  - pendientes: sus solicitudes pendientes de ese portal que aún no están activas;
  *  - sin asignar: asignados − usados − pendientes, sin pasar del límite general del portal (Configuración › Inmuebles ›
  *    Cupos de destacados, fila del portal en wp_jet_cct_confi_sistema; 0 = sin límite general).
@@ -61,7 +63,7 @@ final class CommercialHighlights
   /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
   private $whatsapp;
 
-  public function __construct(Database $db, ?Settings $settings = null, ?callable $enqueue = null, ?callable $whatsapp = null)
+  public function __construct(Database $db, ?Settings $settings = null, ?callable $enqueue = null, ?callable $whatsapp = null, private ?int $now = null)
   {
     $this->db = $db;
     $this->settings = $settings;
@@ -75,6 +77,11 @@ final class CommercialHighlights
         $queue->enqueueWhatsAppOfficialTemplate($phone, $template, $components, $options + ['project_code' => $bridge->projectCode(), 'created_by' => 'control-servicios-comerciales']);
       }
     };
+  }
+
+  private function now(): int
+  {
+    return $this->now ?? time();
   }
 
   /** @return array<string,int> portal => límite general (0 = sin límite). */
@@ -98,7 +105,7 @@ final class CommercialHighlights
 
   /**
    * Cupos de la persona en cada portal.
-   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int,limit:int,portal_in_use:int}>
+   * @return array<string,array{label:string,assigned:int,used:int,pending:int,available:int,limit:int,portal_in_use:int,note:string}>
    */
   public function quotas(string $employeeId): array
   {
@@ -123,7 +130,7 @@ final class CommercialHighlights
       if ($limits[$key] > 0) {
         $available = min($available, max(0, $limits[$key] - $inUse));
       }
-      $out[$key] = ['label' => (string) $portal['label'], 'assigned' => $assigned, 'used' => $used, 'pending' => $pending, 'available' => $available, 'limit' => $limits[$key], 'portal_in_use' => $inUse];
+      $out[$key] = ['label' => (string) $portal['label'], 'assigned' => $assigned, 'used' => $used, 'pending' => $pending, 'available' => $available, 'limit' => $limits[$key], 'portal_in_use' => $inUse, 'note' => CommercialHighlightPeriod::note($key, $this->now())];
     }
     return $out;
   }
@@ -217,7 +224,7 @@ final class CommercialHighlights
       if ($quota['available'] <= 0) {
         throw new \InvalidArgumentException('No tienes cupos sin asignar en ' . $label . '. Tienes ' . $quota['assigned'] . ', usados ' . $quota['used'] . ' y pendientes ' . $quota['pending'] . '.');
       }
-      $now = time();
+      $now = $this->now();
       $this->db->insert($requests, [
         'codigo_inmueble' => $propCode,
         'inmueble_id' => (int) $property['_ID'],
@@ -283,7 +290,7 @@ final class CommercialHighlights
       $requesterName = trim((string) ($row['solicitado_por_nombre'] ?? ''));
       $cancelled = $dryRun;
       $cancel = function () use ($requests, $id, $code, $label, $state, $requesterId, $requesterName, &$cancelled): void {
-        $now = time();
+        $now = $this->now();
         if ($this->db->update($requests, ['estado' => self::CANCELLED, 'completado_por_id' => '', 'completado_por_nombre' => 'Sistema', 'completed_at' => date('Y-m-d H:i:s', $now)], ['id' => $id, 'estado' => 'pendiente']) === 0) {
           return;
         }
@@ -393,12 +400,83 @@ final class CommercialHighlights
       $update['fecha_destacado'] = ($remaining || $pending) ? ($property['fecha_destacado'] ?? time()) : null;
       $this->db->update($this->db->table('jet_cct_inmuebles'), $update, ['_ID' => (int) $property['_ID']]);
       $labels = implode(', ', array_map(static fn(array $info): string => (string) $info['label'], $released));
-      $this->history($propCode, $employeeId, $employeeName, 'Se liberó el cupo de destacado de ' . $labels . ($remaining ? '. Los demás portales siguen activos.' : '.'), time());
+      $this->history($propCode, $employeeId, $employeeName, 'Se liberó el cupo de destacado de ' . $labels . ($remaining ? '. Los demás portales siguen activos.' : '.') . self::spentNote(array_keys($released), $this->now()), $this->now());
     });
     $labels = implode(', ', array_map(static fn(array $info): string => (string) $info['label'], $released));
     $this->notify(self::RELEASED_EVENT, $property, $labels, $employeeName, [], $employeeId, array_values($holders));
     $this->whatsapp(self::RELEASED_EVENT, self::TEMPLATE_RELEASED, $property, $labels, [date('YmdHi')], $employeeId, $employeeName, array_values($holders), []);
-    return 'Cupo de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.';
+    return 'Destacado de ' . $labels . ' liberado en el inmueble #' . self::codeOf($property) . '.' . self::spentNote(array_keys($released), $this->now());
+  }
+
+  /** Al liberar un portal con cupos por mes, el cupo ya se gastó: dice cuándo vuelve. @param list<string> $portals */
+  private static function spentNote(array $portals, int $now): string
+  {
+    $spent = [];
+    foreach ($portals as $portal) {
+      $renewal = CommercialHighlightPeriod::renewal($portal, $now);
+      if ($renewal !== null) {
+        $spent[] = CommercialPropertiesRepository::PORTALS[$portal]['label'] . ' (' . CommercialHighlightPeriod::day($renewal) . ')';
+      }
+    }
+    return $spent === [] ? '' : ' El cupo ya se gastó al activarlo y vuelve cuando se renueve el plan: ' . implode(', ', $spent) . '.';
+  }
+
+  /**
+   * Quita la marca de los destacados que ya cumplieron su tiempo en el portal (CommercialHighlightPeriod): allá terminan
+   * solos y aquí seguían «activos» y ocupando el cupo. Cuenta desde la última activación registrada del portal; si no
+   * hay, desde la fecha de destacado del inmueble; sin ninguna fecha no se toca. Queda en el historial del inmueble con
+   * la fecha en que terminó. No avisa: en el portal no hay nada que retirar. Con $dryRun solo dice cuáles.
+   * portales-sucasa hace lo mismo cada hora (highlights:expire): el que llega segundo no encuentra nada.
+   * @return list<array{codigo:string,portal:string,label:string,hasta:int,estado_inmueble:string}>
+   */
+  public function expireFinished(bool $dryRun = false): array
+  {
+    $inmuebles = $this->db->table('jet_cct_inmuebles');
+    $history = $this->db->table('jet_cct_inmuebles_destacados');
+    $now = $this->now();
+    $done = [];
+    foreach (CommercialPropertiesRepository::PORTALS as $portal => $info) {
+      if (CommercialHighlightPeriod::days($portal) === null) {
+        continue;
+      }
+      $column = $info['property_column'];
+      foreach ($this->db->getResults("SELECT `_ID` FROM `{$inmuebles}` WHERE `{$column}` = 'Si' ORDER BY `_ID`") as $row) {
+        $ended = null;
+        $check = function () use ($row, $portal, $info, $column, $inmuebles, $history, $now, $dryRun, &$ended): void {
+          $forUpdate = !$dryRun && $this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+          $property = $this->db->getRow("SELECT * FROM `{$inmuebles}` WHERE `_ID` = ? AND `{$column}` = 'Si' LIMIT 1" . $forUpdate, [(int) $row['_ID']]);
+          if ($property === null) {
+            return;
+          }
+          $code = self::codeOf($property);
+          $last = $this->db->getRow("SELECT `fecha`, `id_empleado`, `empleado` FROM `{$history}` WHERE `id_inmueble` = ? AND `{$info['history_column']}` = 'Si' ORDER BY `_ID` DESC LIMIT 1", [$code]) ?? [];
+          $since = (int) ($last['fecha'] ?? 0) ?: (int) ($property['fecha_destacado'] ?? 0);
+          $until = $since > 0 ? CommercialHighlightPeriod::expiresAt($portal, $since) : null;
+          if ($until === null || $until > $now) {
+            return;
+          }
+          $ended = ['codigo' => $code, 'portal' => $portal, 'label' => (string) $info['label'], 'hasta' => $until, 'estado_inmueble' => trim((string) ($property['estado'] ?? ''))];
+          if ($dryRun) {
+            return;
+          }
+          $remaining = array_filter(CommercialPropertiesRepository::PORTALS, static fn(array $other): bool => $other['property_column'] !== $column && CommercialPropertiesRepository::isAffirmative($property[$other['property_column']] ?? '')) !== [];
+          $pending = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` WHERE `codigo_inmueble` = ? AND `estado` = 'pendiente'", [$code]) > 0;
+          $this->db->update($inmuebles, [
+            $column => 'No',
+            'destacado' => $remaining ? 'Si' : 'No',
+            'marcado_destacado' => $pending ? 'Si' : 'No',
+            'fecha_destacado' => ($remaining || $pending) ? ($property['fecha_destacado'] ?? null) : null,
+          ], ['_ID' => (int) $property['_ID']]);
+          $this->history($code, trim((string) ($last['id_empleado'] ?? '')) ?: trim((string) ($property['id_funcionario'] ?? '')), trim((string) ($last['empleado'] ?? '')) ?: trim((string) ($property['funcionario'] ?? '')),
+            'Terminó el destacado en ' . $info['label'] . ': dura ' . CommercialHighlightPeriod::duration($portal) . ' y se cumplieron el ' . CommercialHighlightPeriod::day($until) . '.', $until);
+        };
+        $dryRun ? $check() : $this->locked($check);
+        if ($ended !== null) {
+          $done[] = $ended;
+        }
+      }
+    }
+    return $done;
   }
 
   /**
@@ -443,7 +521,7 @@ final class CommercialHighlights
       $propCode = self::codeOf($property);
       $history = $this->db->table('jet_cct_inmuebles_destacados');
       $times = (int) $this->db->getVar("SELECT MAX(CAST(`veces_destacado` AS UNSIGNED)) FROM `{$history}` WHERE `id_inmueble` = ?", [$propCode]) + 1;
-      $now = time();
+      $now = $this->now();
       $reason = (string) ($request['razon'] ?? '');
       $row = [
         'fecha' => $now,
@@ -571,6 +649,10 @@ final class CommercialHighlights
     }
     $info = CommercialPropertiesRepository::PORTALS[$portal];
     $history = $this->db->table('jet_cct_inmuebles_destacados');
+    $start = CommercialHighlightPeriod::start($portal, $this->now());
+    if ($start !== null) {
+      return (int) $this->db->getVar("SELECT COUNT(*) FROM `{$history}` WHERE `{$info['history_column']}` = 'Si' AND `fecha` >= ? AND TRIM(`id_empleado`) = ?", [$start, $employeeId]);
+    }
     try {
       return (int) $this->db->getVar(
         'SELECT COUNT(DISTINCT i.`codigo`) FROM `' . $this->db->table('jet_cct_inmuebles') . "` i
@@ -598,12 +680,15 @@ final class CommercialHighlights
     );
   }
 
-  /** Cupos del portal en uso por todo el equipo: inmuebles públicos destacados ahí y solicitudes pendientes. */
+  /** Cupos del portal en uso por todo el equipo: lo activado en el mes del plan (o los inmuebles públicos destacados, si los cupos son a la vez) y las solicitudes pendientes. */
   private function portalInUse(string $portal): int
   {
     $column = CommercialPropertiesRepository::PORTALS[$portal]['property_column'];
     $inmuebles = $this->db->table('jet_cct_inmuebles');
-    $active = (int) $this->db->getVar("SELECT COUNT(DISTINCT `codigo`) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
+    $start = CommercialHighlightPeriod::start($portal, $this->now());
+    $active = $start !== null
+      ? (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles_destacados') . '` WHERE `' . CommercialPropertiesRepository::PORTALS[$portal]['history_column'] . "` = 'Si' AND `fecha` >= ?", [$start])
+      : (int) $this->db->getVar("SELECT COUNT(DISTINCT `codigo`) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
     $pending = (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON " . self::onePropertySql($inmuebles) . "
         WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
@@ -723,8 +808,8 @@ final class CommercialHighlights
       $place = trim(implode(', ', array_filter([trim((string) ($property['tipo_inmueble'] ?? '')), trim((string) ($property['barrio'] ?? '')), trim((string) ($property['ciudad'] ?? ''))])));
       $what = [
         self::REQUESTED_EVENT => ['Solicitud de destacado', 'Destacar el inmueble #', ' pidió destacar el inmueble ', 'Actívalo en el portal y márcalo como destacado en Promoción › Destacados en portales.', 'pendientes'],
-        self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo del portal para que el cupo quede libre también allá.', 'historial'],
-        self::ACTIVATED_EVENT => ['Destacado activado', 'Inmueble destacado: #', ' activó el destacado del inmueble ', 'Ya cuenta como uno de los cupos de quien lo pidió. Si deja de necesitarse, se libera desde la tarjeta del inmueble.', 'activos'],
+        self::RELEASED_EVENT => ['Destacado liberado', 'Retirar destacado del inmueble #', ' liberó el cupo de destacado del inmueble ', 'Retíralo también del portal. En Proppit el cupo queda libre para otro inmueble; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.', 'historial'],
+        self::ACTIVATED_EVENT => ['Destacado activado', 'Inmueble destacado: #', ' activó el destacado del inmueble ', 'Ya cuenta como uno de los cupos de quien lo pidió. En Finca Raíz y Ciencuadras termina solo al cumplir su tiempo; en Proppit sigue hasta que se libere desde la tarjeta del inmueble.', 'activos'],
       ][$event];
       [$title, $subjectStart, $verb, $next, $tab] = $what;
       $subject = $subjectStart . $code . ' en ' . $portals;

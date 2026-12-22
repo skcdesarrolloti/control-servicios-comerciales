@@ -8,6 +8,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialHighlights;
+use SCM\Commercial\CommercialHighlightPeriod;
 use SCM\Commercial\CommercialHighlightsAdmin;
 use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertiesRepository;
@@ -53,7 +54,8 @@ final class CommercialHighlightsTest extends TestCase
       $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => (int) $code, 'codigo' => $code, 'estado' => $state, 'id_funcionario' => $owner, 'finca_raiz_gold' => $gold, 'destacado' => $gold, 'tipo_inmueble' => 'Apartamento', 'barrio' => 'Cabecera', 'ciudad' => 'Bucaramanga']);
     }
     // El inmueble 2 es de Luis, pero su cupo Gold lo pidió Ana: es de Ana (como en portales-sucasa).
-    $this->db->insert('wp_jet_cct_inmuebles_destacados', ['id_inmueble' => '2', 'id_empleado' => '700', 'empleado' => 'Ana Consultora', 'fecha' => 1764000000, 'veces_destacado' => '1', 'observacion_destacado' => 'Precio', 'finca_raiz_gold' => 'Si']);
+    $this->db->insert('wp_jet_cct_inmuebles_destacados', ['fecha' => time(), 'id_inmueble' => '1', 'id_empleado' => '700', 'empleado' => 'Ana Consultora', 'finca_raiz_gold' => 'Si']);
+    $this->db->insert('wp_jet_cct_inmuebles_destacados', ['fecha' => time(), 'id_inmueble' => '2', 'id_empleado' => '700', 'empleado' => 'Ana Consultora', 'veces_destacado' => '1', 'observacion_destacado' => 'Precio', 'finca_raiz_gold' => 'Si']);
     $this->db->insert('wp_jet_cct_confi_sistema', ['funcion' => 'control_servicios_comerciales_config', 'valor' => (string) json_encode(['settings' => [CommercialInternalNotifications::SETTING => ['destacado_solicitado' => ['900'], 'destacado_liberado' => ['900']]]])]);
   }
 
@@ -71,7 +73,7 @@ final class CommercialHighlightsTest extends TestCase
   {
     $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => '5', 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente', 'solicitado_por_id' => '700']);
     $ana = $this->highlights()->quotas('700')['finca_raiz_gold'];
-    // Usados: el 1 (suyo, sin historial) y el 2 (lo pidió ella). Pendiente: el 5. Le queda 0 de 3.
+    // Usados este mes del plan: el 1 y el 2 (los dos los pidió ella). Pendiente: el 5. Le queda 0 de 3.
     self::assertSame(['assigned' => 3, 'used' => 2, 'pending' => 1, 'available' => 0], array_intersect_key($ana, array_flip(['assigned', 'used', 'pending', 'available'])));
     $luis = $this->highlights()->quotas('800')['finca_raiz_gold'];
     self::assertSame(0, $luis['used'], 'El cupo del inmueble 2 no se le descuenta a Luis aunque sea su consultor.');
@@ -162,10 +164,10 @@ final class CommercialHighlightsTest extends TestCase
   public function testReleaseFreesTheQuotaAndTellsWhoHadIt(): void
   {
     $message = $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
-    self::assertSame('Cupo de Finca Raiz Gold liberado en el inmueble #2.', $message);
+    self::assertSame('Destacado de Finca Raiz Gold liberado en el inmueble #2. El cupo ya se gastó al activarlo y vuelve cuando se renueve el plan: Finca Raiz Gold (' . CommercialHighlightPeriod::day((int) CommercialHighlightPeriod::renewal('finca_raiz_gold', time())) . ').', $message);
     $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '2'");
     self::assertSame(['No', 'No', 'No'], [$property['finca_raiz_gold'], $property['destacado'], $property['marcado_destacado']]);
-    self::assertSame(1, $this->highlights()->quotas('700')['finca_raiz_gold']['used'], 'A Ana solo le queda usado el inmueble 1.');
+    self::assertSame(2, $this->highlights()->quotas('700')['finca_raiz_gold']['used'], 'En Finca Raíz el cupo se gasta al activar: liberar no lo devuelve.');
     self::assertStringContainsString('Se liberó el cupo de destacado de Finca Raiz Gold', (string) $this->db->getVar('SELECT observacion FROM wp_jet_cct_historial_del_inmueble'));
     self::assertCount(1, $this->sent);
     self::assertSame(['ana@x.test', 'destacados@x.test'], $this->sent[0]['to'], 'Quien tenía el cupo y el encargado, en un solo correo.');
@@ -176,6 +178,14 @@ final class CommercialHighlightsTest extends TestCase
 
     $this->expectExceptionMessage('El inmueble no está destacado en Finca Raiz Gold.');
     $this->highlights()->release('2', 'finca_raiz_gold', '800', 'Luis Consultor');
+  }
+
+  public function testReleasingProppitDoesFreeTheQuota(): void
+  {
+    $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '5']);
+    self::assertSame(0, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
+    self::assertSame('Destacado de Proppit liberado en el inmueble #5.', $this->highlights()->release('5', 'proppit_promocionados', '700', 'Ana Consultora'));
+    self::assertSame(1, $this->highlights()->quotas('700')['proppit_promocionados']['available']);
   }
 
   public function testReleasingAllKeepsTheRequestMarkWhilePending(): void
@@ -257,9 +267,9 @@ final class CommercialHighlightsTest extends TestCase
     self::assertSame(['limit' => 0, 'assigned' => 5, 'used' => 2, 'pending' => 1, 'unassigned' => null, 'available' => 2, 'over' => 0], array_diff_key($board['portals']['finca_raiz_gold'], ['label' => 1]));
 
     $history = $admin->history(CommercialHighlightsAdmin::filters(['dp_tab' => 'historial', 'dp_funcionario' => '700']));
-    self::assertSame(1, $history['total']);
+    self::assertSame(2, $history['total']);
     self::assertSame(['Finca Raiz Gold'], $history['rows'][0]['portals']);
-    self::assertSame(['pendientes' => 1, 'activos' => 2, 'cupos' => 2, 'historial' => 1, 'premium' => 0], $admin->counts());
+    self::assertSame(['pendientes' => 1, 'activos' => 2, 'cupos' => 2, 'historial' => 2, 'premium' => 0], $admin->counts());
   }
 
   public function testQuotasRespectTheGeneralLimit(): void

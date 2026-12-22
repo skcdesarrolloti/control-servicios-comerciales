@@ -2295,7 +2295,7 @@ final class CommercialDashboardView
             <?php if ($totals['assigned'] === 0): ?>
               No tienes cupos de destacados asignados. Pídeselos al encargado de destacados para poder destacar tus inmuebles en los portales.
             <?php elseif ($totals['available'] === 0): ?>
-              Ya asignaste todos tus cupos de destacados. Si liberas uno, vuelve a quedar disponible para otro inmueble.
+              Ya asignaste todos tus cupos de destacados. Los de Finca Raíz y Ciencuadras se renuevan cada mes; el de Proppit vuelve a quedar disponible si lo liberas.
             <?php else: ?>
             Tienes <strong><?php echo esc_html($totals['available'] === 1 ? '1 cupo' : $totals['available'] . ' cupos'); ?> de destacados sin usar</strong>. Destaca tus inmuebles públicos para que salgan primero en los portales: en la tarjeta del inmueble, botón <strong>Destacar</strong> (la estrella).
             <?php endif; ?>
@@ -4731,7 +4731,7 @@ final class CommercialDashboardView
               <span class="material-symbols-outlined text-primary text-[22px]">stars</span>
               <span>Mis cupos de destacados</span>
             </h3>
-            <p class="text-xs text-secondary mt-0.5"><?php echo $totals['assigned'] > 0 ? 'Tus cupos por portal: los asignados a inmuebles (activos y pendientes) y los que aún no has asignado.' : 'No tienes cupos de destacados asignados. Los cupos de cada persona se reparten en Promoción › Destacados en portales › Cupos por persona.'; ?></p>
+            <p class="text-xs text-secondary mt-0.5"><?php echo $totals['assigned'] > 0 ? 'Tus cupos por portal: los asignados a inmuebles (usados y pendientes) y los que aún no has asignado.' : 'No tienes cupos de destacados asignados. Los cupos de cada persona se reparten en Promoción › Destacados en portales › Cupos por persona.'; ?></p>
           </div>
           <div class="flex items-center gap-2 flex-wrap self-start sm:self-auto" data-highlight-totals>
             <span class="px-3 py-1 rounded-full bg-surface-container text-on-surface text-xs font-semibold">Tus cupos: <strong><?php echo esc_html((string) $totals['assigned']); ?></strong></span>
@@ -4767,7 +4767,7 @@ final class CommercialDashboardView
                   <span class="text-sm font-bold text-on-surface"><?php echo esc_html((string) $assigned); ?></span>
                 </div>
                 <div>
-                  <span class="block text-[10px] text-secondary uppercase font-semibold">Activos</span>
+                  <span class="block text-[10px] text-secondary uppercase font-semibold">Usados</span>
                   <span class="text-sm font-bold text-on-surface"><?php echo esc_html((string) $used); ?></span>
                 </div>
                 <div>
@@ -4775,6 +4775,9 @@ final class CommercialDashboardView
                   <span class="text-sm font-bold text-tertiary"><?php echo esc_html((string) $pending); ?></span>
                 </div>
               </div>
+              <?php if (($periodNote = \SCM\Commercial\CommercialHighlightPeriod::note($pKey, time())) !== ''): ?>
+              <p class="text-[11px] text-secondary leading-snug mt-3"><?php echo esc_html($periodNote); ?></p>
+              <?php endif; ?>
             </div>
           <?php endforeach; ?>
         </div>

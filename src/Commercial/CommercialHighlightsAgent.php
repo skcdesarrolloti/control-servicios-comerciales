@@ -15,15 +15,19 @@ use SCM\Commercial\Calls\CommercialCallsNotifier;
 /**
  * Agente de destacados: llena con IA los cupos libres de cada persona (docs/destacados-agente.md).
  *
- * 1. Cancela solas las solicitudes pendientes de inmuebles que dejaron de estar públicos (CommercialHighlights::cancelNonPublic).
+ * 1. Cancela solas las solicitudes pendientes de inmuebles que dejaron de estar públicos (CommercialHighlights::cancelNonPublic)
+ *    y quita la marca de los destacados que ya terminaron en el portal (CommercialHighlights::expireFinished).
  * 2. Por cada persona con cupos libres, busca SUS inmuebles públicos (id_funcionario) que no estén destacados ni pedidos,
- *    con foto y sin movimiento de destacado en los últimos COOLDOWN_DAYS días, y los ordena con los datos del inmueble:
+ *    con foto, publicados en ese portal (panel de portales) y sin movimiento de destacado en los últimos COOLDOWN_DAYS días, y los ordena con los datos del inmueble:
  *    días publicado, precio por m² frente al sector, oportunidad, negociable, si nunca se ha destacado y fotos recientes.
  * 3. La IA (MiniMax, la del panel) elige cuáles van a cada portal y escribe la razón y por qué. Si la IA no responde o
  *    deja cupos sin llenar, se completan con el orden calculado. Cada portal de mayor nivel (Finca Raíz Black y Gold) toma
  *    primero los inmuebles de mayor valor.
  * 4. Crea las solicitudes a nombre de quien tiene el cupo (CommercialHighlights::request, con las mismas validaciones)
  *    y le manda un resumen por correo y WhatsApp, con copia a los marcados en Notificaciones internas › destacados_agente.
+ *
+ * Los cupos libres de Finca Raíz y Ciencuadras son los del mes del plan (CommercialHighlightPeriod): aunque un destacado
+ * dure un día, no se vuelve a pedir otro con el mismo cupo hasta que se renueve.
  *
  * El cron corre run(); el botón de Promoción › Destacados en portales corre start() y luego runPerson() por persona.
  *
@@ -39,6 +43,8 @@ final class CommercialHighlightsAgent
   public const COOLDOWN_DAYS = 30;
   /** Nivel del portal: los de mayor nivel toman primero los inmuebles de mayor valor. */
   private const TIER = ['finca_raiz_black' => 3, 'finca_raiz_gold' => 2];
+  /** Portal de cada cupo en el panel de portales (integrations.slug): solo se pide donde el inmueble está publicado. */
+  private const PORTAL_SLUGS = ['proppit_promocionados' => 'proppit', 'ciencuadras_ascendidos' => 'ciencuadras', 'ciencuadras_destacados' => 'ciencuadras', 'finca_raiz_silver' => 'fincaraiz', 'finca_raiz_gold' => 'fincaraiz', 'finca_raiz_black' => 'fincaraiz'];
   /** Máximo de candidatos que se le muestran a la IA por persona. */
   private const SHORTLIST_MAX = 40;
   private const AI_TOKENS = 3500;
@@ -66,6 +72,8 @@ final class CommercialHighlightsAgent
   private int $now;
   /** @var array{groups:array<string,float>,prices:array<string,list<float>>}|null */
   private ?array $market = null;
+  /** @var array<string,array<string,true>>|null portal (slug) => códigos publicados */
+  private ?array $published = null;
 
   /**
    * @param (\Closure(list<array{role:string,content:string}>,int,float):string)|null $chat
@@ -93,11 +101,12 @@ final class CommercialHighlightsAgent
 
   /**
    * Corre el agente completo (cron). Sin $apply solo dice qué haría (no cancela, no pide, no avisa).
-   * @return array{cancelled:list<array<string,mixed>>,people:list<array<string,mixed>>}
+   * @return array{cancelled:list<array<string,mixed>>,expired:list<array<string,mixed>>,people:list<array<string,mixed>>}
    */
   public function run(bool $apply, bool $useAi = true): array
   {
     $cancelled = $this->highlights->cancelNonPublic(!$apply);
+    $expired = $this->highlights->expireFinished(!$apply);
     $people = $this->plan($useAi);
     if ($apply) {
       $gone = self::byRequester($cancelled);
@@ -110,18 +119,19 @@ final class CommercialHighlightsAgent
         $this->notifyPerson($this->person((string) $id), $rows);
       }
     }
-    return ['cancelled' => $cancelled, 'people' => $people];
+    return ['cancelled' => $cancelled, 'expired' => $expired, 'people' => $people];
   }
 
   /**
    * Primer paso del botón del panel: cancela las solicitudes de inmuebles que ya no están públicos (y se lo avisa a quien
-   * las pidió) y dice a quiénes hay que llenarles cupos. El resto va persona por persona (runPerson), cada una en su
+   * las pidió), quita la marca de los destacados que ya terminaron y dice a quiénes hay que llenarles cupos. El resto va persona por persona (runPerson), cada una en su
    * propia petición, para no pasar el tiempo de una petición web con las consultas a la IA.
-   * @return array{cancelled:list<array<string,mixed>>,people:list<array{id:string,nombre:string,slots:array<string,int>}>}
+   * @return array{cancelled:list<array<string,mixed>>,expired:list<array<string,mixed>>,people:list<array{id:string,nombre:string,slots:array<string,int>}>}
    */
   public function start(): array
   {
     $cancelled = $this->highlights->cancelNonPublic();
+    $expired = $this->highlights->expireFinished();
     foreach (self::byRequester($cancelled) as $id => $rows) {
       $this->notifyPerson($this->person((string) $id), $rows);
     }
@@ -132,7 +142,7 @@ final class CommercialHighlightsAgent
         $people[] = ['id' => $person['id'], 'nombre' => $person['nombre'], 'slots' => $slots];
       }
     }
-    return ['cancelled' => $cancelled, 'people' => $people];
+    return ['cancelled' => $cancelled, 'expired' => $expired, 'people' => $people];
   }
 
   /**
@@ -193,9 +203,9 @@ final class CommercialHighlightsAgent
       return $entry;
     }
     $this->market ??= $this->market();
-    $candidates = $this->candidates($person['id'], $this->market);
+    $candidates = array_values(array_filter($this->candidates($person['id'], $this->market), fn(array $candidate): bool => $this->portalsFor($candidate, $entry['slots']) !== []));
     if ($candidates === []) {
-      $entry['skipped'] = 'No tiene inmuebles públicos para destacar (con foto, sin destacar ni pedir y sin movimiento de destacado en ' . self::COOLDOWN_DAYS . ' días).';
+      $entry['skipped'] = 'No tiene inmuebles públicos para destacar (con foto, publicados en esos portales, sin destacar ni pedir y sin movimiento de destacado en ' . self::COOLDOWN_DAYS . ' días).';
       return $entry;
     }
     $picks = [];
@@ -286,6 +296,31 @@ final class CommercialHighlightsAgent
       }
     }
     return $out;
+  }
+
+  /**
+   * De los portales con cupo, en cuáles está publicado el inmueble según el panel de portales (property_sync_statuses, en
+   * la misma base). Si no se puede leer o el portal no tiene ninguno publicado, no se filtra.
+   * @param array<string,mixed> $candidate
+   * @param array<string,int> $slots
+   * @return list<string>
+   */
+  private function portalsFor(array $candidate, array $slots): array
+  {
+    if ($this->published === null) {
+      $this->published = [];
+      try {
+        foreach ($this->db->getResults("SELECT DISTINCT g.`slug`, p.`code` FROM `property_sync_statuses` s INNER JOIN `integrations` g ON g.`id` = s.`integration_id` INNER JOIN `properties` p ON p.`id` = s.`property_id` WHERE s.`environment` = 'production' AND s.`sync_status` = 'synced'") as $row) {
+          $this->published[(string) $row['slug']][trim((string) $row['code'])] = true;
+        }
+      } catch (\Throwable $error) {
+        error_log('[commercial-destacados-agente] publicados: ' . $error->getMessage());
+      }
+    }
+    return array_values(array_filter(array_keys($slots), function (string $portal) use ($candidate): bool {
+      $codes = $this->published[self::PORTAL_SLUGS[$portal] ?? ''] ?? [];
+      return $codes === [] || isset($codes[(string) $candidate['codigo']]);
+    }));
   }
 
   /**
@@ -479,21 +514,23 @@ final class CommercialHighlightsAgent
     $shortlist = array_slice($candidates, 0, min(self::SHORTLIST_MAX, max(10, $needed * 2)));
     $portals = [];
     foreach ($slots as $portal => $count) {
-      $portals[] = ['portal' => $portal, 'nombre' => CommercialPropertiesRepository::PORTALS[$portal]['label'], 'cupos' => $count, 'nivel' => self::TIER[$portal] ?? 1];
+      $portals[] = ['portal' => $portal, 'nombre' => CommercialPropertiesRepository::PORTALS[$portal]['label'], 'cupos' => $count, 'nivel' => self::TIER[$portal] ?? 1, 'dura' => CommercialHighlightPeriod::duration($portal) ?: 'no vence'];
     }
-    $list = array_map(static function (array $candidate): array {
+    $list = array_map(function (array $candidate) use ($slots): array {
       $item = $candidate;
       unset($item['valor']);
+      $item['portales'] = $this->portalsFor($candidate, $slots);
       return $item;
     }, $shortlist);
     $system = 'Eres el agente de destacados de SKC SuCasa Inmobiliaria (Colombia). Eliges qué inmuebles destacar en portales '
       . 'inmobiliarios con los cupos libres de un consultor/a, para que se arrienden o vendan más rápido. Reglas: '
       . '1) Usa solo códigos de la lista y portales de la lista, sin pasar los cupos de cada portal. '
-      . '2) Cada inmueble va a un solo portal. '
+      . '2) Cada inmueble va a un solo portal, y solo a uno de sus «portales», que es donde está publicado. '
       . '3) Los portales de nivel 3 y 2 (Finca Raiz Black y Gold) son los más visibles: van a los inmuebles de mayor valor (estrato alto, precio alto). '
       . '4) Prefiere inmuebles con más días publicados, precio por m² por debajo del sector (m2_vs_sector negativo), oportunidad o negociable, y los que nunca se han destacado. '
-      . '5) razon es una de: Precio, Ubicacion, Fotos, Oportunidad, Rotacion. '
-      . '6) por_que: una frase en español, máximo 140 caracteres, con el dato que lo justifica. '
+      . '5) Los que duran 24 horas son un empujón de un día: van a inmuebles con buen precio, oportunidad o negociable. Los que duran 30 días o no vencen, a los que llevan más tiempo publicados. '
+      . '6) razon es una de: Precio, Ubicacion, Fotos, Oportunidad, Rotacion. '
+      . '7) por_que: una frase en español, máximo 140 caracteres, con el dato que lo justifica. '
       . 'Responde SOLO con JSON: {"elegidos":[{"codigo":"","portal":"","razon":"","por_que":""}]}.';
     $user = json_encode(['portales' => $portals, 'inmuebles' => $list], JSON_UNESCAPED_UNICODE);
     $text = ($this->chat)([['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => (string) $user]], self::AI_TOKENS, 0.2);
@@ -515,7 +552,7 @@ final class CommercialHighlightsAgent
       }
       $code = trim((string) ($choice['codigo'] ?? ''));
       $portal = trim((string) ($choice['portal'] ?? ''));
-      if (!isset($byCode[$code]) || ($left[$portal] ?? 0) <= 0 || isset($picks[$code])) {
+      if (!isset($byCode[$code]) || ($left[$portal] ?? 0) <= 0 || isset($picks[$code]) || !in_array($portal, $this->portalsFor($byCode[$code], $slots), true)) {
         continue;
       }
       $reason = trim((string) ($choice['razon'] ?? ''));
@@ -554,7 +591,7 @@ final class CommercialHighlightsAgent
         if ($count <= 0) {
           break;
         }
-        if (isset($used[$candidate['codigo']])) {
+        if (isset($used[$candidate['codigo']]) || $this->portalsFor($candidate, [$portal => $count]) === []) {
           continue;
         }
         $used[$candidate['codigo']] = true;

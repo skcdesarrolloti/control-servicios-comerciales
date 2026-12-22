@@ -380,7 +380,8 @@
         return '<label class="' + (reason ? "cursor-not-allowed" : "cursor-pointer") + '"><input type="radio" name="portal" value="' + escapeHtml(portal.key) + '" class="peer sr-only" required' + (reason ? " disabled" : "") + ">" +
           '<span class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border border-surface-container bg-white text-xs peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-checked:bg-[#fff8e1] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:opacity-55 transition-colors">' +
             '<span class="min-w-0"><span class="block font-bold text-on-surface">' + escapeHtml(portal.label) + "</span>" +
-            '<span class="block text-[11px] text-secondary">' + (Number(portal.assigned) || 0) + " cupos · " + (Number(portal.used) || 0) + " activos · " + (Number(portal.pending) || 0) + " pendientes" + (reason ? " · " + escapeHtml(reason) : "") + "</span></span>" +
+            '<span class="block text-[11px] text-secondary">' + (Number(portal.assigned) || 0) + " cupos · " + (Number(portal.used) || 0) + " usados · " + (Number(portal.pending) || 0) + " pendientes" + (reason ? " · " + escapeHtml(reason) : "") + "</span>" +
+            (portal.note ? '<span class="block text-[11px] text-secondary">' + escapeHtml(portal.note) + "</span>" : "") + "</span>" +
             '<span class="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold ' + (reason ? "bg-surface-container text-secondary" : "bg-inverse-surface text-on-secondary") + '">' + (Number(portal.available) || 0) + " sin asignar</span>" +
           "</span></label>";
       }).join("");
@@ -396,7 +397,7 @@
               stat(totals.in_use, "Asignados", "bg-surface-container-low text-on-surface") +
               stat(totals.available, "Sin asignar", "bg-primary/10 text-primary") +
             "</div>" +
-            '<p class="text-[11px] text-secondary -mt-2">Asignados: inmuebles destacados y solicitudes pendientes. Sin asignar: los que aún puedes usar.</p>' +
+            '<p class="text-[11px] text-secondary -mt-2">Asignados: cupos usados y solicitudes pendientes. Sin asignar: los que aún puedes usar.</p>' +
             (blocked ? '<p class="text-xs font-semibold text-on-surface bg-surface-container-low rounded-xl p-3 border border-surface-container">' + escapeHtml(blocked) + "</p>" : "") +
             '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">Portal *</legend><div class="grid gap-2">' + portals + "</div></fieldset>" +
             '<label class="block text-xs font-bold text-on-surface">Razón *<select name="razon" required class="mt-1.5 ' + field + '"><option value="">Selecciona la razón</option>' + reasons + "</select></label>" +
@@ -437,14 +438,14 @@
       (portals.length > 1 ? option("todos", "Todos los portales (" + portals.length + ")", false) : "");
     var dialog = highlightDialog("liberar",
       '<form class="bg-white w-full max-w-md rounded-3xl shadow-modal border border-surface-container overflow-hidden flex flex-col max-h-[92vh]">' +
-        highlightHeader("star_half", "Liberar destacado del inmueble #" + code, "El inmueble deja de contar como destacado y el cupo queda libre. Se avisa al encargado para que lo retire del portal.") +
+        highlightHeader("star_half", "Liberar destacado del inmueble #" + code, "El inmueble deja de contar como destacado y se avisa al encargado para que lo retire del portal. En Proppit el cupo queda libre; en Finca Raíz y Ciencuadras ya se gastó al activarlo y vuelve cuando se renueve el plan.") +
         '<div class="px-6 py-5 space-y-4 overflow-y-auto">' +
           '<fieldset><legend class="text-xs font-bold text-on-surface mb-2">¿Qué portal liberas? *</legend><div class="grid gap-2">' + options + "</div></fieldset>" +
           '<p class="text-xs text-rose-700 font-semibold" role="alert" data-highlight-error hidden></p>' +
         "</div>" +
         '<footer class="px-6 py-3.5 bg-surface-container-low border-t border-surface-container flex items-center justify-end gap-2">' +
           '<button type="button" class="px-4 py-2 rounded-xl bg-white border border-surface-container hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-cancel>Cancelar</button>' +
-          '<button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit><span class="material-symbols-outlined text-[15px]">star_half</span><span>Liberar cupo</span></button>' +
+          '<button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60" data-highlight-submit><span class="material-symbols-outlined text-[15px]">star_half</span><span>Liberar destacado</span></button>' +
         "</footer></form>");
     highlightBind(dialog, button, function (body) {
       return request("commercial_highlight_release", { codigo: code, portal: body.get("portal") || "" });
@@ -482,6 +483,7 @@
       "El agente pide destacados con los cupos libres de cada persona.",
       '<ul class="text-sm text-on-surface leading-relaxed list-disc pl-5 space-y-1.5" data-highlight-agent-body>' +
         "<li>Cancela las solicitudes de inmuebles que ya no están públicos y devuelve esos cupos.</li>" +
+        "<li>Quita la marca de los destacados que ya cumplieron su tiempo en Finca Raíz y Ciencuadras.</li>" +
         "<li>Con los cupos libres de cada persona, la IA elige <strong>sus propios inmuebles</strong> públicos (con foto, sin destacar ni pedir) y escribe por qué.</li>" +
         "<li>Las solicitudes quedan en Por activar a nombre de quien tiene el cupo, y a cada uno le llega un correo y un WhatsApp con la lista.</li>" +
         "<li>No usa Mercado Libre ni los cupos de quien activa los destacados.</li></ul>",
@@ -501,10 +503,11 @@
       error.hidden = true;
       var loader = window.SCMLoader;
       var show = function (title, detail) { if (loader) loader.show({ title: title, detail: detail, icon: "ai" }); };
-      var results = [], cancelled = 0;
+      var results = [], cancelled = 0, expired = 0;
       show("Revisando los cupos libres", "Cancelamos lo que ya no está público y vemos quién tiene cupos. No cierres esta ventana.");
       sendRequest("commercial_highlight_agent_start", {}).then(function (data) {
         cancelled = Number(data.cancelled) || 0;
+        expired = Number(data.expired) || 0;
         var people = data.people || [];
         return people.reduce(function (chain, person, index) {
           return chain.then(function () {
@@ -525,7 +528,8 @@
         dialog.querySelector("[data-highlight-agent-body]").outerHTML =
           '<div class="space-y-3 text-sm text-on-surface"><p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">' +
             (total ? "Se pidieron " + total + " destacados. Quedan en Por activar." : "No había cupos libres por llenar.") +
-            (cancelled ? " Se cancelaron solas " + cancelled + " solicitudes de inmuebles que ya no están públicos." : "") + "</p>" +
+            (cancelled ? " Se cancelaron solas " + cancelled + " solicitudes de inmuebles que ya no están públicos." : "") +
+            (expired ? " Se quitó la marca de " + expired + " destacados que ya habían terminado en el portal." : "") + "</p>" +
             (rows ? '<ul class="text-xs">' + rows + "</ul>" : "") + "</div>";
         send.remove();
         var cancel = dialog.querySelector("[data-highlight-cancel]"); cancel.textContent = "Cerrar"; cancel.focus();

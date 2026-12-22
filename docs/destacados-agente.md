@@ -6,6 +6,24 @@ Diagnóstico del 21-dic-2026: de 218 cupos repartidos solo 54 estaban activos. L
 - 8 solicitudes eran de inmuebles ya arrendados y seguían ocupando cupo.
 - Varias personas no pedían destacados.
 
+## Cupos y duración de cada portal
+
+Visto en las cuentas el 22-dic-2026. Las reglas están en `CommercialHighlightPeriod` y, iguales, en `portales-sucasa` (`app/Services/HighlightPeriod.php`): si cambia un plan, se cambian en los dos.
+
+| Aquí | En el portal | Contratado | Se renueva | Dura |
+|---|---|---|---|---|
+| Finca Raiz Silver | Asciende tu anuncio | 56 al mes | El 29 | 24 horas |
+| Finca Raiz Gold | Gold | 28 al mes | El 29 | 30 días |
+| Finca Raiz Black | Black | 28 al mes | El 29 | 30 días |
+| Ciencuadras Ascendido | Ascendidos | 180 por 3 meses (60 al mes) | El 4 | 1 día |
+| Ciencuadras Destacado | Destacados | 180 por 3 meses (60 al mes) | El 4 | 1 mes |
+| Proppit | Superdestacado | 200 a la vez | No aplica | No vence |
+
+- **Finca Raíz y Ciencuadras:** cada activación gasta un cupo del mes, aunque el destacado termine o se libere antes. «Usados» son las activaciones registradas desde la última renovación. Así el agente no vuelve a gastar el mismo cupo cada día con los que duran 24 horas.
+- **Proppit:** «Usados» son los que siguen destacados. Al liberar uno, el cupo queda libre. El 22-dic había 93 en el portal y solo 13 registrados aquí: el límite general se dejó en 120 (200 menos los 80 sin registrar).
+- **Vencimiento:** `CommercialHighlights::expireFinished` quita la marca de los destacados que ya terminaron en el portal y lo deja en el historial del inmueble con la fecha en que terminó. Corre con el agente y, cada hora, en `portales-sucasa` (`highlights:expire`). No avisa: en el portal no hay nada que retirar. Las marcas que había antes están en `docs/respaldos/destacados-marcas-antes-de-vencer-2026-12-22.json`.
+- Lo que se activa en el portal sin marcarlo aquí no cuenta como usado. Para que la cuenta cuadre, hay que marcarlo en *Por activar* o con *Destacar ya*.
+
 ## 1. Solicitudes de inmuebles que dejaron de estar públicos
 
 - Una solicitud pendiente de un inmueble que ya no está **Público** (arrendado, vendido, desistido…) **no ocupa cupo**. Tampoco sale en *Por activar* ni cuenta para el límite general del portal (`CommercialHighlights::publicSql`).
@@ -26,12 +44,13 @@ Avisa como una activación: a los marcados y al propietario. No envía el aviso 
 
 `bin/highlight-agent.php` (`CommercialHighlightsAgent`). Corre de lunes a viernes por cron y hace esto:
 
-1. Cancela las solicitudes de inmuebles que ya no están públicos.
+1. Cancela las solicitudes de inmuebles que ya no están públicos y quita la marca de los destacados que ya terminaron en el portal.
 2. Revisa los cupos libres de cada persona activa con cupos (`CommercialHighlights::quotas`, la misma cuenta del popup). Hay dos excepciones:
    - **Mercado Libre** no se llena: ya no se usa (`SKIPPED_PORTALS`).
    - **No toma los cupos de quien activa los destacados** (cargo con `destacados_administrar` o de acceso total). Esa persona los usa con *Destacar ya*.
 3. Busca **solo los inmuebles de esa persona** (`id_funcionario`) que cumplan todo esto:
    - estén públicos y tengan foto de portada;
+   - estén publicados en el portal del cupo, según el panel de portales (`property_sync_statuses`);
    - no estén destacados en ningún portal ni tengan una solicitud pendiente;
    - no hayan tenido movimiento de destacado en los últimos 30 días (pedido, cancelado o liberado).
 4. Les da un puntaje con estos datos:
@@ -68,6 +87,7 @@ Se puede usar las veces que se quiera: solo llena cupos libres.
 php bin/highlight-agent.php                  # muestra lo que haría (consulta la IA, no cambia nada)
 php bin/highlight-agent.php --sin-ia         # igual, con el orden calculado
 php bin/highlight-agent.php --solo-cancelar  # solo las solicitudes de inmuebles no públicos (agregar --aplicar)
+php bin/highlight-agent.php --solo-vencer    # solo los destacados que ya terminaron (agregar --aplicar)
 php bin/highlight-agent.php --aplicar        # lo hace
 ```
 

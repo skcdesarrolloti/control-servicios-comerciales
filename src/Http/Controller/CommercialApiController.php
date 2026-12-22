@@ -2808,7 +2808,8 @@ final class CommercialApiController
   }
 
   /**
-   * Botón «Llenar cupos libres»: cancela las solicitudes de inmuebles que ya no están públicos y devuelve a quiénes hay
+   * Botón «Llenar cupos libres»: cancela las solicitudes de inmuebles que ya no están públicos, vence los destacados que ya
+   * terminaron en el portal y devuelve a quiénes hay
    * que llenarles cupos. Cada persona va después en su propia petición (highlightAgentPerson).
    * @param array<string,mixed> $input
    */
@@ -2822,7 +2823,7 @@ final class CommercialApiController
       error_log('[commercial-destacados-agente] inicio: ' . $error->getMessage());
       JsonResponse::error('No se pudo revisar los cupos libres. Intenta de nuevo en unos minutos.', 500);
     }
-    JsonResponse::ok(['cancelled' => count($result['cancelled']), 'people' => array_map(static fn(array $person): array => ['id' => $person['id'], 'nombre' => $person['nombre'], 'cupos' => array_sum($person['slots'])], $result['people'])]);
+    JsonResponse::ok(['cancelled' => count($result['cancelled']), 'expired' => count($result['expired']), 'people' => array_map(static fn(array $person): array => ['id' => $person['id'], 'nombre' => $person['nombre'], 'cupos' => array_sum($person['slots'])], $result['people'])]);
   }
 
   /** @param array<string,mixed> $input id_empleado */
