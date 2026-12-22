@@ -2794,6 +2794,53 @@ final class CommercialApiController
     JsonResponse::ok(['message' => $message]);
   }
 
+  /**
+   * Inmuebles destacados › Comparar con Proppit: qué está activo en el portal y no aquí, y al revés. No cambia nada.
+   * @param array<string,mixed> $input portal, codigos (texto)
+   */
+  public function compareHighlightPortal(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    try {
+      $result = (new CommercialHighlights($this->db, $this->settings))->compareWithPortal(trim((string) ($input['portal'] ?? '')), self::highlightCodes($input));
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok($result);
+  }
+
+  /**
+   * Registra los que ya están activos en el portal y aquí no. No avisa a propietarios ni al equipo.
+   * @param array<string,mixed> $input portal, codigos (texto)
+   */
+  public function registerHighlightPortal(array $input): never
+  {
+    $this->verify($input);
+    $this->authorizeHighlightAdmin();
+    [, $employeeName] = $this->highlightActor();
+    try {
+      $result = (new CommercialHighlights($this->db, $this->settings))->registerActive(trim((string) ($input['portal'] ?? '')), self::highlightCodes($input), $employeeName);
+    } catch (\InvalidArgumentException | \RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::ok($result);
+  }
+
+  /**
+   * Códigos pegados: una lista suelta o el texto copiado de Proppit («85514 · Alquiler · Carrera 9…»), de donde solo salen
+   * los códigos y no los precios ni las direcciones.
+   * @param array<string,mixed> $input
+   * @return list<string>
+   */
+  private static function highlightCodes(array $input): array
+  {
+    if (preg_match_all('/(?<![\d.])(\d{1,9})\s*·\s*(?:Alquiler|Venta)/u', (string) ($input['codigos'] ?? ''), $found) > 0) {
+      return $found[1];
+    }
+    return preg_split('/[^0-9]+/', (string) ($input['codigos'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+  }
+
   /** Agente de destacados que corre el botón de Inmuebles › Destacados en portales (el cron usa bin/highlight-agent.php). */
   private function highlightAgent(): \SCM\Commercial\CommercialHighlightsAgent
   {

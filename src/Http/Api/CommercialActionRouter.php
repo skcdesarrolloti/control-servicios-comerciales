@@ -394,6 +394,8 @@ final class CommercialActionRouter
       'commercial_highlight_cancel_request' => 'cancelHighlightRequest',
       'commercial_highlight_release' => 'releaseHighlight',
       'commercial_highlight_complete' => 'completeHighlight',
+      'commercial_highlight_portal_compare' => 'compareHighlightPortal',
+      'commercial_highlight_portal_register' => 'registerHighlightPortal',
       'commercial_highlight_quotas_save' => 'saveHighlightQuotas',
       'commercial_highlight_agent_start' => 'highlightAgentStart',
       'commercial_highlight_agent_person' => 'highlightAgentPerson',

@@ -90,6 +90,12 @@ En *Inmuebles › Destacados en portales*, quien tiene **Administrar destacados*
 
 Se puede usar las veces que se quiera: solo llena cupos libres.
 
+### Botón «Comparar con Proppit»
+
+En *Inmuebles destacados*. Si alguien activa superdestacados directamente en Proppit, aquí no se descuentan y el agente pide más de los que caben. Se pega la lista de superdestacadas de Proppit y el panel muestra los que faltan aquí, los que tienen una solicitud pendiente (se marcan en *Por activar*), los que aquí figuran y allá no, y los que no son inmuebles públicos.
+
+**Registrar** (`commercial_highlight_portal_register`) deja los que faltan con el cupo de su consultor/a y constancia en el historial, sin avisar a nadie, aunque la persona se pase de sus cupos. No cambia nada en Proppit. Solo existe para Proppit: en Finca Raíz y Ciencuadras cada registro gastaría un cupo del mes y el destacado termina solo.
+
 ### Uso
 
 ```bash

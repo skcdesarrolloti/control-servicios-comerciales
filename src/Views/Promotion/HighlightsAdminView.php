@@ -283,8 +283,13 @@ final class HighlightsAdminView
   private static function active(array $context, string $baseUrl): string
   {
     $data = $context['data'];
+    // Lo que alguien activó en Proppit sin solicitarlo aquí no descuenta cupo: así se encuentra y se registra.
+    $compare = $context['can_admin']
+      ? '<section class="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container shadow-xs flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-on-surface max-w-2xl"><strong>¿Alguien activó superdestacados directamente en Proppit?</strong> Compáralos con los de aquí y registra los que falten, para que los cupos cuadren.</p>'
+        . '<button type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold cursor-pointer" data-highlight-portal-compare="proppit_promocionados"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">compare_arrows</span>Comparar con Proppit</button></section>'
+      : '';
     if ($data['rows'] === []) {
-      return self::empty('star_outline', 'No hay inmuebles destacados', 'Con estos filtros no hay inmuebles públicos destacados en los portales.');
+      return $compare . self::empty('star_outline', 'No hay inmuebles destacados', 'Con estos filtros no hay inmuebles públicos destacados en los portales.');
     }
     $e = static fn($value): string => PromotionUi::e($value);
     $rows = '';
@@ -307,7 +312,7 @@ final class HighlightsAdminView
         . '<td class="px-4 py-3 text-xs"><span class="block">' . $e($since) . '</span>' . ($row['razon'] !== '' ? '<span class="text-secondary">' . $e($row['razon']) . '</span>' : '') . ($row['veces'] > 1 ? '<span class="block text-secondary">' . $e((string) $row['veces']) . ' veces destacado</span>' : '') . '</td>'
         . '<td class="px-4 py-3 text-right">' . $release . '</td></tr>';
     }
-    return self::table(['Inmueble', 'Portales activos', 'Consultor/a', 'Desde', ''], $rows, 'Finca Raíz y Ciencuadras terminan solos al cumplir su tiempo. Liberar quita el destacado antes y le avisa a quien tenía el cupo; retíralo también del portal.') . self::pager($context, $baseUrl);
+    return $compare . self::table(['Inmueble', 'Portales activos', 'Consultor/a', 'Desde', ''], $rows, 'Finca Raíz y Ciencuadras terminan solos al cumplir su tiempo. Liberar quita el destacado antes y le avisa a quien tenía el cupo; retíralo también del portal.') . self::pager($context, $baseUrl);
   }
 
   /**

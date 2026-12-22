@@ -532,6 +532,52 @@
     if (event.target.matches("[data-highlight-bulk-all], [data-highlight-bulk]")) refreshHighlightBulk();
   });
 
+  // Inmuebles destacados › Comparar con Proppit: se pegan los códigos que el portal muestra superdestacados, se compara y se
+  // registran los que faltan (sin avisos a nadie). Lo que ya no está en el portal solo se informa: se libera desde la lista.
+  function openHighlightCompare(button) {
+    var portal = button.getAttribute("data-highlight-portal-compare") || "";
+    var dialog = highlightDialog("comparar", highlightAdminForm("compare_arrows", "Comparar con Proppit",
+      "Encuentra los superdestacados que se activaron allá y aquí no están.",
+      '<div data-highlight-compare-body class="space-y-3 text-sm text-on-surface"><p>En Proppit abre <strong>Propiedades</strong>, filtra Estado por <strong>Superdestacadas</strong>, copia la lista completa (todas las páginas) y pégala aquí. También sirven solo los códigos, separados por comas o espacios.</p>' +
+        '<label class="block"><span class="block text-xs font-semibold text-secondary mb-1">Superdestacadas de Proppit</span><textarea name="codigos" rows="8" required class="w-full rounded-xl border border-surface-container bg-white px-3 py-2 text-xs"></textarea></label></div>',
+      "Comparar", "compare_arrows", true));
+    var form = dialog.querySelector("form"), error = dialog.querySelector("[data-highlight-error]"), body = dialog.querySelector("[data-highlight-compare-body]");
+    var send = form.querySelector("[data-highlight-submit]"), pasted = "", missing = 0, done = false;
+    var close = function () { dialog.remove(); if (done) window.location.reload(); else if (document.contains(button)) button.focus(); };
+    var item = function (text, codes) {
+      return codes.length ? '<div><p class="font-semibold">' + codes.length + " " + escapeHtml(text) + '</p><p class="text-xs text-secondary break-words">' + escapeHtml(codes.join(", ")) + "</p></div>" : "";
+    };
+    dialog.addEventListener("click", function (event) { if (event.target === dialog || event.target.closest("[data-highlight-cancel]")) close(); });
+    dialog.addEventListener("keydown", function (event) { if (event.key === "Escape") { event.preventDefault(); close(); } });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (send.disabled) return;
+      send.disabled = true;
+      error.hidden = true;
+      var registering = missing > 0;
+      if (!registering) pasted = form.elements.codigos.value;
+      var loader = window.SCMLoader;
+      if (loader) loader.show({ title: registering ? "Registrando destacados" : "Comparando con Proppit", detail: "No cierres esta ventana.", icon: "image" });
+      sendRequest(registering ? "commercial_highlight_portal_register" : "commercial_highlight_portal_compare", { portal: portal, codigos: pasted }).then(function (data) {
+        if (loader) loader.hide();
+        if (registering) {
+          done = true;
+          body.innerHTML = '<p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">Se registraron ' + (data.registered || []).length + " destacados.</p>" + item("no se registraron:", data.skipped || []);
+        } else {
+          missing = (data.missing || []).length;
+          body.innerHTML = '<p class="p-3 rounded-2xl bg-primary/10 text-primary font-semibold">Proppit: ' + data.in_portal + " superdestacados. Aquí ya están " + data.matching + ".</p>" +
+            item("faltan aquí y se pueden registrar:", data.missing || []) + item("tienen una solicitud pendiente: márcalos en Por activar.", data.pending || []) +
+            item("están aquí, pero no en la lista de Proppit: si ya no están allá, libéralos.", data.extra || []) + item("no son inmuebles públicos: revísalos en Proppit.", data.unknown || []) +
+            (missing ? '<p class="text-xs text-secondary">Al registrarlos quedan con el cupo de su consultor/a y con constancia en el historial. No se le avisa a nadie.</p>' : "");
+        }
+        if (missing && !registering) { send.disabled = false; send.lastElementChild.textContent = "Registrar " + missing; send.focus(); return; }
+        send.remove();
+        var cancel = dialog.querySelector("[data-highlight-cancel]"); cancel.textContent = "Cerrar"; cancel.focus();
+      }).catch(function (err) { if (loader) loader.hide(); error.textContent = (err && err.message) || "No se pudo completar."; error.hidden = false; send.disabled = false; });
+    });
+    form.elements.codigos.focus();
+  }
+
   // Llenar cupos libres (Inmuebles › Destacados en portales): el agente de destacados persona por persona, cada una en su
   // propia petición para no pasar el tiempo de una petición web con la IA (CommercialHighlightsAgent::start/runPerson).
   function openHighlightAgent(button) {
@@ -2751,6 +2797,8 @@
       openHighlightAgent(highlightAgent);
       return;
     }
+    var highlightCompare = event.target.closest("[data-highlight-portal-compare]");
+    if (highlightCompare) { event.preventDefault(); openHighlightCompare(highlightCompare); return; }
     var highlightBulk = event.target.closest("[data-highlight-bulk-complete]");
     if (highlightBulk) { event.preventDefault(); openHighlightBulk(highlightBulk); return; }
     var highlightAdmin = event.target.closest("[data-highlight-admin-complete], [data-highlight-admin-quotas], [data-highlight-admin-premium], [data-highlight-admin-reports]");

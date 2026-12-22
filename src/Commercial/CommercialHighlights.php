@@ -53,6 +53,9 @@ final class CommercialHighlights
   /** Estados del inmueble que cuentan como público. */
   private const PUBLIC_STATES = ['Publico', 'Público', 'Publicado'];
 
+  /** Portales con cupos a la vez (no vencen): se pueden comparar con lo que el portal muestra activo. */
+  private const COMPARABLE_PORTALS = ['proppit_promocionados'];
+
   /** Razones que se ofrecen al solicitar (valor guardado => texto). */
   public const REASONS = ['Precio' => 'Precio', 'Ubicacion' => 'Ubicación', 'Fotos' => 'Fotos', 'Oportunidad' => 'Oportunidad', 'Rotacion' => 'Rotación'];
 
@@ -584,6 +587,108 @@ final class CommercialHighlights
     $this->notify(self::ACTIVATED_EVENT, $property, $label, $actorName, ['Lo pidió' => $requesterName], $actorId, $requesterId !== '' ? [$requesterId] : []);
     $this->whatsapp(self::ACTIVATED_EVENT, self::TEMPLATE_ACTIVATED, $property, $label, [(string) $requestId], $actorId, $actorName, $requesterId !== '' ? [$requesterId] : [], []);
     return 'El inmueble #' . self::codeOf($property) . ' quedó destacado en ' . $label . ' con el cupo de ' . $requesterName . '.';
+  }
+
+  /**
+   * Compara lo destacado aquí con los códigos que el portal muestra activos. Solo para portales con cupos a la vez (Proppit):
+   * en los demás el destacado termina solo y cada registro gastaría un cupo del mes.
+   * @param list<string> $codes
+   * @return array{label:string,in_portal:int,matching:int,missing:list<string>,pending:list<string>,extra:list<string>,unknown:list<string>}
+   */
+  public function compareWithPortal(string $portal, array $codes): array
+  {
+    [$info, $codes] = self::portalCodes($portal, $codes);
+    $inmuebles = $this->db->table('jet_cct_inmuebles');
+    $public = $active = $pending = [];
+    foreach ($this->db->getResults("SELECT TRIM(`codigo`) AS codigo, `{$info['property_column']}` AS activo FROM `{$inmuebles}` WHERE TRIM(`estado`) IN (" . implode(',', array_fill(0, count(self::PUBLIC_STATES), '?')) . ')', self::PUBLIC_STATES) as $row) {
+      $public[(string) $row['codigo']] = true;
+      if (CommercialPropertiesRepository::isAffirmative($row['activo'] ?? '')) {
+        $active[(string) $row['codigo']] = true;
+      }
+    }
+    foreach ($this->db->getCol('SELECT `codigo_inmueble` FROM `' . $this->db->table('skc_destacado_solicitudes') . "` WHERE `portal` = ? AND `estado` = 'pendiente'", [$portal]) as $code) {
+      $pending[trim((string) $code)] = true;
+    }
+    $out = ['label' => (string) $info['label'], 'in_portal' => count($codes), 'matching' => 0, 'missing' => [], 'pending' => [], 'extra' => [], 'unknown' => []];
+    foreach ($codes as $code) {
+      if (isset($active[$code])) {
+        $out['matching']++;
+      } else {
+        $out[!isset($public[$code]) ? 'unknown' : (isset($pending[$code]) ? 'pending' : 'missing')][] = $code;
+      }
+    }
+    $out['extra'] = array_values(array_map('strval', array_keys(array_diff_key($active, array_fill_keys($codes, true)))));
+    return $out;
+  }
+
+  /**
+   * Registra destacados que alguien activó directamente en el portal, sin solicitud: quedan con el cupo de su consultor/a
+   * (aunque se pase de los asignados: ya están en uso) y con constancia en el historial. No avisa a nadie. Lo que tiene una
+   * solicitud pendiente se marca en Por activar, para que se le avise a quien la pidió.
+   * @param list<string> $codes
+   * @return array{registered:list<string>,skipped:list<string>}
+   */
+  public function registerActive(string $portal, array $codes, string $actorName): array
+  {
+    [$info] = self::portalCodes($portal, $codes);
+    $label = (string) $info['label'];
+    $result = ['registered' => [], 'skipped' => []];
+    $this->locked(function () use ($portal, $codes, $actorName, $info, $label, &$result): void {
+      $compared = $this->compareWithPortal($portal, $codes);
+      $result['skipped'] = array_merge($compared['pending'], $compared['unknown']);
+      $history = $this->db->table('jet_cct_inmuebles_destacados');
+      $now = $this->now();
+      foreach ($compared['missing'] as $code) {
+        $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE TRIM(`codigo`) = ? AND TRIM(`estado`) IN (' . implode(',', array_fill(0, count(self::PUBLIC_STATES), '?')) . ') LIMIT 1', array_merge([$code], self::PUBLIC_STATES));
+        if ($property === null) {
+          $result['skipped'][] = $code;
+          continue;
+        }
+        $holderId = trim((string) ($property['id_funcionario'] ?? ''));
+        $holderName = trim((string) ($property['funcionario'] ?? ''));
+        $row = [
+          'fecha' => $now,
+          'id_inmueble' => $code,
+          'id_empleado' => $holderId,
+          'empleado' => $holderName,
+          'cct_author_id' => $holderId,
+          'cct_created' => date('Y-m-d H:i:s', $now),
+          'observacion_destacado' => 'Ya estaba activo en el portal',
+          'veces_destacado' => (string) ((int) $this->db->getVar("SELECT MAX(CAST(`veces_destacado` AS UNSIGNED)) FROM `{$history}` WHERE `id_inmueble` = ?", [$code]) + 1),
+          'oportunidad' => (string) ($property['oportunidad'] ?? ''),
+          'negociable' => (string) ($property['negociable'] ?? ''),
+        ];
+        foreach (CommercialPropertiesRepository::PORTALS as $key => $other) {
+          $row[$other['history_column']] = $key === $portal ? 'Si' : 'No';
+        }
+        $this->db->insert($history, $row);
+        $this->history($code, $holderId, $holderName, 'Se registró el destacado en ' . $label . ': ya estaba activo en el portal sin solicitud. Lo registró ' . $actorName . '.', $now);
+        $this->db->update($this->db->table('jet_cct_inmuebles'), [$info['property_column'] => 'Si', 'destacado' => 'Si', 'fecha_destacado' => $now], ['_ID' => (int) $property['_ID']]);
+        $result['registered'][] = $code;
+      }
+    });
+    return $result;
+  }
+
+  /** El portal, si se puede comparar, y los códigos limpios y sin repetir. @param array<mixed> $codes @return array{0:array<string,mixed>,1:list<string>} */
+  private static function portalCodes(string $portal, array $codes): array
+  {
+    if (!in_array($portal, self::COMPARABLE_PORTALS, true)) {
+      throw new \InvalidArgumentException('Ese portal no se puede comparar: sus destacados terminan solos.');
+    }
+    $clean = [];
+    foreach ($codes as $code) {
+      if (is_scalar($code) && preg_match('/^\d{1,9}$/', trim((string) $code)) === 1) {
+        $clean[trim((string) $code)] = true;
+      }
+    }
+    if ($clean === []) {
+      throw new \InvalidArgumentException('Pega los códigos de los inmuebles que el portal muestra destacados.');
+    }
+    if (count($clean) > 1000) {
+      throw new \InvalidArgumentException('Son demasiados códigos: máximo 1.000.');
+    }
+    return [CommercialPropertiesRepository::PORTALS[$portal], array_map('strval', array_keys($clean))];
   }
 
   /** Correo al propietario: su inmueble quedó destacado, con el botón a su ficha en la web. @param array<string,mixed> $property */

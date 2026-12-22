@@ -247,6 +247,36 @@ final class CommercialHighlightsTest extends TestCase
     $this->highlights()->complete((int) $this->db->getVar('SELECT id FROM wp_skc_destacado_solicitudes'), '900', 'Encargada Destacados');
   }
 
+  public function testWhatWasActivatedInThePortalIsFoundAndRegisteredWithoutNotices(): void
+  {
+    $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '1']);
+    $this->db->update('wp_jet_cct_inmuebles', ['proppit_promocionado' => 'Si'], ['codigo' => '3']);
+    $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => '5', 'portal' => 'proppit_promocionados', 'estado' => 'pendiente', 'solicitado_por_id' => '700']);
+    // En el portal: el 1 (ya está), el 2 (falta), el 4 (arrendado), el 5 (con solicitud) y uno que no existe. El 3 ya no está allá.
+    $codes = ['1', '2', '2', ' 4 ', '5', '999', 'x'];
+    $compared = $this->highlights()->compareWithPortal('proppit_promocionados', $codes);
+    self::assertSame(['label' => 'Proppit', 'in_portal' => 5, 'matching' => 1, 'missing' => ['2'], 'pending' => ['5'], 'extra' => ['3'], 'unknown' => ['4', '999']], $compared);
+
+    $result = $this->highlights()->registerActive('proppit_promocionados', $codes, 'Encargada Destacados');
+    self::assertSame(['registered' => ['2'], 'skipped' => ['5', '4', '999']], $result);
+    $property = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles WHERE codigo = '2'");
+    self::assertSame(['Si', 'Si', 'Si'], [$property['proppit_promocionado'], $property['destacado'], $property['finca_raiz_gold']], 'Lo que ya tenía en otros portales sigue igual.');
+    $history = $this->db->getRow("SELECT * FROM wp_jet_cct_inmuebles_destacados WHERE id_inmueble = '2' ORDER BY _ID DESC LIMIT 1");
+    self::assertSame(['800', 'Si', 'No', '2'], [$history['id_empleado'], $history['proppit_promocionados'] ?? $history[CommercialPropertiesRepository::PORTALS['proppit_promocionados']['history_column']], $history['finca_raiz_gold'], $history['veces_destacado']]);
+    self::assertStringContainsString('ya estaba activo en el portal', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble = '2'"));
+    // Cuenta en el cupo de su consultor/a aunque no tenga cupos asignados; el Gold sigue siendo de Ana.
+    self::assertSame([0, 2, 0], [$this->highlights()->quotas('800')['proppit_promocionados']['assigned'], $this->highlights()->quotas('800')['proppit_promocionados']['used'], $this->highlights()->quotas('800')['proppit_promocionados']['available']]);
+    self::assertSame(2, $this->highlights()->quotas('700')['finca_raiz_gold']['used']);
+    self::assertSame([[], []], [$this->sent, $this->whatsapps], 'Registrar lo que ya estaba activo no avisa a nadie.');
+    self::assertSame([], $this->highlights()->registerActive('proppit_promocionados', ['2'], 'Encargada Destacados')['registered'], 'Repetirlo no lo duplica.');
+  }
+
+  public function testOnlyPortalsWithoutExpiryAreCompared(): void
+  {
+    $this->expectExceptionMessage('Ese portal no se puede comparar');
+    $this->highlights()->registerActive('finca_raiz_gold', ['2'], 'Encargada Destacados');
+  }
+
   public function testAdministrationListsRequestsActiveQuotasAndHistory(): void
   {
     $admin = new CommercialHighlightsAdmin($this->db, $this->highlights());
@@ -376,6 +406,8 @@ final class CommercialHighlightsTest extends TestCase
       self::assertStringContainsString('dp_tab=' . $tab . '" aria-current="page"', $html);
       $readOnly = HighlightsAdminView::render(['can_admin' => false] + $context, '/public');
       self::assertSame($tab === 'pendientes', str_contains($html, 'data-highlight-bulk-complete'), 'Marcar varios, solo en Por activar.');
+      self::assertSame($tab === 'activos', str_contains($html, 'data-highlight-portal-compare'), 'Comparar con Proppit, solo en Inmuebles destacados.');
+      self::assertStringNotContainsString('data-highlight-portal-compare', $readOnly);
       self::assertStringNotContainsString('data-highlight-bulk', $readOnly);
       self::assertStringNotContainsString($button, $readOnly, $tab . ' sin permiso');
       self::assertStringContainsString('Solo consulta', $readOnly);
