@@ -41,15 +41,17 @@ final class Csrf
    */
   public function verify(string $action, string $token, bool $singleUse = true): bool
   {
-    if ($token === '' || !isset($_SESSION['scm_csrf'][$action])) {
-      return false;
-    }
-
-    $stored = $_SESSION['scm_csrf'][$action];
-    $ok     = hash_equals($stored, $token);
+    // Tras cerrarse la sesión no hay token guardado: cuenta igual como vencido.
+    $stored = $_SESSION['scm_csrf'][$action] ?? '';
+    $ok     = $token !== '' && is_string($stored) && $stored !== '' && hash_equals($stored, $token);
 
     if ($ok && $singleUse) {
       unset($_SESSION['scm_csrf'][$action]);
+    }
+
+    // Token vencido de una petición del panel: la página lo renueva y la repite (scm-session.js).
+    if (!$ok && !$singleUse && !headers_sent()) {
+      header('X-SCM-Auth: csrf-expired');
     }
 
     return $ok;

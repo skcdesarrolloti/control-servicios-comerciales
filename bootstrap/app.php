@@ -84,7 +84,7 @@ if (session_status() === PHP_SESSION_NONE && !defined('SCM_NO_SESSION')) {
   ini_set('session.use_strict_mode', '1');
   // Igual que el panel inmobiliario, con el que comparte la cookie y la carpeta de sesiones: con el valor por defecto de PHP (24 min) este
   // panel podía borrar las sesiones quietas de los dos y los formularios abiertos salían con «La sesión del formulario venció».
-  ini_set('session.gc_maxlifetime', '28800');
+  ini_set('session.gc_maxlifetime', (string) \SCM\Core\Auth::IDLE_SECONDS);
   session_name('scm_sess');
   session_start([
     'cookie_httponly' => true,

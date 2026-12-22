@@ -8,6 +8,9 @@ namespace SCM\Core;
  */
 final class Auth
 {
+  /** Horas sin usar el panel tras las que se cierra la sesión (8 h, como el panel inmobiliario). */
+  public const IDLE_SECONDS = 28800;
+
   private Database $db;
   private bool $allowLegacyPasswords;
 
@@ -118,6 +121,7 @@ final class Auth
       unset($_SESSION['scm_csrf']);
     }
     $_SESSION['scm_logged_in']  = true;
+    $_SESSION['scm_last_activity'] = time();
     $_SESSION['scm_user_id']    = (int) ($row['_ID'] ?? 0);
     $_SESSION['scm_employee_id'] = trim((string) ($row['id_empleado'] ?? ''));
     $_SESSION['scm_user']       = trim((string) ($row['nombre'] ?? $fallbackLogin));
@@ -145,9 +149,27 @@ final class Auth
     session_destroy();
   }
 
+  /**
+   * Con la misma regla de inactividad del panel inmobiliario (Auth::isLoggedIn), que comparte esta sesión: si aquí no se
+   * anotara la actividad, él la cerraría aunque la persona llevara horas trabajando en este panel.
+   */
   public static function isLoggedIn(): bool
   {
-    return !empty($_SESSION['scm_logged_in']);
+    if (empty($_SESSION['scm_logged_in'])) {
+      return false;
+    }
+    $now = time();
+    $last = (int) ($_SESSION['scm_last_activity'] ?? $now);
+    if ($last > 0 && $now - $last > self::IDLE_SECONDS) {
+      foreach (array_keys($_SESSION) as $key) {
+        if (str_starts_with((string) $key, 'scm_')) {
+          unset($_SESSION[$key]);
+        }
+      }
+      return false;
+    }
+    $_SESSION['scm_last_activity'] = $now;
+    return true;
   }
 
   /** Devuelve el nombre completo del funcionario autenticado. */

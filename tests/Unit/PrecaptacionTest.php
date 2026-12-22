@@ -308,13 +308,6 @@ final class PrecaptacionTest extends TestCase
     self::assertNull(Module::history()->validate(['resultado_contacto'=>'contactado','merece_ticket'=>'No','proximo_contacto'=>'2020-01-01T10:00'])['next_contact_at']);
   }
 
-  public function testExpiredFormIsRenewedOnlyForTheSamePerson(): void
-  {
-    self::assertTrue(Module::sameEmployee((string) $_SESSION['scm_employee_id']));
-    self::assertFalse(Module::sameEmployee('otro'));
-    self::assertFalse(Module::sameEmployee(''));
-  }
-
   public function testTaskFromPrecaptacionNotifiesLikeCallsAfterCommit(): void
   {
     if (!defined('SCM_APP_SECRET')) define('SCM_APP_SECRET', 'secreto-de-prueba-de-al-menos-32-caracteres');

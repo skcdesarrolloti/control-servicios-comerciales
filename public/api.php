@@ -24,7 +24,7 @@ $respondError = static function (string $message, int $status): void {
 };
 
 if (!\SCM\Core\Auth::isLoggedIn()) {
-  $respondError('No autenticado.', 401);
+  $respondError('Tu sesión se cerró. Entra de nuevo para continuar: lo que escribiste sigue aquí.', 401);
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
   $respondError('Método no permitido.', 405);

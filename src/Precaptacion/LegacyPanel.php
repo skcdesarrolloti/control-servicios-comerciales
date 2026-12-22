@@ -5028,7 +5028,7 @@ final class LegacyPanel
                     }
 
                     try {
-                        const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        const response = await fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             signal: controller.signal,
@@ -5156,7 +5156,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_promocionado_por");
                         data.append("nonce", normalizarPromocionadoButton.dataset.nonce || "");
 
-                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5212,7 +5212,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_competencia");
                         data.append("nonce", normalizarCompetenciaButton.dataset.nonce || "");
 
-                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5268,7 +5268,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_normalizar_razon_creado");
                         data.append("nonce", normalizarRazonCreadoButton.dataset.nonce || "");
 
-                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5334,7 +5334,7 @@ final class LegacyPanel
                         data.append("nonce", estadoButton.dataset.nonce || "");
                         data.append("id_precaptacion", estadoButton.dataset.id || "");
 
-                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5380,7 +5380,7 @@ final class LegacyPanel
                         data.append("action", "precaptaciones_marcar_antiguas_no_contactadas");
                         data.append("nonce", bulkButton.dataset.nonce || "");
 
-                        window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: data
@@ -5478,7 +5478,7 @@ final class LegacyPanel
                             message.textContent = "";
                         }
                         try {
-                            const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                            const response = await fetch(window.Precaptaciones.ajaxUrl, {
                                 method: "POST",
                                 credentials: "same-origin",
                                 body: new FormData(ticketForm)
@@ -5539,7 +5539,7 @@ final class LegacyPanel
                     }
 
                     try {
-                        const response = await window.PrecapFetch(window.Precaptaciones.ajaxUrl, {
+                        const response = await fetch(window.Precaptaciones.ajaxUrl, {
                             method: "POST",
                             credentials: "same-origin",
                             body: (() => {

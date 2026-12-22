@@ -36,7 +36,8 @@ $nonce = \SCM\Precaptacion\Module::nonce();
   <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/scm-loader.css?v=' . filemtime(__DIR__ . '/assets/css/scm-loader.css')); ?>">
   <link rel="stylesheet" href="<?php echo esc_url(SCM_BASE_URL . '/assets/css/scm-tooltip.css?v=' . filemtime(__DIR__ . '/assets/css/scm-tooltip.css')); ?>">
 </head>
-<body data-precap-api="<?php echo esc_url(SCM_BASE_URL . '/precaptacion-api.php'); ?>" data-precap-nonce="<?php echo esc_attr($nonce); ?>" data-precap-empleado="<?php echo esc_attr(\SCM\Core\Auth::employeeId()); ?>">
+<body data-precap-api="<?php echo esc_url(SCM_BASE_URL . '/precaptacion-api.php'); ?>" data-precap-nonce="<?php echo esc_attr($nonce); ?>">
+  <?php echo \SCM\Views\SessionGuardView::tags(SCM_BASE_URL); ?>
   <?php echo \SCM\Precaptacion\PageView::render($vista, new \SCM\Precaptacion\Repository($scmDb), $_GET); ?>
   <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/scm-loader.js?v=' . filemtime(__DIR__ . '/assets/js/scm-loader.js')); ?>"></script>
   <script src="<?php echo esc_url(SCM_BASE_URL . '/assets/js/scm-tooltip.js?v=' . filemtime(__DIR__ . '/assets/js/scm-tooltip.js')); ?>"></script>

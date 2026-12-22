@@ -27,7 +27,7 @@ $respond = static function (array $payload): void {
 $failure = static fn(string $message, int $status): array => ['success' => false, 'message' => $message, 'data' => [], 'status' => $status];
 
 if (!\SCM\Core\Auth::isLoggedIn()) {
-  $respond($failure('Tu sesión terminó. Vuelve a iniciar sesión.', 401));
+  $respond($failure('Tu sesión se cerró. Entra de nuevo para continuar: lo que escribiste sigue aquí.', 401));
 }
 $method = (string) ($_SERVER['REQUEST_METHOD'] ?? '');
 if ($method === 'GET' && $action !== 'listar_categorias') {

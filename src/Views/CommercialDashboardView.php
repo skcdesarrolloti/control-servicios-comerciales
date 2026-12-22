@@ -843,6 +843,8 @@ final class CommercialDashboardView
 
   </div>
 
+  <?php // Primero: vigila las peticiones de todos los demás scripts. ?>
+  <?php echo SessionGuardView::tags($baseUrl); ?>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-admin.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-admin.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/admin-dashboard-runtime.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/admin-dashboard-runtime.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-dashboard.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-dashboard.js')); ?>"></script>

@@ -18,24 +18,6 @@
     },
     confirm: async function (text) { return (await this.fire({title:"Confirmar acción",text:text,showCancelButton:true,confirmButtonText:"Confirmar"})).isConfirmed; }
   };
-  // Todas las peticiones de Precaptación. Si la sesión cambió con la página abierta (se cerró y la misma persona volvió a
-  // entrar), el servidor responde 403 con un token nuevo (Module::verify): se pone en la página y se reintenta una vez, así
-  // no se pierde lo escrito.
-  window.PrecapFetch = async function (url, options) {
-    var data = options && options.body;
-    if (data instanceof FormData) data.set("empleado", body.dataset.precapEmpleado || "");
-    var response = await fetch(url, options);
-    if (response.status !== 403 || !(data instanceof FormData)) return response;
-    var answer = null;
-    try { answer = await response.clone().json(); } catch (error) { return response; }
-    var nonce = answer && answer.data && answer.data.nonce;
-    if (!nonce) return response;
-    body.dataset.precapNonce = nonce;
-    document.querySelectorAll('input[name="nonce"]').forEach(function (input) { input.value = nonce; });
-    document.querySelectorAll("[data-nonce]").forEach(function (node) { node.dataset.nonce = nonce; });
-    data.set("nonce", nonce);
-    return fetch(url, options);
-  };
   function picker(select) {
     var wrapper = document.createElement("div"); wrapper.className = "precap-picker";
     select.before(wrapper); wrapper.appendChild(select); select.classList.add("precap-native-select"); select.tabIndex = -1;
@@ -179,7 +161,7 @@
         message.textContent = "Subiendo fotografías y guardando…";
         if (loader) loader.show({ title: "Guardando la precaptación", detail: "Subiendo las fotografías y guardando. No cierres esta ventana.", icon: "image" });
       }
-      var response = await window.PrecapFetch(body.dataset.precapApi, {method:"POST", body:data, credentials:"same-origin"});
+      var response = await fetch(body.dataset.precapApi, {method:"POST", body:data, credentials:"same-origin"});
       var result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.data && result.data.message || "No se pudo guardar.");
       message.textContent = result.data.message;
@@ -239,7 +221,7 @@
     status.className = "is-checking";
     status.textContent = "Verificando si el barrio ya existe...";
     try {
-      var response = await window.PrecapFetch(body.dataset.precapApi, {method:"POST", body:data, credentials:"same-origin"});
+      var response = await fetch(body.dataset.precapApi, {method:"POST", body:data, credentials:"same-origin"});
       var result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.data?.message || "No se pudo verificar el barrio.");
       if (result.data.exists) {
@@ -329,7 +311,7 @@
     button.disabled = true;
     if (window.SCMLoader) window.SCMLoader.show({ title: "Exportando el listado", detail: "Preparamos el archivo con las precaptaciones filtradas.", icon: "pdf" });
     try {
-      var response = await window.PrecapFetch(body.dataset.precapApi, {method:"POST",body:data,credentials:"same-origin"});
+      var response = await fetch(body.dataset.precapApi, {method:"POST",body:data,credentials:"same-origin"});
       if (!response.ok || !response.headers.get("content-type").includes("text/csv")) throw new Error("No se pudo exportar el listado. Recarga la página e inténtalo de nuevo.");
       var url = URL.createObjectURL(await response.blob());
       var link = document.createElement("a");
@@ -444,7 +426,7 @@
     message.className = 'precaptaciones-precap-modal__message';
     message.textContent = '';
     try {
-      var response = await window.PrecapFetch(body.dataset.precapApi, {method:'POST', credentials:'same-origin', body:new FormData(form)});
+      var response = await fetch(body.dataset.precapApi, {method:'POST', credentials:'same-origin', body:new FormData(form)});
       var payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || 'No se pudo trasladar la precaptación.');
       await window.PrecapUI.fire({icon:'success', title:'Precaptación trasladada', text:payload.data.message});
@@ -467,7 +449,7 @@
     data.set("nonce", body.dataset.precapNonce || "");
     data.set("mode", pendingDialog.dataset.precapPendingMode || "mis");
     Object.keys(extra || {}).forEach(function (key) { data.set(key, extra[key]); });
-    var response = await window.PrecapFetch(body.dataset.precapApi, {method:"POST", credentials:"same-origin", body:data});
+    var response = await fetch(body.dataset.precapApi, {method:"POST", credentials:"same-origin", body:data});
     var payload = await response.json();
     if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo consultar los pendientes.");
     return payload.data;

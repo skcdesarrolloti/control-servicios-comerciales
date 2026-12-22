@@ -51,6 +51,7 @@ header('X-Robots-Tag: noindex, nofollow');
       <div class="mte-app" data-mte-app hidden></div>
     </main>
   </div>
+  <?php echo \SCM\Views\SessionGuardView::tags(SCM_BASE_URL); ?>
   <script src="<?php echo esc_url($asset('js/mandate-template-editor.js')); ?>"></script>
 </body>
 </html>
