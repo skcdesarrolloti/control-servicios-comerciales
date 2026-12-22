@@ -270,7 +270,7 @@ final class CommercialHighlights
   {
     $requests = $this->db->table('skc_destacado_solicitudes');
     $rows = $this->db->getResults("SELECT s.`id`, s.`codigo_inmueble`, s.`portal`, s.`solicitado_por_id`, s.`solicitado_por_nombre`, TRIM(COALESCE(i.`estado`, '')) AS estado_inmueble
-        FROM `{$requests}` s LEFT JOIN `" . $this->db->table('jet_cct_inmuebles') . "` i ON i.`codigo` = s.`codigo_inmueble`
+        FROM `{$requests}` s LEFT JOIN `" . $this->db->table('jet_cct_inmuebles') . '` i ON ' . self::onePropertySql($this->db->table('jet_cct_inmuebles')) . "
        WHERE s.`estado` = 'pendiente' AND NOT " . self::publicSql() . ' ORDER BY s.`id`');
     $done = [];
     foreach ($rows as $row) {
@@ -305,6 +305,15 @@ final class CommercialHighlights
       }
     }
     return $done;
+  }
+
+  /**
+   * Une cada solicitud (alias s) con UNA fila de su inmueble (alias i): hay códigos repetidos en wp_jet_cct_inmuebles y
+   * con un cruce por código la solicitud contaba dos veces y le quitaba un cupo a quien la pidió.
+   */
+  public static function onePropertySql(string $table): string
+  {
+    return 'i.`_ID` = (SELECT MIN(x.`_ID`) FROM `' . $table . '` x WHERE x.`codigo` = s.`codigo_inmueble`)';
   }
 
   /** Condición SQL "el inmueble está público" (para que las solicitudes de inmuebles que ya no lo están no ocupen cupo). */
@@ -564,7 +573,7 @@ final class CommercialHighlights
     $history = $this->db->table('jet_cct_inmuebles_destacados');
     try {
       return (int) $this->db->getVar(
-        'SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . "` i
+        'SELECT COUNT(DISTINCT i.`codigo`) FROM `' . $this->db->table('jet_cct_inmuebles') . "` i
            LEFT JOIN (SELECT `id_inmueble`, MAX(`_ID`) AS latest_id FROM `{$history}` WHERE `{$info['history_column']}` = 'Si' GROUP BY `id_inmueble`) m ON m.`id_inmueble` = i.`codigo`
            LEFT JOIN `{$history}` d ON d.`_ID` = m.latest_id
           WHERE TRIM(i.`estado`) = 'Publico' AND i.`{$info['property_column']}` = 'Si'
@@ -573,7 +582,7 @@ final class CommercialHighlights
       );
     } catch (\Throwable) {
       // Sin la tabla del historial de destacados, el cupo es del consultor/a del inmueble.
-      return (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE TRIM(`estado`) = 'Publico' AND `{$info['property_column']}` = 'Si' AND TRIM(`id_funcionario`) = ?", [$employeeId]);
+      return (int) $this->db->getVar('SELECT COUNT(DISTINCT `codigo`) FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE TRIM(`estado`) = 'Publico' AND `{$info['property_column']}` = 'Si' AND TRIM(`id_funcionario`) = ?", [$employeeId]);
     }
   }
 
@@ -583,7 +592,7 @@ final class CommercialHighlights
     $column = CommercialPropertiesRepository::PORTALS[$portal]['property_column'];
     return (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . '` s
-         LEFT JOIN `' . $this->db->table('jet_cct_inmuebles') . "` i ON i.`codigo` = s.`codigo_inmueble`
+         LEFT JOIN `' . $this->db->table('jet_cct_inmuebles') . '` i ON ' . self::onePropertySql($this->db->table('jet_cct_inmuebles')) . "
         WHERE s.`solicitado_por_id` = ? AND s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
       [$employeeId, $portal]
     );
@@ -594,9 +603,9 @@ final class CommercialHighlights
   {
     $column = CommercialPropertiesRepository::PORTALS[$portal]['property_column'];
     $inmuebles = $this->db->table('jet_cct_inmuebles');
-    $active = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
+    $active = (int) $this->db->getVar("SELECT COUNT(DISTINCT `codigo`) FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$column}` = 'Si'");
     $pending = (int) $this->db->getVar(
-      'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON i.`codigo` = s.`codigo_inmueble`
+      'SELECT COUNT(*) FROM `' . $this->db->table('skc_destacado_solicitudes') . "` s LEFT JOIN `{$inmuebles}` i ON " . self::onePropertySql($inmuebles) . "
         WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$column}`, 'No') <> 'Si' AND " . self::publicSql(),
       [$portal]
     );

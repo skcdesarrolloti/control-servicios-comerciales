@@ -112,6 +112,22 @@ final class CommercialHighlightsAgentTest extends TestCase
     self::assertSame('pendiente', $this->db->getVar("SELECT estado FROM wp_skc_destacado_solicitudes WHERE codigo_inmueble = '15'"), 'La del inmueble público sigue.');
   }
 
+  public function testARepeatedPropertyCodeCountsOnce(): void
+  {
+    // En producción hay códigos repetidos en wp_jet_cct_inmuebles: la solicitud y el destacado cuentan una sola vez.
+    $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => 50, 'codigo' => '15', 'estado' => 'Publico', 'id_funcionario' => '700']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => 51, 'codigo' => '14', 'estado' => 'Publico', 'id_funcionario' => '700', 'proppit_promocionado' => 'Si']);
+    $this->db->insert('wp_skc_destacado_solicitudes', ['codigo_inmueble' => '10', 'portal' => 'finca_raiz_gold', 'estado' => 'pendiente', 'solicitado_por_id' => '700', 'requested_at' => '2026-12-01 10:00:00']);
+    $this->db->insert('wp_jet_cct_inmuebles', ['_ID' => 52, 'codigo' => '10', 'estado' => 'Publico', 'id_funcionario' => '700']);
+    $quotas = $this->highlights()->quotas('700');
+    self::assertSame([1, 0], [$quotas['finca_raiz_gold']['pending'], $quotas['finca_raiz_gold']['available']]);
+    self::assertSame([1, 2], [$quotas['proppit_promocionados']['used'], $quotas['proppit_promocionados']['available']]);
+    $admin = new CommercialHighlightsAdmin($this->db);
+    self::assertSame(2, $admin->counts()['pendientes'], 'Por activar no repite la solicitud del inmueble 15.');
+    $ana = array_column($admin->quotaBoard(['q' => ''])['employees'], null, 'id_empleado')['700'];
+    self::assertSame([1, 1], [$ana['portals']['finca_raiz_gold']['pending'], $ana['portals']['proppit_promocionados']['used']], 'Cupos por persona cuenta igual.');
+  }
+
   public function testWhoActivatesCanHighlightDirectlyWithTheirQuota(): void
   {
     $this->db->update('wp_jet_cct_inmuebles', ['id_funcionario' => '600'], ['codigo' => '11']);

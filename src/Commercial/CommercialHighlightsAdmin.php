@@ -457,7 +457,7 @@ final class CommercialHighlightsAdmin
       $where[] = '(s.`codigo_inmueble` LIKE ? OR s.`solicitado_por_nombre` LIKE ? OR i.`barrio` LIKE ? OR i.`ciudad` LIKE ? OR i.`tipo_inmueble` LIKE ?)';
       array_push($args, ...array_fill(0, 5, '%' . $filters['q'] . '%'));
     }
-    return ['FROM `' . $this->db->table('skc_destacado_solicitudes') . '` s LEFT JOIN `' . $this->db->table('jet_cct_inmuebles') . '` i ON i.`codigo` = s.`codigo_inmueble` WHERE ' . implode(' AND ', $where), $args];
+    return ['FROM `' . $this->db->table('skc_destacado_solicitudes') . '` s LEFT JOIN `' . $this->db->table('jet_cct_inmuebles') . '` i ON ' . CommercialHighlights::onePropertySql($this->db->table('jet_cct_inmuebles')) . ' WHERE ' . implode(' AND ', $where), $args];
   }
 
   /** @param array<string,mixed> $filters @return array{0:string,1:list<mixed>} */
@@ -558,19 +558,19 @@ final class CommercialHighlightsAdmin
       $used[$key] = $pending[$key] = [];
       try {
         $rows = $this->db->getResults(
-          "SELECT COALESCE(NULLIF(TRIM(d.`id_empleado`), ''), NULLIF(TRIM(i.`id_funcionario`), '')) AS holder, COUNT(*) AS total FROM `{$inmuebles}` i
+          "SELECT COALESCE(NULLIF(TRIM(d.`id_empleado`), ''), NULLIF(TRIM(i.`id_funcionario`), '')) AS holder, COUNT(DISTINCT i.`codigo`) AS total FROM `{$inmuebles}` i
              LEFT JOIN (SELECT `id_inmueble`, MAX(`_ID`) AS latest_id FROM `{$history}` WHERE `{$info['history_column']}` = 'Si' GROUP BY `id_inmueble`) m ON m.`id_inmueble` = i.`codigo`
              LEFT JOIN `{$history}` d ON d.`_ID` = m.latest_id
             WHERE TRIM(i.`estado`) = 'Publico' AND i.`{$info['property_column']}` = 'Si'
             GROUP BY COALESCE(NULLIF(TRIM(d.`id_empleado`), ''), NULLIF(TRIM(i.`id_funcionario`), ''))"
         );
       } catch (\Throwable) {
-        $rows = $this->db->getResults("SELECT TRIM(`id_funcionario`) AS holder, COUNT(*) AS total FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$info['property_column']}` = 'Si' GROUP BY TRIM(`id_funcionario`)");
+        $rows = $this->db->getResults("SELECT TRIM(`id_funcionario`) AS holder, COUNT(DISTINCT `codigo`) AS total FROM `{$inmuebles}` WHERE TRIM(`estado`) = 'Publico' AND `{$info['property_column']}` = 'Si' GROUP BY TRIM(`id_funcionario`)");
       }
       foreach ($rows as $row) {
         $used[$key][(string) ($row['holder'] ?? '')] = (int) $row['total'];
       }
-      foreach ($this->db->getResults("SELECT TRIM(s.`solicitado_por_id`) AS holder, COUNT(*) AS total FROM `{$requests}` s LEFT JOIN `{$inmuebles}` i ON i.`codigo` = s.`codigo_inmueble`
+      foreach ($this->db->getResults("SELECT TRIM(s.`solicitado_por_id`) AS holder, COUNT(*) AS total FROM `{$requests}` s LEFT JOIN `{$inmuebles}` i ON " . CommercialHighlights::onePropertySql($inmuebles) . "
           WHERE s.`portal` = ? AND s.`estado` = 'pendiente' AND COALESCE(i.`{$info['property_column']}`, 'No') <> 'Si' AND " . CommercialHighlights::publicSql() . ' GROUP BY TRIM(s.`solicitado_por_id`)', [$key]) as $row) {
         $pending[$key][(string) ($row['holder'] ?? '')] = (int) $row['total'];
       }
