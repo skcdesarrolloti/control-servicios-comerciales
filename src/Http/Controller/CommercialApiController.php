@@ -1079,6 +1079,57 @@ final class CommercialApiController
   }
 
   /**
+   * Ficha del cliente: lo que busca y qué tan importante es cada dato (ClientRequirements).
+   * @param array<string,mixed> $input
+   */
+  public function clientRequirements(array $input): never
+  {
+    [$task, $requirements] = $this->requirementsTask($input);
+    try {
+      JsonResponse::success($requirements->view($task));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** @param array<string,mixed> $input */
+  public function clientRequirementsSave(array $input): never
+  {
+    [$task, $requirements] = $this->requirementsTask($input);
+    $raw = is_string($input['ficha'] ?? null) ? $input['ficha'] : '';
+    $card = json_decode($raw, true) ?? json_decode(stripslashes($raw), true);
+    try {
+      $changes = $requirements->save($task, is_array($card) ? $card : [], trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    if ($changes !== []) {
+      $this->tickets->addInternalNote((int) $task['_ID'], esc_html("Ficha del cliente actualizada:\n" . implode("\n", $changes)));
+    }
+    JsonResponse::success(['message' => $changes !== [] ? 'Ficha del cliente guardada.' : 'No hubo cambios en la ficha.', 'changes' => $changes]);
+  }
+
+  /**
+   * @param array<string,mixed> $input
+   * @return array{0:array<string,mixed>,1:\SCM\Commercial\Requirements\ClientRequirements}
+   */
+  private function requirementsTask(array $input): array
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $this->authorize(\SCM\Commercial\Requirements\ClientRequirements::ACTION, 'No tienes permiso para la ficha del cliente.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->taskRow($ticketPk);
+    if ($task === []) {
+      JsonResponse::error('La tarea ya no existe.', 404);
+    }
+    $glossary = new \SCM\Commercial\Calls\CommercialCallsRepository($this->db);
+    $list = static fn(int $id): array => array_map('strval', array_column($glossary->glossary($id), 'value'));
+    return [$task, new \SCM\Commercial\Requirements\ClientRequirements($this->db, ['tipos' => $list(783), 'destinaciones' => $list(785), 'barrios' => $this->tickets->neighborhoodOptions()])];
+  }
+
+  /**
    * Conclusión de gerencia sobre la encuesta de un cliente. No deja nota en la tarea: el consultor/a no debe ver la respuesta.
    * @param array<string,mixed> $input
    */

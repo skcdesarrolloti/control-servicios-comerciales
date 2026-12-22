@@ -133,6 +133,29 @@ const rename = body => Object.entries(NAMES).reduce((text, [from, to]) => text.r
     await page.goto(endpoint + '?tab=calidad');
     await shot('calidad', page.locator('[data-quality-row]').first(), undefined, 0);
 
+    // Ficha del cliente: qué busca y qué tan importante es cada dato.
+    const ficha = await context.newPage();
+    await ficha.goto(endpoint + '?ventana_tarea=902').catch(() => {});
+    await ficha.goto(endpoint + '?tab=seguimiento');
+    await ficha.route(endpoint, async route => {
+      if (!(route.request().postData() || '').includes('commercial_ticket_detail')) return show(route);
+      const html = rename(await (await ficha.request.get(endpoint + '?ventana_tarea=902')).text());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { html } }) });
+    });
+    await ficha.locator('[data-commercial-open-case="902"]').click();
+    await ficha.locator('[data-commercial-requirements]').click();
+    const requirement = name => ficha.locator('[data-req-row="' + name + '"]');
+    await requirement('habitaciones').waitFor();
+    for (const [name, value, state] of [['habitaciones', '2', 'obligatorio'], ['parqueaderos', '1', 'deseable']]) {
+      await requirement(name).locator('[data-req-value]').fill(value);
+      await requirement(name).locator('[data-req-state]').selectOption(state);
+    }
+    await requirement('banos').locator('[data-req-state]').selectOption('sin_preferencia');
+    await requirement('amoblado').locator('[data-req-value]').selectOption('No');
+    await ficha.evaluate(() => { document.activeElement.blur(); document.querySelector('[data-req-row="habitaciones"]').scrollIntoView({ block: 'center' }); });
+    await shot('ficha', requirement('presupuesto'), requirement('amoblado'), 18, ficha);
+    await ficha.close();
+
     // Llamada: si el cliente no dijo cuándo lo necesita queda «Por confirmar».
     const urgency = await context.newPage();
     await urgency.goto(endpoint);
