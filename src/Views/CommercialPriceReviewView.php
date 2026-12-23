@@ -196,10 +196,10 @@ final class CommercialPriceReviewView
                       <td class="px-3 py-2"><?php if (trim((string) $item['codigo']) !== ''): ?><button type="button" class="font-semibold text-primary hover:underline cursor-pointer" data-commercial-property-detail="<?php echo $e($item['codigo']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver la información de esta muestra.">#<?php echo $e($item['codigo']); ?></button><?php else: ?>ID <?php echo $e($item['id']); ?><?php endif; ?><?php echo !empty($item['excluido']) ? ' <span class="text-[10px] text-secondary">(atípica, fuera del promedio)</span>' : ''; ?></td>
                       <td class="px-3 py-2"><?php echo $e($item['barrio']); ?></td>
                       <td class="px-3 py-2"><?php echo $e($item['estado']); ?></td>
-                      <td class="px-3 py-2 text-right"><?php echo $e(CommercialPriceReview::money((float) $item['precio'])); ?></td>
+                      <td class="px-3 py-2 text-right whitespace-nowrap"><?php echo $e(CommercialPriceReview::money((float) $item['precio'])); ?></td>
                       <?php if ($rent) echo MarketSamplesView::rentCells($item); ?>
-                      <td class="px-3 py-2 text-right"><?php echo $e(number_format((float) $item['area'], 2, ',', '.')); ?> m²</td>
-                      <td class="px-3 py-2 text-right font-semibold"><?php echo $e(CommercialPriceReview::money((float) $item['m2'])); ?></td>
+                      <td class="px-3 py-2 text-right whitespace-nowrap"><?php echo $e(number_format((float) $item['area'], 2, ',', '.')); ?> m²</td>
+                      <td class="px-3 py-2 text-right font-semibold whitespace-nowrap"><?php echo $e(CommercialPriceReview::money((float) $item['m2'])); ?></td>
                       <td class="px-3 py-2 text-right"><?php echo $e(CommercialPriceReview::signed($gap)); ?></td>
                       <?php if ($assessed !== null): ?><td class="px-3 py-2"><?php echo MarketSamplesView::result($item['motivos']) . MarketSamplesView::details($item); ?></td><?php endif; ?>
                       <?php if ($canResolve): $sentOn = $samplesSent[(string) $item['codigo']] ?? ''; ?>
