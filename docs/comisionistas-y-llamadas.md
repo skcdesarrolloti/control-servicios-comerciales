@@ -54,6 +54,10 @@ Lo de antes: un **Si** sale como dicho por el cliente; un **No** sale sin confir
 
 Pruebas: `tests/Unit/BrokerMarksTest.php`, y en Reportes `tests/LlamadasVinculadasTest.php`. En la copia local: `db-local/seed-llamadas.sql` y `capturador/fase16.cjs`.
 
-## En Reportes (API 1.32.0)
+## Con datos reales
+
+De enero a noviembre de 2026, en arriendo, salen los 18 clientes y las 36 búsquedas del documento de gerencia. Ninguno está confirmado como comisionista. En 12, la segunda tarea se abrió con la misma llamada de la primera: la herramienta de antes lo permitía y la llamada quedaba apuntando solo a la última. Desde noviembre de 2026 una llamada abre una sola tarea (`assertTaskPossible`). El detalle de cada caso está en `reportes/backend/docs/llamadas-vinculadas.md`.
+
+## En Reportes (API 1.33.0)
 
 `reportes/tickets/conversion/detalle` con `incluir_llamadas=1` (solo gerencia) y `recurrentes=1`. Ver `reportes/backend/docs/llamadas-vinculadas.md`.
