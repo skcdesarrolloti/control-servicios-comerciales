@@ -228,4 +228,70 @@ final class TaskClosuresTest extends TestCase
     self::assertStringNotContainsString('data-closure-form', $render('Venta'));
     self::assertStringNotContainsString('name="pausa_acordada"', $render('Captacion'));
   }
+
+  /** Venta: mismos códigos con su texto, sin lo que solo existe en arriendo, y en prueba con una persona. */
+  public function testSaleAsksTheSameWithItsOwnWords(): void
+  {
+    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Venta'], ['_ID' => 1]);
+    $results = ClosureCatalog::results(ClosureCatalog::SALE);
+    self::assertSame(['R02', 'R03', 'R04', 'R05', 'R06', 'R08', 'A01', 'A02'], array_keys($results));
+    self::assertSame(['Compró directo con el propietario', 'Desistido'], array_slice($results['R02'], 0, 2));
+    self::assertStringNotContainsStringIgnoringCase('arrend', json_encode($results, JSON_UNESCAPED_UNICODE));
+
+    $groups = array_merge(...array_values(ClosureCatalog::reasonGroups([], [], [], ClosureCatalog::SALE)));
+    self::assertContains('No le aprobaron el crédito', $groups);
+    self::assertNotContains('No consiguió codeudor', $groups);
+    self::assertNotContains('Decidió comprar', $groups);
+    self::assertNotContains('No le aprobaron el crédito', array_merge(...array_values(ClosureCatalog::reasonGroups([]))));
+    $pauses = ClosureCatalog::pauseOptions([], ClosureCatalog::SALE);
+    self::assertContains('Esperando respuesta del banco', $pauses);
+    self::assertNotContains('Está buscando codeudor', $pauses);
+    self::assertSame(['M25', 'P17'], [ClosureCatalog::reasonCode('no le aprobaron el credito'), ClosureCatalog::pauseCode('Tiene que vender primero su inmueble')]);
+
+    $this->assertRejected('Marcar inmueble vendido', ['resultado' => 'R01']);
+    $this->assertRejected('Elige qué pasó', ['resultado' => 'R07']);
+    $this->assertRejected('que ya compró', ['canal_confirmacion' => ''] + self::EXTERNAL);
+    $plan = $this->close(['motivo_cierre' => 'No le aprobaron el crédito', 'canon_final' => '320.000.000'] + self::EXTERNAL);
+    self::assertSame(['Desistido', 'M25', 320000000], [$plan['estado'], $plan['fila']['motivo_codigo'], $plan['fila']['canon_final']]);
+    self::assertStringContainsString('Compró con otra inmobiliaria', $plan['nota']);
+  }
+
+  public function testSaleFormIsOnlyForTheTrialPersonAndSummariesDoNotMix(): void
+  {
+    $settings = new Settings($this->db);
+    $sale = ['tema_ayuda' => 'Venta'] + $this->task();
+    $trial = \SCM\Commercial\ModuleActivation::state($settings, \SCM\Commercial\ModuleActivation::SALES)['prueba'];
+    self::assertTrue(ClosureCatalog::appliesTo($sale, $trial, $settings));
+    self::assertFalse(ClosureCatalog::appliesTo($sale, 'otra-persona', $settings));
+    self::assertTrue(ClosureCatalog::appliesTo($this->task(), 'otra-persona', $settings), 'Arriendo sigue igual para todos.');
+    self::assertFalse(ClosureCatalog::appliesTo(['tema_ayuda' => 'Captacion'], $trial, $settings));
+
+    $policy = CommercialCallsDatabase::policy($this->db);
+    $html = CommercialTicketModalView::render(['ticket' => $sale, 'timeline' => [], 'closure_form' => true], $policy, []);
+    foreach (['Ya no va a comprar', 'Barrio donde compró', 'Precio que pagó', 'Marcar vendido', 'name="pausa_acordada" required'] as $text) self::assertStringContainsString($text, $html);
+    self::assertStringNotContainsString('Ya no va a arrendar', $html);
+
+    $closures = $this->closures();
+    $closures->record($this->task(), $this->close(self::EXTERNAL)['fila'], '303', 1790003000);
+    $this->db->update('wp_jet_cct_tickets', ['tema_ayuda' => 'Venta'], ['_ID' => 2]);
+    $closures->record(['tema_ayuda' => 'Venta'] + $this->task(2), ['resultado' => 'R05'] + TaskClosures::plain('cierre', 'Decidió arrendar en vez de comprar'), '303', 1790003000);
+    self::assertSame(['R03' => 1], array_column($closures->summary(1790000000, 1790009999)['resultados'], 'total', 'codigo'));
+    self::assertSame([['codigo' => 'R05', 'nombre' => 'Ya no va a comprar', 'total' => 1, 'porcentaje' => 100]], $closures->summary(1790000000, 1790009999, '', ClosureCatalog::SALE)['resultados']);
+  }
+
+  /** Cada cierre y postergación de venta queda una vez, aunque se haga con el formulario de siempre. */
+  public function testPlainSaleEventsAreCountedOnceAndADateFixKeepsItsId(): void
+  {
+    $sale = ['tema_ayuda' => 'Venta'] + $this->task();
+    $closures = $this->closures();
+    $closures->record($sale, TaskClosures::plain('postergacion', 'Esperando respuesta del banco', 1791000000), '303', 1790003000);
+    $closures->correctResume(1, 1792000000, 1790004000);
+    $rows = $this->db->getResults('SELECT id, resultado, motivo_codigo, fecha_retomar, version, editado, pausa_acordada FROM wp_scm_task_closures');
+    self::assertCount(1, $rows);
+    self::assertSame(['', 'P16', 1792000000, 2, 1790004000, ''], [$rows[0]['resultado'], $rows[0]['motivo_codigo'], (int) $rows[0]['fecha_retomar'], (int) $rows[0]['version'], (int) $rows[0]['editado'], $rows[0]['pausa_acordada']]);
+    $closures->record($sale, TaskClosures::plain('cierre', 'El cliente desistió'), '303', 1790005000);
+    $closures->correctResume(1, 1793000000, 1790006000);
+    self::assertSame(1792000000, (int) $this->db->getVar("SELECT MAX(fecha_retomar) FROM wp_scm_task_closures"), 'Con un cierre después ya no hay postergación que corregir.');
+    self::assertSame([], $closures->summary(1790000000, 1790009999, '', ClosureCatalog::SALE)['resultados'], 'Sin el formulario no se sabe qué pasó con el cliente.');
+  }
 }

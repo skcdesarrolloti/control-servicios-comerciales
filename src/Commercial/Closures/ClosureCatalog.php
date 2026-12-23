@@ -6,10 +6,12 @@ namespace SCM\Commercial\Closures;
 
 use SCM\Commercial\CommercialTaskReasons;
 use SCM\Commercial\CompetitorAgencies;
+use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\Reports\CommercialReasonsReport;
+use SCM\Core\Settings;
 
 /**
- * Qué pasó con el cliente al cerrar una tarea de colocación en arriendo, y los códigos estables de sus motivos (R, M y P del
+ * Qué pasó con el cliente al cerrar una tarea de arriendo o de venta (esta en prueba: ModuleActivation::SALES), y los códigos estables de sus motivos (R, M y P del
  * documento «Cierre, postergación y calidad de atención»). Las listas de motivos siguen siendo las de Configuración ›
  * Motivos y listas (CommercialTaskReasons): aquí solo se les pone su categoría y su código, para contarlos igual aunque
  * cambie el texto. Los códigos no se editan ni se muestran.
@@ -33,7 +35,25 @@ final class ClosureCatalog
     'A02' => ['Sigue en otra tarea', 'Trasladado', 'Escribe el número de la tarea que sigue.', 'Trasladada a otro consultor/a o área'],
   ];
 
-  /** El cliente arrendó por fuera: pide cómo se confirmó y con qué soporte. */
+  public const RENT = 'arriendo';
+  public const SALE = 'venta';
+
+  /**
+   * En venta se usan los mismos códigos con su texto. No están R01 (se registra con «Marcar inmueble vendido», que la cuenta en las
+   * metas) ni R07 (la aseguradora solo estudia arriendos). Código => [texto, ayuda].
+   */
+  private const SALE_RESULTS = [
+    'R02' => ['Compró directo con el propietario', 'Solo si el cliente lo confirmó.'],
+    'R03' => ['Compró con otra inmobiliaria', 'Solo si el cliente lo confirmó.'],
+    'R04' => ['Compró, pero no dijo con quién', 'Solo si el cliente confirmó que ya compró.'],
+    'R05' => ['Ya no va a comprar', 'El cliente dijo que no sigue buscando.'],
+    'R06' => ['No logramos contactarlo', 'No responde después de varios intentos. No significa que haya comprado.'],
+    'R08' => ['No sabemos qué pasó', 'Queda por confirmar y no cuenta como negocio perdido.'],
+    'A01' => ['Está repetida en otra tarea', 'Escribe el número de la tarea que sigue.'],
+    'A02' => ['Sigue en otra tarea', 'Escribe el número de la tarea que sigue.'],
+  ];
+
+  /** El cliente arrendó o compró por fuera: pide cómo se confirmó y con qué soporte. */
   public const EXTERNAL = ['R02', 'R03', 'R04'];
   /** Quien cierra elige el motivo y dice si lo dijo el cliente. */
   public const WITH_REASON = ['R02', 'R03', 'R04', 'R05'];
@@ -74,6 +94,13 @@ final class ClosureCatalog
     'M21' => ['contacto', 'Sin respuesta del cliente', ['Falta de respuesta del cliente']],
     'M22' => ['contacto', 'Datos de contacto errados', []],
     'M23' => ['contacto', 'Fuera de la zona o del servicio', []],
+    'M25' => ['requisitos', 'No le aprobaron el crédito', []],
+    'M26' => ['personal', 'Decidió arrendar en vez de comprar', []],
+  ];
+  /** Motivos y pausas del documento que solo se ofrecen en un negocio: los de Configuración salen siempre. */
+  private const ONLY = [
+    self::RENT => ['M16', 'M17', 'M20', 'P02', 'P03', 'P07', 'P08'],
+    self::SALE => ['M25', 'M26', 'P16', 'P17'],
   ];
   public const OTHER = 'M24';
   public const UNKNOWN = 'M00';
@@ -96,16 +123,59 @@ final class ClosureCatalog
     'P12' => ['El cliente está de viaje o sin tiempo'],
     'P13' => ['Lo está decidiendo con su familia o empresa'],
     'P14' => ['Sin respuesta del cliente por ahora'],
+    'P16' => ['Esperando respuesta del banco'],
+    'P17' => ['Tiene que vender primero su inmueble'],
   ];
   public const OTHER_PAUSE = 'P15';
 
   /** ¿La postergación se habló con el cliente? */
   public const PAUSE_AGREED = ['si' => 'Sí, el cliente lo pidió o estuvo de acuerdo', 'no' => 'No, es una pausa nuestra', 'desconocido' => 'No hemos podido hablarlo con el cliente'];
 
-  /** Este cierre aplica a las tareas de colocación en arriendo; las demás siguen con el cierre de siempre. */
+  /** Tareas de colocación en arriendo: a ellas siempre les aplica este cierre. @param array<string,mixed> $task */
   public static function applies(array $task): bool
   {
-    return in_array(CommercialReasonsReport::group((string) ($task['tema_ayuda'] ?? '')), ['arriendo', 'arriendo_venta'], true);
+    return self::kind($task) === self::RENT;
+  }
+
+  /** De qué negocio es la búsqueda del cliente: 'arriendo' (también «Arriendo o venta»), 'venta' o '' si no es una búsqueda. @param array<string,mixed> $task */
+  public static function kind(array $task): string
+  {
+    return match (CommercialReasonsReport::group((string) ($task['tema_ayuda'] ?? ''))) {
+      'arriendo', 'arriendo_venta' => self::RENT,
+      'venta' => self::SALE,
+      default => '',
+    };
+  }
+
+  /**
+   * Si a quien opera la tarea le sale este formulario: siempre en arriendo; en venta, según Configuración › Activación.
+   * @param array<string,mixed> $task
+   */
+  public static function appliesTo(array $task, string $actor, Settings $settings): bool
+  {
+    $kind = self::kind($task);
+    return $kind === self::RENT || ($kind === self::SALE && ModuleActivation::includes($actor, ModuleActivation::scope($settings, ModuleActivation::SALES)));
+  }
+
+  /** Respuestas que se ofrecen en ese negocio, con la forma de RESULTS. @return array<string,array{string,string,string,string}> */
+  public static function results(string $kind): array
+  {
+    if ($kind !== self::SALE) return self::RESULTS;
+    $out = [];
+    foreach (self::SALE_RESULTS as $code => [$label, $help]) $out[$code] = [$label, self::RESULTS[$code][1], $help, self::RESULTS[$code][3]];
+    return $out;
+  }
+
+  /** Texto de un resultado guardado; en venta R01 es la que se vendió. */
+  public static function resultLabel(string $code, string $kind = self::RENT): string
+  {
+    if ($kind === self::SALE && $code === 'R01') return 'Compró con nosotros';
+    return self::results($kind)[$code][0] ?? self::RESULTS[$code][0] ?? $code;
+  }
+
+  private static function offered(string $code, string $kind): bool
+  {
+    return !in_array($code, self::ONLY[$kind === self::SALE ? self::RENT : self::SALE], true);
   }
 
   private static function key(string $text): string
@@ -140,7 +210,7 @@ final class ClosureCatalog
   }
 
   /**
-   * Motivos que se ofrecen al cerrar una tarea de arriendo, por categoría: todos los que la empresa ya tenía (desistimiento de
+   * Motivos que se ofrecen al cerrar una tarea de arriendo o de venta, por categoría: todos los que la empresa ya tenía (desistimiento de
    * Configuración y WordPress, y los de cierre) y los del documento que falten.
    * «Motivo desconocido» y «Otro» van de últimos.
    * @param list<string> $configured CommercialTaskReasons::desistOptions
@@ -148,7 +218,7 @@ final class ClosureCatalog
    * @param list<string> $closing Motivos de cierre de Configuración (CommercialTaskReasons::options 'cierre')
    * @return array<string,list<string>> categoría => motivos
    */
-  public static function reasonGroups(array $configured, array $chosen = [], array $closing = []): array
+  public static function reasonGroups(array $configured, array $chosen = [], array $closing = [], string $kind = self::RENT): array
   {
     $groups = array_fill_keys(array_keys(self::CATEGORIES), []);
     $covered = [];
@@ -167,23 +237,23 @@ final class ClosureCatalog
       $groups[$category][$key] ??= $reason;
     }
     foreach (self::REASONS as $code => [$category, $label]) {
-      if (!isset($covered[$code])) $groups[$category][self::key($label)] = $label;
+      if (!isset($covered[$code]) && self::offered($code, $kind)) $groups[$category][self::key($label)] = $label;
     }
     array_push($groups['otros'], self::UNKNOWN_LABEL, CommercialTaskReasons::OTHER);
     return array_map('array_values', array_filter($groups));
   }
 
   /**
-   * Motivos de postergación que se ofrecen en arriendo: los de Configuración y los del documento que falten, con «Otro» al final.
+   * Motivos de postergación que se ofrecen en arriendo o en venta: los de Configuración y los del documento que falten, con «Otro» al final.
    * @param list<string> $configured
    * @return list<string>
    */
-  public static function pauseOptions(array $configured): array
+  public static function pauseOptions(array $configured, string $kind = self::RENT): array
   {
     $covered = array_map([self::class, 'pauseCode'], $configured);
     $missing = [];
     foreach (self::PAUSES as $code => $texts) {
-      if (!in_array($code, $covered, true)) $missing[] = $texts[0];
+      if (!in_array($code, $covered, true) && self::offered($code, $kind)) $missing[] = $texts[0];
     }
     return CommercialTaskReasons::withMissing($configured, $missing)[0];
   }

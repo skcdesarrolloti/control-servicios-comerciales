@@ -21,7 +21,7 @@ final class ReasonCategories
   /** Las postergaciones van en las mismas categorías del documento que los cierres. */
   private const PAUSE_BY_CODE = [
     'P01' => 'personal', 'P02' => 'personal', 'P03' => 'personal', 'P04' => 'inventario', 'P05' => 'inventario', 'P06' => 'requisitos', 'P07' => 'requisitos', 'P08' => 'requisitos',
-    'P09' => 'inmueble', 'P10' => 'precio', 'P11' => 'inmueble', 'P12' => 'personal', 'P13' => 'personal', 'P14' => 'contacto',
+    'P09' => 'inmueble', 'P10' => 'precio', 'P11' => 'inmueble', 'P12' => 'personal', 'P13' => 'personal', 'P14' => 'contacto', 'P16' => 'requisitos', 'P17' => 'personal',
   ];
   /** Textos que comparten código con otro pero van en otra categoría: la aprobación interna depende de nosotros. */
   private const PAUSE_BY_TEXT = ['Esperando aprobación interna' => 'atencion'];

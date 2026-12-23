@@ -390,8 +390,9 @@ final class CommercialApiController
     // Motivos de cierre y de postergación (Configuración › Seguimiento y calidad › Motivos).
     $detail['reasons'] = ['desistimiento' => \SCM\Commercial\CommercialTaskReasons::desistOptions($this->settings, $this->db)] + \SCM\Commercial\CommercialTaskReasons::read($this->settings);
     $detail['reason_categories'] = \SCM\Commercial\Closures\ReasonCategories::chosen($this->settings);
-    // Cierre de arriendo: los mensajes y gestiones de la tarea que sirven de soporte (TaskClosures).
-    if ($this->policy->canAct('cerrar') && \SCM\Commercial\Closures\ClosureCatalog::applies($detail['ticket'])) {
+    // Cierre de arriendo y de venta: a quién le sale el formulario y los mensajes y gestiones que sirven de soporte (TaskClosures).
+    $detail['closure_form'] = \SCM\Commercial\Closures\ClosureCatalog::appliesTo($detail['ticket'], \SCM\Core\Auth::employeeId(), $this->settings);
+    if ($this->policy->canAct('cerrar') && $detail['closure_form']) {
       try {
         $detail['proofs'] = (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->proofs($ticketPk);
       } catch (\Throwable $exception) {
@@ -1453,9 +1454,9 @@ final class CommercialApiController
     if ($resume === null) {
       JsonResponse::error('Elige la fecha para retomar la tarea: desde mañana en adelante.', 422);
     }
-    // Arriendo: también se dice si la pausa se habló con el cliente y qué se hará al retomarla (TaskClosures).
+    // Arriendo y venta: también se dice si la pausa se habló con el cliente y qué se hará al retomarla (TaskClosures).
     $before = $this->taskRow($ticketPk);
-    $closures = \SCM\Commercial\Closures\ClosureCatalog::applies($before) ? new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings) : null;
+    $closures = \SCM\Commercial\Closures\ClosureCatalog::appliesTo($before, \SCM\Core\Auth::employeeId(), $this->settings) ? new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings) : null;
     if ($closures?->alreadySaved($ticketPk, $input['token'] ?? '')) {
       JsonResponse::success(['message' => 'La tarea ya quedó postergada.', 'refresh' => true]);
     }
@@ -1468,7 +1469,7 @@ final class CommercialApiController
       }
     }
     $chosen = is_scalar($input['motivo_postergacion'] ?? null) ? trim(stripslashes((string) $input['motivo_postergacion'])) : '';
-    $extra = $closures !== null && in_array($chosen, \SCM\Commercial\Closures\ClosureCatalog::pauseOptions(\SCM\Commercial\CommercialTaskReasons::options($this->settings, 'postergacion')), true);
+    $extra = $closures !== null && in_array($chosen, \SCM\Commercial\Closures\ClosureCatalog::pauseOptions(\SCM\Commercial\CommercialTaskReasons::options($this->settings, 'postergacion'), \SCM\Commercial\Closures\ClosureCatalog::kind($before)), true);
     $reason = $extra ? $chosen : $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
     $pause = null;
     if ($closures !== null) {
@@ -1500,6 +1501,8 @@ final class CommercialApiController
     if ($closures !== null) {
       $this->recordClosure($closures, $before, ['motivo' => $reason] + $pause['fila'], $agency);
       $this->warnRepeatedPause($closures, $ticketPk);
+    } elseif (\SCM\Commercial\Closures\ClosureCatalog::kind($before) !== '') {
+      $this->recordClosure(new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings), $before, \SCM\Commercial\Closures\TaskClosures::plain('postergacion', $reason, $resume->getTimestamp()), $agency);
     }
     $label = self::longDate($resume);
     $notice = $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskPostponed($ticketPk, $task, wp_strip_all_tags($message, true), $label, \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
@@ -1531,6 +1534,13 @@ final class CommercialApiController
     }
     $before = (int) ($task[\SCM\Commercial\CommercialTicketsRepository::RESUME_COLUMN] ?? 0);
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
+    if (\SCM\Commercial\Closures\ClosureCatalog::kind($task) !== '') {
+      try {
+        (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->correctResume($ticketPk, $resume->getTimestamp(), time());
+      } catch (\Throwable $exception) {
+        error_log('[cierres:fecha-retomar] ' . $exception->getMessage());
+      }
+    }
     $label = self::longDate($resume);
     $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
     $previous = $before > 0 ? 'antes: ' . (new \DateTimeImmutable('@' . $before))->setTimezone($zone)->format('d/m/Y') : 'no tenía fecha';
@@ -1574,8 +1584,8 @@ final class CommercialApiController
     $this->authorizeTicketScope($ticketPk);
     $message = trim(wp_kses_post(stripslashes((string) ($input['observacion'] ?? ''))));
     $before = $this->taskRow($ticketPk);
-    if (\SCM\Commercial\Closures\ClosureCatalog::applies($before)) {
-      $this->closeRent($ticketPk, $before, $message, $input);
+    if (\SCM\Commercial\Closures\ClosureCatalog::appliesTo($before, \SCM\Core\Auth::employeeId(), $this->settings)) {
+      $this->closeAnswered($ticketPk, $before, $message, $input);
     }
     $status = trim((string) ($input['estado'] ?? 'Finalizado'));
     if ($message === '' || !in_array($status, CommercialStatusCatalog::CLOSED, true)) {
@@ -1611,6 +1621,10 @@ final class CommercialApiController
       if ($plan['nota'] !== '') $this->reasonNote($ticketPk, 'Captación', $plan['nota']);
       $this->captationSafely(fn() => $captation->record($before, $plan, trim(\SCM\Core\Auth::employeeId()), time()));
     }
+    // Venta con el formulario de siempre: también queda su fila, para contar cada cierre una sola vez.
+    if (\SCM\Commercial\Closures\ClosureCatalog::kind($before) !== '') {
+      $this->recordClosure(new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings), $before, \SCM\Commercial\Closures\TaskClosures::plain('cierre', $reason), $agency);
+    }
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
@@ -1619,12 +1633,12 @@ final class CommercialApiController
   }
 
   /**
-   * Cierre de una tarea de arriendo: se dice qué pasó con el cliente y de ahí sale el estado (TaskClosures). El cliente
+   * Cierre de una tarea de arriendo o de venta: se dice qué pasó con el cliente y de ahí sale el estado (TaskClosures). El cliente
    * recibe solo la observación, y nada si pidió que no lo contacten.
    * @param array<string,mixed> $task
    * @param array<string,mixed> $input
    */
-  private function closeRent(int $ticketPk, array $task, string $message, array $input): never
+  private function closeAnswered(int $ticketPk, array $task, string $message, array $input): never
   {
     if ($message === '') {
       JsonResponse::error('Escribe la observación del cierre.', 422);

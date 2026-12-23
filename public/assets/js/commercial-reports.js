@@ -656,14 +656,18 @@
         (data.ready ? "" : '<div class="flex items-start gap-3 p-4 rounded-2xl bg-error-container/60 border border-error-container text-sm text-on-surface">' + icon("warning", 20) + "<p>La base todavía no guarda el motivo de cierre en su columna: falta correr <strong>php bin/add-task-reason-fields.php --aplicar</strong> en el servidor. Mientras tanto el motivo queda solo en el historial de cada tarea.</p></div>") +
         '<div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface">' + icon("info", 20) + "<p>Tareas cerradas del <strong>" + esc(dayLabel(data.from)) + "</strong> al <strong>" + esc(dayLabel(data.to)) + "</strong>. " +
         "Los motivos se eligen al cerrar, desistir o postergar (Configuración › Seguimiento y calidad › Motivos). Las cerradas <strong>sin motivo</strong> son de antes de que el panel lo pidiera o se cerraron fuera del panel. Las postergadas son las que siguen postergadas hoy.</p></div>" +
-        (data.arriendo && data.arriendo.total + data.arriendo.aparte > 0 ? section("real_estate_agent", "¿Qué pasó con los clientes de arriendo?", "Lo que se responde al cerrar. " + (data.arriendo.aparte ? count(data.arriendo.aparte) + " que siguen en otra tarea no se cuentan aquí." : "")) +
-          tableHtml(["Qué pasó", "Clientes", "Del total"], data.arriendo.resultados.map(function (item) {
-            return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.nombre) + "</span>", "min-w-[220px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) + "</tr>";
-          }), "No hay cierres de arriendo en estas fechas.") +
-          (data.arriendo.por_confirmar.length ? section("help", "Por confirmar", "Cerradas sin soporte o sin saber qué pasó: confírmalas con el cliente antes de contarlas como negocios perdidos.") +
-            tableHtml(["Tarea", "Lo que se marcó", "Qué falta"], data.arriendo.por_confirmar.map(function (item) {
-              return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<button type="button" class="font-semibold text-primary hover:underline" data-commercial-open-case="' + Number(item.tarea) + '">#' + Number(item.tarea) + "</button>") + td(esc(item.nombre), "min-w-[180px]") + td(esc(item.detalle), "min-w-[240px]") + "</tr>";
-            }), "") : "") : "") +
+        [["arriendo", "real_estate_agent"], ["venta", "sell"]].map(function (line) {
+          var clients = data[line[0]];
+          if (!clients || clients.total + clients.aparte === 0) return "";
+          return section(line[1], "¿Qué pasó con los clientes de " + line[0] + "?", "Lo que se responde al cerrar. " + (clients.aparte ? count(clients.aparte) + " que siguen en otra tarea no se cuentan aquí." : "")) +
+            tableHtml(["Qué pasó", "Clientes", "Del total"], clients.resultados.map(function (item) {
+              return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<span class="font-semibold">' + esc(item.nombre) + "</span>", "min-w-[220px]") + td('<strong class="text-base">' + count(item.total) + "</strong>") + td(share(item.porcentaje)) + "</tr>";
+            }), "No hay cierres de " + line[0] + " en estas fechas.") +
+            (clients.por_confirmar.length ? section("help", "Por confirmar", "Cerradas sin soporte o sin saber qué pasó: confírmalas con el cliente antes de contarlas como negocios perdidos.") +
+              tableHtml(["Tarea", "Lo que se marcó", "Qué falta"], clients.por_confirmar.map(function (item) {
+                return '<tr class="hover:bg-surface-container-low/60 transition-colors">' + td('<button type="button" class="font-semibold text-primary hover:underline" data-commercial-open-case="' + Number(item.tarea) + '">#' + Number(item.tarea) + "</button>") + td(esc(item.nombre), "min-w-[180px]") + td(esc(item.detalle), "min-w-[240px]") + "</tr>";
+              }), "") : "");
+        }).join("") +
         section("block", "¿Por qué desisten los negocios?", "Tareas cerradas como Desistido, de arriendo, venta o captación, por su motivo de desistimiento.") + categories("desistimiento") +
         tableHtml(["Motivo", "Tareas", "Del total"].concat(groupHeaders), reasonRows(data.desistimiento || [], false), "No hay tareas desistidas con motivo en estas fechas.", "motivos") +
         section("task_alt", "Motivos de los demás cierres", "Finalizado, Rechazado, Vendido, Duplicado y los demás resultados.") + categories("cierre") +

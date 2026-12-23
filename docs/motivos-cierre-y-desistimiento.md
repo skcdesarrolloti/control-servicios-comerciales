@@ -4,7 +4,7 @@ Toda tarea comercial que se cierra, se desiste o se posterga lleva un **motivo e
 
 ## Arriendo: ¿qué pasó con el cliente?
 
-En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el estado: pregunta **¿Qué pasó con el cliente?** y muestra solo lo que aplica. El estado sale de la respuesta (`ClosureCatalog`, `TaskClosures`). Venta, captación y avalúo siguen con el cierre de siempre.
+En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el estado: pregunta **¿Qué pasó con el cliente?** y muestra solo lo que aplica. El estado sale de la respuesta (`ClosureCatalog`, `TaskClosures`). Venta tiene el mismo formulario **en prueba** (abajo); captación y avalúo siguen con el cierre de siempre.
 
 | Respuesta | Queda como | Qué pide |
 | --- | --- | --- |
@@ -26,6 +26,30 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 **Postergar** en arriendo pide además si la pausa se habló con el cliente y qué se hará al retomarla. A la segunda postergación seguida sin avance se avisa a los marcados en *Tarea de arriendo sin atender a tiempo*.
 
 Cada cierre y postergación deja una fila en `wp_scm_task_closures` (se crea sola) con códigos fijos: resultado (R01–R08, A01, A02), motivo (M00–M24) y postergación (P01–P15). Los códigos no cambian aunque se edite el texto de la lista. Un estudio rechazado o desistido que cierra la tarea también queda ahí. Las que el acta de entrega del panel inmobiliario cierra solas (Entregado) cuentan como *Arrendó con nosotros*. En **Reportes › Motivos de cierre** salen **¿Qué pasó con los clientes de arriendo?** y la lista **Por confirmar**.
+
+## Venta: el mismo formulario, en prueba
+
+Se apaga, se prueba con una persona o se activa para todos en **Configuración › Seguimiento y calidad › Activación › Cierre de ventas** (`ModuleActivation::SALES`). Decide quien opera la tarea: a los demás, cerrar y postergar una venta les funciona como antes.
+
+- Mismos códigos con su texto: *Compró directo con el propietario*, *Compró con otra inmobiliaria*, *Compró, pero no dijo con quién*, *Ya no va a comprar*, *No logramos contactarlo*, *No sabemos qué pasó*, repetida y sigue en otra tarea (`ClosureCatalog::results`).
+- **Compró con nosotros no se marca aquí:** se usa *Marcar inmueble vendido*, que la cuenta en las metas.
+- Motivos propios: *No le aprobaron el crédito* (M25) y *Decidió arrendar en vez de comprar* (M26). Pausas propias: *Esperando respuesta del banco* (P16) y *Tiene que vender primero su inmueble* (P17). No se ofrecen codeudor, aseguradora ni *Decidió comprar*, salvo que la empresa los tenga en su lista.
+- `canon_final` guarda aquí el precio que pagó. Las ventas no envían encuesta de atención.
+- **Reportes › Motivos de cierre** muestra también *¿Qué pasó con los clientes de venta?*
+
+Las ventas que se cierran o postergan con el formulario de siempre también dejan su fila en `wp_scm_task_closures`, con el motivo y la fecha que ya se piden y sin resultado (`TaskClosures::plain`). Corregir la fecha de retoma cambia esa misma fila (`version`, `editado`), no crea otra.
+
+## Control mensual
+
+Está en Reportes gerenciales › **Motivos de cierre** (`reportes/tickets/control-cierres`, `ControlCierres.php`), por línea y mes:
+
+| Medida | Meta | Cumple |
+| --- | --- | --- |
+| Cierres con motivo | 100 % | Un motivo concreto registrado por el equipo |
+| Postergaciones con fecha válida | 100 % | Fecha posterior al evento y acuerdo registrado (con el cliente o pausa nuestra) |
+| Clientes perdidos sin causa sustentada | Máximo 5 % | El motivo lo dijo el cliente o la aseguradora, o el cliente lo confirmó en la encuesta |
+
+Lo que no se puede comprobar dice **Pendiente**, nunca cero. En venta, la fecha y la causa quedan pendientes hasta que el formulario esté activo para todos.
 
 ## Las listas
 

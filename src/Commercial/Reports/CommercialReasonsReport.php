@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Reports;
 
+use SCM\Commercial\Closures\ClosureCatalog;
 use SCM\Commercial\Closures\ReasonCategories;
 use SCM\Commercial\CommercialStatusCatalog;
 use SCM\Commercial\CommercialTaskReasons;
@@ -99,20 +100,21 @@ final class CommercialReasonsReport
         'rechazo' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'rechazo'))),
         'desistimiento' => self::byReason(array_values(array_filter($studies, static fn(array $row): bool => $row['tipo'] === 'desistimiento'))),
       ],
-      'arriendo' => $group === '' || $group === 'arriendo' ? $this->rentOutcomes($start, $end, $employee) : null,
+      'arriendo' => $group === '' || $group === 'arriendo' ? $this->outcomes($start, $end, $employee, ClosureCatalog::RENT) : null,
+      'venta' => $group === '' || $group === 'venta' ? $this->outcomes($start, $end, $employee, ClosureCatalog::SALE) : null,
       'grupos' => self::GROUPS,
       'results' => CommercialStatusCatalog::CLOSED,
       'employees' => array_map(static fn(string $id): array => ['id' => $id, 'nombre' => $names[$id] ?? ('Funcionario ' . $id)], self::sortedByName($employees, $names)),
     ];
   }
 
-  /** Qué pasó con los clientes de arriendo (TaskClosures); null si aún no hay cierres con ese dato. @return array<string,mixed>|null */
-  private function rentOutcomes(int $start, int $end, string $employee): ?array
+  /** Qué pasó con los clientes de arriendo o de venta (TaskClosures); null si aún no hay cierres con ese dato. @return array<string,mixed>|null */
+  private function outcomes(int $start, int $end, string $employee, string $kind): ?array
   {
     try {
-      return (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->summary($start, $end, $employee);
+      return (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->summary($start, $end, $employee, $kind);
     } catch (\Throwable $exception) {
-      error_log('[motivos-cierre:arriendo] ' . $exception->getMessage());
+      error_log('[motivos-cierre:clientes] ' . $exception->getMessage());
       return null;
     }
   }

@@ -28,6 +28,7 @@ final class ModuleActivation
   public const FOLLOW_UP = 'seguimiento';
   public const OWNERS = 'propietarios';
   public const CAPTATION = 'captacion';
+  public const SALES = 'ventas';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -44,6 +45,11 @@ final class ModuleActivation
       self::OFF => 'Las tareas se cierran, se postergan y se trasladan como antes, sin avisos. La lista se sigue viendo.',
       self::TRIAL => 'Las reglas nuevas y los avisos son solo para esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'Las reglas nuevas y los avisos son para todo el equipo.',
+    ]],
+    self::SALES => ['Cierre de ventas', 'Al cerrar o postergar una tarea de venta pregunta qué pasó con el cliente, como en arriendo.', [
+      self::OFF => 'Las tareas de venta se cierran y se postergan como antes.',
+      self::TRIAL => 'El formulario nuevo le sale solo a esa persona. A los demás no les cambia nada.',
+      self::ACTIVE => 'El formulario nuevo le sale a todo el equipo.',
     ]],
   ];
 

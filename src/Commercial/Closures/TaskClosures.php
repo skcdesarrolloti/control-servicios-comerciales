@@ -18,11 +18,14 @@ use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
 
 /**
- * Cierre y postergación de las tareas de arriendo con sus datos internos: qué pasó, por qué, quién lo dice y con qué soporte
- * (tabla wp_scm_task_closures, una fila por cada cierre o postergación; nunca se sobrescribe una anterior). El cliente no
- * recibe nada de esto: a él solo le llega la observación.
+ * Cierre y postergación de las tareas de arriendo y de venta con sus datos internos: qué pasó, por qué, quién lo dice y con
+ * qué soporte (tabla wp_scm_task_closures, una fila por cada cierre o postergación). Lo guardado no se borra; solo cambia la
+ * fecha de retoma si se corrige, y la fila conserva su id. El cliente no recibe nada de esto: a él le llega la observación.
  *
- * Decir que el cliente arrendó por fuera exige un soporte. Sin él se puede cerrar, pero queda «por confirmar».
+ * En una venta a la que todavía no le aplica el formulario (ClosureCatalog::appliesTo) también queda su fila, con lo que la
+ * persona ya registró y sin resultado: así Reportes cuenta cada cierre y cada postergación una sola vez.
+ *
+ * Decir que el cliente arrendó o compró por fuera exige un soporte. Sin él se puede cerrar, pero queda «por confirmar».
  */
 final class TaskClosures
 {
@@ -64,7 +67,7 @@ final class TaskClosures
   }
 
   /**
-   * Revisa el formulario de cierre de una tarea de arriendo y devuelve lo que se va a guardar. No escribe la tarea.
+   * Revisa el formulario de cierre de una tarea de arriendo o de venta y devuelve lo que se va a guardar. No escribe la tarea.
    * @param array<string,mixed> $task
    * @param array<string,mixed> $input
    * @param bool $hasFiles Si la persona adjuntó archivos.
@@ -78,11 +81,14 @@ final class TaskClosures
       throw new \InvalidArgumentException('Esta tarea ya está cerrada. Actualiza la ventana.');
     }
     $text = static fn(string $key, int $max = 300): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $input[$key])))), 0, $max) : '';
+    $kind = ClosureCatalog::kind($task);
+    $sale = $kind === ClosureCatalog::SALE;
+    $results = ClosureCatalog::results($kind);
     $result = $text('resultado');
-    if (!isset(ClosureCatalog::RESULTS[$result])) {
-      throw new \InvalidArgumentException('Elige qué pasó con el cliente.');
+    if (!isset($results[$result])) {
+      throw new \InvalidArgumentException($sale && $result === 'R01' ? 'Si compró con nosotros, usa «Marcar inmueble vendido»: así la venta cuenta en las metas.' : 'Elige qué pasó con el cliente.');
     }
-    [$label, $status, , $reason] = ClosureCatalog::RESULTS[$result];
+    [$label, $status, , $reason] = $results[$result];
     $row = ['accion' => 'cierre', 'resultado' => $result, 'motivo_fuente' => '', 'revision' => ''];
     $note = ['Qué pasó: ' . $label];
 
@@ -125,7 +131,7 @@ final class TaskClosures
     $agency = '';
     if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
       $configured = CommercialTaskReasons::desistOptions($this->settings, $this->db);
-      $offered = array_merge(...array_values(ClosureCatalog::reasonGroups($configured, [], CommercialTaskReasons::options($this->settings, 'cierre'))));
+      $offered = array_merge(...array_values(ClosureCatalog::reasonGroups($configured, [], CommercialTaskReasons::options($this->settings, 'cierre'), $kind)));
       $reason = $text('motivo_cierre', CommercialTaskReasons::MAX_LABEL);
       if (!in_array($reason, $offered, true)) {
         throw new \InvalidArgumentException('Elige el motivo principal.');
@@ -151,7 +157,7 @@ final class TaskClosures
     if (in_array($result, ClosureCatalog::EXTERNAL, true)) {
       $channel = $text('canal_confirmacion');
       if (!in_array($channel, self::CHANNELS, true)) {
-        throw new \InvalidArgumentException('Elige por dónde confirmó el cliente que ya arrendó.');
+        throw new \InvalidArgumentException('Elige por dónde confirmó el cliente que ya ' . ($sale ? 'compró.' : 'arrendó.'));
       }
       $proof = $text('soporte', 30);
       if ($proof === self::ATTACHED && !$hasFiles) {
@@ -172,7 +178,7 @@ final class TaskClosures
       $row['ofrecido'] = in_array($offeredByUs, ['si', 'no'], true) ? $offeredByUs : 'desconocido';
       $row['barrio_final'] = $text('barrio_final', 120);
       $rent = CommercialCallsService::amount($text('canon_final', 30));
-      // Un canon que no se sabe queda vacío, nunca en cero.
+      // En venta es el precio que pagó. Si no se sabe queda vacío, nunca en cero.
       $row['canon_final'] = $rent === '' || $rent === '0' ? null : (int) $rent;
     }
 
@@ -196,7 +202,26 @@ final class TaskClosures
   }
 
   /**
-   * Lo que se pide de más al postergar una tarea de arriendo.
+   * Fila de un cierre o una postergación de venta hecho con el formulario de siempre: solo lo que ya se registra.
+   * @return array<string,mixed>
+   */
+  public static function plain(string $action, string $reason, int $resume = 0): array
+  {
+    $pause = $action === 'postergacion';
+    return ['accion' => $action, 'resultado' => '', 'motivo' => $reason, 'motivo_codigo' => $pause ? ClosureCatalog::pauseCode($reason) : ClosureCatalog::reasonCode($reason), 'fecha_retomar' => $pause ? $resume : 0];
+  }
+
+  /** Se corrigió la fecha de retoma de una tarea ya postergada: es la misma postergación, con su id, en otra versión. */
+  public function correctResume(int $task, int $resume, int $now): void
+  {
+    $this->ensureTable();
+    $row = $this->db->getRow("SELECT `id`, `accion`, `version` FROM `{$this->table}` WHERE `id_tarea` = ? ORDER BY `id` DESC LIMIT 1", [$task]);
+    if ($row === null || $row['accion'] !== 'postergacion') return;
+    $this->db->update($this->table, ['fecha_retomar' => $resume, 'version' => (int) $row['version'] + 1, 'editado' => $now], ['id' => (int) $row['id']]);
+  }
+
+  /**
+   * Lo que se pide de más al postergar una tarea de arriendo o de venta.
    * @param array<string,mixed> $input
    * @return array{nota:string,fila:array<string,mixed>}
    */
@@ -287,17 +312,18 @@ final class TaskClosures
   }
 
   /**
-   * Para Reportes › Motivos de cierre: qué pasó con los clientes de arriendo entre dos momentos y cuántos quedan por confirmar.
+   * Para Reportes › Motivos de cierre: qué pasó con los clientes de arriendo (o de venta, con el formulario) entre dos momentos y cuántos quedan por confirmar.
    * Las tareas repetidas o que siguen en otra van aparte: no son pérdidas. Cuenta el último cierre de cada tarea.
    * @return array{resultados:list<array{codigo:string,nombre:string,total:int,porcentaje:int}>,total:int,aparte:int,por_confirmar:list<array{tarea:int,nombre:string,detalle:string,fecha:int}>}
    */
-  public function summary(int $from, int $to, string $employee = ''): array
+  public function summary(int $from, int $to, string $employee = '', string $kind = ClosureCatalog::RENT): array
   {
     $this->ensureTable();
-    $args = [$from, $to];
-    $who = '';
+    $topics = self::topics($kind);
+    $args = array_merge([$from, $to], $topics);
+    $who = ' AND c.`tema` IN (' . implode(',', array_fill(0, count($topics), '?')) . ") AND c.`resultado` <> ''";
     if ($employee !== '') {
-      $who = ' AND c.`id_empleado` = ?';
+      $who .= ' AND c.`id_empleado` = ?';
       $args[] = $employee;
     }
     $rows = $this->db->getResults(
@@ -316,27 +342,33 @@ final class TaskClosures
       }
       $counts[$code] = ($counts[$code] ?? 0) + 1;
       if ($row['revision'] === self::TO_CONFIRM && count($pending) < 100) {
-        $pending[] = ['tarea' => (int) $row['id_tarea'], 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? $code, 'detalle' => (string) $row['detalle'] !== '' ? (string) $row['detalle'] : 'Sin soporte de que el cliente lo confirmó.', 'fecha' => (int) $row['fecha']];
+        $pending[] = ['tarea' => (int) $row['id_tarea'], 'nombre' => ClosureCatalog::resultLabel($code, $kind), 'detalle' => (string) $row['detalle'] !== '' ? (string) $row['detalle'] : 'Sin soporte de que el cliente lo confirmó.', 'fecha' => (int) $row['fecha']];
       }
     }
-    // Las que se cerraron solas al entregar el inmueble (acta de entrega del panel inmobiliario) no pasan por el formulario.
-    $counts['R01'] = ($counts['R01'] ?? 0) + $this->deliveredAlone($from, $to, $employee);
+    // Las que se cerraron solas al entregar el inmueble (acta de entrega del panel inmobiliario) o con Marcar inmueble vendido no
+    // pasan por el formulario. En venta solo se suman si ya hay cierres con él: antes no habría con qué compararlas.
+    if ($kind === ClosureCatalog::RENT || $counts !== []) $counts['R01'] = ($counts['R01'] ?? 0) + $this->wonAlone($from, $to, $employee, $kind);
     $counts = array_filter($counts);
     arsort($counts);
     $total = array_sum($counts);
     $list = [];
     foreach ($counts as $code => $count) {
-      $list[] = ['codigo' => (string) $code, 'nombre' => ClosureCatalog::RESULTS[$code][0] ?? (string) $code, 'total' => $count, 'porcentaje' => (int) round($count * 100 / $total)];
+      $list[] = ['codigo' => (string) $code, 'nombre' => ClosureCatalog::resultLabel((string) $code, $kind), 'total' => $count, 'porcentaje' => (int) round($count * 100 / $total)];
     }
     return ['resultados' => $list, 'total' => $total, 'aparte' => $aside, 'por_confirmar' => $pending];
   }
 
-  /** Tareas de arriendo que quedaron Entregado sin cerrarse con el formulario: arrendaron con nosotros. */
-  private function deliveredAlone(int $from, int $to, string $employee): int
+  /** @return list<string> Temas de tarea de ese negocio. */
+  private static function topics(string $kind): array
   {
-    $topics = array_values(array_filter(CommercialTicketsRepository::COMMERCIAL_TOPICS, static fn(string $topic): bool => ClosureCatalog::applies(['tema_ayuda' => $topic])));
-    if ($topics === []) return 0;
-    $args = array_merge($topics, [$from, $to]);
+    return array_values(array_filter(CommercialTicketsRepository::COMMERCIAL_TOPICS, static fn(string $topic): bool => ClosureCatalog::kind(['tema_ayuda' => $topic]) === $kind));
+  }
+
+  /** Tareas que quedaron Entregado (o Vendido) sin cerrarse con el formulario: el cliente hizo el negocio con nosotros. */
+  private function wonAlone(int $from, int $to, string $employee, string $kind): int
+  {
+    $topics = self::topics($kind);
+    $args = array_merge($topics, [$kind === ClosureCatalog::SALE ? 'Vendido' : 'Entregado', $from, $to]);
     $who = '';
     if ($employee !== '') {
       $who = ' AND TRIM(CAST(t.`id_empleado` AS CHAR)) = ?';
@@ -344,7 +376,7 @@ final class TaskClosures
     }
     return (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_tickets') . '` t WHERE t.`tema_ayuda` IN (' . implode(',', array_fill(0, count($topics), '?')) . ")"
-      . " AND TRIM(t.`estado_comercial`) = 'Entregado' AND (COALESCE(t.`fecha_actualizacion`, 0) + 0) BETWEEN (? + 0) AND (? + 0){$who}"
+      . " AND TRIM(t.`estado_comercial`) = ? AND (COALESCE(t.`fecha_actualizacion`, 0) + 0) BETWEEN (? + 0) AND (? + 0){$who}"
       . " AND NOT EXISTS (SELECT 1 FROM `{$this->table}` c WHERE c.`id_tarea` = t.`_ID` AND c.`accion` = 'cierre')",
       $args
     );
@@ -400,6 +432,8 @@ final class TaskClosures
           `autor` VARCHAR(40) NOT NULL DEFAULT '',
           `estado_previo` VARCHAR(60) NOT NULL DEFAULT '',
           `fecha` BIGINT NOT NULL,
+          `version` SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+          `editado` BIGINT NOT NULL DEFAULT 0,
           PRIMARY KEY (`id`),
           UNIQUE KEY `tarea_token` (`id_tarea`, `token`),
           KEY `accion_fecha` (`accion`, `fecha`),
@@ -407,6 +441,26 @@ final class TaskClosures
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
       );
     }
+    $this->addColumns();
     $this->ready = true;
+  }
+
+  /** Las que llegaron después de crear la tabla (fase 10). */
+  private function addColumns(): void
+  {
+    try {
+      $this->db->getVar("SELECT `editado` FROM `{$this->table}` LIMIT 1");
+      return;
+    } catch (\PDOException) {
+      // Faltan: se agregan abajo.
+    }
+    foreach (['version' => 'SMALLINT NOT NULL DEFAULT 1', 'editado' => 'BIGINT NOT NULL DEFAULT 0'] as $column => $type) {
+      try {
+        $this->db->pdo()->exec("ALTER TABLE `{$this->table}` ADD COLUMN {$column} {$type}");
+      } catch (\PDOException $exception) {
+        // Otra petición la agregó al mismo tiempo.
+        if (!str_contains(strtolower($exception->getMessage()), 'duplicate column')) throw $exception;
+      }
+    }
   }
 }
