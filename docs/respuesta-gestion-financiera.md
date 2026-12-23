@@ -32,6 +32,7 @@ Reportes gerenciales **1.29.0**, en producción desde el 23 de diciembre de 2026
 | Informe al propietario: interesados, toques, cotizaciones y visitas | **Disponible** | `reportes/oferta/cobertura` con `incluir_inmuebles=1`, en `inmuebles[].promocion` |
 | 2.1 Requisitos del cliente | **Disponible** | `reportes/tickets/conversion/detalle`, en `filas[].demanda`. Faltan el municipio de cada barrio, la fecha de cada consulta y cómo estaba la ficha del inmueble ese día |
 | 2.2 Cliente anónimo y primer contacto | **Disponible** | En el mismo detalle: `id_cliente_anonimo` y `medio_primer_contacto` |
+| 2.2 Llamadas de cada tarea, comisionistas y contactos con dos búsquedas | **Disponible desde la 1.32.0** | En el mismo detalle: `incluir_llamadas=1` (solo gerencia) y `recurrentes=1`. Ver `docs/llamadas-vinculadas.md` de Reportes |
 | 2.2 Oferta al solicitar | **Disponible** | En el mismo detalle: `oferta_al_solicitar` |
 | 2.3 Resultado de la búsqueda y código de la causa | **Disponible** | En el mismo detalle: `resultado_busqueda` y `cierre.codigo_principal`, con los códigos de `MarketUnmet::CAUSES`. `MarketUnmet` los lee sin cambios |
 | 2.3A.1 Eventos únicos | **Disponible** | `reportes/tickets/control-cierres`, en `eventos[]` |
@@ -88,4 +89,6 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 4. ¿Quién de Mercadeo aprueba los informes a propietarios y hace la revisión de los 15 días? El panel ya pide la aprobación de cada versión antes de enviar.
 5. ¿Qué es una «oportunidad calificada»? Hoy se usa un criterio propuesto, sin aprobar.
 6. ¿Se mantiene el recordatorio al propietario que no responde en 3 días? Lleva el mismo informe ya aprobado.
-7. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.
+7. ¿Quién comprueba si alguien es comisionista? El permiso ya existe y no bloquea a nadie. Los convenios con alcance por inmueble y las restricciones por incidentes no se construyeron: falta definir quién decide, con qué evidencia y cuándo vencen.
+8. ¿Todo consultor/a debe ver el teléfono del propietario y dónde están las llaves en la ficha interna? Hoy los ve quien puede abrir la ficha.
+9. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.

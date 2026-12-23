@@ -96,7 +96,8 @@ final class CommercialCallsService
     $origins = $this->repository->taskOrigins($taskIds);
     $names = $this->repository->employeeNames();
     $me = $this->me();
-    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team): array {
+    $marks = $this->marks(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows']));
+    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team, $marks): array {
       $task = self::taskId($row);
       return [
         'id' => (int) $row['_ID'],
@@ -114,6 +115,7 @@ final class CommercialCallsService
         'responsable' => $names[trim((string) ($row['id_empleado'] ?? ''))] ?? '',
         'merece' => (string) ($row['merece_ticket'] ?? ''),
         'comisionista' => trim((string) ($row['comisionista'] ?? '')) === 'Si',
+        'comisionista_fuente' => BrokerMarks::describe($row, $marks[(int) $row['_ID']] ?? null)['fuente'],
         'mas_adelante' => trim((string) ($row['cliente_inmediato'] ?? '')) === 'No',
         'mes' => trim((string) ($row['mes_inmueble'] ?? '')),
         'tarea' => $task,
@@ -439,7 +441,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call), 'broker' => $this->brokerData($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -453,6 +455,42 @@ final class CommercialCallsService
       $deserved = $this->contactDeservedTask(CommercialCallsRepository::digits((string) ($source['celular'] ?? '')));
     }
     return ['mode' => $from > 0 ? 'repeat' : 'new', 'call' => $call, 'factores' => [], 'can_repeat' => false, 'deserved' => $deserved];
+  }
+
+  /**
+   * Si es comisionista y cómo se sabe. Null si no aplica o si a esta persona aún no le sale (BrokerMarks::enabled).
+   * @param array<string,mixed> $call
+   * @return array{texto:string,detalle:string,puede:bool}|null
+   */
+  private function brokerData(array $call): ?array
+  {
+    if (!isset(self::CLIENT_TOPICS[trim((string) ($call['tema_ayuda'] ?? ''))]) || !BrokerMarks::enabled($this->settings, $this->me())) {
+      return null;
+    }
+    $id = (int) $call['_ID'];
+    $mark = $this->marks([$id])[$id] ?? null;
+    $known = BrokerMarks::describe($call, $mark);
+    $detail = '';
+    if ($mark !== null && $mark['valor'] === $known['valor']) {
+      $who = $this->repository->employeeNames()[trim((string) $mark['id_empleado'])] ?? '';
+      $detail = self::dateLabel($mark['fecha']) . ($who !== '' ? ' · ' . $who : '') . (trim((string) $mark['nota']) !== '' ? ' · ' . $mark['nota'] : '');
+    }
+    return ['texto' => $known['texto'], 'detalle' => $detail, 'puede' => $this->policy->canAct(BrokerMarks::ACTION)];
+  }
+
+  /**
+   * De dónde salió cada «comisionista»; vacío si no se puede leer: el listado sigue igual.
+   * @param list<int> $ids
+   * @return array<int,array<string,mixed>>
+   */
+  private function marks(array $ids): array
+  {
+    try {
+      return (new BrokerMarks($this->db))->last($ids);
+    } catch (\Throwable $exception) {
+      error_log('[llamadas:comisionistas] ' . $exception->getMessage());
+      return [];
+    }
   }
 
   /**
@@ -504,6 +542,14 @@ final class CommercialCallsService
     $pdo = $this->db->pdo();
     $nowDeserves = false;
     $synced = [];
+    $brokers = new BrokerMarks($this->db);
+    try {
+      $brokers->prepare();
+    } catch (\Throwable $exception) {
+      // Sin la tabla la llamada se guarda igual; solo falta la constancia de cómo se supo.
+      error_log('[llamadas:comisionistas] ' . $exception->getMessage());
+      $brokers = null;
+    }
     $pdo->beginTransaction();
     try {
       $current = null;
@@ -520,6 +566,7 @@ final class CommercialCallsService
         }
         $data += ['cct_status' => 'publish', 'cct_author_id' => $me, 'cct_created' => $now, 'sucursal' => $this->branchOf($me)];
         $id = $this->repository->insert($data);
+        $brokers?->registered($id, (string) ($data['comisionista'] ?? ''), is_scalar($input['comisionista_leido'] ?? null) ? (string) $input['comisionista_leido'] : '', $me, time());
         if ($data['merece_ticket'] === 'Si' && isset(self::CLIENT_TOPICS[(string) $data['tema_ayuda']])) {
           $clientId = $this->ensureClient($id, $data, $me);
           $this->repository->update($id, ['id_cliente' => (string) $clientId]);
@@ -534,6 +581,9 @@ final class CommercialCallsService
         $topic = trim((string) ($current['tema_ayuda'] ?? ''));
         if ($nowDeserves && isset(self::CLIENT_TOPICS[$topic]) && trim((string) ($current['id_cliente'] ?? '')) === '') {
           $data['id_cliente'] = (string) $this->ensureClient($id, $data + ['tema_ayuda' => $topic], $me);
+        }
+        if ($brokers !== null && BrokerMarks::canCorrect($this->policy, $this->settings, $me) && ($broker = $brokers->correct($current, $input, $me, time())) !== null) {
+          $data['comisionista'] = $broker;
         }
         $this->repository->update($id, $data);
         // Los datos del cliente corregidos pasan a su tarea (con nota interna) y a su ficha de cliente.
@@ -571,6 +621,16 @@ final class CommercialCallsService
     }
   }
 
+  /** @param array<string,mixed> $call */
+  private function noteDeleted(int $taskId, int $callId, array $call): void
+  {
+    try {
+      (new CommercialTicketsRepository($this->db))->addInternalNote($taskId, 'Se borró la llamada #' . $callId . ' que estaba ligada a esta tarea (' . trim((string) ($call['medio'] ?? '')) . ', ' . self::dateLabel($call['fecha'] ?? 0) . '), registrada por error.');
+    } catch (\Throwable $exception) {
+      error_log('[llamadas:borrada-nota] ' . $exception->getMessage());
+    }
+  }
+
   /**
    * Borra una llamada registrada por error. Solo sin tarea (la tarea ya la heredó) o si su tarea ya se eliminó, y con su permiso; queda en el registro
    * de errores del servidor con todos sus datos, por si hay que recuperarla.
@@ -593,6 +653,10 @@ final class CommercialCallsService
       }
       $this->repository->delete($id);
       $pdo->commit();
+      // La tarea conserva que esa llamada estuvo ligada a ella.
+      if ($task > 0 && $this->repository->task($task) !== null) {
+        $this->noteDeleted($task, $id, $call);
+      }
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) {
         $pdo->rollBack();

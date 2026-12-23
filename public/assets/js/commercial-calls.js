@@ -428,7 +428,10 @@
         if (all.indexOf(name) !== index || fields[name] === undefined) return;
         // Lo que ya respondió la persona no se cambia por «Por confirmar».
         if ((name === "comisionista" || name === "cliente_inmediato") && fields[name] === "Por confirmar" && value(form, name)) return;
-        if (setField(form, name, fields[name])) touched = true;
+        if (setField(form, name, fields[name])) {
+          touched = true;
+          if (name === "comisionista" && form.elements.comisionista_leido) form.elements.comisionista_leido.value = fields[name];
+        }
         syncForm();
       });
       if (fields.celular) lookupContact(form);
@@ -560,7 +563,7 @@
       box.querySelectorAll("input, select, textarea, button").forEach(function (field) { field.disabled = linked; });
     });
     var submit = form.querySelector('[type="submit"]');
-    if (submit) submit.textContent = linked ? "Guardar en la tarea #" + form.elements.misma_tarea.value : "Guardar llamada";
+    if (submit && value(form, "id") === "0") submit.textContent = linked ? "Guardar en la tarea #" + form.elements.misma_tarea.value : "Guardar llamada";
   }
   function renderOpenTasks(form, tasks) {
     var box = form.querySelector("[data-ccl-open-tasks]");
@@ -878,6 +881,8 @@
     }
     clearMissing(fieldBox(event.target));
     if (event.target.name === "otros_barrios[]") keepAnyPlaceAlone(event.target);
+    // Lo eligió la persona: ya no es solo lo que leyó la IA.
+    if (event.target.name === "comisionista" && event.target.form.elements.comisionista_leido) event.target.form.elements.comisionista_leido.value = "";
     syncForm();
     var form = event.target.form;
     if (!form) return;

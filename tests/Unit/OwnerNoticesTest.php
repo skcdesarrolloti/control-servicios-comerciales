@@ -524,6 +524,8 @@ final class OwnerNoticesTest extends TestCase
 
   public function testOneEmailADayToWhoApproves(): void
   {
+    // Al mediodía: cerca de la medianoche, seis minutos después ya es otro día.
+    $this->now = (int) strtotime('today 12:00');
     $this->service()->run($this->now);
     self::assertSame([], $this->internal, 'Sin nadie marcado no sale.');
     (new Settings($this->db))->set(\SCM\Commercial\CommercialInternalNotifications::SETTING, [OwnerReportNotifier::EVENT => ['1']]);

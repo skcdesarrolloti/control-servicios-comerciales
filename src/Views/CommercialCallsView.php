@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Views;
 
+use SCM\Commercial\Calls\BrokerMarks;
 use SCM\Commercial\Calls\CommercialCallsService;
 use SCM\Commercial\Calls\CommercialCallsSmartFill;
 use SCM\Commercial\CommercialAccessPolicy;
@@ -107,7 +108,7 @@ final class CommercialCallsView
       if ($canCreate) {
         $actions .= '<button type="button" class="ccl-icon" data-ccl-repeat="' . $id . '" aria-label="Nueva solicitud de ' . self::e($row['cliente']) . '" title="Nueva solicitud de este contacto"><span class="material-symbols-outlined" aria-hidden="true">add_call</span></button>';
       }
-      $tags = ($row['comisionista'] ? '<span class="ccl-tag">Comisionista</span>' : '')
+      $tags = ($row['comisionista'] ? '<span class="ccl-tag">Comisionista' . (($row['comisionista_fuente'] ?? '') === BrokerMarks::VERIFIED ? ' · comprobado' : '') . '</span>' : '')
         . ($row['mas_adelante'] ? '<span class="ccl-tag is-later">' . self::e($row['mes'] !== '' ? 'Para ' . $row['mes'] : 'Para más adelante') . '</span>' : '');
       $html .= '<tr data-ccl-row="' . $id . '">'
         . '<td data-label="Fecha">' . self::e($row['fecha'] ?: 'Sin fecha') . (($row['hora'] ?? '') !== '' ? '<small>' . self::e($row['hora']) . '</small>' : '') . '</td>'
@@ -241,7 +242,7 @@ final class CommercialCallsView
       . '<h3>Origen</h3><div class="ccl-origin">' . $origin . '</div>';
     if ($editing) {
       $repeat = !empty($data['can_repeat']) ? '<button type="button" class="ccl-secondary" data-ccl-repeat="' . (int) $call['_ID'] . '">Nueva solicitud</button>' : '';
-      return $html . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
+      return $html . self::brokerBox($data['broker'] ?? null) . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
     }
     $money = 'inputmode="numeric" autocomplete="off" data-ccl-money';
     $employees = array_map(static fn(array $employee): array => ['value' => (string) $employee['id'], 'label' => (string) $employee['name']], $options['funcionarios']);
@@ -282,7 +283,8 @@ final class CommercialCallsView
       // Tipo de cliente va abajo y solo para quien busca en arriendo o venta (commercial-calls.js lo muestra y lo vuelve obligatorio).
       . '<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
       . self::purposeField($options['propositos'] ?? [], '')
-      . self::selectField('comisionista', '¿Es comisionista?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true)
+      // comisionista_leido: lo que puso la IA; se vacía si la persona lo elige (commercial-calls.js).
+      . self::selectField('comisionista', '¿Es comisionista?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true) . '<input type="hidden" name="comisionista_leido" value="">'
       . self::selectField('cliente_inmediato', '¿Cliente inmediato?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true)
       . '<div data-ccl-month hidden>' . self::selectField('mes_inmueble', 'Mes en que necesita el inmueble', $options['meses'], '', false) . '</div>'
       . '</div></div>'
@@ -295,6 +297,31 @@ final class CommercialCallsView
       . $merit
       . self::pairField('id_empleado', 'Asignar a', $employees, $v('id_empleado'), true)
       . '</div></div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
+  }
+
+  /**
+   * Al editar: si es comisionista, cómo se sabe y, con su permiso, corregirlo.
+   * @param array{texto:string,detalle:string,puede:bool}|null $broker
+   */
+  private static function brokerBox(?array $broker): string
+  {
+    if ($broker === null) {
+      return '';
+    }
+    $html = '<h3>¿Es comisionista?</h3><div class="ccl-locked"><span class="material-symbols-outlined" aria-hidden="true">handshake</span><div><strong>' . self::e($broker['texto']) . '</strong>'
+      . ($broker['detalle'] !== '' ? '<p>' . self::e($broker['detalle']) . '</p>' : '') . '</div></div>';
+    if (!$broker['puede']) {
+      return $html;
+    }
+    $proofs = [];
+    foreach (BrokerMarks::PROOFS as $key => [$label]) {
+      $proofs[] = ['value' => $key, 'label' => $label];
+    }
+    return $html . '<div class="ccl-grid">'
+      . self::pairField('marca', 'Cambiar a', [['value' => 'Si', 'label' => 'Sí, es comisionista'], ['value' => 'No', 'label' => 'No es comisionista'], ['value' => CommercialCallsService::UNCONFIRMED, 'label' => 'Por confirmar']], '', false)
+      . self::pairField('marca_soporte', '¿Cómo se sabe?', $proofs, '', false)
+      . '</div>' . self::input('marca_nota', 'Nota', '', 'text', false, 'maxlength="' . BrokerMarks::MAX_NOTE . '" placeholder="Qué se comprobó. Si solo lo dijo el cliente, es opcional" autocomplete="off"')
+      . '<p class="ccl-hint">Vale solo para esta llamada y no bloquea a nadie. Que una persona llame varias veces no la hace comisionista.</p>';
   }
 
   /**
@@ -393,7 +420,7 @@ final class CommercialCallsView
   {
     return '<section class="ccl-smart" data-ccl-smart data-ccl-smart-drop aria-labelledby="ccl-smart-title">'
       . '<div class="ccl-smart-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">auto_awesome</span></span>'
-      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente, o adjunta capturas del chat de WhatsApp, y la IA completa el formulario. Marca que merece tarea y, si el cliente no dice lo contrario, no comisionista y cliente inmediato. Compara nombre, celular y correo letra por letra antes de guardar.</p></div></div>'
+      . '<div><h3 id="ccl-smart-title">Llenado inteligente</h3><p>Dicta o pega lo que dijo el cliente, o adjunta capturas del chat de WhatsApp, y la IA completa el formulario. Marca que merece tarea y deja «Por confirmar» si es comisionista o cliente inmediato cuando no lo dice. Compara nombre, celular y correo letra por letra antes de guardar.</p></div></div>'
       . '<label class="ccl-field"><span>Lo que dijo el cliente</span><textarea rows="3" data-ccl-smart-text placeholder="Ej.: Laura Gómez, interesada en arriendo de apartamento para vivienda en Laureles. Celular 300 123 4567, correo laura arroba gmail punto com. Presupuesto 2.500.000. Nos encontró en Facebook."></textarea></label>'
       // Capturas del chat: pegar con Ctrl + V (scm-paste-images.js las pone en este campo), elegir o arrastrar; hasta 3.
       . '<div class="ccl-smart-shots">'

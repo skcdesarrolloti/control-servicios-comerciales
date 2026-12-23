@@ -427,6 +427,14 @@ final class CommercialApiController
         error_log('[tareas:venta] ' . $exception->getMessage());
       }
     }
+    // Si quien busca es comisionista, qué se le puede compartir (en prueba: ModuleActivation::BROKERS).
+    if (\SCM\Commercial\Calls\BrokerMarks::enabled($this->settings, \SCM\Core\Auth::employeeId())) {
+      try {
+        $detail['broker_notice'] = (new \SCM\Commercial\Calls\BrokerMarks($this->db))->noticeFor($detail['ticket']);
+      } catch (\Throwable $exception) {
+        error_log('[tareas:comisionista] ' . $exception->getMessage());
+      }
+    }
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
     if ($this->policy->canAct('tarea_editar_datos')) {
       try {

@@ -152,6 +152,9 @@ final class CommercialTicketModalView
             · <span class="font-medium text-on-surface">Código Inmueble: #<?php echo esc_html($propertyCode); ?></span>
           <?php endif; ?>
         </p>
+        <?php if (($detail['broker_notice'] ?? '') !== ''): ?>
+          <p class="flex items-start gap-2 text-xs sm:text-sm text-on-surface mt-2 px-3 py-2 rounded-xl bg-primary/10" data-purpose="broker-notice"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">handshake</span><span><strong>Es comisionista (<?php echo esc_html((string) $detail['broker_notice']); ?>).</strong> <?php echo esc_html(\SCM\Commercial\Calls\BrokerMarks::ADVICE); ?></span></p>
+        <?php endif; ?>
         <?php $requestedPlaces = \SCM\Commercial\Calls\CommercialCallsService::neighborhoodList($ticket['barrios_pedidos'] ?? ''); ?>
         <?php if ($requestedPlaces !== []): ?>
           <p class="text-xs sm:text-sm text-secondary mt-1" data-purpose="requested-neighborhoods">

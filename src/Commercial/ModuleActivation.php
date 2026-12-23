@@ -31,6 +31,7 @@ final class ModuleActivation
   public const SALES = 'ventas';
   public const MARKET = 'muestras_m2';
   public const PROOFS = 'soportes';
+  public const BROKERS = 'comisionistas';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -57,6 +58,11 @@ final class ModuleActivation
       self::OFF => 'Se posterga y se cierra como antes, sin pedir el soporte.',
       self::TRIAL => 'Solo se le pide a esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'Se le pide a todo el equipo.',
+    ]],
+    self::BROKERS => ['Comisionistas', 'En la tarea avisa cuando quien busca es comisionista y qué se le puede compartir. Al editar la llamada deja decir cómo se sabe. No bloquea a nadie.', [
+      self::OFF => 'La llamada guarda si es comisionista, como antes, sin avisos.',
+      self::TRIAL => 'El aviso y la corrección le salen solo a esa persona. A los demás no les cambia nada.',
+      self::ACTIVE => 'El aviso le sale a todo el equipo y la corrección a los cargos con ese permiso.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',
