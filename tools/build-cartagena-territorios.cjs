@@ -10,6 +10,7 @@
  *    (Pie de la Popa = 2.085).
  *
  * Uso: node tools/build-cartagena-territorios.cjs   (descarga todo; tarda alrededor de un minuto)
+ * Al regenerarlo, copiarlo a reportes/backend/barrios_poligonos.geojson y subir BarriosMapa::VERSION_MAPA.
  * Cada territorio queda con: codigo, nombre, tipo, localidad, ucg, viviendas, hogares, personas.
  */
 const fs = require("node:fs");
