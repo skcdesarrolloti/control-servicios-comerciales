@@ -4,15 +4,43 @@ Antes de que venza la actualización de un inmueble público, el panel le pregun
 
 Desde la fase 9 el mensaje lleva el **informe de promoción** de su inmueble. Es el único mensaje de este tipo que recibe: Gestión Financiera prepara su informe para uso interno, pero no lo envía (decisión de la inmobiliaria, 22-dic-2026).
 
+## Mercadeo aprueba antes de enviar
+
+Ningún mensaje le llega al propietario sin que alguien lo apruebe (fase 14, decisión de gerencia).
+
+1. **Se prepara solo** cuando el inmueble entra en alerta y queda en **Por aprobar**. Un vencido se pide a mano con **Pedir aprobación**.
+2. **Revisar y aprobar** muestra el mensaje completo, con las cifras de ese momento. Si el propietario tiene varios inmuebles por vencer con el mismo consultor/a, es un solo mensaje y se aprueba completo.
+3. **Aprobar y enviar** lo envía enseguida. Si la cola no responde, queda aprobado y sale en la próxima corrida.
+4. **Devolver** pide el motivo. Le llega un correo al consultor/a y el inmueble vuelve a **Sin avisar** con lo que hay que corregir. No vuelve solo: hay que pedirlo de nuevo.
+
+- Se aprueba **una versión**. Si cambian las cifras, el precio, los portales o las propuestas, sube la versión y hay que aprobarla otra vez. Que pasen los días no es un cambio. Al propietario le llega la que se aprobó y queda guardado quién aprobó cuál.
+- Justo antes de enviar se vuelve a revisar que el inmueble siga público, vencido o por vencer, del mismo propietario, sin una solicitud pendiente y con un canal permitido. Si no, el informe se anula.
+- El **recordatorio** de los 3 días lleva el mismo informe aprobado: no pide otra aprobación.
+- Aprueba quien tenga el permiso **Avisos a propietarios: aprobar**, junto con la subpestaña. Ve los de todo el equipo en **Por aprobar** y **Por revisar**, aunque en lo demás solo vea lo suyo.
+- **Notificaciones internas › Informes a propietarios por aprobar o por revisar**: un solo correo al día a los marcados, si hay algo pendiente. En prueba le llega a la persona de la prueba.
+
+Código: `OwnerReportApprovals` (tabla `wp_scm_owner_approvals`) y `OwnerReportNotifier`. La huella de la versión es `OwnerReport::fingerprint`.
+
+## La revisión de los 15 días
+
+El informe le promete al propietario revisar los resultados. A los 15 días de que el mensaje **salió de verdad**, el inmueble aparece en **Por revisar**: se compara lo que decía el informe con lo de hoy y se anota qué se va a hacer. Queda en el historial del inmueble.
+
+- Los días se cambian en **Configuración › Inmuebles › Actualizaciones** y son los mismos que dice el informe.
+- Cuenta desde que el correo o el WhatsApp salió de la cola. Preparar, aprobar, descargar el PDF o un envío fallido no la crean, y un reintento no crea otra.
+- Se cancela si el inmueble deja de estar público, cambia de propietario o él pide no recibir más avisos. Que se actualice no la cancela. Si sale otro informe del mismo inmueble, la anterior queda sustituida.
+- No le escribe al propietario y no es una tarea de cliente: no sale en Todas las tareas ni cambia sus cifras.
+
+Código: `OwnerReportReviews` (tabla `wp_scm_owner_reviews`). Reportes lee las dos tablas: `informe_aprobacion` e `informe_revision` en `reportes/oferta/cobertura`, y los totales en `reportes/oferta/promocion` (API 1.30.0).
+
 ## En prueba y cómo activarlo
 
 Se cambia en **Configuración › Seguimiento y calidad › Activación** (`ModuleActivation`): apagado, en prueba con una persona o activo para todos. Nace en prueba con el `id_empleado` 1. En prueba:
 
 - los automáticos son solo de los inmuebles de esa persona;
-- **todos** los mensajes, también los que se envían a mano con **Avisar**, le llegan a ella y nunca al propietario;
+- **todos** los mensajes que se aprueben, también los que se piden a mano, le llegan a ella y nunca al propietario;
 - las respuestas se guardan, pero no crean solicitudes ni quedan en el historial.
 
-Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldrían en la primera revisión. Lo de la prueba no cuenta como avisado. Apagado no sale ningún mensaje, pero quien ya lo recibió todavía puede responder y sus respuestas se siguen viendo. El primer día salen los que ya están en alerta (con los datos del 9 de diciembre, unos 50 mensajes); después, unos 5 al día.
+Para activarlo hay que marcar la confirmación, que dice cuántos mensajes quedarían por aprobar en la primera revisión. Lo de la prueba no cuenta como avisado. Apagado no sale ningún mensaje, pero quien ya lo recibió todavía puede responder y sus respuestas se siguen viendo. El primer día quedan por aprobar los que ya están en alerta (con los datos del 9 de diciembre, unos 50 mensajes); después, unos 5 al día.
 
 `php bin/owner-notices.php --todos` muestra a quién se le escribiría, sin enviar nada.
 
@@ -26,7 +54,7 @@ Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldr
 | Tiempo en promoción frente a los parecidos | Mismo tipo y modalidad, con 5 o más inmuebles |
 | Fotos y video | La ficha del inmueble |
 | Por qué no se concretó | Motivo de cierre de las tareas que preguntaron por él, por categoría |
-| Nuestra lectura y qué le proponemos | Reglas de `OwnerReport`: dos acciones y una nueva revisión a los 15 días |
+| Nuestra lectura y qué le proponemos | Reglas de `OwnerReport`: dos acciones y la nueva revisión, a los días de Configuración |
 
 - Una cifra que no se puede asegurar dice **Por confirmar**, nunca cero. Las conversaciones se omiten si no quedaron registradas (dependen de **Registrar gestión**).
 - Nunca sugiere una rebaja. No lleva dirección, datos de clientes ni textos de tareas.
@@ -39,8 +67,10 @@ Código: `OwnerReportSource` (las cifras), `OwnerReportBuilder` (lo que agrega e
 
 ## Cuándo se escribe
 
-- **Automático**, al entrar en alerta según **Configuración › Inmuebles › Actualizaciones** (10 días antes de vencer). Lo hace `bin/follow-up-worker.php`, en horario laboral: no necesita otro cron.
-- **A mano**, con **Avisar**, para los que ya vencieron: no salen solos, para no escribirles a todos de una vez.
+Siempre después de que se apruebe:
+
+- **Automático**: se prepara al entrar en alerta según **Configuración › Inmuebles › Actualizaciones** (10 días antes de vencer). Lo hace `bin/follow-up-worker.php`, en horario laboral: no necesita otro cron.
+- **A mano**, con **Pedir aprobación**, para los que ya vencieron: no se preparan solos, para no escribirles a todos de una vez.
 - Una sola vez por propietario, inmueble y vencimiento (llave única de la tabla).
 - Un propietario con varios inmuebles por vencer del mismo consultor/a recibe **un solo mensaje**, y no más de un automático cada 3 días.
 - No se escribe si el inmueble tiene una solicitud del propietario sin atender, por un canal que tenga bloqueado en su ficha (`bloqueo_*` o `permite_aviso_*` en 0) ni si marcó «No quiero recibir más estos recordatorios».
@@ -70,7 +100,7 @@ Al final puede calificarla de Excelente a Muy deficiente, con un comentario. Es 
 
 ## Dónde se ve
 
-**Inmuebles › Avisos a propietarios**: Respondieron, Por llamar, Esperando respuesta, Sin avisar y Terminados. Hay que marcar en Permisos la subpestaña y, para avisar y registrar respuestas, la acción «Avisos a propietarios». Cada uno ve los de sus inmuebles; con Inmuebles de todo el equipo, todos.
+**Inmuebles › Avisos a propietarios**: Por aprobar, Por revisar, Respondieron, Por llamar, Esperando respuesta, Sin avisar y Terminados. Hay que marcar en Permisos la subpestaña y, para pedir la aprobación y registrar respuestas, la acción «Avisos a propietarios»; para aprobar, «Avisos a propietarios: aprobar». Cada uno ve los de sus inmuebles; con Inmuebles de todo el equipo, todos.
 
 Página del propietario: `public/confirmar-inmueble.php`, con enlace firmado que vence a los 45 días. No muestra la dirección ni datos personales.
 

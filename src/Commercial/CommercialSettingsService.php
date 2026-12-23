@@ -152,7 +152,7 @@ final class CommercialSettingsService
       'plantillas_mandato' => $section === 'plantillas_mandato' ? $this->mandateTemplates()->load() : [],
       'club_pph' => $section === 'club_pph' ? (new \SCM\Commercial\Pph\ClubPphPointsConfig($this->db))->load() : [],
       'avisos' => ['values' => $signs] + ($section === 'avisos' ? ['per_sign' => CommercialSignService::perSignEmployees($this->db), 'employees' => (new CommercialInternalNotifications($this->db, $this->settings))->employees()] : []),
-      'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings)],
+      'actualizaciones' => ['limits' => self::propertyUpdateLimits($this->settings), 'revision' => \SCM\Commercial\OwnerNotices\OwnerReportReviews::days($this->settings)],
       // Revisión del valor por m² al publicar (CommercialPriceReview): variación máxima y muestras mínimas.
       'precio_m2' => \SCM\Commercial\PriceReview\CommercialPriceReview::settingsFrom($this->settings),
       'destacados' => ['portals' => $highlights],
@@ -783,7 +783,11 @@ final class CommercialSettingsService
       }
       $clean[$type] = ['alerta' => $warning, 'vencido' => $due];
     }
+    $review = $data['revision'] ?? null;
+    $max = \SCM\Commercial\OwnerNotices\OwnerReportReviews::MAX_DAYS;
+    if ($review !== null && (!is_numeric($review) || (int) $review < 1 || (int) $review > $max)) throw new \InvalidArgumentException('Los días para revisar el inmueble después del informe van de 1 a ' . $max . '.');
     $this->settings->set(self::PROPERTY_UPDATE_SETTING, $clean, Auth::userId());
+    if ($review !== null) $this->settings->set(\SCM\Commercial\OwnerNotices\OwnerReportReviews::SETTING, (int) $review, Auth::userId());
     $this->settings->refresh();
     return 'Plazos de actualización de inmuebles guardados.';
   }

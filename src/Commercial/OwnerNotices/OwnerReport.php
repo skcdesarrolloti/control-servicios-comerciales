@@ -29,9 +29,10 @@ final class OwnerReport
    * @param list<array{modo:string,m2:float,promedio:float,n:int,zona:string}> $prices Solo los que se pueden comparar.
    * @param array{fotos:?int,video:bool} $ad
    * @param array<string,int> $losses categoría => tareas que no se concretaron
+   * @param int $reviewDays Días para la revisión que se le promete (OwnerReportReviews).
    * @return array<string,mixed>
    */
-  public static function compose(array $unit, array $similarDays, array $prices, array $ad, array $losses, string $cut, int $now): array
+  public static function compose(array $unit, array $similarDays, array $prices, array $ad, array $losses, string $cut, int $now, int $reviewDays = OwnerReportReviews::DEFAULT_DAYS): array
   {
     $figures = [];
     foreach (['leads' => ['Personas interesadas', 'Preguntaron por su inmueble'], 'cotizaciones' => ['Veces que lo ofrecimos', 'En cotizaciones enviadas a clientes'], 'visitas' => ['Visitas realizadas', 'Con clientes'], 'toques' => ['Conversaciones de seguimiento', 'Con respuesta del interesado']] as $key => [$label, $help]) {
@@ -69,7 +70,7 @@ final class OwnerReport
       'cifras' => $figures, 'portales' => $portals, 'destacados' => (int) ($unit['destacados'] ?? 0), 'precio' => $market, 'rotacion' => $rotation, 'anuncio' => $ad,
       'motivos' => array_map(static fn(string $label, int $count): array => ['nombre' => $label, 'n' => $count], array_keys($reasons), array_values($reasons)),
     ];
-    return $report + ['lectura' => self::reading($unit, $market), 'propuestas' => self::proposals($unit, $market, $ad, $portals)];
+    return $report + ['lectura' => self::reading($unit, $market), 'propuestas' => self::proposals($unit, $market, $ad, $portals, $reviewDays)];
   }
 
   /** @param array<string,mixed> $unit @param list<array<string,mixed>> $market */
@@ -100,7 +101,7 @@ final class OwnerReport
    * @param array<string,mixed> $unit @param list<array<string,mixed>> $market @param array{fotos:?int,video:bool} $ad @param list<array<string,mixed>> $portals
    * @return list<string>
    */
-  private static function proposals(array $unit, array $market, array $ad, array $portals): array
+  private static function proposals(array $unit, array $market, array $ad, array $portals, int $reviewDays): array
   {
     $out = [];
     if (array_filter($market, static fn(array $price): bool => $price['variacion'] > self::CLOSE_PRICE) !== []) $out[] = 'Revisar con usted el precio frente a los inmuebles parecidos que hay hoy en el mercado.';
@@ -108,7 +109,17 @@ final class OwnerReport
     elseif (!$ad['video']) $out[] = 'Grabar un video para que los clientes lo conozcan antes de visitarlo.';
     if ($portals === []) $out[] = 'Verificar cómo se está viendo el anuncio en los portales inmobiliarios.';
     elseif ((int) ($unit['destacados'] ?? 0) === 0 && (int) ($unit['leads'] ?? 0) === 0) $out[] = 'Darle más visibilidad al anuncio en los portales.';
-    return array_merge(array_slice($out, 0, 2), ['Revisar los resultados de nuevo en 15 días.']);
+    return array_merge(array_slice($out, 0, 2), ['Revisar los resultados de nuevo en ' . $reviewDays . ($reviewDays === 1 ? ' día.' : ' días.')]);
+  }
+
+  /**
+   * Huella de lo que dice el informe y del precio del inmueble: si cambia, hay que aprobarlo de nuevo. Los días que pasan
+   * solos (corte, tiempo en promoción y el de los parecidos) no son un cambio.
+   * @param array<string,mixed>|null $report @param array<string,mixed> $property
+   */
+  public static function fingerprint(?array $report, array $property): string
+  {
+    return sha1((string) json_encode([array_diff_key($report ?? [], array_flip(['generado', 'corte', 'desde', 'hasta', 'dias', 'rotacion'])), OwnerNoticeMessenger::name($property), OwnerNoticeMessenger::price($property)], JSON_UNESCAPED_UNICODE));
   }
 
   /** «2 personas interesadas · 3 veces ofrecido · 1 visita», para el WhatsApp. @param array<string,mixed> $report */

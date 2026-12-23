@@ -37,10 +37,10 @@ final class ModuleActivation
       self::TRIAL => 'Solo se revisan las tareas de esa persona y solo ella recibe los avisos.',
       self::ACTIVE => 'Se revisan las tareas de todo el equipo. Avisa al consultor/a y después a supervisión.',
     ]],
-    self::OWNERS => ['Avisos a propietarios', 'Les envía por correo y WhatsApp el informe de su inmueble y les pregunta si sigue disponible, antes de que venza.', [
+    self::OWNERS => ['Avisos a propietarios', 'Prepara el informe de cada inmueble antes de que venza. Mercadeo lo aprueba y entonces le llega al propietario por correo y WhatsApp, con la pregunta de si sigue disponible.', [
       self::OFF => 'No se le escribe a nadie. Quien ya recibió el mensaje todavía puede responder.',
       self::TRIAL => 'Los mensajes le llegan a esa persona, nunca al propietario, y las respuestas no crean solicitudes.',
-      self::ACTIVE => 'Los mensajes les llegan a los propietarios y sus respuestas crean la solicitud.',
+      self::ACTIVE => 'Lo que se apruebe les llega a los propietarios y sus respuestas crean la solicitud.',
     ]],
     self::CAPTATION => ['Controles de captación', 'Pide con qué inmueble se cierra cada captación y avisa de las que hay que revisar.', [
       self::OFF => 'Las tareas se cierran, se postergan y se trasladan como antes, sin avisos. La lista se sigue viendo.',
@@ -113,7 +113,7 @@ final class ModuleActivation
       $modules[] = ['clave' => $key, 'nombre' => $title, 'ayuda' => $help, 'textos' => $texts, 'modo' => $state['modo'], 'prueba' => $state['prueba'],
         'cambio' => $state['cambio'] > 0 ? date('d/m/Y', $state['cambio']) . ($state['por'] !== '' ? ' por ' . ($names[$state['por']] ?? 'el funcionario ' . $state['por']) : '') : ''];
     }
-    // Cuántos mensajes saldrían en la primera revisión: es lo que hay que saber antes de escribirles a los propietarios.
+    // Cuántos mensajes quedarían por aprobar en la primera revisión: es lo que hay que saber antes de activarlo.
     $first = null;
     try {
       $groups = (new OwnerNotices\OwnerNotices($db, $settings, only: ''))->due($now);
@@ -121,7 +121,8 @@ final class ModuleActivation
     } catch (\Throwable $exception) {
       error_log('[activacion] ' . $exception->getMessage());
     }
-    return ['modos' => self::MODES, 'modulos' => $modules, 'funcionarios' => $people, 'primer_envio' => $first, 'informes' => OwnerNotices\OwnerReportSource::configured()];
+    return ['modos' => self::MODES, 'modulos' => $modules, 'funcionarios' => $people, 'primer_envio' => $first, 'informes' => OwnerNotices\OwnerReportSource::configured(),
+      'aprueban' => count((new CommercialInternalNotifications($db, $settings))->emails(OwnerNotices\OwnerReportNotifier::EVENT))];
   }
 
   /**

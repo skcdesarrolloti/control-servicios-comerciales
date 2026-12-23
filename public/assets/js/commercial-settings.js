@@ -564,8 +564,9 @@
                 return '<option value="' + esc(person.id) + '"' + (person.id === module.prueba ? " selected" : "") + ">" + esc(person.nombre || "Funcionario " + person.id) + "</option>";
               }).join("") + "</select></label></div>" +
               (module.clave === "propietarios" && settings.informes === false ? '<p class="p-3 rounded-xl bg-error-container text-sm text-on-error-container" role="alert" data-activation-missing>Falta la clave REPORTES_API_TOKEN en el .env del panel. Sin ella no llegan las cifras de Reportes y no sale ningún mensaje.</p>' : "") +
-              (module.clave === "propietarios" ? '<div data-activation-confirm><label class="flex items-start gap-2 p-3 rounded-xl bg-error-container text-sm text-on-error-container cursor-pointer"><input type="checkbox" name="confirma_propietarios" value="1" class="mt-1"><span>Confirmo que desde ahora se les escribe a los propietarios.' +
-                (first ? " Mensajes que saldrían en la primera revisión: " + esc(first.mensajes) + " (inmuebles: " + esc(first.inmuebles) + ")." : "") + " Un mensaje enviado no se puede retirar.</span></label></div>" : "") + "</section>";
+              (module.clave === "propietarios" && !settings.aprueban ? '<p class="p-3 rounded-xl bg-primary/10 text-sm text-on-surface" role="note" data-activation-approvers>Falta elegir a quién se le avisa que hay informes por aprobar: Notificaciones internas › Informes a propietarios por aprobar o por revisar.</p>' : "") +
+              (module.clave === "propietarios" ? '<div data-activation-confirm><label class="flex items-start gap-2 p-3 rounded-xl bg-error-container text-sm text-on-error-container cursor-pointer"><input type="checkbox" name="confirma_propietarios" value="1" class="mt-1"><span>Confirmo que desde ahora lo que se apruebe les llega a los propietarios.' +
+                (first ? " Mensajes que quedarían por aprobar en la primera revisión: " + esc(first.mensajes) + " (inmuebles: " + esc(first.inmuebles) + ")." : "") + " Un mensaje enviado no se puede retirar.</span></label></div>" : "") + "</section>";
           }).join("") + "</form>";
       },
       bind: function (pane) {
@@ -869,16 +870,17 @@
           tableHtml(["Tipo de negocio", "Alerta (días)", "Vencido (días)"], Object.keys(labels).map(function (type) {
             var row = limits[type] || {};
             return '<tr><td class="py-2 px-2 font-medium text-on-surface">' + esc(labels[type]) + '</td><td class="py-2 px-2 text-right">' + numberField("alerta:" + type, row.alerta, 0, 730) + '</td><td class="py-2 px-2 text-right">' + numberField("vencido:" + type, row.vencido, 1, 730) + "</td></tr>";
-          })) + "</form>";
+          })) +
+          '<label class="mt-4 flex items-center justify-between gap-4 p-4 rounded-2xl border border-surface-container bg-surface-container-lowest"><span class="text-sm font-medium text-on-surface">Días para volver a revisar el inmueble<span class="block text-[11px] text-secondary font-normal">Desde que el propietario recibe su informe. Es también lo que se le promete en el informe.</span></span>' + numberField("revision", settings.revision, 1, 90) + "</label></form>";
       },
       collect: function (form) {
         var limits = {};
-        form.querySelectorAll("input[name]").forEach(function (input) {
+        form.querySelectorAll('input[name*=":"]').forEach(function (input) {
           var parts = input.name.split(":");
           limits[parts[1]] = limits[parts[1]] || {};
           limits[parts[1]][parts[0]] = Number(input.value);
         });
-        return { limits: limits };
+        return { limits: limits, revision: form.querySelector('[name="revision"]').value };
       },
     },
     precio_m2: {

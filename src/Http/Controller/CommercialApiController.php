@@ -181,8 +181,8 @@ final class CommercialApiController
         $propOptions['owner_requests'] = (new \SCM\Commercial\CommercialOwnerRequests($this->db))->listing($propFilters, $canSeeAll);
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['owner_requests']['counts']['pendientes'] ?? 0), 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'avisos_propietario') {
-        $propOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
-        $propResult = ['rows' => [], 'total' => \SCM\Views\CommercialOwnerNoticesView::pending($propOptions['owner_notices']), 'pagination' => []];
+        $propOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time(), $this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
+        $propResult = ['rows' => [], 'total' => \SCM\Views\CommercialOwnerNoticesView::pending($propOptions['owner_notices'], $this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE)), 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'precios_atipicos') {
         $propOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($this->policy));
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['price_reviews']['counts']['pendiente'] ?? 0), 'pagination' => []];
@@ -3319,10 +3319,10 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[solicitudes-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo cerrar la solicitud. Intenta de nuevo.', 500); }
   }
 
-  /** Inmuebles › Avisos a propietarios: enviar a mano el aviso de un inmueble. @param array<string,mixed> $input */
+  /** Inmuebles › Avisos a propietarios: pedir la aprobación del aviso de un inmueble. @param array<string,mixed> $input */
   public function ownerNoticeSend(array $input): never
   {
-    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team): array => $notices->sendOne(trim((string) ($input['codigo'] ?? '')), $employee, $team, time()));
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team): array => $notices->requestApproval(trim((string) ($input['codigo'] ?? '')), $employee, $team, time()));
   }
 
   /** Inmuebles › Avisos a propietarios: registrar lo que el propietario respondió por teléfono. @param array<string,mixed> $input */
@@ -3334,17 +3334,50 @@ final class CommercialApiController
   /** Inmuebles › Avisos a propietarios: el informe de promoción, el que se envió o el que saldría hoy. @param array<string,mixed> $input */
   public function ownerNoticeReport(array $input): never
   {
-    $this->ownerNotice($input, static function (\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team) use ($input): array {
-      $data = $notices->preview(trim((string) ($input['codigo'] ?? '')), $employee, $team, time());
+    $this->ownerNotice($input, function (\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team) use ($input): array {
+      $data = $notices->preview(trim((string) ($input['codigo'] ?? '')), $employee, $team || $this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE), time());
       return ['titulo' => $data['titulo'], 'precio' => $data['precio'], 'estado' => $data['enviado'] > 0 ? 'Es el que se envió el ' . date('d/m/Y', $data['enviado']) . '.' : 'Es el que saldría hoy. No se ha enviado.', 'html' => \SCM\Views\OwnerReportView::body($data['informe'])];
-    }, false);
+    }, '');
   }
 
-  /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\OwnerNotices\OwnerNotices,string,bool):array<string,mixed> $work */
-  private function ownerNotice(array $input, \Closure $work, bool $writes = true): never
+  /** Avisos a propietarios › Por aprobar: el mensaje completo con sus informes, para aprobarlo o devolverlo. @param array<string,mixed> $input */
+  public function ownerReportReview(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices): array => \SCM\Views\CommercialOwnerNoticesView::approval($notices->review((int) ($input['id'] ?? 0), time())), \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE);
+  }
+
+  /** @param array<string,mixed> $input id, huella */
+  public function ownerReportApprove(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee): array => $notices->approve((int) ($input['id'] ?? 0), (string) ($input['huella'] ?? ''), $employee, time()), \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE);
+  }
+
+  /** @param array<string,mixed> $input id, motivo */
+  public function ownerReportReturn(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee): array => $notices->giveBack((int) ($input['id'] ?? 0), (string) ($input['motivo'] ?? ''), $employee, time()), \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE);
+  }
+
+  /** Avisos a propietarios › Por revisar: lo que decía el informe frente a lo de hoy. @param array<string,mixed> $input */
+  public function ownerReviewOpen(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices): array => \SCM\Views\CommercialOwnerNoticesView::followUp($notices->followUp((int) ($input['id'] ?? 0), time())), \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE);
+  }
+
+  /** @param array<string,mixed> $input id, resultado, nota */
+  public function ownerReviewDone(array $input): never
+  {
+    $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee): array => $notices->finishFollowUp((int) ($input['id'] ?? 0), (string) ($input['resultado'] ?? ''), (string) ($input['nota'] ?? ''), $employee, time()), \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE);
+  }
+
+  /**
+   * @param array<string,mixed> $input @param \Closure(\SCM\Commercial\OwnerNotices\OwnerNotices,string,bool):array<string,mixed> $work
+   * @param string $action Permiso que pide; '' si solo se consulta.
+   */
+  private function ownerNotice(array $input, \Closure $work, string $action = \SCM\Commercial\OwnerNotices\OwnerNotices::ACTION): never
   {
     $this->verify($input);
-    if (!$this->policy->canSubview('inmuebles', 'avisos_propietario') || ($writes && !$this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::ACTION))) JsonResponse::error('No tienes permiso para avisar a los propietarios.', 403);
+    if (!$this->policy->canSubview('inmuebles', 'avisos_propietario') || ($action !== '' && !$this->policy->canAct($action))) JsonResponse::error($action === \SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE ? 'No tienes permiso para aprobar los informes a propietarios.' : 'No tienes permiso para avisar a los propietarios.', 403);
     $employee = trim(\SCM\Core\Auth::employeeId());
     if ($employee === '') JsonResponse::error('No se pudo identificar al funcionario.', 403);
     try {

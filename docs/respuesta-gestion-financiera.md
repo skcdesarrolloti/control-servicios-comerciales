@@ -73,7 +73,7 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 
 ## 4. Diferencias con lo que pedían los documentos
 
-1. **Al propietario solo le escribe el panel comercial.** Gestión Financiera puede preparar y guardar su PDF, pero no debe enviarlo: el propietario recibiría dos mensajes por lo mismo. Las respuestas se leen en `inmuebles[].promocion.aviso_al_propietario` y en `reportes/oferta/promocion`.
+1. **Al propietario solo le escribe el panel comercial.** Gestión Financiera puede preparar y guardar su PDF, pero no debe enviarlo: el propietario recibiría dos mensajes por lo mismo. Las respuestas se leen en `inmuebles[].promocion.aviso_al_propietario` y en `reportes/oferta/promocion`. Desde la 1.30.0 también salen ahí la aprobación (`informe_aprobacion`) y la revisión de los 15 días (`informe_revision`).
 2. **Actualizar las fotos o el video sí renueva el plazo del inmueble.** Los documentos pedían que no; la inmobiliaria lo confirmó el 23 de diciembre.
 3. **`toques` casi siempre saldrá en `null`** donde hubo interés, hasta que el equipo use **Registrar gestión** en las tareas. `null` es «no se puede asegurar», no cero.
 4. **Visualizaciones por portal:** los portales no las entregan solos. Hay que descargarlas y cargarlas en el panel de portales.
@@ -83,7 +83,7 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 1. ¿Se registra qué campaña trajo a cada cliente y cuánto se gastó en ella? Sin eso no se puede hacer 2.4A.2 ni 2.4B.2.
 2. Fecha de retoma válida: se cuenta si se acordó con el cliente o si es una pausa nuestra, y no si no se ha podido hablar con él. ¿De acuerdo?
 3. Causa sustentada: la que dijo el cliente o la aseguradora, o la que el cliente confirmó en la encuesta. Lo que cree el equipo no cuenta. ¿De acuerdo?
-4. ¿Mercadeo debe aprobar cada informe antes de que le llegue al propietario? Hoy sale solo, con los avisos en prueba.
+4. ¿Quién de Mercadeo aprueba los informes a propietarios y hace la revisión de los 15 días? El panel ya pide la aprobación de cada versión antes de enviar.
 5. ¿Qué es una «oportunidad calificada»? Hoy se usa un criterio propuesto, sin aprobar.
-6. El informe ofrece revisar los resultados a los 15 días y el panel todavía no lo recuerda: se agrega el recordatorio o se quita la frase.
+6. ¿Se mantiene el recordatorio al propietario que no responde en 3 días? Lleva el mismo informe ya aprobado.
 7. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.

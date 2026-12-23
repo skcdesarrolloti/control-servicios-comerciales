@@ -102,8 +102,8 @@ final class CommercialDashboardController
     }
     if ($ownerNotices) {
       // Avisos a propietarios: los avisos y los inmuebles por vencer, no la búsqueda de inmuebles.
-      $propertyOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
-      $propertyResult['total'] = \SCM\Views\CommercialOwnerNoticesView::pending($propertyOptions['owner_notices']);
+      $propertyOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time(), $policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
+      $propertyResult['total'] = \SCM\Views\CommercialOwnerNoticesView::pending($propertyOptions['owner_notices'], $policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
     }
     if ($priceReviews) {
       // Precios atípicos por m²: las revisiones del valor por m², no la búsqueda de inmuebles.

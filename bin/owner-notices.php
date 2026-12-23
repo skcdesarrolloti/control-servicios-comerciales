@@ -3,8 +3,8 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/bootstrap/app.php';
 
-// Avisos a propietarios (docs/avisos-a-propietarios.md): muestra a quién se le escribiría ahora. No guarda ni envía nada.
-// Los envía bin/follow-up-worker.php, que ya está en el cron.
+// Avisos a propietarios (docs/avisos-a-propietarios.md): muestra qué informes quedarían por aprobar ahora. No guarda ni envía nada.
+// Los prepara bin/follow-up-worker.php, que ya está en el cron; salen cuando Mercadeo los aprueba en el panel.
 //
 //   php bin/owner-notices.php            como está en Configuración › Seguimiento y calidad › Activación
 //   php bin/owner-notices.php --todos    como saldría para todo el equipo

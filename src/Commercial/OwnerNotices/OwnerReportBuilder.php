@@ -44,7 +44,7 @@ final class OwnerReportBuilder
       if ((string) $other === $code || $row['tipo'] !== $unit['tipo'] || $row['modalidad'] !== $unit['modalidad'] || empty($row['inicio_ciclo'])) continue;
       $similar[] = max(0, intdiv($now - (int) strtotime($row['inicio_ciclo'] . ' 00:00:00'), 86400));
     }
-    return OwnerReport::compose($unit, $similar, $this->prices($code), $this->ad($code), $this->losses($code, (string) ($unit['desde'] ?? '')), $cut['corte'], $now);
+    return OwnerReport::compose($unit, $similar, $this->prices($code), $this->ad($code), $this->losses($code, (string) ($unit['desde'] ?? '')), $cut['corte'], $now, OwnerReportReviews::days($this->settings));
   }
 
   /** @return list<array{modo:string,m2:float,promedio:float,n:int,zona:string}> */

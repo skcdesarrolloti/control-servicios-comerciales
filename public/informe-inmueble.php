@@ -22,7 +22,7 @@ $code = is_string($_GET['codigo'] ?? null) ? $_GET['codigo'] : '';
 $notices = (new OwnerNotices($scmDb, $scmSettings))->withReports(OwnerReportBuilder::remote($scmDb, $scmSettings));
 session_write_close();
 try {
-  $data = $notices->preview($code, $employee, $policy->canSeeAll('inmuebles'), time());
+  $data = $notices->preview($code, $employee, $policy->canSeeAll('inmuebles') || $policy->canAct(OwnerNotices::APPROVE), time());
   $bytes = \SCM\Views\OwnerReportView::pdf($data['titulo'], $data['precio'], $data['informe'], $data['consultor']);
 } catch (\SCM\Commercial\CommercialSignAccessDenied | \InvalidArgumentException $exception) {
   http_response_code($exception instanceof \InvalidArgumentException ? 422 : 403);

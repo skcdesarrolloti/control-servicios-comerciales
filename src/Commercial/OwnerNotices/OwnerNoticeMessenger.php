@@ -47,10 +47,28 @@ final class OwnerNoticeMessenger
     };
   }
 
-  /** Clave de la cola de cada canal: con ella el listado sabe si salió. */
+  /** Clave de la cola de cada canal: con ella se sabe si salió (deliveries). */
   public static function dedupe(int $group, string $channel, bool $reminder = false): string
   {
     return 'propietario-aviso:' . $group . ':' . $channel . ($reminder ? ':recordatorio' : '');
+  }
+
+  /**
+   * Cómo va en la cola el mensaje de cada envío, sin contar el recordatorio. La clave del correo termina con la dirección
+   * (EmailQueue la agrega), así que se busca por su comienzo.
+   * @param list<int> $groups
+   * @return array<int,array<string,array{estado:string,salio:int}>> grupo => correo o whatsapp => estado y cuándo salió (0 si no)
+   */
+  public static function deliveries(Database $db, array $groups): array
+  {
+    $out = [];
+    foreach (array_chunk(array_values(array_unique($groups)), 100) as $chunk) {
+      foreach ($db->getResults('SELECT `dedupe_key`, `status`, `sent_at` FROM `' . \SCM\Commercial\TaskDeliveries::TABLE . '` WHERE ' . implode(' OR ', array_fill(0, count($chunk), '`dedupe_key` LIKE ?')) . ' ORDER BY `id`', array_map(static fn(int $group): string => 'propietario-aviso:' . $group . ':%', $chunk)) as $row) {
+        [, $group, $channel, $extra] = explode(':', (string) $row['dedupe_key']) + [3 => ''];
+        if ($extra !== 'recordatorio') $out[(int) $group][$channel] = ['estado' => (string) $row['status'], 'salio' => $row['status'] === 'sent' ? (int) strtotime((string) $row['sent_at']) : 0];
+      }
+    }
+    return $out;
   }
 
   /** «Apartamento en Manga». @param array<string,mixed> $property */
