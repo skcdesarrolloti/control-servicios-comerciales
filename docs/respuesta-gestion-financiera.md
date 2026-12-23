@@ -1,0 +1,88 @@
+# Respuesta a Gestión Financiera: qué API usar
+
+Reportes gerenciales **1.28.0**, en producción desde el 23 de diciembre de 2026. Responde los documentos 2.1 a 2.4, 1.1, 7A y el informe al propietario.
+
+- **Base:** `https://sucasainmobiliaria.com.co/reportesgerenciales/index.php?route=…`
+- **Acceso:** el mismo token que Gestión Financiera ya usa (`X-Reportes-Token`), con `rol=gerencia`.
+- **Documentación viva:** `route=api/docs`. Versión: `route=api/version`.
+
+## 1. Lo que hay que hacer en Gestión Financiera
+
+1. Agregar a `ReportesApi::RUTAS` (y a `USOS`) las rutas que se vayan a consumir. Todas son `GET`:
+
+| Ruta | Para qué | Pedido |
+| --- | --- | --- |
+| `reportes/tickets/control-cierres` | Cierres con motivo, postergaciones con fecha válida y pérdidas sin causa | 2.3A |
+| `barrios/poligonos` | Mapa oficial de Cartagena en GeoJSON | 2.4A.1 |
+| `reportes/negocios/cerrados` | Valor contratado por m² | 2.4B.1 |
+| `reportes/oferta/promocion` | Renovaciones, retiros y respuestas de los propietarios | Promoción |
+| `reportes/demanda/caracterizacion` | Qué piden los clientes, por mes | 2.1 |
+| `reportes/demanda/oferta` | Si había oferta y si se atendió a tiempo, por mes | 2.2 |
+| `reportes/mercadeo/origenes`, `reportes/mercadeo/medios` | De dónde llega cada cliente y el catálogo de medios | 1.1 y 2.2 |
+| `reportes/tickets/motivos` | Motivos de cierre con su código, y el catálogo de códigos | 2.3 |
+| `presupuestos/metas-aprobadas` | Metas aprobadas, con versiones | 1.1 |
+
+2. Avisar cuáles quedaron en uso, para anotarlas también en Reportes y que ningún cambio las dañe.
+3. Pulsar **Actualizar informes y consultores**: las cuatro cifras del informe ya llegan y `OwnerReport.php` las lee sin cambios.
+
+## 2. Respuesta por documento
+
+| Pedido | Estado | Dónde |
+| --- | --- | --- |
+| Informe al propietario: interesados, toques, cotizaciones y visitas | **Disponible** | `reportes/oferta/cobertura` con `incluir_inmuebles=1`, en `inmuebles[].promocion` |
+| 2.1 Requisitos del cliente | **Disponible** | `reportes/tickets/conversion/detalle`, en `filas[].demanda`. Faltan el municipio de cada barrio, la fecha de cada consulta y cómo estaba la ficha del inmueble ese día |
+| 2.2 Cliente anónimo y primer contacto | **Disponible** | En el mismo detalle: `id_cliente_anonimo` y `medio_primer_contacto` |
+| 2.2 Oferta al solicitar | **Disponible** | En el mismo detalle: `oferta_al_solicitar` |
+| 2.3 `resultado_busqueda` y `cierre.codigo_principal` dentro del detalle | **Pendiente** | Mientras tanto: `desenlaces[]` de `control-cierres`, que se cruza por `id_busqueda` |
+| 2.3A.1 Eventos únicos | **Disponible** | `reportes/tickets/control-cierres`, en `eventos[]` |
+| 2.3A.2 Pérdidas sin causa sustentada | **Disponible** | La misma ruta, en `lineas[].total.perdidas` y `desenlaces[]` |
+| 2.4A.1 Geometría | **Disponible** | `barrios/poligonos` |
+| 2.4B.1 Valor contratado por m² | **Disponible** | `reportes/negocios/cerrados` |
+| 2.4A.2 y 2.4B.2 Pilotos y campañas | **Espera una decisión** | Hoy no se registra qué campaña trajo a cada cliente ni cuánto costó |
+| 1.1 Oportunidades, cupos y metas | **Disponible** | `reportes/mercadeo/oportunidades`, `reportes/portales/cupos`, `presupuestos/metas-aprobadas` |
+| 7A.1 Resultados de portales por operación | **Pendiente** | `reportes/portales/resultados` aún no acepta `tema` |
+| 7A.2 Estado de carga por portal y mes | **Pendiente** | La misma ruta no dice qué meses faltan |
+| 7A.3 Filtrar anuncios por operación | **Pendiente** | `reportes/portales/anuncios` trae `operaciones[]` en cada anuncio, pero no filtra antes de paginar |
+
+## 3. Las tres rutas nuevas
+
+### `reportes/tickets/control-cierres` (2.3A)
+
+`linea` (`arriendo` o `venta`; sin ella, las dos), `year`, `month_from`, `month_to`, `id_empleado`. `incluir_eventos=0` da solo el resumen y `ejemplos=1`, un caso anónimo de cada tipo.
+
+- `lineas[].total` y `por_mes[]`: `cierres`, `postergaciones` y `perdidas`, cada uno con su `estado`: `con_datos`, `sin_base` o `pendiente`. Con los dos últimos el porcentaje es `null`; no lo convierta en cero.
+- `fiable_desde` dice desde cuándo existe cada dato. En arriendo, los eventos se guardan desde el 21 de diciembre.
+- En venta, la fecha de retoma y la causa saldrán `pendiente` hasta que el formulario nuevo se active para todo el equipo.
+- `codigo_principal` usa los códigos del panel (M00 a M26). Sus nombres están en `catalogo.motivos` de `reportes/tickets/motivos`.
+
+### `barrios/poligonos` (2.4A.1)
+
+GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Alcaldía (MIDAS, 2025). `geometria=0` da solo la correspondencia.
+
+- `features[].properties.barrio_ids` son los identificadores de `barrios/listar&detalle=1`.
+- `sin_poligono[]` trae los 38 nombres del directorio que no están en el mapa y por qué. `aproximados[]`, los que no sirven para conteos exactos.
+
+### `reportes/negocios/cerrados` (2.4B.1)
+
+`linea`, `tipo`, `year`, `month_from`, `month_to`, `id_empleado`. `incluir_negocios=0` da solo los resúmenes y `ejemplos=1`, un negocio anónimo por línea.
+
+- Una fila por contrato entregado o venta. `canon_mensual` va sin administración; `administracion` y `precio_venta`, aparte.
+- El canon es el pactado (hoja de cierre) y el área, la del mandato firmado. No use el canon de hoy del contrato: cambia con cada incremento anual.
+- `id_poligono` une cada negocio con el mapa.
+- **Para comprobar la lectura:** 2026 trae 156 contratos entregados, los 156 con valor por m², y una mediana de $20.615 (corte del 23 de diciembre). La única venta registrada no tiene área comprobable.
+
+## 4. Diferencias con lo que pedían los documentos
+
+1. **Al propietario solo le escribe el panel comercial.** Gestión Financiera puede preparar y guardar su PDF, pero no debe enviarlo: el propietario recibiría dos mensajes por lo mismo. Las respuestas se leen en `inmuebles[].promocion.aviso_al_propietario` y en `reportes/oferta/promocion`.
+2. **Actualizar las fotos sí renueva el plazo del inmueble.** El documento pedía que no.
+3. **`toques` casi siempre saldrá en `null`** donde hubo interés, hasta que el equipo use **Registrar gestión** en las tareas. `null` es «no se puede asegurar», no cero.
+4. **Visualizaciones por portal:** los portales no las entregan solos. Hay que descargarlas y cargarlas en el panel de portales.
+
+## 5. Decisiones que se necesitan
+
+1. ¿Se registra qué campaña trajo a cada cliente y cuánto se gastó en ella? Sin eso no se puede hacer 2.4A.2 ni 2.4B.2.
+2. Fecha de retoma válida: se cuenta si se acordó con el cliente o si es una pausa nuestra, y no si no se ha podido hablar con él. ¿De acuerdo?
+3. Causa sustentada: la que dijo el cliente o la aseguradora, o la que el cliente confirmó en la encuesta. Lo que cree el equipo no cuenta. ¿De acuerdo?
+4. ¿Mercadeo debe aprobar cada informe antes de que le llegue al propietario? Hoy sale solo, con los avisos en prueba.
+5. ¿Qué es una «oportunidad calificada»? Hoy se usa un criterio propuesto, sin aprobar.
+6. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.
