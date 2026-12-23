@@ -3693,6 +3693,7 @@ final class CommercialApiController
       'tipo_solicitud' => $clean('tipo_solicitud'),
       'estado_revision' => $clean('estado_revision'),
       'grupo_aviso' => $clean('grupo_aviso'),
+      'grupo_venta' => $clean('grupo_venta'),
       'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',

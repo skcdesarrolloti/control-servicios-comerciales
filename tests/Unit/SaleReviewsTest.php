@@ -167,4 +167,15 @@ final class SaleReviewsTest extends TestCase
     self::assertContains(SaleReviews::ACTION, CommercialAccessPolicy::OPT_IN_ACTIONS);
     self::assertContains('ventas_revisar', CommercialAccessPolicy::OPT_IN_SUBVIEWS['inmuebles']);
   }
+
+  /** Las píldoras piden el grupo por la dirección: si el panel no lo recibe, la lista nunca cambia. */
+  public function testTheChosenGroupReachesTheListing(): void
+  {
+    foreach ([\SCM\Controllers\CommercialDashboardController::class, \SCM\Http\Controller\CommercialApiController::class] as $class) {
+      $controller = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+      $filters = (new \ReflectionMethod($class, 'propertyFilters'))->invoke($controller, ['property_subtab' => 'ventas_revisar', 'grupo_venta' => 'externas'], false);
+      self::assertSame('externas', $filters['grupo_venta'] ?? '', $class);
+      self::assertSame('externas', (new SaleReviews($this->db))->listing($filters, '1', true, $this->now)['grupo']);
+    }
+  }
 }
