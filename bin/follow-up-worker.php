@@ -53,10 +53,11 @@ try {
   // Encuestas de las tareas que se postergaron o se cerraron (QualitySurvey), también solo en horario laboral.
   $surveys = $result['abierto'] ? (new \SCM\Commercial\Quality\QualitySurvey(\SCM\Core\App::db()))->dispatch(new \SCM\Commercial\Calls\CommercialCallsNotifier(\SCM\Core\App::db(), \SCM\Core\App::settings()), $now) : 0;
   // Avisos a propietarios de los inmuebles que entraron en alerta de actualización (OwnerNotices). Si fallan, lo demás sigue.
-  $owners = ['mensajes' => 0, 'inmuebles' => 0];
+  $owners = ['mensajes' => 0, 'inmuebles' => 0, 'recordatorios' => 0];
   if ($result['abierto']) {
     try {
-      $owners = (new \SCM\Commercial\OwnerNotices\OwnerNotices(\SCM\Core\App::db(), \SCM\Core\App::settings()))->run($now);
+      $owners = (new \SCM\Commercial\OwnerNotices\OwnerNotices(\SCM\Core\App::db(), \SCM\Core\App::settings()))
+        ->withReports(\SCM\Commercial\OwnerNotices\OwnerReportBuilder::remote(\SCM\Core\App::db(), \SCM\Core\App::settings()))->run($now);
     } catch (Throwable $error) {
       error_log('[avisos-propietario] ' . $error->getMessage());
     }
@@ -83,7 +84,7 @@ try {
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $modes = implode(' · ', array_map(static fn(string $module): string => ModuleActivation::MODULES[$module][0] . ' ' . ModuleActivation::describe(\SCM\Core\App::settings(), $module), array_keys(ModuleActivation::MODULES)));
-  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} y {$owners['recordatorios']} recordatorios · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

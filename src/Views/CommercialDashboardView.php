@@ -491,6 +491,7 @@ final class CommercialDashboardView
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-property-video.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-property-video.css')); ?>">
   <!-- Estilo único (el de Inmuebles) para Actividades comerciales y sus popups: va después de las hojas de cada módulo. -->
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-unified.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-unified.css')); ?>">
+  <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/owner-report.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/owner-report.css')); ?>">
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/scm-tooltip.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/scm-tooltip.css')); ?>">
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
 </head>

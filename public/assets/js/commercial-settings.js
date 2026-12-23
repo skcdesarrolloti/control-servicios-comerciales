@@ -563,6 +563,7 @@
               '<div data-activation-trial><label class="block text-xs font-semibold text-secondary">¿Con quién se prueba?<select name="prueba:' + esc(module.clave) + '" class="mt-1 w-full sm:w-1/2 font-normal ' + field + '"><option value="">Selecciona</option>' + (settings.funcionarios || []).map(function (person) {
                 return '<option value="' + esc(person.id) + '"' + (person.id === module.prueba ? " selected" : "") + ">" + esc(person.nombre || "Funcionario " + person.id) + "</option>";
               }).join("") + "</select></label></div>" +
+              (module.clave === "propietarios" && settings.informes === false ? '<p class="p-3 rounded-xl bg-error-container text-sm text-on-error-container" role="alert" data-activation-missing>Falta la clave REPORTES_API_TOKEN en el .env del panel. Sin ella no llegan las cifras de Reportes y no sale ningún mensaje.</p>' : "") +
               (module.clave === "propietarios" ? '<div data-activation-confirm><label class="flex items-start gap-2 p-3 rounded-xl bg-error-container text-sm text-on-error-container cursor-pointer"><input type="checkbox" name="confirma_propietarios" value="1" class="mt-1"><span>Confirmo que desde ahora se les escribe a los propietarios.' +
                 (first ? " Mensajes que saldrían en la primera revisión: " + esc(first.mensajes) + " (inmuebles: " + esc(first.inmuebles) + ")." : "") + " Un mensaje enviado no se puede retirar.</span></label></div>" : "") + "</section>";
           }).join("") + "</form>";

@@ -1,6 +1,7 @@
 /**
  * Inmuebles › Avisos a propietarios: «Avisar» envía el aviso de un inmueble (commercial_owner_notice_send) y «Registrar
- * respuesta» guarda lo que el propietario dijo por teléfono (commercial_owner_notice_register). Actualizar y despublicar
+ * respuesta» guarda lo que el propietario dijo por teléfono (commercial_owner_notice_register). «Ver informe» muestra el
+ * informe de promoción que se envió o el que saldría hoy (commercial_owner_notice_report) y su PDF (informe-inmueble.php). Actualizar y despublicar
  * los atiende commercial-dashboard.js. Delegado: sirve con el listado recargado.
  */
 (function () {
@@ -68,8 +69,28 @@
       dialog.querySelector("[data-owner-notice-form]").reset();
       dialog.querySelector("[data-owner-notice-label]").textContent = register.getAttribute("data-label") || "";
       dialog.querySelector("[data-owner-notice-price]").hidden = true;
+      dialog.querySelector("[data-owner-notice-how]").hidden = true;
       dialog.querySelector("[data-owner-notice-error]").hidden = true;
       dialog.showModal();
+      return;
+    }
+    var report = event.target.closest("[data-owner-report]");
+    if (report) {
+      var box = report.closest("[data-commercial-owner-notices]");
+      var code = report.getAttribute("data-owner-report");
+      report.disabled = true;
+      run("Preparando el informe", "Traemos las cifras de Reportes.", function () {
+        return post("commercial_owner_notice_report", { codigo: code });
+      }).then(function (data) {
+        var view = box.querySelector("[data-owner-report-dialog]");
+        var pdf = view.querySelector("[data-owner-report-pdf]");
+        view.querySelector("[data-owner-report-title]").textContent = data.titulo + (data.precio ? " · " + data.precio : "");
+        view.querySelector("[data-owner-report-state]").textContent = data.estado || "";
+        view.querySelector("[data-owner-report-body]").innerHTML = data.html || "";
+        pdf.href = pdf.getAttribute("data-base") + encodeURIComponent(code);
+        pdf.setAttribute("data-scm-loader-download", "informe-promocion-" + code + ".pdf");
+        view.showModal();
+      }).catch(function (error) { say(box, error.message, true); }).finally(function () { report.disabled = false; });
       return;
     }
     var cancel = event.target.closest("[data-owner-notice-cancel]");
@@ -78,7 +99,9 @@
 
   document.addEventListener("change", function (event) {
     var form = event.target.closest && event.target.closest("[data-owner-notice-form]");
-    if (form && event.target.name === "respuesta") form.querySelector("[data-owner-notice-price]").hidden = event.target.value !== "cambios";
+    if (!form || event.target.name !== "respuesta") return;
+    form.querySelector("[data-owner-notice-price]").hidden = event.target.value !== "cambios" && event.target.value !== "precio";
+    form.querySelector("[data-owner-notice-how]").hidden = event.target.value !== "arrendado";
   });
 
   document.addEventListener("submit", function (event) {
@@ -93,7 +116,7 @@
     var submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     run("Guardando la respuesta", "Queda en el historial del inmueble.", function () {
-      return post("commercial_owner_notice_register", { id: String(current), respuesta: fields.namedItem("respuesta").value, precio: fields.namedItem("precio").value, detalle: fields.namedItem("detalle").value });
+      return post("commercial_owner_notice_register", { id: String(current), respuesta: fields.namedItem("respuesta").value, precio: fields.namedItem("precio").value, como: fields.namedItem("como").value, detalle: fields.namedItem("detalle").value });
     }).then(function () {
       dialog.close();
       reload(dialog.closest("[data-commercial-owner-notices]"));

@@ -2,6 +2,8 @@
 
 Antes de que venza la actualización de un inmueble público, el panel le pregunta al propietario, por **correo y WhatsApp**, si sigue disponible y con las mismas condiciones. El propietario responde desde un enlace, sin usuario ni contraseña.
 
+Desde la fase 9 el mensaje lleva el **informe de promoción** de su inmueble. Es el único mensaje de este tipo que recibe: Gestión Financiera prepara su informe para uso interno, pero no lo envía (decisión de la inmobiliaria, 22-dic-2026).
+
 ## En prueba y cómo activarlo
 
 Se cambia en **Configuración › Seguimiento y calidad › Activación** (`ModuleActivation`): apagado, en prueba con una persona o activo para todos. Nace en prueba con el `id_empleado` 1. En prueba:
@@ -13,6 +15,27 @@ Se cambia en **Configuración › Seguimiento y calidad › Activación** (`Modu
 Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldrían en la primera revisión. Lo de la prueba no cuenta como avisado. Apagado no sale ningún mensaje, pero quien ya lo recibió todavía puede responder y sus respuestas se siguen viendo. El primer día salen los que ya están en alerta (con los datos del 9 de diciembre, unos 50 mensajes); después, unos 5 al día.
 
 `php bin/owner-notices.php --todos` muestra a quién se le escribiría, sin enviar nada.
+
+## El informe de promoción
+
+| Qué muestra | De dónde sale |
+|---|---|
+| Personas interesadas, veces que lo ofrecimos, visitas y conversaciones | `reportes/oferta/cobertura` (API 1.25.0). El panel no las recalcula |
+| Portales donde está publicado y desde cuándo, destacados activos | La misma consulta |
+| Precio por m² frente a los parecidos | El cálculo de Precios atípicos, solo con las muestras mínimas de Configuración › Inmuebles › Revisión de precio m² |
+| Tiempo en promoción frente a los parecidos | Mismo tipo y modalidad, con 5 o más inmuebles |
+| Fotos y video | La ficha del inmueble |
+| Por qué no se concretó | Motivo de cierre de las tareas que preguntaron por él, por categoría |
+| Nuestra lectura y qué le proponemos | Reglas de `OwnerReport`: dos acciones y una nueva revisión a los 15 días |
+
+- Una cifra que no se puede asegurar dice **Por confirmar**, nunca cero. Las conversaciones se omiten si no quedaron registradas (dependen de **Registrar gestión**).
+- Nunca sugiere una rebaja. No lleva dirección, datos de clientes ni textos de tareas.
+- Es una foto: se guarda con el aviso (columna `informe`) y el propietario siempre ve lo que se le envió. El período es de hasta 180 días, desde que empezó el ciclo.
+- Las visualizaciones de los portales no están: ellos no las entregan solos.
+- **Sin las cifras no sale ningún mensaje.** Si Reportes falla se usa el corte guardado de menos de un día; si no hay, se intenta en la próxima corrida. Hace falta `REPORTES_API_TOKEN` en el `.env` del panel, el mismo de Reportes; si falta, la pestaña Activación lo dice.
+- El PDF lleva el membrete. El propietario lo baja de su enlace y el equipo, de **Ver informe** en el listado (`public/informe-inmueble.php`), donde también se revisa el que saldría hoy antes de enviarlo.
+
+Código: `OwnerReportSource` (las cifras), `OwnerReportBuilder` (lo que agrega el panel), `OwnerReport` (qué se dice) y `OwnerReportView` (página, popup y PDF).
 
 ## Cuándo se escribe
 
@@ -28,12 +51,22 @@ Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldr
 |---|---|---|
 | Sigue disponible y todo está igual | Actualización | Actualiza el inmueble |
 | Sigue disponible, pero algo cambió | Actualización, o Cambio de precio si escribió uno | Hace el cambio |
-| Ya no está disponible | Retirar de la promoción | Lo despublica |
+| Quiero revisar el precio con un especialista | Cambio de precio, con la comparación por m² | Le lleva el análisis |
+| Ya se arrendó o se vendió (directamente, con otra inmobiliaria o con SKC SuCasa) | Retirar de la promoción | Lo despublica con su motivo |
+| Quiero suspender la promoción por un tiempo | Retirar de la promoción | Lo confirma y lo despublica |
+| Ya no está disponible por otra razón | Retirar de la promoción | Lo despublica |
 | Prefiero que me llamen | Actualización | Lo llama |
 
 - La respuesta **no cambia el inmueble**. Le llega al consultor/a como cualquier solicitud del propietario (si respondió por varios inmuebles, un solo aviso).
-- A los 3 días sin respuesta pasa a **Por llamar**. **Registrar respuesta** guarda lo que dijo por teléfono, sin crear solicitud.
+- A los 3 días sin respuesta sale **un recordatorio**, con el mismo enlace. A los 6 días pasa a **Por llamar**. **Registrar respuesta** guarda lo que dijo por teléfono, sin crear solicitud.
 - El aviso termina solo cuando el inmueble se actualiza (*renovado*) o deja de estar público (*retirado*).
+
+## Cómo califica la gestión
+
+Al final puede calificarla de Excelente a Muy deficiente, con un comentario. Es opcional y vale la primera nota de cada envío.
+
+- **Deficiente o Muy deficiente** envía un correo a los marcados en **Notificaciones internas › Propietario que calificó mal la gestión**, con su comentario y su celular, para llamarlo. En prueba le llega solo a la persona de la prueba.
+- El consultor/a del inmueble no recibe ese correo ni ve la nota; en el listado la ve quien tiene Inmuebles de todo el equipo. En Reportes, solo gerencia.
 
 ## Dónde se ve
 
@@ -41,7 +74,42 @@ Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldr
 
 Página del propietario: `public/confirmar-inmueble.php`, con enlace firmado que vence a los 45 días. No muestra la dirección ni datos personales.
 
+## Plantilla de WhatsApp: `scm_propietario_informe_promocion_v1`
+
+La del informe. Categoría **Utilidad**, idioma `es_CO`, variables de tipo **Número**, sin encabezado, pie `SKC SuCasa Inmobiliaria`. También la usa el recordatorio.
+
+```text
+Hola *{{1}}.*
+
+Le compartimos el informe de promoción de su inmueble.
+
+*Inmueble:* {{2}}.
+*Actividad:* {{3}}.
+*Fecha límite para confirmar sus datos:* {{4}}.
+
+Con el botón puede ver el informe completo y decirnos si sigue disponible, si algo cambió o si prefiere que lo llamemos.
+
+*Su consultor/a asignado es* {{5}}.
+
+*Construimos confianza, protegemos su patrimonio.*
+```
+
+Ejemplos:
+
+- `{{1}}` Luis Prada
+- `{{2}}` #84016 · Apartamento en Manga
+- `{{3}}` 2 personas interesadas · ofrecido 3 veces a clientes · 1 visita · publicado en 2 portales
+- `{{4}}` 15 de enero de 2027
+- `{{5}}` Jocabeth Cantillo · Correo: jocabeth@ejemplo.com · Celular: 3001234567
+
+Botón `Ver informe` (URL dinámica):
+
+- URL del sitio web: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/confirmar-inmueble.php?c=`
+- URL de muestra: `https://sucasainmobiliaria.com.co/dashboard-comercial/public/confirmar-inmueble.php?c=35.1801872000.9f2c7a1e5b3d8f6a0c4e2b7d9a1f3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a`
+
 ## Plantilla de WhatsApp: `scm_propietario_confirmar_inmueble_v1`
+
+Solo se usa si Reportes todavía no tiene cifras de ese inmueble.
 
 Categoría **Utilidad**, idioma `es_CO`, variables de tipo **Número**, sin encabezado, pie `SKC SuCasa Inmobiliaria`.
 

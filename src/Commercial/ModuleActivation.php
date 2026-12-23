@@ -35,7 +35,7 @@ final class ModuleActivation
       self::TRIAL => 'Solo se revisan las tareas de esa persona y solo ella recibe los avisos.',
       self::ACTIVE => 'Se revisan las tareas de todo el equipo. Avisa al consultor/a y después a supervisión.',
     ]],
-    self::OWNERS => ['Avisos a propietarios', 'Les pregunta por correo y WhatsApp si su inmueble sigue disponible, antes de que venza.', [
+    self::OWNERS => ['Avisos a propietarios', 'Les envía por correo y WhatsApp el informe de su inmueble y les pregunta si sigue disponible, antes de que venza.', [
       self::OFF => 'No se le escribe a nadie. Quien ya recibió el mensaje todavía puede responder.',
       self::TRIAL => 'Los mensajes le llegan a esa persona, nunca al propietario, y las respuestas no crean solicitudes.',
       self::ACTIVE => 'Los mensajes les llegan a los propietarios y sus respuestas crean la solicitud.',
@@ -109,7 +109,7 @@ final class ModuleActivation
     } catch (\Throwable $exception) {
       error_log('[activacion] ' . $exception->getMessage());
     }
-    return ['modos' => self::MODES, 'modulos' => $modules, 'funcionarios' => $people, 'primer_envio' => $first];
+    return ['modos' => self::MODES, 'modulos' => $modules, 'funcionarios' => $people, 'primer_envio' => $first, 'informes' => OwnerNotices\OwnerReportSource::configured()];
   }
 
   /**

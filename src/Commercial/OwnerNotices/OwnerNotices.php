@@ -37,12 +37,23 @@ final class OwnerNotices
   public const ANSWERS = [
     'igual' => ['Sigue disponible y todo está igual', 'Sigue disponible, todo igual', 'actualizacion'],
     'cambios' => ['Sigue disponible, pero algo cambió', 'Sigue disponible, con cambios', 'actualizacion'],
-    'retirar' => ['Ya no está disponible', 'Ya no está disponible', 'retirar'],
+    'precio' => ['Quiero revisar el precio con un especialista', 'Quiere revisar el precio', 'precio'],
+    'arrendado' => ['Ya se arrendó o se vendió', 'Ya se arrendó o se vendió', 'retirar'],
+    'suspender' => ['Quiero suspender la promoción por un tiempo', 'Quiere suspender la promoción', 'retirar'],
+    'retirar' => ['Ya no está disponible por otra razón', 'Ya no está disponible', 'retirar'],
     'llamar' => ['Prefiero que me llamen', 'Pide que lo llamen', 'actualizacion'],
   ];
+  /** Con quién se arrendó o se vendió. */
+  public const HOW = ['directo' => 'Directamente, sin inmobiliaria', 'otra' => 'Con otra inmobiliaria', 'skc' => 'Con SKC SuCasa'];
+  public const RATINGS = [5 => 'Excelente', 4 => 'Buena', 3 => 'Regular', 2 => 'Deficiente', 1 => 'Muy deficiente'];
+  /** Hasta esta nota se avisa para recuperar al propietario. */
+  public const LOW_RATING = 2;
+  public const EVENT_UNHAPPY = 'propietario_inconforme';
   public const GROUPS = ['respondieron' => 'Respondieron', 'por_llamar' => 'Por llamar', 'esperando' => 'Esperando respuesta', 'sin_avisar' => 'Sin avisar', 'terminados' => 'Terminados'];
+  /** Días sin respuesta para enviarle un recordatorio. */
+  public const REMIND_DAYS = 3;
   /** Días sin respuesta para que pase a Por llamar. */
-  public const WAIT_DAYS = 3;
+  public const WAIT_DAYS = 6;
   /** A un mismo propietario, un mensaje automático cada tantos días. */
   public const MIN_DAYS = 3;
   public const INTEREST_DAYS = 90;
@@ -60,6 +71,9 @@ final class OwnerNotices
   private OwnerNoticeMessenger $messenger;
   /** @var callable(list<int>):void */
   private $requested;
+  private ?OwnerReportBuilder $reports = null;
+  /** @var (callable(array<string,mixed>):void)|null */
+  private $unhappy = null;
 
   /** @param (callable(list<int>):void)|null $requested Avisa al consultor/a de las solicitudes que creó la respuesta. */
   public function __construct(private Database $db, Settings $settings, ?OwnerNoticeMessenger $messenger = null, ?callable $requested = null, ?string $only = null)
@@ -71,6 +85,24 @@ final class OwnerNotices
     $this->limits = CommercialSettingsService::propertyUpdateLimits($settings);
     $this->messenger = $messenger ?? new OwnerNoticeMessenger($db);
     $this->requested = $requested ?? static fn(array $ids): array => (new \SCM\Commercial\CommercialOwnerRequestNotifier($db, $settings))->createdTogether($ids);
+  }
+
+  /**
+   * Con el informe de promoción en cada aviso. Sin esto (listados, conteos, pruebas) no se consulta Reportes.
+   * @param (callable(array<string,mixed>):void)|null $unhappy Avisa que un propietario calificó mal la gestión.
+   */
+  public function withReports(OwnerReportBuilder $reports, ?callable $unhappy = null): self
+  {
+    $this->reports = $reports;
+    $this->unhappy = $unhappy ?? $this->unhappy;
+    return $this;
+  }
+
+  /** @param callable(array<string,mixed>):void $unhappy */
+  public function onUnhappy(callable $unhappy): self
+  {
+    $this->unhappy = $unhappy;
+    return $this;
   }
 
   public function isTrial(): bool
@@ -92,14 +124,26 @@ final class OwnerNotices
   // ---------------------------------------------------------------- Envío
 
   /**
-   * Revisión automática: cierra los ciclos que terminaron y avisa los inmuebles que entraron en alerta.
-   * @return array{mensajes:int,inmuebles:int}
+   * Revisión automática: cierra los ciclos que terminaron, avisa los inmuebles que entraron en alerta y les recuerda a los
+   * que no han respondido. Sin las cifras de Reportes no sale ningún mensaje: se intenta en la próxima corrida.
+   * @return array{mensajes:int,inmuebles:int,recordatorios:int}
    */
   public function run(int $now): array
   {
     $this->settle($now);
-    $out = ['mensajes' => 0, 'inmuebles' => 0];
-    foreach ($this->due($now) as $properties) {
+    $out = ['mensajes' => 0, 'inmuebles' => 0, 'recordatorios' => 0];
+    if ($this->off) return $out;
+    $due = $this->due($now);
+    if ($due !== [] && $this->reports !== null) {
+      try {
+        $this->reports->ready($now);
+      } catch (\Throwable $exception) {
+        error_log('[avisos-propietario] No se envía nada sin las cifras: ' . $exception->getMessage());
+        $due = [];
+      }
+    }
+    $out['recordatorios'] = $this->remind($now);
+    foreach ($due as $properties) {
       try {
         $this->deliver($properties, '', $now);
         $out['mensajes']++;
@@ -109,6 +153,32 @@ final class OwnerNotices
       }
     }
     return $out;
+  }
+
+  /** Un solo recordatorio a quien no ha respondido, con el mismo enlace y el mismo informe. */
+  private function remind(int $now): int
+  {
+    $groups = [];
+    foreach ($this->db->getResults("SELECT * FROM `{$this->table()}` WHERE prueba = ? AND cerrado = 0 AND recordado = 0 AND enviado <= ? AND enviado > ? ORDER BY id", [$this->trialFlag(), $now - self::REMIND_DAYS * 86400, $now - self::WAIT_DAYS * 86400]) as $row) $groups[(int) $row['grupo']][] = $row;
+    $sent = 0;
+    $stopped = $this->optedOut();
+    foreach ($groups as $group => $rows) {
+      // Con uno respondido ya nos contestó: no se le insiste por los demás.
+      if ((int) $this->db->getVar("SELECT COUNT(*) FROM `{$this->table}` WHERE grupo = ? AND respondido > 0", [$group]) > 0 || isset($stopped[(string) $rows[0]['id_propietario']])) continue;
+      $data = $this->properties($this->in(count($rows)), array_column($rows, 'codigo'));
+      $properties = [];
+      foreach ($rows as $row) if (isset($data[$row['codigo']])) $properties[] = ['vence' => (int) $row['vence'], 'informe' => self::report($row)] + $data[$row['codigo']];
+      if ($properties === []) continue;
+      // Primero queda anotado: dos corridas a la vez no lo envían dos veces.
+      if ($this->db->update($this->table, ['recordado' => $now], ['grupo' => $group, 'recordado' => 0]) === 0) continue;
+      try {
+        $result = $this->messenger->send($group, $this->withInterest($properties, $now), $this->destination($properties[0]), $this->employee((string) $properties[0]['id_funcionario']), $this->isTrial(), $now, true);
+        if ($result['correo'] || $result['whatsapp']) $sent++;
+      } catch (\Throwable $exception) {
+        error_log('[avisos-propietario:recordatorio] ' . $exception->getMessage());
+      }
+    }
+    return $sent;
   }
 
   /**
@@ -154,6 +224,11 @@ final class OwnerNotices
     if (isset($this->requestedCodes()[$code])) throw new \InvalidArgumentException('El propietario ya tiene una solicitud pendiente de este inmueble: atiéndela en Solicitudes del propietario.');
     if (isset($this->optedOut()[$row['id_propietario']])) throw new \InvalidArgumentException('El propietario pidió no recibir estos avisos: llámalo.');
     if (!$this->reachable($row)) throw new \InvalidArgumentException('El propietario no tiene un correo ni un celular al que se le pueda escribir. Revisa su ficha.');
+    try {
+      $this->reports?->ready($now);
+    } catch (\RuntimeException $exception) {
+      throw new \InvalidArgumentException($exception->getMessage());
+    }
     $sent = $this->deliver([$row], $employee, $now);
     $channels = implode(' y ', array_keys(array_filter(['correo' => $sent['correo'], 'WhatsApp' => $sent['whatsapp']])));
     return ['message' => $this->isTrial() ? 'Prueba enviada por ' . $channels . ' a ' . $this->trialName() . '. Al propietario no se le envió nada.' : 'Aviso enviado al propietario por ' . $channels . '.'];
@@ -170,8 +245,9 @@ final class OwnerNotices
     $saved = [];
     // Primero queda la fila: la llave única impide que dos corridas le escriban dos veces.
     foreach ($properties as $row) {
+      $row['informe'] = $this->compose((string) $row['codigo'], $now);
       try {
-        $this->db->insert($this->table, ['grupo' => $group, 'codigo' => $row['codigo'], 'id_propietario' => $row['id_propietario'], 'base' => $row['base'], 'vence' => $row['vence'],
+        $this->db->insert($this->table, ['informe' => $row['informe'] === null ? '' : (string) json_encode($row['informe'], JSON_UNESCAPED_UNICODE), 'grupo' => $group, 'codigo' => $row['codigo'], 'id_propietario' => $row['id_propietario'], 'base' => $row['base'], 'vence' => $row['vence'],
           'id_empleado' => $row['id_funcionario'], 'prueba' => $this->trialFlag(), 'enviado_por' => $by, 'enviado' => $now]);
       } catch (\PDOException $exception) {
         if (!in_array((string) $exception->getCode(), ['23000', '19'], true)) throw $exception;
@@ -195,6 +271,50 @@ final class OwnerNotices
     if (!$sent['correo'] && !$sent['whatsapp']) throw new \RuntimeException('No se pudo enviar el aviso. Intenta de nuevo en unos minutos.');
     $this->db->update($this->table, ['correo' => (int) $sent['correo'], 'whatsapp' => (int) $sent['whatsapp']], ['grupo' => $group]);
     return $sent;
+  }
+
+  /** @return array<string,mixed>|null El informe de hoy; null si no se puede armar (el aviso sale sin él). */
+  private function compose(string $code, int $now): ?array
+  {
+    try {
+      return $this->reports?->build($code, $now);
+    } catch (\Throwable $exception) {
+      error_log('[avisos-propietario:informe] ' . $exception->getMessage());
+      return null;
+    }
+  }
+
+  /** El informe que se envió con un aviso. @param array<string,mixed> $row @return array<string,mixed>|null */
+  public static function report(array $row): ?array
+  {
+    $report = json_decode((string) ($row['informe'] ?? ''), true);
+    return is_array($report) && ($report['v'] ?? 0) === OwnerReport::VERSION ? $report : null;
+  }
+
+  /**
+   * El informe de un inmueble para verlo en el panel: el que se envió o, si no se ha avisado, el que saldría hoy.
+   * @return array{titulo:string,precio:string,informe:array<string,mixed>,enviado:int,consultor:string}
+   */
+  public function preview(string $code, string $employee, bool $team, int $now): array
+  {
+    $this->ensureTable();
+    $code = trim($code);
+    $row = $this->properties('TRIM(CAST(i.`codigo` AS CHAR)) = ?', [$code], false)[$code] ?? null;
+    if ($row === null) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
+    $this->assertScope($row['id_funcionario'], $employee, $team);
+    $notice = $this->db->getRow("SELECT * FROM `{$this->table}` WHERE codigo = ? AND prueba = ? AND base = ? ORDER BY id DESC LIMIT 1", [$code, $this->trialFlag(), $row['base']]);
+    $report = $notice !== null ? self::report($notice) : null;
+    $sent = $report !== null ? (int) $notice['enviado'] : 0;
+    if ($report === null) {
+      if ($this->reports === null) throw new \InvalidArgumentException('No se pudo armar el informe.');
+      try {
+        $report = $this->reports->build($code, $now);
+      } catch (\RuntimeException $exception) {
+        throw new \InvalidArgumentException($exception->getMessage());
+      }
+    }
+    if ($report === null) throw new \InvalidArgumentException('Reportes todavía no tiene cifras del inmueble #' . $code . '.');
+    return ['titulo' => '#' . $code . ' · ' . OwnerNoticeMessenger::name($row), 'precio' => OwnerNoticeMessenger::price($row), 'informe' => $report, 'enviado' => $sent, 'consultor' => $this->consultant($row)];
   }
 
   /** A quién se le escribe: el propietario por los canales que permite o, en la prueba, esa persona. @param array<string,mixed> $row @return array{nombre:string,correo:string,celular:string,indicativo:string} */
@@ -248,11 +368,14 @@ final class OwnerNotices
 
   /**
    * Lo que respondió el propietario desde su enlace, una sola vez por inmueble.
-   * @param array<string,mixed> $answers codigo => [respuesta, detalle, precio]
+   * @param array<string,mixed> $answers codigo => [respuesta, detalle, precio, como]
+   * @param int $rating De 1 a 5 cómo califica la gestión; 0 si no la calificó.
    * @return int Cuántos inmuebles respondió.
    */
-  public function answer(int $group, array $answers, bool $stop, int $now): int
+  public function answer(int $group, array $answers, bool $stop, int $now, int $rating = 0, string $comment = ''): int
   {
+    $rating = isset(self::RATINGS[$rating]) ? $rating : 0;
+    $comment = mb_substr(trim(strip_tags($comment)), 0, self::MAX_DETAIL, 'UTF-8');
     $rows = array_filter($this->open($group, $now), static fn(array $row): bool => $row['abierto']);
     $values = [];
     foreach ($rows as $row) {
@@ -260,7 +383,7 @@ final class OwnerNotices
       if (trim((string) (is_scalar($sent['respuesta'] ?? null) ? $sent['respuesta'] : '')) === '') continue;
       $values[(int) $row['id']] = self::clean($sent, (string) $row['codigo'], count($rows) > 1);
     }
-    if ($values === [] && !$stop) throw new \InvalidArgumentException('Elija una respuesta antes de enviar.');
+    if ($values === [] && !$stop && $rating === 0) throw new \InvalidArgumentException('Elija una respuesta antes de enviar.');
     $pdo = $this->db->pdo();
     $requests = [];
     $pdo->beginTransaction();
@@ -276,10 +399,20 @@ final class OwnerNotices
         $requests[] = $request;
       }
       if ($stop) $this->db->update($this->table, ['baja' => $now], ['grupo' => $group]);
+      // La nota es de la gestión, no de un inmueble: se guarda una vez por envío y vale la primera.
+      $rated = $rating > 0 && $this->db->update($this->table, ['nota' => $rating, 'comentario' => $comment], ['id' => $group, 'nota' => 0]) === 1;
       $pdo->commit();
     } catch (\Throwable $error) {
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $error;
+    }
+    if ($rated && $rating <= self::LOW_RATING && $this->unhappy !== null) {
+      try {
+        $first = $this->open($group, $now)[0] ?? [];
+        ($this->unhappy)(['grupo' => $group, 'nota' => $rating, 'comentario' => $comment, 'prueba' => $this->isTrial() || (int) ($first['prueba'] ?? 0) === 1, 'persona' => $this->employee($this->only), 'fila' => $first]);
+      } catch (\Throwable $exception) {
+        error_log('[avisos-propietario:calificacion] ' . $exception->getMessage());
+      }
     }
     if ($requests !== []) {
       try {
@@ -317,10 +450,10 @@ final class OwnerNotices
       if ($pdo->inTransaction()) $pdo->rollBack();
       throw $error;
     }
-    return ['message' => 'Respuesta registrada. ' . ($value['respuesta'] === 'retirar' ? 'Falta despublicar el inmueble.' : 'Falta actualizar el inmueble para que quede al día.')];
+    return ['message' => 'Respuesta registrada. ' . (self::ANSWERS[$value['respuesta']][2] === 'retirar' ? 'Falta despublicar el inmueble.' : 'Falta actualizar el inmueble para que quede al día.')];
   }
 
-  /** @param array<string,mixed> $input @return array{respuesta:string,detalle:string,precio:int} */
+  /** @param array<string,mixed> $input @return array{respuesta:string,detalle:string,precio:int,como:string} */
   private static function clean(array $input, string $code, bool $several): array
   {
     $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? trim(strip_tags((string) $input[$key])) : '';
@@ -328,15 +461,16 @@ final class OwnerNotices
     $answer = $text('respuesta');
     if (!isset(self::ANSWERS[$answer])) throw new \InvalidArgumentException('Elija una respuesta' . $where . '.');
     $detail = mb_substr($text('detalle'), 0, self::MAX_DETAIL, 'UTF-8');
-    $price = in_array($answer, ['igual', 'cambios'], true) ? (int) preg_replace('/\D+/', '', $text('precio')) : 0;
+    $price = in_array($answer, ['igual', 'cambios', 'precio'], true) ? (int) preg_replace('/\D+/', '', $text('precio')) : 0;
     if ($price > 0 && ($price < 100000 || $price > 100000000000)) throw new \InvalidArgumentException('Escriba el precio completo en pesos' . $where . '.');
+    $how = $answer === 'arrendado' && isset(self::HOW[$text('como')]) ? $text('como') : '';
     // Si marcó que todo está igual pero escribió otro precio, algo cambió.
-    if ($price > 0) $answer = 'cambios';
+    if ($price > 0 && $answer === 'igual') $answer = 'cambios';
     if ($answer === 'cambios' && $price === 0 && mb_strlen($detail, 'UTF-8') < 4) throw new \InvalidArgumentException('Cuéntenos qué cambió' . $where . '.');
-    return ['respuesta' => $answer, 'detalle' => $detail, 'precio' => $price];
+    return ['respuesta' => $answer, 'detalle' => $detail, 'precio' => $price, 'como' => $how];
   }
 
-  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int} $value */
+  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int,como:string} $value */
   private function store(array $row, array $value, string $by, int $now): void
   {
     // «respondido = 0» en la condición: si dos envíos llegan a la vez, solo vale el primero.
@@ -345,17 +479,25 @@ final class OwnerNotices
     }
   }
 
-  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int} $value */
+  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int,como:string} $value */
   private function request(array $row, array $value, int $now): int
   {
     return (new CommercialOwnerRequests($this->db))->create([
       'codigo' => (string) $row['codigo'], 'tipo' => $value['precio'] > 0 ? 'precio' : self::ANSWERS[$value['respuesta']][2], 'precio' => $value['precio'],
-      'mensaje' => self::ANSWERS[$value['respuesta']][1] . '.' . ($value['detalle'] !== '' ? ' ' . $value['detalle'] : ''),
+      'mensaje' => self::ANSWERS[$value['respuesta']][1] . ($value['como'] !== '' ? ': ' . mb_strtolower(self::HOW[$value['como']], 'UTF-8') : '') . '.' . ($value['detalle'] !== '' ? ' ' . $value['detalle'] : '') . ($value['respuesta'] === 'precio' ? self::comparison($row) : ''),
       'propietario' => trim((string) ($row['propietario_nombre'] ?? '')), 'id_propietario' => (string) $row['id_propietario'], 'id_funcionario' => (string) ($row['id_funcionario'] ?? $row['id_empleado']),
     ], $now);
   }
 
-  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int} $value */
+  /** El análisis comparativo para el consultor/a, si hay con qué comparar. @param array<string,mixed> $row */
+  private static function comparison(array $row): string
+  {
+    $out = '';
+    foreach (self::report($row)['precio'] ?? [] as $price) $out .= ' ' . $price['modo'] . ' por m²: $ ' . number_format($price['m2'], 0, ',', '.') . '; promedio de ' . $price['n'] . ' parecidos en ' . $price['zona'] . ': $ ' . number_format($price['promedio'], 0, ',', '.') . ' (' . ($price['variacion'] > 0 ? '+' : '') . $price['variacion'] . ' %).';
+    return $out;
+  }
+
+  /** @param array<string,mixed> $row @param array{respuesta:string,detalle:string,precio:int,como:string} $value */
   private function history(array $row, array $value, string $name, string $employee, int $now): void
   {
     $date = date('Y-m-d H:i:s', $now);
@@ -368,7 +510,8 @@ final class OwnerNotices
   public static function summary(array $value): string
   {
     $price = (int) ($value['precio'] ?? 0);
-    return rtrim(implode('. ', array_filter([self::ANSWERS[(string) ($value['respuesta'] ?? '')][1] ?? '', $price > 0 ? 'Precio pedido: $ ' . number_format($price, 0, ',', '.') : '', trim((string) ($value['detalle'] ?? ''))])), '. ');
+    $how = self::HOW[(string) ($value['como'] ?? '')] ?? '';
+    return rtrim(implode('. ', array_filter([(self::ANSWERS[(string) ($value['respuesta'] ?? '')][1] ?? '') . ($how !== '' ? ': ' . mb_strtolower($how, 'UTF-8') : ''), $price > 0 ? 'Precio pedido: $ ' . number_format($price, 0, ',', '.') : '', trim((string) ($value['detalle'] ?? ''))])), '. ');
   }
 
   // ----------------------------------------------------- Cierre y listado
@@ -439,6 +582,9 @@ final class OwnerNotices
       $owner = (string) ($row['id_funcionario'] ?? $row['id_empleado']);
       if ($person !== '' && $owner !== $person) continue;
       $row['consultor'] = $names[$owner] ?? 'Sin consultor/a';
+      unset($row['informe']);
+      // Quien atiende el inmueble no ve cómo lo calificaron, igual que en las encuestas.
+      if (!$team) unset($row['nota'], $row['comentario']);
       if ($search !== '' && !str_contains(mb_strtolower($row['codigo'] . ' ' . ($row['propietario_nombre'] ?? '') . ' ' . ($row['barrio'] ?? ''), 'UTF-8'), $search)) continue;
       $counts[$row['grupo_aviso']]++;
       $rows[$row['grupo_aviso']][] = $row;
@@ -576,6 +722,13 @@ final class OwnerNotices
     return $id === '' ? [] : ($this->db->getRow('SELECT `id_empleado`, `nombre`, `correo`, `celular` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$id]) ?? []);
   }
 
+  /** Nombre, correo y celular de quien tiene el inmueble. @param array<string,mixed> $row */
+  public function consultant(array $row): string
+  {
+    $person = $this->employee((string) ($row['id_funcionario'] ?? $row['id_empleado'] ?? ''));
+    return $person === [] ? '' : \SCM\Commercial\Calls\CommercialCallsNotifier::contactLine(['nombre_empleado' => (string) $person['nombre'], 'correo_empleado' => (string) $person['correo'], 'celular_empleado' => (string) $person['celular']]);
+  }
+
   /** Sin alcance de equipo, solo los inmuebles de la persona (los de hoy, o los que tenía cuando se avisó). */
   private function assertScope(string $owner, string $employee, bool $team, string $code = ''): void
   {
@@ -587,6 +740,25 @@ final class OwnerNotices
   private function trialFlag(): int
   {
     return $this->isTrial() ? 1 : 0;
+  }
+
+  /** Columnas del informe y la calificación, para la tabla que se creó antes de tenerlas. */
+  private function addColumns(): void
+  {
+    try {
+      $this->db->getVar("SELECT informe FROM `{$this->table}` LIMIT 1");
+      return;
+    } catch (\PDOException) {
+      // Faltan: se agregan abajo.
+    }
+    foreach (['recordado' => 'BIGINT NOT NULL DEFAULT 0', 'nota' => 'TINYINT NOT NULL DEFAULT 0', 'comentario' => "VARCHAR(600) NOT NULL DEFAULT ''", 'como' => "VARCHAR(20) NOT NULL DEFAULT ''", 'informe' => 'MEDIUMTEXT NULL'] as $column => $type) {
+      try {
+        $this->db->pdo()->exec("ALTER TABLE `{$this->table}` ADD COLUMN {$column} {$type}");
+      } catch (\PDOException $exception) {
+        // Otra petición la agregó al mismo tiempo.
+        if (!str_contains(strtolower($exception->getMessage()), 'duplicate column')) throw $exception;
+      }
+    }
   }
 
   private function table(): string
@@ -603,9 +775,10 @@ final class OwnerNotices
     $this->db->pdo()->exec("CREATE TABLE IF NOT EXISTS `{$this->table}` (id {$key}, grupo BIGINT NOT NULL DEFAULT 0, codigo VARCHAR(20) NOT NULL, id_propietario VARCHAR(40) NOT NULL, base BIGINT NOT NULL, vence BIGINT NOT NULL,"
       . " id_empleado VARCHAR(40) NOT NULL DEFAULT '', prueba TINYINT NOT NULL DEFAULT 0, enviado_por VARCHAR(40) NOT NULL DEFAULT '', enviado BIGINT NOT NULL, correo TINYINT NOT NULL DEFAULT 0, whatsapp TINYINT NOT NULL DEFAULT 0,"
       . " respuesta VARCHAR(20) NOT NULL DEFAULT '', detalle VARCHAR(600) NOT NULL DEFAULT '', precio BIGINT NOT NULL DEFAULT 0, respondido BIGINT NOT NULL DEFAULT 0, respondio_por VARCHAR(40) NOT NULL DEFAULT '', baja BIGINT NOT NULL DEFAULT 0,"
-      . " id_solicitud BIGINT NOT NULL DEFAULT 0, cierre VARCHAR(20) NOT NULL DEFAULT '', cierre_detalle VARCHAR(60) NOT NULL DEFAULT '', cerrado BIGINT NOT NULL DEFAULT 0,"
+      . " id_solicitud BIGINT NOT NULL DEFAULT 0, recordado BIGINT NOT NULL DEFAULT 0, nota TINYINT NOT NULL DEFAULT 0, comentario VARCHAR(600) NOT NULL DEFAULT '', como VARCHAR(20) NOT NULL DEFAULT '', informe MEDIUMTEXT NULL, cierre VARCHAR(20) NOT NULL DEFAULT '', cierre_detalle VARCHAR(60) NOT NULL DEFAULT '', cerrado BIGINT NOT NULL DEFAULT 0,"
       . ' UNIQUE ' . ($mysql ? 'KEY scm_owner_notices_cycle ' : '') . '(id_propietario, codigo, base, prueba)'
       . ($mysql ? ', KEY scm_owner_notices_group (grupo), KEY scm_owner_notices_open (cerrado)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : ')'));
+    $this->addColumns();
     $this->ready = true;
   }
 }

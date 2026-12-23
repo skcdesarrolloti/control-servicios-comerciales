@@ -22,7 +22,7 @@ final class CommercialOwnerNoticesView
   private const SECONDARY = 'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold border border-outline-variant/30 transition-all cursor-pointer whitespace-nowrap';
   private const HELP = [
     'respondieron' => 'Ya respondieron: haz lo que piden. Al actualizar o despublicar el inmueble, el aviso termina solo.',
-    'por_llamar' => 'Pasaron más de ' . OwnerNotices::WAIT_DAYS . ' días sin respuesta: llámalos y registra lo que digan.',
+    'por_llamar' => 'Pasaron más de ' . OwnerNotices::WAIT_DAYS . ' días sin respuesta, aun con el recordatorio: llámalos y registra lo que digan.',
     'esperando' => 'Se les escribió hace poco. No hay que hacer nada todavía.',
     'sin_avisar' => 'Inmuebles por vencer o vencidos a los que no se les ha escrito.',
     'terminados' => 'Los que se actualizaron o dejaron de promocionarse en los últimos 90 días.',
@@ -100,6 +100,17 @@ final class CommercialOwnerNoticesView
         </div>
       <?php endif; ?>
       <?php if ($can(OwnerNotices::ACTION)) echo self::dialog($e); ?>
+      <dialog data-owner-report-dialog aria-labelledby="scm-owner-report-title" class="m-auto rounded-3xl p-0 w-[min(720px,94vw)] max-h-[92vh] overflow-y-auto border border-surface-container shadow-xl backdrop:bg-inverse-surface/40">
+        <div class="p-6 space-y-4">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span></div>
+            <div class="min-w-0 flex-1"><h2 id="scm-owner-report-title" class="text-base font-bold text-on-surface" data-owner-report-title></h2><p class="text-xs text-secondary" data-owner-report-state></p></div>
+            <button type="button" data-owner-notice-cancel class="w-8 h-8 rounded-xl hover:bg-surface-container text-secondary flex items-center justify-center cursor-pointer" aria-label="Cerrar" data-scm-tip="Cerrar"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span></button>
+          </div>
+          <div data-owner-report-body></div>
+          <div class="flex justify-end"><a href="#" data-owner-report-pdf data-base="<?php echo $e(rtrim($baseUrl, '/') . '/informe-inmueble.php?codigo='); ?>" data-scm-loader-download="informe.pdf" class="<?php echo self::PRIMARY; ?> !px-4 !py-2"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span>Descargar PDF</a></div>
+        </div>
+      </dialog>
     </div>
     <?php return (string) ob_get_clean();
   }
@@ -147,6 +158,7 @@ final class CommercialOwnerNoticesView
       <td class="px-4 py-3 whitespace-nowrap">
         <?php if ((int) $row['id'] === 0): ?><span class="text-secondary">Sin avisar</span>
         <?php else: ?><span class="text-on-surface"><?php echo $e(date('d/m/Y', (int) $row['enviado'])); ?></span>
+          <?php if ((int) ($row['recordado'] ?? 0) > 0): ?><span class="block text-secondary">Recordatorio: <?php echo $e(date('d/m/Y', (int) $row['recordado'])); ?></span><?php endif; ?>
           <?php foreach ((array) ($row['envios'] ?? []) as $channel => $state): ?><span class="block <?php echo $state === 'no salió' ? 'text-error' : 'text-secondary'; ?>"><?php echo $e($channel . ': ' . $state); ?></span><?php endforeach; ?>
         <?php endif; ?>
       </td>
@@ -154,13 +166,18 @@ final class CommercialOwnerNoticesView
         <?php if ($answer === ''): ?><span class="text-secondary"><?php echo (int) $row['id'] === 0 ? '—' : 'Sin respuesta'; ?></span>
         <?php else: ?>
           <span class="inline-block px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold"><?php echo $e(OwnerNotices::ANSWERS[$answer][1] ?? $answer); ?></span>
+          <?php if (($row['como'] ?? '') !== ''): ?><span class="block mt-1 text-on-surface"><?php echo $e(OwnerNotices::HOW[$row['como']] ?? ''); ?></span><?php endif; ?>
           <?php if ((int) $row['precio'] > 0): ?><span class="block mt-1 font-semibold text-on-surface">Precio pedido: $ <?php echo $e(number_format((int) $row['precio'], 0, ',', '.')); ?></span><?php endif; ?>
           <?php if (trim((string) $row['detalle']) !== ''): ?><p class="mt-1 text-on-surface whitespace-pre-line"><?php echo $e($row['detalle']); ?></p><?php endif; ?>
           <span class="block mt-1 text-secondary"><?php echo $e(date('d/m/Y', (int) $row['respondido']) . ((string) $row['respondio_por'] !== '' ? ' · lo registró el equipo' : ' · desde el enlace')); ?></span>
         <?php endif; ?>
+        <?php if ((int) ($row['nota'] ?? 0) > 0): $low = (int) $row['nota'] <= OwnerNotices::LOW_RATING; ?>
+          <span class="block mt-1 font-semibold <?php echo $low ? 'text-error' : 'text-on-surface'; ?>">Gestión: <?php echo $e(mb_strtolower(OwnerNotices::RATINGS[(int) $row['nota']] ?? '', 'UTF-8') . ' (' . (int) $row['nota'] . ' de 5)'); ?></span>
+          <?php if (trim((string) ($row['comentario'] ?? '')) !== ''): ?><p class="mt-1 text-on-surface whitespace-pre-line"><?php echo $e($row['comentario']); ?></p><?php endif; ?>
+        <?php endif; ?>
       </td>
       <td class="px-4 py-3 text-on-surface"><?php echo $e($row['consultor'] ?? ''); ?></td>
-      <?php if ($group !== 'terminados'): ?><td class="px-4 py-3"><div class="flex flex-col items-stretch gap-1.5"><?php echo self::actions($row, $group, $can, $e); ?></div></td><?php endif; ?>
+      <?php if ($group !== 'terminados'): ?><td class="px-4 py-3"><div class="flex flex-col items-stretch gap-1.5"><?php echo self::actions($row, $group, $can, $e); ?><button type="button" class="<?php echo self::SECONDARY; ?>" data-owner-report="<?php echo $e($code); ?>"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">monitoring</span>Ver informe</button></div></td><?php endif; ?>
     </tr>
     <?php return (string) ob_get_clean();
   }
@@ -172,8 +189,9 @@ final class CommercialOwnerNoticesView
     $icon = static fn(string $name): string => '<span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . $name . '</span>';
     $update = $can('inmueble_actualizar') ? static fn(string $class): string => '<button type="button" class="' . $class . '" data-commercial-property-operation="actualizar" data-property-code="' . $code . '">' . $icon('edit_note') . 'Actualizar</button>' : null;
     if ($group === 'respondieron') {
-      if ($row['respuesta'] === 'retirar' && $can('inmueble_despublicar')) return '<button type="button" class="' . self::PRIMARY . '" data-commercial-property-unpublish="' . $code . '">' . $icon('unpublished') . 'Despublicar</button>';
-      return $update !== null && $row['respuesta'] !== 'retirar' ? $update(self::PRIMARY) : '<span class="text-secondary">Lo hace quien tenga el permiso</span>';
+      $leaves = (OwnerNotices::ANSWERS[$row['respuesta']][2] ?? '') === 'retirar';
+      if ($leaves && $can('inmueble_despublicar')) return '<button type="button" class="' . self::PRIMARY . '" data-commercial-property-unpublish="' . $code . '">' . $icon('unpublished') . 'Despublicar</button>';
+      return $update !== null && !$leaves ? $update(self::PRIMARY) : '<span class="text-secondary">Lo hace quien tenga el permiso</span>';
     }
     if ($group === 'sin_avisar') {
       if (($row['impide'] ?? '') !== '') return '<span class="text-secondary">' . $e($row['impide']) . '</span>';
@@ -199,6 +217,9 @@ final class CommercialOwnerNoticesView
               <?php foreach (OwnerNotices::ANSWERS as $key => $answer): if ($key === 'llamar') continue; ?><option value="<?php echo $e($key); ?>"><?php echo $e($answer[1]); ?></option><?php endforeach; ?>
             </select>
           </label>
+          <div data-owner-notice-how hidden><label class="block text-xs font-bold text-on-surface">¿Cómo se arrendó o se vendió?
+            <select name="como" class="mt-1.5 <?php echo self::INPUT; ?>"><option value="">No se sabe</option><?php foreach (OwnerNotices::HOW as $key => $label): ?><option value="<?php echo $e($key); ?>"><?php echo $e($label); ?></option><?php endforeach; ?></select>
+          </label></div>
           <div data-owner-notice-price hidden><label class="block text-xs font-bold text-on-surface">Precio que pide <span class="font-normal text-secondary">(si cambió)</span>
             <input type="text" name="precio" inputmode="numeric" maxlength="20" class="mt-1.5 <?php echo self::INPUT; ?>" placeholder="Por ejemplo: 1.800.000">
           </label></div>

@@ -3317,18 +3317,27 @@ final class CommercialApiController
     $this->ownerNotice($input, static fn(\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team): array => $notices->register((int) ($input['id'] ?? 0), $input, $employee, $team, time()));
   }
 
+  /** Inmuebles › Avisos a propietarios: el informe de promoción, el que se envió o el que saldría hoy. @param array<string,mixed> $input */
+  public function ownerNoticeReport(array $input): never
+  {
+    $this->ownerNotice($input, static function (\SCM\Commercial\OwnerNotices\OwnerNotices $notices, string $employee, bool $team) use ($input): array {
+      $data = $notices->preview(trim((string) ($input['codigo'] ?? '')), $employee, $team, time());
+      return ['titulo' => $data['titulo'], 'precio' => $data['precio'], 'estado' => $data['enviado'] > 0 ? 'Es el que se envió el ' . date('d/m/Y', $data['enviado']) . '.' : 'Es el que saldría hoy. No se ha enviado.', 'html' => \SCM\Views\OwnerReportView::body($data['informe'])];
+    }, false);
+  }
+
   /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\OwnerNotices\OwnerNotices,string,bool):array<string,mixed> $work */
-  private function ownerNotice(array $input, \Closure $work): never
+  private function ownerNotice(array $input, \Closure $work, bool $writes = true): never
   {
     $this->verify($input);
-    if (!$this->policy->canSubview('inmuebles', 'avisos_propietario') || !$this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::ACTION)) JsonResponse::error('No tienes permiso para avisar a los propietarios.', 403);
+    if (!$this->policy->canSubview('inmuebles', 'avisos_propietario') || ($writes && !$this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::ACTION))) JsonResponse::error('No tienes permiso para avisar a los propietarios.', 403);
     $employee = trim(\SCM\Core\Auth::employeeId());
     if ($employee === '') JsonResponse::error('No se pudo identificar al funcionario.', 403);
     try {
-      JsonResponse::success($work(new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings), $employee, $this->policy->canSeeAll('inmuebles')));
+      JsonResponse::success($work((new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->withReports(\SCM\Commercial\OwnerNotices\OwnerReportBuilder::remote($this->db, $this->settings)), $employee, $this->policy->canSeeAll('inmuebles')));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
-    catch (\Throwable $exception) { error_log('[avisos-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
+    catch (\Throwable $exception) { error_log('[avisos-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo completar. Intenta de nuevo.', 500); }
   }
 
   /**

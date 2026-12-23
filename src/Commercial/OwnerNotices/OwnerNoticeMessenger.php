@@ -14,11 +14,14 @@ use SCM\Support\SharedNotificationsBridge;
 /**
  * El mensaje al propietario para confirmar los datos de sus inmuebles antes de que venza su actualización: un correo y un
  * WhatsApp por envío, aunque sean varios inmuebles, por la cola de shared-notifications. No dice nada de otros clientes:
- * solo cuántas personas preguntaron. Plantilla en docs/avisos-a-propietarios.md.
+ * solo cuántas personas preguntaron. Con el informe de promoción (OwnerReport) va su resumen y el enlace lo muestra completo.
+ * Plantillas en docs/avisos-a-propietarios.md.
  */
 final class OwnerNoticeMessenger
 {
+  /** Sin informe: solo confirmar los datos. */
   public const TEMPLATE = 'scm_propietario_confirmar_inmueble_v1';
+  public const TEMPLATE_REPORT = 'scm_propietario_informe_promocion_v1';
 
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
@@ -45,9 +48,9 @@ final class OwnerNoticeMessenger
   }
 
   /** Clave de la cola de cada canal: con ella el listado sabe si salió. */
-  public static function dedupe(int $group, string $channel): string
+  public static function dedupe(int $group, string $channel, bool $reminder = false): string
   {
-    return 'propietario-aviso:' . $group . ':' . $channel;
+    return 'propietario-aviso:' . $group . ':' . $channel . ($reminder ? ':recordatorio' : '');
   }
 
   /** «Apartamento en Manga». @param array<string,mixed> $property */
@@ -79,12 +82,12 @@ final class OwnerNoticeMessenger
   }
 
   /**
-   * @param list<array<string,mixed>> $properties Los del envío: codigo, tipo_inmueble, barrio, precios, vence, interesados y cotizaciones.
+   * @param list<array<string,mixed>> $properties Los del envío: codigo, tipo_inmueble, barrio, precios, vence, interesados, cotizaciones e informe (OwnerReport o null).
    * @param array{nombre:string,correo:string,celular:string,indicativo:string} $to Sin correo o sin celular, no se manda por ese canal.
    * @param array<string,mixed> $consultant Fila del funcionario.
    * @return array{correo:bool,whatsapp:bool} Lo que quedó en la cola.
    */
-  public function send(int $group, array $properties, array $to, array $consultant, bool $trial, int $now): array
+  public function send(int $group, array $properties, array $to, array $consultant, bool $trial, int $now, bool $reminder = false): array
   {
     $sent = ['correo' => false, 'whatsapp' => false];
     $reference = OwnerNoticeAccess::reference($group, $now + OwnerNoticeAccess::TTL);
@@ -94,6 +97,9 @@ final class OwnerNoticeMessenger
     $late = $due <= $now;
     $codes = array_map(static fn(array $property): string => '#' . $property['codigo'], $properties);
     $name = trim($to['nombre']) ?: 'propietario/a';
+    $reports = array_filter(array_column($properties, 'informe'));
+    // El título y la plantilla prometen un informe solo si lo hay para todos.
+    $informed = count($reports) === count($properties);
 
     if ($to['correo'] !== '') {
       $e = static fn(string $value): string => EmailTemplate::e($value);
@@ -102,23 +108,24 @@ final class OwnerNoticeMessenger
       foreach ($properties as $property) {
         $facts = array_filter([
           self::price($property) !== '' ? '<b>' . $e(self::price($property)) . '</b>' : '',
-          self::interest($property) !== '' ? $e(self::interest($property)) : '',
+          !empty($property['informe']) ? $e(self::sentence(OwnerReport::summary($property['informe']))) : (self::interest($property) !== '' ? $e(self::interest($property)) : ''),
         ]);
         $cards .= '<div style="margin:0 0 12px;padding:14px 16px;border:1px solid #dfe3ee;border-radius:14px;text-align:center;font-size:15px;line-height:1.6;color:#061d49;"><b>#' . $e((string) $property['codigo']) . ' · ' . $e(self::name($property)) . '</b>' . ($facts !== [] ? '<br>' . implode('<br>', $facts) : '') . '</div>';
       }
       $body = ($trial ? $p('<b>PRUEBA:</b> este mensaje sería para el propietario. No se le envió.') : '')
-        . $p('Queremos confirmar con usted que los datos ' . ($several ? 'de sus inmuebles' : 'de su inmueble') . ' siguen siendo los mismos.') . $cards
+        . ($reminder ? $p('Hace unos días le escribimos y todavía no tenemos su respuesta.') : '')
+        . $p($informed ? 'Le compartimos cómo va la promoción de ' . ($several ? 'sus inmuebles' : 'su inmueble') . ' y qué le proponemos. También necesitamos confirmar que los datos siguen siendo los mismos.' : 'Queremos confirmar con usted que los datos ' . ($several ? 'de sus inmuebles' : 'de su inmueble') . ' siguen siendo los mismos.') . $cards
         . $p($late
           ? ($several ? 'Están' : 'Está') . ' sin confirmar desde el <b>' . $e(self::day($due)) . '</b>, y mientras tanto no podemos ' . ($several ? 'incluirlos' : 'incluirlo') . ' en cotizaciones.'
           : 'Por favor respóndanos antes del <b>' . $e(self::day($due)) . '</b>: después de esa fecha no podemos ' . ($several ? 'incluirlos' : 'incluirlo') . ' en cotizaciones hasta ' . ($several ? 'confirmarlos' : 'confirmarlo') . '.')
-        . $p('Con el botón nos dice si sigue disponible, si algo cambió o si prefiere que lo llamemos. No necesita usuario ni contraseña.')
+        . $p('Con el botón ' . ($informed ? 've el informe completo y ' : '') . 'nos dice si sigue disponible, si algo cambió o si prefiere que lo llamemos. No necesita usuario ni contraseña.')
         . $p('<b>Su consultor/a asignado es</b> ' . $e($line) . '.') . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
-      $buttons = [['url' => OwnerNoticeAccess::url($reference), 'label' => $several ? 'Confirmar mis inmuebles' : 'Confirmar mi inmueble']];
+      $buttons = [['url' => OwnerNoticeAccess::url($reference), 'label' => $informed ? ($several ? 'Ver mis informes' : 'Ver mi informe') : ($several ? 'Confirmar mis inmuebles' : 'Confirmar mi inmueble')]];
       if (!$several) $buttons[] = ['url' => CommercialPropertyOperationService::PROPERTY_URL . $properties[0]['codigo'], 'label' => 'Ver mi inmueble'];
       $html = str_replace('Su Casa Inmobiliaria', 'SKC SuCasa Inmobiliaria', EmailTemplate::render('Apreciado/a ' . $name, $body . '<div style="text-align:center;">' . EmailTemplate::buttons($buttons) . '</div>'));
       try {
-        ($this->enqueue)($to['correo'], ($trial ? 'PRUEBA · ' : '') . ($several ? 'Sus inmuebles ' . self::list($codes) . ': ¿siguen disponibles?' : 'Su inmueble ' . $codes[0] . ': ¿sigue disponible?'), $html,
-          ['source_module' => 'inmuebles', 'provider' => 'email_smtp', 'dedupe_key' => self::dedupe($group, 'correo')]);
+        ($this->enqueue)($to['correo'], ($trial ? 'PRUEBA · ' : '') . ($reminder ? 'Recordatorio · ' : '') . ($informed ? 'Informe de promoción de ' . ($several ? 'sus inmuebles ' . self::list($codes) : 'su inmueble ' . $codes[0]) : ($several ? 'Sus inmuebles ' . self::list($codes) . ': ¿siguen disponibles?' : 'Su inmueble ' . $codes[0] . ': ¿sigue disponible?')), $html,
+          ['source_module' => 'inmuebles', 'provider' => 'email_smtp', 'dedupe_key' => self::dedupe($group, 'correo', $reminder)]);
         $sent['correo'] = true;
       } catch (\Throwable $exception) {
         error_log('[avisos-propietario:correo] ' . $exception->getMessage());
@@ -128,18 +135,24 @@ final class OwnerNoticeMessenger
     $phone = CommercialCallsNotifier::phone($to['celular'], $to['indicativo'] ?: '57');
     if ($phone !== '') {
       $values = [($trial ? 'PRUEBA ' : '') . $name, $several ? self::list($codes) : $codes[0] . ' · ' . self::name($properties[0]), self::day($due), $several ? 'el de cada inmueble está en el enlace' : (self::price($properties[0]) ?: 'por confirmar'), $line];
+      if ($informed) $values = [$values[0], $values[1], $several ? 'el resumen de cada inmueble está en el enlace' : OwnerReport::summary($properties[0]['informe']), $values[2], $line];
       $components = [
         ['type' => 'body', 'parameters' => array_map(static fn(string $value): array => ['type' => 'text', 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 180) ?: '-'], $values)],
         ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $reference]]],
       ];
       try {
-        ($this->whatsapp)($phone, self::TEMPLATE, $components, ['source_module' => 'inmuebles-whatsapp', 'dedupe_key' => self::dedupe($group, 'whatsapp'), 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
+        ($this->whatsapp)($phone, $informed ? self::TEMPLATE_REPORT : self::TEMPLATE, $components, ['source_module' => 'inmuebles-whatsapp', 'dedupe_key' => self::dedupe($group, 'whatsapp', $reminder), 'priority' => 100, 'template_language' => CommercialCallsNotifier::TEMPLATE_LANGUAGE]);
         $sent['whatsapp'] = true;
       } catch (\Throwable $exception) {
         error_log('[avisos-propietario:whatsapp] ' . $exception->getMessage());
       }
     }
     return $sent;
+  }
+
+  private static function sentence(string $text): string
+  {
+    return mb_strtoupper(mb_substr($text, 0, 1, 'UTF-8'), 'UTF-8') . mb_substr($text, 1, null, 'UTF-8') . '.';
   }
 
   /** Lo que ha pasado con el inmueble, solo si hay algo que contar. @param array<string,mixed> $property */

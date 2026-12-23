@@ -1,0 +1,45 @@
+/* Informe de promoción al propietario (OwnerReportView): la página pública, el popup del panel y el PDF con membrete. */
+@font-face { font-family:'SCM Acta Sans'; src:url('../fonts/noto-sans.ttf') format('truetype'); font-style:normal; font-weight:100 900; }
+.or{color:#061d49;font-size:15px;line-height:1.5}
+.or *{box-sizing:border-box}
+.or-period{margin:0 0 12px;color:#44506a}
+.or-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.or-figure{padding:14px;border-radius:16px;background:#f4f6fd}
+.or-figure strong{display:block;font-size:30px;line-height:1.1;font-weight:700;color:#0b2a5b}
+.or-figure strong.is-unknown{font-size:16px;line-height:1.4;color:#735c00}
+.or-figure b{display:block;margin-top:6px;font-size:14px;font-weight:600}
+.or-figure span{display:block;font-size:12.5px;line-height:1.4;color:#5b6780}
+.or-block{margin-top:18px}
+.or-block h3{margin:0 0 6px;font-size:16px;font-weight:600;color:#0b2a5b}
+.or-block p{margin:0}
+.or-block ol{margin:0;padding-left:22px;list-style:decimal}
+.or-block li{margin:4px 0}
+.or-reading{padding:14px 16px;border-radius:16px;background:#fff6d9}
+.or-facts{margin:18px 0 0}
+.or-facts div{padding:10px 0;border-top:1px solid #dfe3ee}
+.or-facts dt{font-size:13px;font-weight:600;color:#44506a}
+.or-facts dd{margin:2px 0 0}
+/* PDF: la hoja (@page) y el membrete van en OwnerReportView::pdf; el membrete en <html> y se repite cada 279,4 mm; el relleno de la hoja se repite con box-decoration-break. */
+body.or-page{margin:0;background:transparent;print-color-adjust:exact;-webkit-print-color-adjust:exact;font-family:Poppins,'SCM Acta Sans',Arial,sans-serif}
+.or-sheet{padding:42mm 18mm 38mm;-webkit-box-decoration-break:clone;box-decoration-break:clone;color:#061d49}
+.or-sheet header{margin-bottom:4mm;padding:4mm 5mm;border-radius:4mm;background:#061d49;color:#fff}
+.or-sheet header p{margin:0;font-size:9px;font-weight:600;color:#f8cf4a}
+.or-sheet header h1{margin:1mm 0 0;font-size:18px;line-height:1.25;color:#fff}
+.or-sheet header strong{display:block;margin-top:1mm;font-size:12px}
+.or-sheet .or{font-size:10.5px;line-height:1.45}
+.or-sheet .or-period{margin-bottom:3mm}
+.or-sheet .or-figures{grid-template-columns:repeat(auto-fit,minmax(36mm,1fr));gap:3mm}
+.or-sheet .or-figure{padding:3mm}
+.or-sheet .or-figure strong{font-size:22px}
+.or-sheet .or-figure strong.is-unknown{font-size:12px}
+.or-sheet .or-figure b{margin-top:1mm;font-size:10px}
+.or-sheet .or-figure span{font-size:8.5px}
+.or-sheet .or-block{margin-top:4mm;break-inside:avoid}
+.or-sheet .or-block h3{font-size:12px;margin-bottom:1mm}
+.or-sheet .or-reading{padding:3mm 4mm}
+.or-sheet .or-facts{margin-top:4mm}
+.or-sheet .or-facts div{display:grid;grid-template-columns:42mm 1fr;gap:3mm;padding:1.8mm 0;break-inside:avoid}
+.or-sheet .or-facts dt{font-size:10px}
+.or-sheet .or-facts dd{margin:0}
+.or-sheet footer{margin-top:5mm;font-size:9.5px;line-height:1.45;color:#44506a;break-inside:avoid}
+.or-sheet footer p{margin:0 0 1.5mm}
