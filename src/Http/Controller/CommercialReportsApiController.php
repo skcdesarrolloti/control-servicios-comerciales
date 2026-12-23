@@ -102,7 +102,7 @@ final class CommercialReportsApiController
       $report = ($this->budgets)();
       $ids = (array) ($this->budgetCache->remember('empleados|' . $year, $refresh, static fn(): array => ['ids' => $report->employeeIds($year)])['ids'] ?? []);
       $key = ($employee === '' ? 'empresa' : 'funcionario|' . $employee) . '|' . $year . '|' . $month;
-      $data = $this->budgetCache->remember($key, $refresh, static fn(): array => $employee === '' ? $report->buildTeam($year, $month) : $report->build($employee, $year, $month, (new StaffProfileRepository($this->db))->cargoScope($employee)['own']));
+      $data = $this->budgetCache->remember($key, $refresh, fn(): array => $employee === '' ? $report->buildTeam($year, $month) : $report->build($employee, $year, $month, (new StaffProfileRepository($this->db))->cargoScope($employee)['own']));
     } catch (\RuntimeException $exception) {
       error_log('[presupuesto-resultado] ' . $exception->getMessage());
       JsonResponse::error($exception->getMessage(), 502);
