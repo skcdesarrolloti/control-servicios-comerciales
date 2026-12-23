@@ -107,7 +107,7 @@ final class RentabilityCalculator
     $read = static fn(string $key): string => str_replace(',', '.', trim((string) ($data[$key] ?? $map[$key])));
     [$error, $high, $low] = [$read('error'), $read('ocupacion_alta'), $read('ocupacion_baja')];
     if (!is_numeric($error) || (float) $error < 1 || (float) $error > 50) throw new \InvalidArgumentException('El margen de error va de 1 % a 50 %.');
-    if (!is_numeric($high) || !is_numeric($low) || (float) $high > 100 || (float) $low < 0 || (float) $low >= (float) $high) throw new \InvalidArgumentException('La ocupación baja tiene que ser menor que la alta (de 0 % a 100 %).');
+    if (!is_numeric($high) || !is_numeric($low) || (float) $high > 100 || (float) $low < 0 || (float) $low >= (float) $high) throw new \InvalidArgumentException('El porcentaje de «Pocos arrendados» tiene que ser menor que el de «Muchos arrendados» (de 0 % a 100 %).');
     $settings->set(self::SETTING, ['inferencia' => round((float) $inference, 2), 'descuento' => round((float) $discount, 2), 'confianza' => $confidence, 'error' => round((float) $error, 2), 'ocupacion_alta' => round((float) $high, 2), 'ocupacion_baja' => round((float) $low, 2)], $userId);
     $settings->refresh();
     return 'Inteligencia inmobiliaria guardada.';

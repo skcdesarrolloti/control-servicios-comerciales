@@ -163,6 +163,24 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await publicList.evaluate((node) => node.open), true);
     assert.equal(await apartment.evaluate((node) => node.open), true);
     await map.locator('[data-property-map-category="venta"]').click();
+    // Arrendados frente a todo lo de arriendo: arriendo o venta cuenta en el total, y es la misma cifra de la estrategia.
+    const share = await map.locator('[data-property-map-panel] [data-property-map-share]').innerText();
+    const [, leased, total, percent] = share.match(/Arrendados: (\d+) de (\d+) \((\d+) %\)/).map(Number);
+    assert.equal(percent, Math.round(leased / total * 100));
+    assert.match(share, /en arriendo o venta.*No es la ocupación del barrio/s);
+    assert.ok((await map.locator('[data-property-map-panel] [data-property-map-territory]').innerText()).includes(leased + ' de ' + total + ' arrendados (' + percent + ' %)'));
+    // Solo Venta: nada se dice con datos de arriendo, ni en el barrio ni en la estrategia.
+    for (const cat of ['arriendo', 'arrendado', 'arriendo_venta']) await map.locator('[data-property-map-category="' + cat + '"]').click();
+    assert.equal(await map.locator('[data-property-map-panel] [data-property-map-share]').count(), 0);
+    assert.match(await map.locator('[data-property-map-panel] [data-property-map-territory]').innerText(), /Diagnóstico de ventas pendiente/);
+    assert.equal(await map.locator('[data-property-map-panel] [data-property-map-population-stats]').count(), 0);
+    await map.locator('[data-property-map-panel] [data-property-map-back]').click();
+    await map.locator('[data-property-map-metric]').selectOption('estrategia');
+    assert.match(await map.locator('[data-property-map-blocked]').innerText(), /Diagnóstico de ventas pendiente/);
+    assert.equal(await map.locator('[data-property-map-strategy]').count(), 0);
+    await map.locator('[data-property-map-metric]').selectOption('');
+    for (const cat of ['arriendo', 'arrendado', 'arriendo_venta']) await map.locator('[data-property-map-category="' + cat + '"]').click();
+    await map.locator('[data-property-map-panel] [data-property-map-group="' + await map.evaluate((node) => Array.from(node.querySelectorAll('[data-property-map-barrios] option')).find((o) => o.textContent === 'Manga').value) + '"]').first().click();
     // Ocultar una categoría actualiza el detalle.
     await map.locator('[data-property-map-category="arriendo"]').click();
     assert.equal(await map.locator('[data-property-map-category="arriendo"]').getAttribute('aria-pressed'), 'false');

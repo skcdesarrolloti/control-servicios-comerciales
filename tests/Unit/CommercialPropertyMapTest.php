@@ -134,14 +134,14 @@ final class CommercialPropertyMapTest extends TestCase
     self::assertStringContainsString('data-property-map-guide-open', $html);
     self::assertSame(6, substr_count($html, 'data-property-map-guide-tab="'));
     self::assertStringContainsString('con 95 % de confianza y 15 % de error', $html);
-    self::assertStringContainsString('La ocupación es de 70 % o más', $html);
+    self::assertStringContainsString('Está arrendado el 70 % o más', $html);
     self::assertStringContainsString('data-property-map-metric', $html);
     self::assertStringContainsString('<option value="estrategia">Estrategia por barrio</option>', $html);
     try {
       \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '80', 'descuento' => '10', 'ocupacion_alta' => '30', 'ocupacion_baja' => '40'], 1);
-      self::fail('Aceptó una ocupación baja mayor que la alta.');
+      self::fail('Aceptó un mínimo mayor que el máximo.');
     } catch (\InvalidArgumentException $error) {
-      self::assertStringContainsString('ocupación baja', $error->getMessage());
+      self::assertStringContainsString('Pocos arrendados', $error->getMessage());
     }
     $this->expectException(\InvalidArgumentException::class);
     \SCM\Commercial\Tools\RentabilityCalculator::saveSettings($this->settings, ['inferencia' => '80', 'descuento' => '10', 'confianza' => '70'], 1);

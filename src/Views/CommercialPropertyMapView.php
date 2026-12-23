@@ -83,7 +83,7 @@ final class CommercialPropertyMapView
       'panel' => ['El panel', 'view_sidebar', [
         $item('Resumen', 'Lo de todos los inmuebles con los filtros: cuántos barrios no tienen presencia, <strong>Precio por m² y canon</strong> (toca cada grupo para abrirlo: promedio, mediana, desviación y coeficiente; los atípicos se dejan fuera), cuántos hay por tipo de inmueble y por destinación (toca cada uno para ver su valor por m² y su canon) y los barrios con más inmuebles.'),
         $item('Qué tan cierta es la cifra', 'La <strong>desviación</strong> dice cuánto se alejan los valores del promedio y el <strong>coeficiente de variación</strong> es esa desviación frente al promedio. Hasta 15 %: <strong>Precisa</strong> (los valores se parecen y el promedio es confiable); hasta 30 %: <strong>Aceptable</strong>; más de 30 %: <strong>Dispersa</strong> (valores muy distintos: el promedio dice poco). Con un solo inmueble no se calculan.'),
-        $item('Detalle del barrio', 'Cuántos hay de cada grupo, la ocupación (arrendados frente a todo lo de arriendo) y la <strong>Estadística del barrio</strong>: viviendas del censo DANE 2018, la muestra mínima y dos tarjetas, <strong>Arriendo · públicos</strong> y <strong>Arriendo · arrendados</strong>, con su cantidad, valor por m² y canon promedio, y en qué clase cae cada dato. Abajo, los inmuebles de cada grupo en acordeones: tócalos para abrir la lista y su ficha.'),
+        $item('Detalle del barrio', 'Cuántos hay de cada grupo, cuántos de nuestros inmuebles en arriendo están arrendados (arriendo o venta cuenta como disponible; no es la ocupación del barrio) y la <strong>Estadística del barrio</strong>: viviendas del censo DANE 2018, la muestra mínima y dos tarjetas, <strong>Arriendo · públicos</strong> y <strong>Arriendo · arrendados</strong>, con su cantidad, valor por m² y canon promedio, y en qué clase cae cada dato. Abajo, los inmuebles de cada grupo en acordeones: tócalos para abrir la lista y su ficha.'),
         $item('Representativo o «Faltan N»', 'Un barrio es representativo cuando tiene al menos su muestra mínima de inmuebles. Si no, dice cuántos le faltan: sus promedios sirven como indicio, no como conclusión.'),
       ]],
       'clases' => ['Marcas de clase', 'bar_chart', [
@@ -94,11 +94,11 @@ final class CommercialPropertyMapView
       ]],
       'estrategia' => ['Estrategia', 'flag', [
         $item($swatch('#D9674E') . 'Revisar precios', 'El valor por m² publicado está una clase o más por encima del que pagan los arrendados: ajustar precios.'),
-        $item($swatch('#2E8B6A') . 'Captar más', 'La ocupación es de ' . $e($percent($stats['ocupacion_alta'] ?? 60)) . ' o más: se arrienda mucho y hay poca oferta.'),
-        $item($swatch('#C9A227') . 'Impulsar promoción', 'La ocupación es menor de ' . $e($percent($stats['ocupacion_baja'] ?? 30)) . ' y hay oferta publicada: reforzar la promoción.'),
+        $item($swatch('#2E8B6A') . 'Captar más', 'Está arrendado el ' . $e($percent($stats['ocupacion_alta'] ?? 60)) . ' o más de lo nuestro en arriendo: se arrienda mucho y hay poca oferta.'),
+        $item($swatch('#C9A227') . 'Impulsar promoción', 'Está arrendado menos del ' . $e($percent($stats['ocupacion_baja'] ?? 30)) . ' y hay oferta publicada: reforzar la promoción.'),
         $item($swatch('#7D88A6') . 'Sostener', 'Oferta y salida en equilibrio.'),
         $item($swatch('#9B7FD1') . 'Explorar', 'No hay inmuebles en arriendo: zona por abrir.'),
-        $item('Cómo leerla', 'Elige <strong>Analizar por › Estrategia por barrio</strong>. Los barrios marcados con «·» aún no alcanzan su muestra: tómalos como indicio. La confianza, el error y los porcentajes de ocupación se cambian en Configuración › Herramientas › Inteligencia inmobiliaria.'),
+        $item('Cómo leerla', 'Elige <strong>Analizar por › Estrategia por barrio</strong>. Los barrios marcados con «·» aún no alcanzan su muestra: tómalos como indicio. Sigue los filtros: con solo Venta dice que el diagnóstico está pendiente, porque todavía no hay ventas cerradas suficientes. La confianza, el error y los porcentajes de arrendados se cambian en Configuración › Herramientas › Inteligencia inmobiliaria.'),
       ]],
       'ubicacion' => ['Sin ubicación', 'add_location_alt', [
         $item('Por qué salen abajo', 'Son inmuebles sin coordenadas cuyo barrio no coincide con ninguno de los barrios oficiales del mapa (otro municipio, una zona general o un sector con otro nombre). No salen en el mapa ni cuentan en ningún barrio.'),

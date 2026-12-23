@@ -74,7 +74,7 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 ## 4. Diferencias con lo que pedían los documentos
 
 1. **Al propietario solo le escribe el panel comercial.** Gestión Financiera puede preparar y guardar su PDF, pero no debe enviarlo: el propietario recibiría dos mensajes por lo mismo. Las respuestas se leen en `inmuebles[].promocion.aviso_al_propietario` y en `reportes/oferta/promocion`.
-2. **Actualizar las fotos sí renueva el plazo del inmueble.** El documento pedía que no.
+2. **Actualizar las fotos o el video sí renueva el plazo del inmueble.** Los documentos pedían que no; la inmobiliaria lo confirmó el 23 de diciembre.
 3. **`toques` casi siempre saldrá en `null`** donde hubo interés, hasta que el equipo use **Registrar gestión** en las tareas. `null` es «no se puede asegurar», no cero.
 4. **Visualizaciones por portal:** los portales no las entregan solos. Hay que descargarlas y cargarlas en el panel de portales.
 

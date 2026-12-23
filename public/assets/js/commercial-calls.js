@@ -426,6 +426,8 @@
       var touched = false;
       SMART_ORDER.concat(Object.keys(fields)).forEach(function (name, index, all) {
         if (all.indexOf(name) !== index || fields[name] === undefined) return;
+        // Lo que ya respondió la persona no se cambia por «Por confirmar».
+        if ((name === "comisionista" || name === "cliente_inmediato") && fields[name] === "Por confirmar" && value(form, name)) return;
         if (setField(form, name, fields[name])) touched = true;
         syncForm();
       });

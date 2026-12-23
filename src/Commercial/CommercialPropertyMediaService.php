@@ -169,9 +169,29 @@ final class CommercialPropertyMediaService
     try { $state = $this->context($taskId, $code); }
     catch (CommercialSignAccessDenied | \InvalidArgumentException $exception) { $state = $this->draftContext($taskId, $code); }
     $code = (int) $state['id_inmueble'];
+    $changed = trim((string) $state['video_del_inmueble']) !== $url;
     $this->putMeta($code, 'video_del_inmueble', $url);
     $this->db->update($this->db->table('jet_cct_inmuebles'), ['video' => $url, 'cct_modified' => date('Y-m-d H:i:s')], ['codigo' => $code]);
     $this->db->update($this->db->table('posts'), ['post_modified' => date('Y-m-d H:i:s'), 'post_modified_gmt' => gmdate('Y-m-d H:i:s')], ['ID' => $code]);
+    if ($changed) $this->renew($code, 'Se actualizó el video.');
+  }
+
+  /**
+   * Las fotos y los videos también renuevan el plazo de actualización (decisión del usuario, 2026-12-23): si el inmueble está
+   * publicado, su plazo empieza hoy y queda en su historial, de donde lo lee Reportes. Desde Actualizar inmueble no hace
+   * falta: lo renueva CommercialPropertyOperationService::recordUpdate al guardar.
+   */
+  private function renew(int $code, string $what): void
+  {
+    if (isset($this->config['property_scope'])) return;
+    $property = $this->db->getRow('SELECT _ID, estado FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=?', [$code]);
+    if (!$property || !in_array(trim($this->meta($code, 'estado') ?: (string) $property['estado']), CommercialPropertyEntryService::PUBLISHED_STATES, true)) return;
+    $now = time(); $date = date('Y-m-d H:i:s', $now); $actor = Auth::employeeId();
+    $this->putMeta($code, 'fecha-actualizado', (string) $now);
+    $this->db->update($this->db->table('jet_cct_inmuebles'), ['fecha_actualizacion' => $now], ['_ID' => $property['_ID']]);
+    $this->db->insert($this->db->table('jet_cct_historial_del_inmueble'), ['cct_status' => 'publish', 'cct_author_id' => $actor !== '' ? $actor : 0, 'cct_created' => $date, 'cct_modified' => $date, 'fecha' => $now, 'id_inmueble' => (string) $code, 'id_empleado' => $actor,
+      'funcionario' => trim((string) $this->db->getVar('SELECT nombre FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado)=? LIMIT 1', [$actor])), 'tipo_reporte' => 'Actualizado',
+      'observacion' => $what . ' El plazo de actualización empieza de nuevo.']);
   }
 
   /** Resolve only this property's selected gallery attachments; never fetch arbitrary URLs. */
@@ -289,11 +309,14 @@ final class CommercialPropertyMediaService
       if (!is_scalar($input['video_del_inmueble'] ?? '')) throw new \InvalidArgumentException('Video inválido.');
       $video = trim((string) ($input['video_del_inmueble'] ?? ''));
       if (strlen($video) > 1000 || !self::validVideo($video)) throw new \InvalidArgumentException('Ingresa una URL HTTPS de un video de YouTube.');
+      $photos = $cover !== (int) ($context['portada']['id'] ?? 0) || $gallery !== array_column($context['galeria'], 'id');
+      $clip = $video !== trim((string) $context['video_del_inmueble']);
       $this->putMeta($code, '_thumbnail_id', (string) $cover);
       $this->putMeta($code, 'galeria-del-inmueble', serialize($gallery));
       $this->putMeta($code, 'video_del_inmueble', $video);
       $this->db->update($this->db->table('jet_cct_inmuebles'), ['foto_portada'=>(string) $cover,'galeria'=>implode(',', $gallery),'video'=>$video,'cct_modified'=>date('Y-m-d H:i:s')], ['_ID'=>$property['_ID']]);
       $this->db->update($this->db->table('posts'), ['post_modified'=>date('Y-m-d H:i:s'),'post_modified_gmt'=>gmdate('Y-m-d H:i:s')], ['ID'=>$code]);
+      if ($photos || $clip) $this->renew($code, $photos && $clip ? 'Se actualizaron las fotos y el video.' : ($photos ? 'Se actualizaron las fotos.' : 'Se actualizó el video.'));
       $pdo->commit();
       return ['id_inmueble'=>$code,'message'=>'Multimedia del inmueble #' . $code . ' guardada correctamente.'];
     } catch (\Throwable $exception) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $exception; }

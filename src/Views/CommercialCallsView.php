@@ -44,7 +44,7 @@ final class CommercialCallsView
       . $select('ll_medio', 'Medio', $list($options['medios_filtro']), $f['medio'], 'Todos')
       . $select('ll_tema', 'Motivo', $list($options['temas']), $f['tema'], 'Todos')
       . $select('ll_estado', 'Estado', ['pendientes' => 'Pendientes de crear tarea', 'con_tarea' => 'Con tarea', 'no_merece' => 'No merecen tarea'], $f['estado'], 'Todos')
-      . $select('ll_comisionista', '¿Comisionista?', ['Si' => 'Comisionistas', 'No' => 'No comisionistas'], $f['comisionista'], 'Todos')
+      . $select('ll_comisionista', '¿Comisionista?', ['Si' => 'Comisionistas', 'No' => 'No comisionistas', CommercialCallsService::UNCONFIRMED => 'Por confirmar'], $f['comisionista'], 'Todos')
       . $select('ll_inmediato', '¿Cliente inmediato?', ['Si' => 'Inmediatos', 'No' => 'Para más adelante'], $f['inmediato'], 'Todos')
       . $select('ll_mes', 'Mes que necesita', $list($options['meses']), $f['mes'], 'Todos')
       . ($team ? $select('ll_empleado', 'Responsable', $employees, $f['empleado'], 'Todo el equipo') : '')
@@ -282,7 +282,7 @@ final class CommercialCallsView
       // Tipo de cliente va abajo y solo para quien busca en arriendo o venta (commercial-calls.js lo muestra y lo vuelve obligatorio).
       . '<div data-ccl-topic-field="cliente" data-ccl-linked-hide hidden><h3>Tipo de cliente</h3><div class="ccl-grid">'
       . self::purposeField($options['propositos'] ?? [], '')
-      . self::selectField('comisionista', '¿Es comisionista?', $yesNo, '', true)
+      . self::selectField('comisionista', '¿Es comisionista?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true)
       . self::selectField('cliente_inmediato', '¿Cliente inmediato?', ['Si', 'No', CommercialCallsService::UNCONFIRMED], '', true)
       . '<div data-ccl-month hidden>' . self::selectField('mes_inmueble', 'Mes en que necesita el inmueble', $options['meses'], '', false) . '</div>'
       . '</div></div>'

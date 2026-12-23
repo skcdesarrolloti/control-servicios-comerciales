@@ -52,7 +52,7 @@ async function fillCall(modal, values) {
     await modal.locator('[data-ccl-smart-status][data-state="warn"]').waitFor();
     assert.equal(await modal.locator('[name="celular"]').inputValue(), '3007654321', 'El llenado inteligente toma el celular');
     assert.equal(await modal.locator('[name="email"]').inputValue(), 'laura.gomez@gmail.com', 'El llenado inteligente arma el correo dictado');
-    assert.equal(await modal.locator('[name="comisionista"]').inputValue(), 'No');
+    assert.equal(await modal.locator('[name="comisionista"]').inputValue(), 'Por confirmar');
     assert.equal(await modal.locator('[name="cliente_inmediato"]').inputValue(), 'Por confirmar');
     assert.equal(await modal.locator('[name="merece_ticket"]').inputValue(), 'Si');
     assert.equal(await modal.locator('.ccl-smart-check [name="celular"]').count(), 1, 'El celular llenado queda marcado para revisar');

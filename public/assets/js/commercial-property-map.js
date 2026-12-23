@@ -406,7 +406,40 @@
     return stats.n ? stats.mean : null;
   }
 
-  /** Estadística de cada territorio con viviendas (dentro de los filtros de Barrios y Localidad). */
+  /*
+   * Lo encendido en las píldoras manda también aquí (SKC 2.2.2): con solo Venta no se dice nada con datos de arriendo.
+   * La estrategia compara lo publicado en arriendo con lo arrendado, así que necesita las dos; arriendo o venta suma si
+   * está encendido.
+   */
+  function salesOnly(state) {
+    var on = state.categories;
+    return !on.arriendo && !on.arrendado && !!(on.venta || on.arriendo_venta);
+  }
+
+  /** Por qué no se puede calcular el análisis con las píldoras encendidas; "" = se puede. */
+  function analysisBlocked(state, metric, pop) {
+    var on = state.categories;
+    if (metric === "estrategia") {
+      if (salesOnly(state)) return "Diagnóstico de ventas pendiente: todavía no hay ventas cerradas suficientes para comparar, y no se reemplazan con cánones de arriendo.";
+      return on.arriendo && on.arrendado ? "" : "Para la estrategia deja encendidas «Arriendo · públicos» y «Arriendo · arrendados».";
+    }
+    if (pop === "arr" ? on.arrendado : on.arriendo || on.arriendo_venta) return "";
+    return salesOnly(state) ? "Las marcas de clase son de arriendo. En venta mira el valor por m² del resumen." : "Enciende «" + POPULATIONS[pop] + "» para ver sus marcas de clase.";
+  }
+
+  function todayText() {
+    return new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", year: "numeric" });
+  }
+
+  /** Participación de arrendados: arrendados ÷ todo lo de arriendo encendido. No es la ocupación del barrio. */
+  function leasedShareHtml(state, by) {
+    var on = state.categories, open = by.arriendo || 0, both = by.arriendo_venta || 0, leased = by.arrendado || 0, total = open + both + leased;
+    if (!on.arriendo || !on.arrendado || !total) return "";
+    return '<p class="text-[11px] text-secondary rounded-xl bg-surface-container-low p-3" data-property-map-share>Arrendados: <strong class="text-on-surface">' + number(leased) + " de " + number(total) + " (" + Math.round(leased / total * 100) + " %)</strong> de nuestros inmuebles en arriendo de este barrio, al " + esc(todayText()) + ". Los demás están publicados: " + number(open) + " en arriendo"
+      + (on.arriendo_venta ? " y " + number(both) + " en arriendo o venta" : "; no cuenta los de arriendo o venta, que están apagados") + ". No es la ocupación del barrio.</p>";
+  }
+
+  /** Estadística de cada territorio con viviendas (dentro de todos los filtros, también las píldoras). */
   function territoryStats(state) {
     var out = {}, config = state.stats;
     state.order.forEach(function (key) {
@@ -415,7 +448,7 @@
       out[key] = { key: key, min: sampleSize(group.viviendas, config), pub: { rows: [] }, arr: { rows: [] } };
     });
     state.rows.forEach(function (row) {
-      if (!row.g || !out[row.g] || !rowMatches(state, row, true)) return;
+      if (!row.g || !out[row.g] || !rowMatches(state, row)) return;
       if (row.k === "arrendado") out[row.g].arr.rows.push(row);
       else if (row.k === "arriendo" || row.k === "arriendo_venta") out[row.g].pub.rows.push(row);
     });
@@ -486,8 +519,8 @@
 
   /**
    * Estrategia del barrio: Explorar (sin arriendo), Revisar precios (el valor por m² de lo publicado cae al menos una
-   * clase por encima del de lo arrendado, en la escala de clases de los públicos), Captar más (ocupación alta),
-   * Impulsar promoción (ocupación baja con oferta publicada) o Sostener.
+   * clase por encima del de lo arrendado, en la escala de clases de los públicos), Captar más (muchos arrendados),
+   * Impulsar promoción (pocos arrendados y oferta publicada) o Sostener.
    */
   function strategyOf(item, priceScale, config) {
     if (!item.total) return "explorar";
@@ -500,7 +533,8 @@
   /** Lo que el mapa y el panel necesitan del modo «Analizar por» elegido. */
   function analysis(state) {
     if (!state.metric || !state.geo) return null;
-    var stats = territoryStats(state), result = { stats: stats, metric: state.metric, pop: state.population };
+    var stats = territoryStats(state), result = { stats: stats, metric: state.metric, pop: state.population, blocked: analysisBlocked(state, state.metric, state.population) };
+    if (result.blocked) return result;
     result.priceScale = sturges(stats, "pub", "m2");
     if (state.metric === "estrategia") {
       result.strategy = {};
@@ -513,7 +547,7 @@
 
   /** Color del barrio en el modo de análisis ('' = el color normal). */
   function analysisColor(result, key) {
-    if (!result) return "";
+    if (!result || result.blocked) return "";
     var item = result.stats[key];
     if (!item) return "";
     if (result.strategy) return STRATEGIES[result.strategy[key]].color;
@@ -528,8 +562,8 @@
   function legendHtml(state, result) {
     var swatchOf = function (background) { return '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + background + ';flex:none"></span>'; };
     var row = function (background, text) { return '<div style="display:flex;align-items:center;gap:6px;margin-top:3px">' + swatchOf(background) + "<span>" + text + "</span></div>"; };
-    if (!result) {
-      // Sin «Analizar por»: verde los barrios con inmuebles (más oscuro, más inmuebles).
+    if (!result || result.blocked) {
+      // Sin «Analizar por» (o sin con qué calcularlo): verde los barrios con inmuebles (más oscuro, más inmuebles).
       return '<p style="font-weight:700;margin:0 0 6px">Barrios</p>'
         + (state.presence === "sin" ? "" : row("linear-gradient(90deg," + GREEN.join(",") + ")", "Con inmuebles (más oscuro, más inmuebles)"))
         + (state.presence === "con" ? "" : row("#EBA28F", "Sin presencia"));
@@ -563,6 +597,9 @@
 
   /** Tabla de frecuencias (clase, rango, marca, f, %, acumulada) o los grupos de la estrategia. */
   function classTableHtml(state, result) {
+    if (result.blocked) {
+      return '<section class="pb-4 border-b border-surface-container" data-property-map-classes data-property-map-blocked><h2 class="text-sm font-bold text-on-surface">' + esc(result.metric === "estrategia" ? "Estrategia por barrio" : "Marcas de clase · " + METRICS[result.metric].short) + '</h2><p class="mt-2 text-[11px] text-on-surface rounded-xl bg-surface-container-low p-3">' + esc(result.blocked) + "</p></section>";
+    }
     var config = state.stats, stats = result.stats, keys = Object.keys(stats);
     var withData = keys.filter(function (key) { return result.strategy ? true : stats[key][result.pop].n > 0; });
     var note = '<p class="text-[11px] text-secondary">Muestra mínima por barrio con ' + number(config.confianza) + ' % de confianza y ' + String(config.error).replace(".", ",") + ' % de error sobre sus viviendas DANE 2018 (Configuración › Herramientas).</p>';
@@ -600,10 +637,11 @@
     var config = state.stats;
     var html = '<section class="space-y-2 rounded-2xl border border-surface-container p-3" data-property-map-territory><h3 class="text-[11px] font-bold uppercase tracking-wider text-secondary">Estadística del barrio</h3>'
       + '<p class="text-[11px] text-secondary">' + esc(group.kind) + " · DANE 2018: <strong class=\"text-on-surface\">" + number(group.viviendas) + "</strong> viviendas, " + number(group.hogares) + " hogares, " + number(group.personas) + " personas.</p>"
-      + '<p class="text-[11px] text-secondary">Muestra mínima: <strong class="text-on-surface">' + number(stats.min) + "</strong> inmuebles (" + number(config.confianza) + " % de confianza, " + String(config.error).replace(".", ",") + " % de error). Inmuebles en arriendo por cada 1.000 viviendas: <strong class=\"text-on-surface\">" + (stats.total / group.viviendas * 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + "</strong>.</p>";
+      + '<p class="text-[11px] text-secondary">Muestra mínima: <strong class="text-on-surface">' + number(stats.min) + "</strong> inmuebles (" + number(config.confianza) + " % de confianza, " + String(config.error).replace(".", ",") + " % de error)." + (salesOnly(state) ? "" : " Inmuebles en arriendo por cada 1.000 viviendas: <strong class=\"text-on-surface\">" + (stats.total / group.viviendas * 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + "</strong>.") + "</p>";
     var scales = {};
     ["pub", "arr"].forEach(function (pop) { Object.keys(METRICS).forEach(function (metric) { scales[pop + metric] = sturges(all, pop, metric); }); });
     ["pub", "arr"].forEach(function (pop) {
+      if (analysisBlocked(state, "m2", pop)) return;
       var side = stats[pop], body = "";
       Object.keys(METRICS).forEach(function (metric) {
         var value = metricValue(stats, pop, metric), scale = scales[pop + metric];
@@ -614,8 +652,10 @@
         + '<span class="ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold ' + (side.ok ? "bg-primary/10 text-primary" : "bg-error-container text-on-error-container") + '">' + (side.ok ? "Representativo" : "Faltan " + number(Math.max(0, stats.min - side.n))) + "</span>";
       html += '<div class="rounded-xl bg-surface-container-low p-2.5 space-y-1" data-property-map-population-stats="' + pop + '"><div class="flex items-center justify-between gap-2">' + head + "</div>" + body + "</div>";
     });
+    var blocked = analysisBlocked(state, "estrategia");
+    if (blocked) return html + '<p class="text-[11px] text-on-surface rounded-xl p-2 bg-surface-container-low" data-property-map-blocked>' + esc(blocked) + "</p></section>";
     var strategy = strategyOf(stats, scales.pubm2, config);
-    html += '<p class="text-[11px] rounded-xl p-2" style="background:' + STRATEGIES[strategy].color + '22"><strong class="text-on-surface">Estrategia: ' + esc(STRATEGIES[strategy].label) + "</strong>" + (stats.ocupacion !== null ? " · ocupación " + Math.round(stats.ocupacion) + " %" : "") + ". " + esc(STRATEGIES[strategy].text) + (stats.okTotal ? "" : " Aún no alcanza su muestra mínima: tómalo como indicio.") + "</p>";
+    html += '<p class="text-[11px] rounded-xl p-2" style="background:' + STRATEGIES[strategy].color + '22"><strong class="text-on-surface">Estrategia: ' + esc(STRATEGIES[strategy].label) + "</strong>" + (stats.ocupacion !== null ? " · " + number(stats.arr.n) + " de " + number(stats.total) + " arrendados (" + Math.round(stats.ocupacion) + " %)" : "") + ". " + esc(STRATEGIES[strategy].text) + (stats.okTotal ? "" : " Aún no alcanza su muestra mínima: tómalo como indicio.") + "</p>";
     return html + "</section>";
   }
 
@@ -667,7 +707,6 @@
     if (!group) return renderSummary(state);
     var rows = visibleRows(state).filter(function (row) { return row.g === key; });
     var by = {}; rows.forEach(function (row) { by[row.k] = (by[row.k] || 0) + 1; });
-    var rentPublic = by.arriendo || 0, leased = by.arrendado || 0;
     var html = '<button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer" data-property-map-back><span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>Volver al resumen</button>'
       + '<div><div class="flex items-center gap-2 flex-wrap"><h2 class="text-base font-bold text-on-surface">' + esc(group.name) + '</h2><span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-surface text-[11px] font-bold">' + number(rows.length) + (rows.length === 1 ? " inmueble" : " inmuebles") + "</span></div>"
       + (group.area ? '<p class="text-[11px] text-secondary mt-0.5">' + esc(group.area) + "</p>" : "") + "</div>";
@@ -675,9 +714,7 @@
       return '<li class="flex items-center justify-between gap-2 text-xs"><span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-full" style="background:' + esc(state.categoryInfo[cat].color) + '" aria-hidden="true"></span>' + esc(state.categoryInfo[cat].label) + '</span><span class="font-bold text-on-surface">' + number(by[cat] || 0) + "</span></li>";
     }).join("") + "</ul>" + stackBar(state, by, rows.length);
     if (!rows.length) html += '<p class="text-[11px] text-on-surface rounded-xl bg-[#F7DED6] p-3">Sin presencia: no hay inmuebles con estos filtros en este barrio.</p>';
-    if (rentPublic + leased > 0 && state.categories.arriendo && state.categories.arrendado) {
-      html += '<p class="text-[11px] text-secondary rounded-xl bg-surface-container-low p-3">En arriendo: <strong class="text-on-surface">' + number(leased) + "</strong> arrendados y <strong class=\"text-on-surface\">" + number(rentPublic) + "</strong> disponibles (" + Math.round(leased / (rentPublic + leased) * 100) + " % ocupado).</p>";
-    }
+    html += leasedShareHtml(state, by);
     html += territoryHtml(state, key);
     if (rows.length) html += '<section class="space-y-4" data-property-map-insights>' + insights(state, rows) + '</section>';
     Object.keys(state.categoryInfo).forEach(function (cat) {
@@ -768,7 +805,7 @@
         var key = feature.properties.codigo, c = counts[key], inside = inScope(state, key), total = c ? c.total : 0;
         // Opacidad base: fuera de lo elegido casi no se ve; sin presencia, en rojo claro si se piden.
         // Sin presencia en rojo: siempre al pedirlos, y también de entrada (sin «Analizar por», que pinta los suyos).
-        var none = inside && !total && (state.presence === "sin" || (state.presence !== "con" && !state.result));
+        var none = inside && !total && (state.presence === "sin" || (state.presence !== "con" && (!state.result || state.result.blocked)));
         var op = !inside ? 0.04 : (none ? (state.presence === "sin" ? 0.7 : 0.5) : (!total ? (state.presence === "con" ? 0.04 : 0.22) : 0.5));
         // Con «Analizar por», el color de su clase (o de su estrategia).
         var fc = !none && inside ? analysisColor(state.result, key) : "";

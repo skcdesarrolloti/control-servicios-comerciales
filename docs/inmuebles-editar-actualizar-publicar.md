@@ -61,7 +61,11 @@ Estado al 2026-11-29. Viene de los formularios de JetFormBuilder **Editar inmueb
 `wp_scm_property_changes` (se crea sola) cada precio o característica que cambia, con el valor anterior, el nuevo, quién y
 desde dónde. Lo anterior a esa fecha no se reconstruye. Los cambios salen también en el historial del inmueble.
 
-**Las fotos también renuevan el plazo** (decisión del usuario, 2026-12-22): cualquier motivo de actualización cuenta.
+**Las fotos y los videos también renuevan el plazo** (decisión del usuario, 2026-12-22, confirmada el 2026-12-23 aunque un
+documento de gerencia pedía lo contrario): cualquier motivo de actualización cuenta. También cuando se cambian desde
+**Multimedia del inmueble** en una tarea o al publicar el video en YouTube, si el inmueble está publicado y algo cambió de verdad
+(`CommercialPropertyMediaService::renew`): queda «Actualizado» en su historial, pero no suma en `jet_cct_actualizaciones`, que
+alimenta la compensación.
 
 **Código con dos fichas:** `php bin/fix-duplicate-property-row.php` lista los repetidos y, con `--codigo=… --aplicar`,
 respalda y borra la ficha que sobra (107370 en diciembre de 2026).

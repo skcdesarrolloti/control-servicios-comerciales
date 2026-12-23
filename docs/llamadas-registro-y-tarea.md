@@ -17,6 +17,8 @@ Actividades comerciales › Llamadas (`CommercialCallsService`, `CommercialCalls
 
 **Cliente inmediato** tiene Sí, No y **Por confirmar** (2026-12-22). El llenado con IA ya no pone Sí por defecto: si el cliente no dijo cuándo lo necesita queda Por confirmar, y Reportes no lo cuenta como inmediato.
 
+**¿Es comisionista?** funciona igual desde el 2026-12-23: Sí, No y **Por confirmar**. El llenado con IA solo pone Sí o No si el cliente lo dijo, y no cambia lo que ya respondió la persona. Los «No» de antes pueden ser del llenado automático: no prueban que se haya preguntado.
+
 **¿Para qué ofrece el inmueble?** (captación) se guarda en `modalidad_oferta`, en la llamada y en la tarea, además de la frase de la descripción. Las tareas de precaptación la toman de su categoría.
 
 Uso y factores solo salen en arriendo y venta: en captación y avalúo no aplican (describen lo que busca un cliente). En avalúo quedan tipo, destinación y barrio, opcionales.

@@ -726,7 +726,7 @@ final class CommercialCallsService
     }
     return $contact + [
       'tema_ayuda' => $topic,
-      'comisionista' => $offer ? $yesNo('comisionista', 'si es comisionista') : '',
+      'comisionista' => $offer ? $choice('comisionista', ['Si', 'No', self::UNCONFIRMED], 'si es comisionista') : '',
       'cliente_inmediato' => $immediate,
       'mes_inmueble' => $immediate === 'No' ? $choice('mes_inmueble', $options['meses'], 'el mes en que necesita el inmueble') : '',
       'proposito' => $offer ? $this->purpose($input) : '',

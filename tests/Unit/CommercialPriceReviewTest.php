@@ -207,6 +207,27 @@ final class CommercialPriceReviewTest extends TestCase
     self::assertSame(30.0, (float) $review['variacion']);
     self::assertStringContainsString('+30 %', (string) $review['resumen']);
     self::assertStringContainsString('sigue fuera del rango', (string) $review['historial']);
+    self::assertStringContainsString('Las muestras son las mismas.', $result['message']);
+    // Una muestra que sale del mercado, otra que entra y otra que cambia de precio: queda dicho cuál y por qué.
+    $this->db->update('wp_jet_cct_inmuebles', ['estado' => 'Arrendado'], ['codigo' => 'A1']);
+    $this->db->update('wp_jet_cct_inmuebles', ['precio_venta' => '490000000'], ['codigo' => 'A3']);
+    $this->property('A5', ['barrio' => 'Manga', 'precio_venta' => '500000000', 'area_privada' => '100', 'estado' => 'En cierre']);
+    $result = $service->recalculate($id, $manager);
+    self::assertStringContainsString('1 salió, 1 entró y 1 cambió de valor', $result['message']);
+    $changes = json_decode((string) $service->repository()->find($id)['historial'], true);
+    $changes = end($changes)['muestras'][0];
+    self::assertSame([4, 4], [$changes['antes'], $changes['ahora']]);
+    self::assertSame([['A1', 'ahora está Arrendado']], array_map(static fn(array $i): array => [$i['codigo'], $i['motivo']], $changes['salieron']));
+    self::assertSame(['A5'], array_column($changes['entraron'], 'codigo'));
+    self::assertEquals([['A3', 4800000, 4900000]], array_map(static fn(array $i): array => [$i['codigo'], $i['m2_antes'], $i['m2']], $changes['cambiaron']));
+    // Se ve en el historial, solo a quien puede ver las muestras.
+    $listing = $service->listing([], null);
+    $_SESSION['scm_user_cargo'] = '11';
+    $html = CommercialPriceReviewView::render($listing, [], new CommercialAccessPolicy($this->settings, $this->db, ['11']), 'http://x');
+    self::assertStringContainsString('#A1 (ahora está Arrendado)', $html);
+    self::assertStringContainsString('#A3 (de $ 4.800.000/m² a $ 4.900.000/m²)', $html);
+    $_SESSION['scm_user_cargo'] = '9';
+    self::assertStringNotContainsString('data-price-review-samples', CommercialPriceReviewView::render($listing, [], new CommercialAccessPolicy($this->settings, $this->db, ['11']), 'http://x'));
     // Ya dentro del rango: pasa a Corregidos sin publicarse, y el inmueble se publica normal.
     $this->db->update('wp_jet_cct_inmuebles', ['precio_venta' => '520000000'], ['codigo' => '905']);
     $result = $service->recalculate($id, $manager);

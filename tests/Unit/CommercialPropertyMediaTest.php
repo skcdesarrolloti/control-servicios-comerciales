@@ -48,6 +48,30 @@ final class CommercialPropertyMediaTest extends TestCase
     self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_postmeta WHERE post_id=500 AND meta_key='_thumbnail_id'"));
   }
 
+  public function testNewPhotosOrVideoRenewTheTermOfAPublishedProperty(): void
+  {
+    $media = ['portada_id'=>'901','galeria_ids'=>['902','903'],'video_del_inmueble'=>'https://youtu.be/abcdefghijk'];
+    $date = fn(): int => (int) $this->db->getVar('SELECT fecha_actualizacion FROM wp_jet_cct_inmuebles WHERE codigo=500');
+    $log = fn(): array => $this->db->getCol("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE id_inmueble='500' AND tipo_reporte='Actualizado' ORDER BY _ID");
+    $reset = function (string $state): void { $this->db->update('wp_jet_cct_inmuebles', ['estado'=>$state,'fecha_actualizacion'=>'1000'], ['codigo'=>'500']); };
+    $reset('Publico');
+    $this->service->save(100,500,$media);
+    self::assertSame(1000, $date(), 'Guardar lo mismo no renueva.');
+    $this->service->save(100,500,['galeria_ids'=>['903','902']] + $media);
+    self::assertGreaterThan(time() - 60, $date());
+    self::assertSame((string) $date(), $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=500 AND meta_key='fecha-actualizado'"));
+    $reset('Publico');
+    $this->service->saveVideoUrl(100,500,'https://youtu.be/zyxwvutsrqp');
+    self::assertGreaterThan(time() - 60, $date(), 'El video también renueva.');
+    self::assertSame(['Se actualizaron las fotos. El plazo de actualización empieza de nuevo.','Se actualizó el video. El plazo de actualización empieza de nuevo.'], $log());
+    self::assertSame('101', (string) $this->db->getVar("SELECT cct_author_id FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Actualizado' LIMIT 1"));
+    // En borrador no hay plazo que renovar.
+    $reset('En borrador');
+    $this->service->saveVideoUrl(100,500,'https://youtu.be/abcdefghijk');
+    self::assertSame(1000, $date());
+    self::assertCount(2, $log());
+  }
+
   public function testUploadUrlUsesPanelDomainInsteadOfStaleSiteUrl(): void
   {
     if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');

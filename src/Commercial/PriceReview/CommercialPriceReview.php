@@ -433,14 +433,76 @@ final class CommercialPriceReview
     $before = trim((string) $review['resumen']);
     $after = $check['checked'] ? self::publicSummary($check) : (string) $check['reason'];
     $now = date('Y-m-d H:i:s');
+    // Qué muestras salieron, entraron o cambiaron de valor: sin eso no se sabe si cambió el inmueble o con qué se compara.
+    $old = json_decode((string) $review['datos'], true);
+    $changes = $this->sampleChanges(is_array($old) ? $old : [], $check);
+    $note = self::changesText($changes);
     $data = ['datos' => json_encode($check, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'huella' => $check['fingerprint'], 'tipo' => $check['tipo'], 'barrio' => $check['barrio'], 'variacion' => self::worst($check)];
     if ($check['checked']) $data['resumen'] = mb_substr($after, 0, 500);
     if ($check['atypical']) {
-      $this->reviews->update($id, $data + ['historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; sigue fuera del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after])]);
-      return ['message' => 'Revisión #' . $id . ' recalculada: sigue fuera del rango (' . $after . ').', 'estado' => (string) $review['estado']];
+      $this->reviews->update($id, $data + ['historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; sigue fuera del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after, 'muestras' => $changes])]);
+      return ['message' => 'Revisión #' . $id . ' recalculada: sigue fuera del rango (' . $after . ').' . $note, 'estado' => (string) $review['estado']];
     }
-    $this->reviews->update($id, $data + ['estado' => PriceReviewRepository::FIXED, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; ya está dentro del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after])]);
-    return ['message' => 'Revisión #' . $id . ' recalculada: ya está dentro del rango (' . $after . '). Pasó a Corregidos y el inmueble se publica normal.', 'estado' => PriceReviewRepository::FIXED];
+    $this->reviews->update($id, $data + ['estado' => PriceReviewRepository::FIXED, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Recalculó con los datos y las muestras actuales; ya está dentro del rango', 'detalle' => 'Antes: ' . $before . '. Ahora: ' . $after, 'muestras' => $changes])]);
+    return ['message' => 'Revisión #' . $id . ' recalculada: ya está dentro del rango (' . $after . '). Pasó a Corregidos y el inmueble se publica normal.' . $note, 'estado' => PriceReviewRepository::FIXED];
+  }
+
+  /**
+   * Muestras que salieron (con su motivo de hoy), entraron o cambiaron de valor entre dos cálculos de la misma revisión.
+   * @param array<string,mixed> $old @param array<string,mixed> $new
+   * @return list<array{modo:string,antes:int,ahora:int,salieron:list<array<string,mixed>>,entraron:list<array<string,mixed>>,cambiaron:list<array<string,mixed>>}>
+   */
+  private function sampleChanges(array $old, array $new): array
+  {
+    $byMode = static function (array $check): array {
+      $out = [];
+      foreach ($check['modes'] ?? [] as $mode) {
+        $out[(string) $mode['modo']] = [];
+        foreach ($mode['items'] ?? [] as $item) if (trim((string) ($item['codigo'] ?? '')) !== '') $out[(string) $mode['modo']][(string) $item['codigo']] = $item;
+      }
+      return $out;
+    };
+    [$before, $after] = [$byMode($old), $byMode($new)];
+    $line = static fn(array $item): array => ['codigo' => (string) $item['codigo'], 'barrio' => (string) ($item['barrio'] ?? ''), 'area' => round((float) ($item['area'] ?? 0), 2), 'm2' => round((float) ($item['m2'] ?? 0), 2)];
+    $out = [];
+    foreach ($after as $mode => $items) {
+      if (!isset($before[$mode])) continue;
+      $gone = array_diff_key($before[$mode], $items);
+      $changed = [];
+      foreach (array_intersect_key($items, $before[$mode]) as $code => $item) {
+        $was = $line($before[$mode][$code]);
+        if (abs($was['m2'] - $line($item)['m2']) >= 1) $changed[] = $line($item) + ['m2_antes' => $was['m2']];
+      }
+      $out[] = ['modo' => (string) $mode, 'antes' => count($before[$mode]), 'ahora' => count($items),
+        'salieron' => array_values(array_map(fn(array $item): array => $line($item) + ['motivo' => $this->goneReason($item, (string) $mode, $new)], $gone)),
+        'entraron' => array_values(array_map($line, array_diff_key($items, $before[$mode]))), 'cambiaron' => $changed];
+    }
+    return $out;
+  }
+
+  /** Por qué una muestra ya no entra, con lo que tiene hoy su ficha. @param array<string,mixed> $item @param array<string,mixed> $check */
+  private function goneReason(array $item, string $mode, array $check): string
+  {
+    $row = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo = ? LIMIT 1', [(string) $item['codigo']]);
+    if ($row === null) return 'ya no está registrado';
+    $state = trim((string) ($row['estado'] ?? ''));
+    if (!in_array($state, self::SAMPLE_STATES, true)) return 'ahora está ' . ($state !== '' ? $state : 'sin estado');
+    if (trim((string) ($row['tipo_inmueble'] ?? '')) !== (string) ($check['tipo'] ?? '')) return 'ahora es ' . (trim((string) ($row['tipo_inmueble'] ?? '')) ?: 'de otro tipo');
+    if (MarketStatsService::area($row) <= 0) return 'ya no tiene el área registrada';
+    if (MarketStatsService::number($row[$mode === 'Venta' ? 'precio_venta' : 'precio_arriendo'] ?? '') <= 0) return 'ya no tiene precio de ' . mb_strtolower($mode);
+    if (MarketStatsService::isYes($row['amoblado'] ?? '') !== !empty($check['amoblado'])) return empty($check['amoblado']) ? 'ahora está amoblado' : 'ya no está amoblado';
+    if (trim((string) ($row['barrio'] ?? '')) !== trim((string) ($item['barrio'] ?? ''))) return 'ahora está en ' . (trim((string) ($row['barrio'] ?? '')) ?: 'otro barrio');
+    return 'ya hay muestras suficientes más cerca';
+  }
+
+  /** @param list<array<string,mixed>> $changes */
+  private static function changesText(array $changes): string
+  {
+    $count = static fn(string $key): int => array_sum(array_map(static fn(array $mode): int => count($mode[$key]), $changes));
+    [$gone, $new, $moved] = [$count('salieron'), $count('entraron'), $count('cambiaron')];
+    if ($changes === []) return '';
+    if ($gone + $new + $moved === 0) return ' Las muestras son las mismas.';
+    return ' Muestras: ' . $gone . ($gone === 1 ? ' salió, ' : ' salieron, ') . $new . ($new === 1 ? ' entró y ' : ' entraron y ') . $moved . ($moved === 1 ? ' cambió' : ' cambiaron') . ' de valor. El detalle está en el historial.';
   }
 
   /**
@@ -561,7 +623,7 @@ final class CommercialPriceReview
     return round($worst, 2);
   }
 
-  /** @param array<string,string> $event */
+  /** @param array<string,mixed> $event */
   private static function appendHistory(string $json, array $event): string
   {
     $history = json_decode($json, true);

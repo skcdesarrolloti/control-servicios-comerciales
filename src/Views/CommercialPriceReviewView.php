@@ -233,7 +233,7 @@ final class CommercialPriceReviewView
           <summary class="cursor-pointer text-xs font-semibold text-secondary">Historial de la revisión (<?php echo $e(count($row['events'])); ?>)</summary>
           <ol class="mt-2 space-y-1.5 text-xs">
             <?php foreach (array_reverse($row['events']) as $event): ?>
-              <li class="flex gap-2"><span class="text-secondary whitespace-nowrap"><?php echo $e(substr((string) ($event['fecha'] ?? ''), 0, 16)); ?></span><span class="text-on-surface"><b><?php echo $e($event['quien'] ?? ''); ?></b> · <?php echo $e($event['accion'] ?? ''); ?><?php echo trim((string) ($event['detalle'] ?? '')) !== '' ? ': ' . $e($event['detalle']) : ''; ?></span></li>
+              <li class="flex gap-2"><span class="text-secondary whitespace-nowrap"><?php echo $e(substr((string) ($event['fecha'] ?? ''), 0, 16)); ?></span><span class="text-on-surface"><b><?php echo $e($event['quien'] ?? ''); ?></b> · <?php echo $e($event['accion'] ?? ''); ?><?php echo trim((string) ($event['detalle'] ?? '')) !== '' ? ': ' . $e($event['detalle']) : ''; ?><?php if ($canSamples && is_array($event['muestras'] ?? null)) echo self::sampleChanges($event['muestras']); ?></span></li>
             <?php endforeach; ?>
           </ol>
         </details>
@@ -257,5 +257,26 @@ final class CommercialPriceReviewView
       </footer>
     </article>
     <?php return (string) ob_get_clean();
+  }
+
+  /** Qué muestras salieron, entraron o cambiaron de valor al recalcular. @param list<array<string,mixed>> $modes */
+  private static function sampleChanges(array $modes): string
+  {
+    $e = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $money = static fn(array $item, string $key = 'm2'): string => CommercialPriceReview::money((float) ($item[$key] ?? 0)) . '/m²';
+    $place = static fn(array $item): string => trim((string) ($item['barrio'] ?? '')) . ', ' . SampleRules::area((float) ($item['area'] ?? 0));
+    $html = '';
+    foreach ($modes as $mode) {
+      if (!is_array($mode)) continue;
+      $lines = [
+        'Salieron' => array_map(static fn(array $i): string => '#' . $i['codigo'] . ' (' . $i['motivo'] . ')', $mode['salieron'] ?? []),
+        'Entraron' => array_map(static fn(array $i): string => '#' . $i['codigo'] . ' (' . $place($i) . ', ' . $money($i) . ')', $mode['entraron'] ?? []),
+        'Cambiaron de valor' => array_map(static fn(array $i): string => '#' . $i['codigo'] . ' (de ' . $money($i, 'm2_antes') . ' a ' . $money($i) . ')', $mode['cambiaron'] ?? []),
+      ];
+      $html .= '<span class="block mt-1 text-secondary" data-price-review-samples>' . $e('Muestras de ' . mb_strtolower((string) ($mode['modo'] ?? '')) . ': ' . (int) ($mode['antes'] ?? 0) . ' antes, ' . (int) ($mode['ahora'] ?? 0) . ' ahora.');
+      foreach ($lines as $label => $items) if ($items !== []) $html .= '<span class="block"><b class="text-on-surface">' . $e($label) . ':</b> ' . $e(implode('; ', $items)) . '.</span>';
+      $html .= (array_filter($lines) === [] ? ' Son las mismas y con el mismo valor.' : '') . '</span>';
+    }
+    return $html;
   }
 }

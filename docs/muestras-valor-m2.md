@@ -13,6 +13,9 @@ Mismo tipo, misma modalidad (y amoblado con amoblado), **mismo barrio** y área 
 - Con menos muestras que el mínimo de Configuración dice **Muestra insuficiente**: la variación es una alerta, no confirma el precio ni pide subirlo o bajarlo.
 - Si hay muestras de otros barrios dice **Referencia de otras zonas** y cuántas.
 - En arriendo separa canon, administración y ocupación al mes, antes de impuestos.
+- **Recalcular** dice en el historial qué muestras salieron y por qué, cuáles entraron y cuáles cambiaron de valor. Así se sabe si
+  cambió el inmueble o con qué se compara. Empieza el 2026-12-23: los recálculos anteriores no lo guardaron.
+- Una muestra **En cierre** sirve (públicos o en cierre, desde el 2026-12-14). Al pasar a Arrendado, Vendido o Retirado, sale.
 - En lotes avisa que el valor es solo del suelo, y cuánto hay construido aparte.
 - Lo que no está registrado dice «Sin dato». Nunca se toma como cero ni se reemplaza.
 
