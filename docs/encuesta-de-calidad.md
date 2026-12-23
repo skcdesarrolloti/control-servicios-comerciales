@@ -14,7 +14,7 @@ Cuando se posterga o se cierra una tarea de arriendo (desistir es una forma de c
 
 Ahí también se elige en qué momentos se pregunta, hasta dos preguntas propias de Sí o No por momento y cuántas respuestas hacen falta para mostrar la nota de una persona (10 al inicio). Las preguntas propias no mandan una encuesta a revisión.
 
-La prueba de las **alertas de seguimiento** es aparte (`FollowUpTrial::EMPLOYEE`).
+La prueba de las **alertas de seguimiento** es aparte, en la pestaña **Activación** del mismo popup.
 
 ## Cuándo se envía
 

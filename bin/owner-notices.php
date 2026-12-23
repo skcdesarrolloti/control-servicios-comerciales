@@ -6,7 +6,7 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 // Avisos a propietarios (docs/avisos-a-propietarios.md): muestra a quién se le escribiría ahora. No guarda ni envía nada.
 // Los envía bin/follow-up-worker.php, que ya está en el cron.
 //
-//   php bin/owner-notices.php            como está hoy (en prueba, solo los inmuebles de esa persona)
+//   php bin/owner-notices.php            como está en Configuración › Seguimiento y calidad › Activación
 //   php bin/owner-notices.php --todos    como saldría para todo el equipo
 
 use SCM\Commercial\OwnerNotices\OwnerNoticeMessenger;
@@ -14,7 +14,7 @@ use SCM\Commercial\OwnerNotices\OwnerNotices;
 
 $options = getopt('', ['todos']);
 try {
-  $notices = new OwnerNotices(\SCM\Core\App::db(), \SCM\Core\App::settings(), only: isset($options['todos']) ? '' : OwnerNotices::TRIAL_EMPLOYEE);
+  $notices = new OwnerNotices(\SCM\Core\App::db(), \SCM\Core\App::settings(), only: isset($options['todos']) ? '' : null);
   $groups = $notices->due(time());
   foreach ($groups as $properties) {
     foreach ($properties as $index => $row) {

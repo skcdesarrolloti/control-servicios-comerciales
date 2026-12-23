@@ -4,7 +4,7 @@ Controles de las tareas de **captación** y **recaptación**: con qué inmueble 
 
 **La meta cuenta solo las captaciones nuevas** (decisión de Dirección, 22-dic-2026). Las recaptaciones van aparte. Las cifras oficiales ya lo hacían así; aquí se cuida que cada tarea quede cerrada con el resultado que es.
 
-> **En prueba.** Mientras `CaptationTrial::EMPLOYEE` (`src/Commercial/Captation/CaptationTrial.php`) tenga un `id_empleado` (hoy `1`), las reglas nuevas para cerrar, postergar y trasladar y los avisos son solo para esa persona. A los demás todo les funciona como antes. Para activarlo a todos se deja en `''`; ese día lo que ya estaba en la lista no avisa.
+> **En prueba.** Se cambia en **Configuración › Seguimiento y calidad › Activación** (`ModuleActivation`): apagado, en prueba con una persona o activo para todos. Nace en prueba con el `id_empleado` 1: las reglas nuevas para cerrar, postergar y trasladar y los avisos son solo para esa persona. A los demás todo les funciona como antes. Al cambiar de estado, lo que ya estaba en la lista no avisa. Apagado, la lista se sigue viendo y corrigiendo.
 
 ## Qué cambia al trabajar la tarea
 

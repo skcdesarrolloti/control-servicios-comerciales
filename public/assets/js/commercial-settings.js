@@ -544,6 +544,70 @@
         return { modo: mode.value, prueba: form.querySelector('[name="prueba"]').value, minimo: Number(form.querySelector('[name="minimo"]').value), momentos: moments };
       },
     },
+    // Alertas de seguimiento, avisos a propietarios y controles de captación (ModuleActivation): apagada, en prueba con una
+    // persona o activa para todos, como las encuestas.
+    activacion: {
+      title: "Activación",
+      html: function (settings) {
+        var field = "px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface";
+        var first = settings.primer_envio;
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("Cada función se prueba primero con una persona y después se activa para todo el equipo. Se cambian por separado. Al activar las alertas o la captación, solo avisan de lo que pase desde ese momento. Las encuestas tienen su propia pestaña.") +
+          (settings.modulos || []).map(function (module) {
+            var name = "modo:" + module.clave;
+            return '<section class="p-4 rounded-2xl border border-surface-container bg-surface-container-lowest space-y-3" data-activation="' + esc(module.clave) + '" data-activation-mode="' + esc(module.modo) + '">' +
+              '<div><h4 class="text-sm font-bold text-on-surface">' + esc(module.nombre) + '</h4><p class="text-[11px] text-secondary">' + esc(module.ayuda) + (module.cambio ? " Último cambio: " + esc(module.cambio) + "." : "") + "</p></div>" +
+              '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="' + esc(module.nombre) + '">' + Object.keys(settings.modos || {}).map(function (mode) {
+                return '<label class="flex items-start gap-2 p-3 rounded-2xl border border-surface-container bg-surface-container-low cursor-pointer"><input type="radio" name="' + esc(name) + '" value="' + esc(mode) + '"' + (module.modo === mode ? " checked" : "") + ' class="mt-1"><span><strong class="block text-sm text-on-surface">' + esc(settings.modos[mode]) + '</strong><span class="block text-[11px] leading-snug text-secondary">' + esc(module.textos[mode] || "") + "</span></span></label>";
+              }).join("") + "</div>" +
+              '<div data-activation-trial><label class="block text-xs font-semibold text-secondary">¿Con quién se prueba?<select name="prueba:' + esc(module.clave) + '" class="mt-1 w-full sm:w-1/2 font-normal ' + field + '"><option value="">Selecciona</option>' + (settings.funcionarios || []).map(function (person) {
+                return '<option value="' + esc(person.id) + '"' + (person.id === module.prueba ? " selected" : "") + ">" + esc(person.nombre || "Funcionario " + person.id) + "</option>";
+              }).join("") + "</select></label></div>" +
+              (module.clave === "propietarios" ? '<div data-activation-confirm><label class="flex items-start gap-2 p-3 rounded-xl bg-error-container text-sm text-on-error-container cursor-pointer"><input type="checkbox" name="confirma_propietarios" value="1" class="mt-1"><span>Confirmo que desde ahora se les escribe a los propietarios.' +
+                (first ? " Mensajes que saldrían en la primera revisión: " + esc(first.mensajes) + " (inmuebles: " + esc(first.inmuebles) + ")." : "") + " Un mensaje enviado no se puede retirar.</span></label></div>" : "") + "</section>";
+          }).join("") + "</form>";
+      },
+      bind: function (pane) {
+        function sync() {
+          pane.querySelectorAll("[data-activation]").forEach(function (section) {
+            var chosen = section.querySelector('input[type="radio"]:checked');
+            var mode = chosen ? chosen.value : "";
+            section.querySelector("[data-activation-trial]").style.display = mode === "prueba" ? "" : "none";
+            var confirm = section.querySelector("[data-activation-confirm]");
+            if (!confirm) return;
+            var ask = mode === "activa" && section.getAttribute("data-activation-mode") !== "activa";
+            confirm.style.display = ask ? "" : "none";
+            if (!ask) confirm.querySelector("input").checked = false;
+          });
+        }
+        pane.addEventListener("change", sync);
+        sync();
+      },
+      collect: function (form) {
+        var modules = {};
+        var confirmed = form.querySelector('[name="confirma_propietarios"]').checked;
+        form.querySelectorAll("[data-activation]").forEach(function (section) {
+          var key = section.getAttribute("data-activation");
+          var name = section.querySelector("h4").textContent;
+          var chosen = section.querySelector('input[type="radio"]:checked');
+          if (!chosen) throw new Error("Elige si «" + name + "» está apagada, en prueba o activa.");
+          var person = section.querySelector("select").value;
+          if (chosen.value === "prueba" && !person) throw new Error("Elige con quién se prueba «" + name + "».");
+          if (key === "propietarios" && chosen.value === "activa" && section.getAttribute("data-activation-mode") !== "activa" && !confirmed) throw new Error("Marca la confirmación para escribirles a los propietarios.");
+          modules[key] = { modo: chosen.value, prueba: person };
+        });
+        return { modulos: modules, confirma_propietarios: confirmed };
+      },
+      // Lo guardado pasa a ser el punto de partida: si se sigue cambiando sin cerrar, la confirmación se vuelve a pedir bien.
+      after: function (settings) {
+        (settings.modulos || []).forEach(function (module) {
+          var section = document.querySelector('[data-activation="' + module.clave + '"]');
+          if (!section) return;
+          section.setAttribute("data-activation-mode", module.modo);
+          section.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      },
+    },
     // Motivos de cierre, de desistimiento, de postergación y de rechazo de estudio (CommercialTaskReasons): se eligen de la lista y cada uno
     // queda en su columna para las estadísticas.
     motivos: {
@@ -1900,8 +1964,8 @@
   // sección. Una entrada que no es grupo (Notificaciones internas) abre su sección sola, sin pestañas.
   var groups = {
     actividades: { title: "Actividades comerciales", tabs: [["calendario", "Calendario"], ["transporte_zonas", "Transporte por zona"], ["cotizaciones", "Cotizaciones"], ["estudios", "Estudios"], ["mandatos", "Contratos de mandato"], ["respuestas", "Respuestas guía"], ["club_pph", "Club PPH"]] },
-    // Lo que mide la atención al cliente: plazos, alertas, motivos de cierre y encuesta.
-    atencion: { title: "Seguimiento y calidad", tabs: [["tiempos", "Tiempos de atención"], ["seguimiento", "Alertas de seguimiento"], ["motivos", "Motivos y listas"], ["encuestas", "Encuestas de atención"]] },
+    // Lo que mide la atención al cliente: plazos, alertas, motivos de cierre, encuesta y activación de lo nuevo.
+    atencion: { title: "Seguimiento y calidad", tabs: [["tiempos", "Tiempos de atención"], ["seguimiento", "Alertas de seguimiento"], ["motivos", "Motivos y listas"], ["encuestas", "Encuestas de atención"], ["activacion", "Activación"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
     promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },

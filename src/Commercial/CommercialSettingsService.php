@@ -60,7 +60,7 @@ final class CommercialSettingsService
     'factor_prestacional' => ['Factor prestacional', 0, 0, 100],
   ];
 
-  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'seguimiento', 'encuestas', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
+  public const SECTIONS = ['notificaciones_internas', 'calendario', 'transporte_zonas', 'tiempos', 'motivos', 'seguimiento', 'encuestas', 'activacion', 'cotizaciones', 'estudios', 'mandatos', 'plantillas_mandato', 'club_pph', 'avisos', 'actualizaciones', 'precio_m2', 'destacados', 'ubicaciones', 'video', 'aseo', 'rentabilidad', 'utm', 'medios', 'analitica', 'plan', 'material_pop', 'banner_revista'];
 
   /**
    * Secciones que el equipo de Promoción cambia cada mes: se editan en su subpestaña del menú Promoción (no en
@@ -141,6 +141,8 @@ final class CommercialSettingsService
       'seguimiento' => \SCM\Commercial\FollowUp\FollowUpPolicy::from($this->settings)->view(),
       // Encuestas de atención: apagada, en prueba con una persona o activa (SCM\Surveys, igual en el panel inmobiliario).
       'encuestas' => $section === 'encuestas' ? \SCM\Surveys\SurveySettings::load($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL)->view($this->db) : [],
+      // Alertas de seguimiento, avisos a propietarios y controles de captación: apagados, en prueba o activos (ModuleActivation).
+      'activacion' => $section === 'activacion' ? ModuleActivation::view($this->db, $this->settings, time()) : [],
       'cotizaciones' => \SCM\Commercial\Quotes\CommercialQuotesService::settingsFrom($this->settings),
       'estudios' => $section === 'estudios' ? \SCM\Commercial\Studies\CommercialStudiesService::settingsView($this->settings, new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db)) : [],
       'respuestas' => $section === 'respuestas' ? $this->replyGuideSettings() : [],
@@ -351,6 +353,8 @@ final class CommercialSettingsService
       case 'encuestas':
         $survey = \SCM\Surveys\SurveySettings::save($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL, $data, trim(Auth::employeeId()), time());
         return ['apagada' => 'Encuesta apagada: no se le envía a nadie.', 'prueba' => 'Encuesta en prueba, solo con el funcionario elegido.', 'activa' => 'Encuesta activa para todos, desde ahora.'][$survey->mode()];
+      case 'activacion':
+        return ModuleActivation::save($this->db, $this->settings, $data, trim(Auth::employeeId()), Auth::userId(), time());
       case 'cotizaciones':
         \SCM\Commercial\Quotes\CommercialQuotesService::saveSettings($this->settings, $data, Auth::userId());
         return 'Textos de las cotizaciones guardados.';

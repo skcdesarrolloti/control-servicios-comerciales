@@ -402,7 +402,7 @@ final class CommercialApiController
     if (\SCM\Commercial\Captation\CaptationTrial::isCaptation($detail['ticket'])) {
       try {
         $detail['handoff'] = (new \SCM\Commercial\Captation\CaptationHandoff($this->db))->pending($ticketPk);
-        if (\SCM\Commercial\Captation\CaptationTrial::applies($detail['ticket'], \SCM\Core\Auth::employeeId())) {
+        if (\SCM\Commercial\Captation\CaptationTrial::applies($detail['ticket'], \SCM\Core\Auth::employeeId(), \SCM\Commercial\Captation\CaptationTrial::scope($this->settings))) {
           $detail['captation'] = array_map('strval', array_keys((new \SCM\Commercial\Captation\CaptationClosing($this->db))->linked([$ticketPk])[$ticketPk] ?? []));
         }
       } catch (\Throwable $exception) {
@@ -1460,7 +1460,7 @@ final class CommercialApiController
       JsonResponse::success(['message' => 'La tarea ya quedó postergada.', 'refresh' => true]);
     }
     $next = '';
-    if (\SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId())) {
+    if (\SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId(), \SCM\Commercial\Captation\CaptationTrial::scope($this->settings))) {
       try {
         $next = \SCM\Commercial\Captation\CaptationClosing::nextStep($input['proxima_accion'] ?? '');
       } catch (\InvalidArgumentException $exception) {
@@ -1586,7 +1586,7 @@ final class CommercialApiController
       JsonResponse::error('Para cerrar como Vendido usa «Marcar inmueble vendido»: registra la venta para las metas.', 422);
     }
     // Captación: con qué inmueble se captó o cuál es la otra tarea (CaptationClosing).
-    $captation = \SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId()) ? new \SCM\Commercial\Captation\CaptationClosing($this->db) : null;
+    $captation = \SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId(), \SCM\Commercial\Captation\CaptationTrial::scope($this->settings)) ? new \SCM\Commercial\Captation\CaptationClosing($this->db) : null;
     $plan = null;
     if ($captation !== null) {
       try {
@@ -1673,10 +1673,11 @@ final class CommercialApiController
     try {
       $task = $this->taskRow($ticketPk);
       $times = $closures->pausesInARow($task);
-      if ($times >= 2 && \SCM\Commercial\FollowUp\FollowUpTrial::includes((string) ($task['id_empleado'] ?? ''))) {
+      $scope = \SCM\Commercial\FollowUp\FollowUpTrial::scope($this->settings);
+      if ($times >= 2 && \SCM\Commercial\FollowUp\FollowUpTrial::includes((string) ($task['id_empleado'] ?? ''), $scope)) {
         (new \SCM\Commercial\Calls\CommercialCallsNotifier($this->db, $this->settings))->followUpEscalated($ticketPk, $task, [
           'nivel' => 3, 'motivo' => 'Se ha postergado ' . $times . ' veces seguidas sin avance', 'limite' => '', 'accion' => '', 'clave' => 'postergada' . $times . '.' . date('Ymd'),
-        ], \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($this->db));
+        ], \SCM\Commercial\FollowUp\FollowUpTrial::supervisors($this->db, $scope));
       }
     } catch (\Throwable $exception) {
       error_log('[cierres:postergaciones] ' . $exception->getMessage());

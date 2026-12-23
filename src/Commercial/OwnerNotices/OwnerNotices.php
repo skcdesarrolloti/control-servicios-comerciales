@@ -8,6 +8,7 @@ use SCM\Commercial\CommercialOwnerRequests;
 use SCM\Commercial\CommercialPropertiesRepository;
 use SCM\Commercial\CommercialSettingsService;
 use SCM\Commercial\CommercialSignAccessDenied;
+use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\PropertyUpdateState;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -23,13 +24,13 @@ use SCM\Core\Settings;
  *  - La respuesta no actualiza ni retira el inmueble: crea la solicitud del propietario, que el consultor/a atiende como
  *    las demás. El ciclo se cierra solo cuando el inmueble se actualiza (renovado) o deja de estar público (retirado).
  *
- * En prueba: mientras TRIAL_EMPLOYEE tenga un id_empleado, los automáticos son solo de los inmuebles de esa persona y
- * todos los mensajes, también los que se envían a mano, le llegan a ella y no al propietario. Para activarlo se deja en ''.
+ * Se activa en Configuración › Seguimiento y calidad › Activación (ModuleActivation). En prueba, los automáticos son solo de
+ * los inmuebles de esa persona y todos los mensajes, también los que se envían a mano, le llegan a ella y no al propietario.
+ * Apagado no sale ningún mensaje, pero los avisos ya enviados se siguen viendo y el propietario todavía puede responderlos.
  * Reportes lee la tabla (backend: PromocionInmueble).
  */
 final class OwnerNotices
 {
-  public const TRIAL_EMPLOYEE = '1';
   public const ACTION = 'propietario_avisar';
   public const TABLE = 'scm_owner_notices';
   /** Respuesta => [lo que ve el propietario, cómo queda en el panel, tipo de solicitud que crea]. */
@@ -50,6 +51,9 @@ final class OwnerNotices
   private const HISTORY_DAYS = 90;
 
   private string $table;
+  /** Persona de la prueba; '' si está activo o apagado. */
+  private string $only;
+  private bool $off;
   private bool $ready = false;
   /** @var array<string,array{alerta:int,vencido:int}> */
   private array $limits;
@@ -58,8 +62,11 @@ final class OwnerNotices
   private $requested;
 
   /** @param (callable(list<int>):void)|null $requested Avisa al consultor/a de las solicitudes que creó la respuesta. */
-  public function __construct(private Database $db, Settings $settings, ?OwnerNoticeMessenger $messenger = null, ?callable $requested = null, private string $only = self::TRIAL_EMPLOYEE)
+  public function __construct(private Database $db, Settings $settings, ?OwnerNoticeMessenger $messenger = null, ?callable $requested = null, ?string $only = null)
   {
+    $only ??= ModuleActivation::scope($settings, ModuleActivation::OWNERS);
+    $this->off = $only === ModuleActivation::OFF;
+    $this->only = $this->off ? '' : $only;
     $this->table = $db->table(self::TABLE);
     $this->limits = CommercialSettingsService::propertyUpdateLimits($settings);
     $this->messenger = $messenger ?? new OwnerNoticeMessenger($db);
@@ -69,6 +76,11 @@ final class OwnerNotices
   public function isTrial(): bool
   {
     return $this->only !== '';
+  }
+
+  public function isOff(): bool
+  {
+    return $this->off;
   }
 
   /** Nombre de quien recibe los mensajes durante la prueba. */
@@ -106,6 +118,7 @@ final class OwnerNotices
   public function due(int $now): array
   {
     $this->ensureTable();
+    if ($this->off) return [];
     $alert = array_filter($this->properties(PropertyUpdateState::stateSql('alerta', $this->limits, $now)), fn(array $row): bool => $row['estado_plazo'] === 'alerta' && ($this->only === '' || $row['id_funcionario'] === $this->only));
     if ($alert === []) return [];
     $done = $this->notified();
@@ -130,6 +143,7 @@ final class OwnerNotices
    */
   public function sendOne(string $code, string $employee, bool $team, int $now): array
   {
+    if ($this->off) throw new \InvalidArgumentException('Los avisos a propietarios están apagados en Configuración.');
     $this->ensureTable();
     $this->settle($now);
     $row = $this->properties('TRIM(CAST(i.`codigo` AS CHAR)) = ?', [trim($code)])[trim($code)] ?? null;
@@ -382,7 +396,7 @@ final class OwnerNotices
 
   /**
    * @param array<string,mixed> $filters grupo_aviso, busqueda, id_funcionario
-   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,grupo:string,trial:string}
+   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,grupo:string,trial:string,off:bool}
    */
   public function listing(array $filters, string $employee, bool $team, int $now): array
   {
@@ -390,7 +404,7 @@ final class OwnerNotices
     $person = $team ? trim((string) ($filters['id_funcionario'] ?? '')) : trim($employee);
     $search = mb_strtolower(trim((string) ($filters['busqueda'] ?? '')), 'UTF-8');
     $counts = array_fill_keys(array_keys(self::GROUPS), 0);
-    $empty = ['rows' => [], 'counts' => $counts, 'grupo' => 'respondieron', 'trial' => $this->isTrial() ? $this->trialName() : ''];
+    $empty = ['rows' => [], 'counts' => $counts, 'grupo' => 'respondieron', 'trial' => $this->isTrial() ? $this->trialName() : '', 'off' => $this->off];
     if (!$team && $person === '') return $empty;
 
     $due = $this->properties('(' . PropertyUpdateState::stateSql('alerta', $this->limits, $now) . ' OR ' . PropertyUpdateState::stateSql('vencido', $this->limits, $now) . ')');
@@ -418,7 +432,7 @@ final class OwnerNotices
     foreach ($due as $code => $row) {
       if (isset($covered[(string) $code])) continue;
       $all[] = $row + ['id' => 0, 'grupo_aviso' => 'sin_avisar', 'id_empleado' => $row['id_funcionario'],
-        'impide' => isset($asked[(string) $code]) ? 'Ya tiene una solicitud pendiente' : (isset($stopped[$row['id_propietario']]) ? 'Pidió no recibir estos avisos' : (!$this->reachable($row) ? 'Sin correo ni celular para escribirle' : ''))];
+        'impide' => $this->off ? 'Avisos apagados' : (isset($asked[(string) $code]) ? 'Ya tiene una solicitud pendiente' : (isset($stopped[$row['id_propietario']]) ? 'Pidió no recibir estos avisos' : (!$this->reachable($row) ? 'Sin correo ni celular para escribirle' : '')))];
     }
     $rows = [];
     foreach ($all as $row) {

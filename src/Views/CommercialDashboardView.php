@@ -577,7 +577,7 @@ final class CommercialDashboardView
                       ['permissions', 'lock', 'Permisos del panel', 'Vistas, acciones y cargos visibles'],
                       ['notificaciones_internas', 'notifications_active', 'Notificaciones internas', 'Quién recibe copia de cada aviso'],
                       ['actividades', 'event_note', 'Actividades comerciales', 'Calendario, cotizaciones, estudios y mandatos'],
-                      ['atencion', 'support_agent', 'Seguimiento y calidad', 'Tiempos de atención, alertas, motivos y encuestas'],
+                      ['atencion', 'support_agent', 'Seguimiento y calidad', 'Tiempos, alertas, motivos, encuestas y activación'],
                       ['inmuebles', 'home_work', 'Inmuebles', 'Avisos, actualizaciones, destacados y ubicaciones'],
                       ['herramientas', 'construction', 'Herramientas', 'Calculadora de aseo, Generador UTM y Plan estratégico'],
                       ['promocion', 'campaign', 'Promoción', 'Medios, analítica web y Material POP'],

@@ -11,7 +11,8 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 //   php bin/follow-up-worker.php --probar=ID_EMPLEADO --tarea=N   envía de verdad los dos avisos, solo a esa persona
 //   php bin/follow-up-worker.php                                  revisa, guarda y avisa
 //
-// Mientras FollowUpTrial::EMPLOYEE tenga un id_empleado, todo esto es solo para las tareas y los avisos de esa persona.
+// Las alertas, los avisos a propietarios y los de captación se apagan, se prueban con una persona o se activan para todos en
+// Configuración › Seguimiento y calidad › Activación (ModuleActivation).
 //
 // La primera corrida real fija desde cuándo se avisa: los atrasos anteriores se guardan, pero no se envían.
 // Cron cada 5 minutos:
@@ -19,6 +20,8 @@ require dirname(__DIR__) . '/bootstrap/app.php';
 
 use SCM\Commercial\FollowUp\FollowUpEngine;
 use SCM\Commercial\FollowUp\FollowUpRunner;
+use SCM\Commercial\FollowUp\FollowUpTrial;
+use SCM\Commercial\ModuleActivation;
 
 $options = getopt('', ['simular', 'desde:', 'probar:', 'tarea:']);
 try {
@@ -71,16 +74,16 @@ try {
   $recovered = ['enviadas' => 0, 'rechazadas' => 0];
   if ($result['abierto']) {
     $recovery = new \SCM\Commercial\FollowUp\RecoveryInterventions(\SCM\Core\App::db());
-    $recovery->collect($now);
+    $recovery->collect($now, FollowUpTrial::scope(\SCM\Core\App::settings()));
     $recovered = $recovery->send(null, $now);
   }
   // La ayuda de la IA se prepara después de avisar: si falla, los avisos ya salieron.
-  if ($result['abierto']) {
+  if ($result['abierto'] && FollowUpTrial::scope(\SCM\Core\App::settings()) !== ModuleActivation::OFF) {
     $assistant = new \SCM\Commercial\FollowUp\FollowUpAssistant(\SCM\Core\App::db(), \SCM\Commercial\MiniMaxChat::fromConfig($scmConfig ?? []));
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
-  $trial = \SCM\Commercial\FollowUp\FollowUpTrial::EMPLOYEE;
-  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  $modes = implode(' · ', array_map(static fn(string $module): string => ModuleActivation::MODULES[$module][0] . ' ' . ModuleActivation::describe(\SCM\Core\App::settings(), $module), array_keys(ModuleActivation::MODULES)));
+  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

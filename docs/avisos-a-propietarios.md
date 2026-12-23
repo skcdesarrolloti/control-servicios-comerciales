@@ -4,13 +4,13 @@ Antes de que venza la actualización de un inmueble público, el panel le pregun
 
 ## En prueba y cómo activarlo
 
-Mientras `OwnerNotices::TRIAL_EMPLOYEE` (`src/Commercial/OwnerNotices/OwnerNotices.php`) tenga un `id_empleado` (hoy `1`):
+Se cambia en **Configuración › Seguimiento y calidad › Activación** (`ModuleActivation`): apagado, en prueba con una persona o activo para todos. Nace en prueba con el `id_empleado` 1. En prueba:
 
 - los automáticos son solo de los inmuebles de esa persona;
 - **todos** los mensajes, también los que se envían a mano con **Avisar**, le llegan a ella y nunca al propietario;
 - las respuestas se guardan, pero no crean solicitudes ni quedan en el historial.
 
-Para activarlo se deja en `''`. Lo de la prueba no cuenta como avisado. El primer día salen los que ya están en alerta (con los datos del 9 de diciembre, unos 50 mensajes); después, unos 5 al día.
+Para activarlo hay que marcar la confirmación, que dice cuántos mensajes saldrían en la primera revisión. Lo de la prueba no cuenta como avisado. Apagado no sale ningún mensaje, pero quien ya lo recibió todavía puede responder y sus respuestas se siguen viendo. El primer día salen los que ya están en alerta (con los datos del 9 de diciembre, unos 50 mensajes); después, unos 5 al día.
 
 `php bin/owner-notices.php --todos` muestra a quién se le escribiría, sin enviar nada.
 

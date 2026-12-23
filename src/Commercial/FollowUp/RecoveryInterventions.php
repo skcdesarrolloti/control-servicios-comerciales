@@ -46,7 +46,7 @@ final class RecoveryInterventions
   }
 
   /** Guarda las intervenciones nuevas de las alertas vencidas. @return int Cuántas nuevas. */
-  public function collect(int $now, string $only = FollowUpTrial::EMPLOYEE): int
+  public function collect(int $now, string $only): int
   {
     $this->ensureTable();
     $incidents = $this->db->getResults(

@@ -29,7 +29,7 @@ final class CommercialOwnerNoticesView
   ];
 
   /**
-   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,grupo:string,trial:string} $listing
+   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,grupo:string,trial:string,off?:bool} $listing
    * @param array<string,mixed> $filters
    * @param list<array{id:string,name:string}> $people Funcionarios para el filtro; vacío sin alcance de equipo.
    */
@@ -43,7 +43,9 @@ final class CommercialOwnerNoticesView
     $can = static fn(string $action): bool => !$policy instanceof CommercialAccessPolicy || $policy->canAct($action);
     ob_start(); ?>
     <div data-commercial-owner-notices class="space-y-4">
-      <?php if ($listing['trial'] !== ''): ?>
+      <?php if ($listing['off'] ?? false): ?>
+        <p class="flex items-start gap-2 bg-primary/10 text-on-surface text-xs rounded-2xl px-4 py-3" role="note" data-owner-notices-off><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">notifications_off</span><span><b>Apagados.</b> No se le escribe a ningún propietario. Quien ya recibió el mensaje todavía puede responder.</span></p>
+      <?php elseif ($listing['trial'] !== ''): ?>
         <p class="flex items-start gap-2 bg-primary/10 text-on-surface text-xs rounded-2xl px-4 py-3" role="note"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">science</span><span><b>En prueba.</b> Todos los mensajes le llegan a <?php echo $e($listing['trial']); ?>, no a los propietarios, y las respuestas no crean solicitudes.</span></p>
       <?php endif; ?>
       <nav class="flex flex-wrap items-center gap-2" aria-label="Estado de los avisos">

@@ -10,6 +10,7 @@ use SCM\Commercial\FollowUp\FollowUpIncidents;
 use SCM\Commercial\FollowUp\FollowUpPolicy;
 use SCM\Commercial\FollowUp\FollowUpRunner;
 use SCM\Commercial\FollowUp\FollowUpTrial;
+use SCM\Commercial\ModuleActivation;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -26,8 +27,9 @@ final class CommercialFollowUpView
   private const ICONS = ['' => 'notifications_active', '1' => 'schedule', '2' => 'timer_off', '3' => 'escalator_warning', 'anteriores' => 'history'];
 
   /** @param array<string,mixed> $input */
-  public static function page(array $input, Database $db, Settings $settings, CommercialAccessPolicy $policy, string $baseUrl, ?int $now = null, string $only = FollowUpTrial::EMPLOYEE): string
+  public static function page(array $input, Database $db, Settings $settings, CommercialAccessPolicy $policy, string $baseUrl, ?int $now = null, ?string $only = null): string
   {
+    $only ??= FollowUpTrial::scope($settings);
     $now ??= time();
     $team = $policy->seesTeam('seguimiento', $input);
     $portfolio = (string) ($input['portafolio'] ?? '') === '1';
@@ -71,7 +73,9 @@ final class CommercialFollowUpView
         </div>
       </div>
 
-      <?php if ($only !== ''): ?>
+      <?php if ($only === ModuleActivation::OFF): ?>
+        <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note" data-follow-up-off><span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications_off</span><p><strong>Apagadas.</strong> No se está revisando ninguna tarea ni se envían avisos.</p></div>
+      <?php elseif ($only !== ''): ?>
         <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note" data-follow-up-trial><span class="material-symbols-outlined text-[20px]" aria-hidden="true">science</span><p><strong>En prueba.</strong> Por ahora solo se revisan las tareas de una persona del equipo y solo ella recibe los avisos.</p></div>
       <?php endif; ?>
 

@@ -243,6 +243,9 @@ final class CaptationReviewTest extends TestCase
   public function testTrialPermissionsAndWiring(): void
   {
     self::assertFalse(CaptationTrial::applies(['tema_ayuda' => 'Captación'], '5', '1'));
+    self::assertFalse(CaptationTrial::applies(['tema_ayuda' => 'Captación'], '1', \SCM\Commercial\ModuleActivation::OFF), 'Apagado: se cierra como antes.');
+    self::assertSame('1', CaptationTrial::scope(new Settings($this->db)), 'Nace en prueba.');
+    self::assertSame(['revisadas' => 0, 'avisos' => 0, 'resueltas' => 0], $this->review(\SCM\Commercial\ModuleActivation::OFF)->run($this->now));
     self::assertTrue(CaptationTrial::applies(['tema_ayuda' => 'Recaptacion'], '1', '1'));
     self::assertFalse(CaptationTrial::applies(['tema_ayuda' => 'Venta'], '1', '1'));
     self::assertTrue(CaptationTrial::applies(['tema_ayuda' => 'Captacion'], '5', ''));

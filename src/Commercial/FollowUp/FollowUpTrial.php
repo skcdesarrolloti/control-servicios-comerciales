@@ -4,29 +4,34 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\FollowUp;
 
+use SCM\Commercial\ModuleActivation;
 use SCM\Core\Database;
+use SCM\Core\Settings;
 
 /**
- * Prueba con una sola persona de las alertas de seguimiento (la de la encuesta va en Configuración): mientras EMPLOYEE
- * tenga un id_empleado, solo cuentan las tareas a cargo de esa persona y los avisos de supervisión le llegan a ella, no a
- * los marcados en Notificaciones internas. Para activarlo a todo el equipo se deja vacío (''): ese día vuelve a empezar la
- * cuenta (FollowUpPolicy::start), así no sale una avalancha con lo que pasó durante la prueba.
+ * A quién aplican las alertas de seguimiento (Configuración › Seguimiento y calidad › Activación, ModuleActivation). En
+ * prueba con una persona solo cuentan las tareas a su cargo y los avisos de supervisión le llegan a ella, no a los marcados
+ * en Notificaciones internas. Al activarlas vuelve a empezar la cuenta: no sale una avalancha con lo que pasó antes.
  */
 final class FollowUpTrial
 {
-  public const EMPLOYEE = '1';
+  /** '' = todo el equipo, un id_empleado = solo esa persona, ModuleActivation::OFF = nadie. */
+  public static function scope(Settings $settings): string
+  {
+    return ModuleActivation::scope($settings, ModuleActivation::FOLLOW_UP);
+  }
 
   /** Si la tarea de esa persona entra. */
-  public static function includes(string $employee, string $only = self::EMPLOYEE): bool
+  public static function includes(string $employee, string $only): bool
   {
-    return $only === '' || trim($employee) === $only;
+    return ModuleActivation::includes($employee, $only);
   }
 
   /**
    * Quién recibe los avisos de supervisión durante la prueba; null cuando ya está activo para todos (los marcados).
    * @return list<array{id:string,nombre:string,correo:string,celular:string,copia:bool,por_correo:bool,por_whatsapp:bool}>|null
    */
-  public static function supervisors(Database $db, string $only = self::EMPLOYEE): ?array
+  public static function supervisors(Database $db, string $only): ?array
   {
     if ($only === '') {
       return null;

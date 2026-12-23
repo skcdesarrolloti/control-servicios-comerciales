@@ -153,7 +153,7 @@ final class FollowUpPolicy
    * La primera corrida real fija desde cuándo cuentan: las tareas anteriores nunca generan una avalancha de avisos. Al pasar
    * de la prueba con una persona a todo el equipo (FollowUpTrial) vuelve a empezar, por lo mismo.
    */
-  public static function start(Settings $settings, int $now, string $only = FollowUpTrial::EMPLOYEE): self
+  public static function start(Settings $settings, int $now, string $only = ''): self
   {
     $stored = $settings->get(self::SETTING, []);
     $stored = is_array($stored) ? $stored : [];

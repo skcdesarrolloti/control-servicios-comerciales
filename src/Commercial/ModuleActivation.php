@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SCM\Commercial;
+
+use SCM\Commercial\FollowUp\FollowUpPolicy;
+use SCM\Core\Database;
+use SCM\Core\Settings;
+
+/**
+ * Configuración › Seguimiento y calidad › Activación: si las alertas de seguimiento, los avisos a propietarios y los
+ * controles de captación están apagados, en prueba con una persona o activos para todos, como las encuestas de atención.
+ * Nacen en prueba.
+ *
+ * Los módulos lo leen con scope(): '' = todo el equipo, un id_empleado = solo esa persona y OFF = nadie. Cambiar de estado
+ * vuelve a empezar la cuenta: lo que se acumuló antes no sale de una vez.
+ */
+final class ModuleActivation
+{
+  public const SETTING = 'commercial_activacion';
+  public const OFF = 'apagada';
+  public const TRIAL = 'prueba';
+  public const ACTIVE = 'activa';
+  public const MODES = [self::OFF => 'Apagada', self::TRIAL => 'En prueba', self::ACTIVE => 'Activa para todos'];
+  public const DEFAULT_EMPLOYEE = '1';
+
+  public const FOLLOW_UP = 'seguimiento';
+  public const OWNERS = 'propietarios';
+  public const CAPTATION = 'captacion';
+  /** módulo => [nombre, qué hace, qué pasa en cada estado] */
+  public const MODULES = [
+    self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
+      self::OFF => 'No se revisa ninguna tarea ni se avisa a nadie.',
+      self::TRIAL => 'Solo se revisan las tareas de esa persona y solo ella recibe los avisos.',
+      self::ACTIVE => 'Se revisan las tareas de todo el equipo. Avisa al consultor/a y después a supervisión.',
+    ]],
+    self::OWNERS => ['Avisos a propietarios', 'Les pregunta por correo y WhatsApp si su inmueble sigue disponible, antes de que venza.', [
+      self::OFF => 'No se le escribe a nadie. Quien ya recibió el mensaje todavía puede responder.',
+      self::TRIAL => 'Los mensajes le llegan a esa persona, nunca al propietario, y las respuestas no crean solicitudes.',
+      self::ACTIVE => 'Los mensajes les llegan a los propietarios y sus respuestas crean la solicitud.',
+    ]],
+    self::CAPTATION => ['Controles de captación', 'Pide con qué inmueble se cierra cada captación y avisa de las que hay que revisar.', [
+      self::OFF => 'Las tareas se cierran, se postergan y se trasladan como antes, sin avisos. La lista se sigue viendo.',
+      self::TRIAL => 'Las reglas nuevas y los avisos son solo para esa persona. A los demás no les cambia nada.',
+      self::ACTIVE => 'Las reglas nuevas y los avisos son para todo el equipo.',
+    ]],
+  ];
+
+  /** @return array{modo:string,prueba:string,cambio:int,por:string} */
+  public static function state(Settings $settings, string $module): array
+  {
+    if (!isset(self::MODULES[$module])) throw new \LogicException('Módulo sin activación: ' . $module);
+    $stored = $settings->get(self::SETTING, []);
+    $saved = is_array($stored) && is_array($stored[$module] ?? null) ? $stored[$module] : [];
+    return [
+      'modo' => isset(self::MODES[$saved['modo'] ?? '']) ? (string) $saved['modo'] : self::TRIAL,
+      'prueba' => trim((string) ($saved['prueba'] ?? '')) ?: self::DEFAULT_EMPLOYEE,
+      'cambio' => (int) ($saved['cambio'] ?? 0),
+      'por' => trim((string) ($saved['por'] ?? '')),
+    ];
+  }
+
+  /** A quién aplica: '' = a todos, un id_empleado = solo a esa persona, OFF = a nadie. */
+  public static function scope(Settings $settings, string $module): string
+  {
+    $state = self::state($settings, $module);
+    return match ($state['modo']) {
+      self::ACTIVE => '',
+      self::TRIAL => $state['prueba'],
+      default => self::OFF,
+    };
+  }
+
+  /** Si con ese alcance entra lo de esa persona. */
+  public static function includes(string $employee, string $scope): bool
+  {
+    return $scope === '' || ($scope !== self::OFF && trim($employee) === $scope);
+  }
+
+  /** «en prueba con el funcionario 1», para el resultado del cron. */
+  public static function describe(Settings $settings, string $module): string
+  {
+    $state = self::state($settings, $module);
+    return mb_strtolower(self::MODES[$state['modo']]) . ($state['modo'] === self::TRIAL ? ' con el funcionario ' . $state['prueba'] : '');
+  }
+
+  /** @return array<string,mixed> Lo que pinta la pantalla de Configuración. */
+  public static function view(Database $db, Settings $settings, int $now): array
+  {
+    $people = $names = [];
+    foreach ($db->getResults('SELECT `id_empleado`, `nombre`, `activo` FROM `' . $db->table('jet_cct_funcionarios') . '` ORDER BY `nombre`') as $row) {
+      $id = trim((string) $row['id_empleado']);
+      if ($id === '') continue;
+      $names[$id] = trim((string) $row['nombre']);
+      if ((string) $row['activo'] === 'Si') $people[] = ['id' => $id, 'nombre' => $names[$id]];
+    }
+    $modules = [];
+    foreach (self::MODULES as $key => [$title, $help, $texts]) {
+      $state = self::state($settings, $key);
+      $modules[] = ['clave' => $key, 'nombre' => $title, 'ayuda' => $help, 'textos' => $texts, 'modo' => $state['modo'], 'prueba' => $state['prueba'],
+        'cambio' => $state['cambio'] > 0 ? date('d/m/Y', $state['cambio']) . ($state['por'] !== '' ? ' por ' . ($names[$state['por']] ?? 'el funcionario ' . $state['por']) : '') : ''];
+    }
+    // Cuántos mensajes saldrían en la primera revisión: es lo que hay que saber antes de escribirles a los propietarios.
+    $first = null;
+    try {
+      $groups = (new OwnerNotices\OwnerNotices($db, $settings, only: ''))->due($now);
+      $first = ['mensajes' => count($groups), 'inmuebles' => array_sum(array_map('count', $groups))];
+    } catch (\Throwable $exception) {
+      error_log('[activacion] ' . $exception->getMessage());
+    }
+    return ['modos' => self::MODES, 'modulos' => $modules, 'funcionarios' => $people, 'primer_envio' => $first];
+  }
+
+  /**
+   * @param array<string,mixed> $input modulos (clave => modo, prueba) y confirma_propietarios
+   * @return string Qué cambió.
+   * @throws \InvalidArgumentException Con lo que falta o está mal.
+   */
+  public static function save(Database $db, Settings $settings, array $input, string $employee, int $userId, int $now): string
+  {
+    $settings->refresh();
+    $sent = is_array($input['modulos'] ?? null) ? $input['modulos'] : [];
+    $next = $changed = [];
+    foreach (self::MODULES as $key => [$title]) {
+      $current = self::state($settings, $key);
+      $own = is_array($sent[$key] ?? null) ? $sent[$key] : null;
+      // Lo que no llega se queda como estaba.
+      if ($own === null) {
+        $next[$key] = $current;
+        continue;
+      }
+      $mode = is_string($own['modo'] ?? null) ? $own['modo'] : '';
+      if (!isset(self::MODES[$mode])) throw new \InvalidArgumentException('Elige si «' . $title . '» está apagada, en prueba o activa.');
+      $trial = is_scalar($own['prueba'] ?? null) ? trim((string) $own['prueba']) : '';
+      if ($mode === self::TRIAL && ($trial === '' || $db->getVar('SELECT 1 FROM `' . $db->table('jet_cct_funcionarios') . "` WHERE TRIM(`id_empleado`) = ? AND `activo` = 'Si' LIMIT 1", [$trial]) === null)) {
+        throw new \InvalidArgumentException('Elige con qué funcionario se prueba «' . $title . '».');
+      }
+      if ($mode !== self::TRIAL) $trial = $current['prueba'];
+      if ($mode === $current['modo'] && $trial === $current['prueba']) {
+        $next[$key] = $current;
+        continue;
+      }
+      if ($key === self::OWNERS && $mode === self::ACTIVE && !filter_var($input['confirma_propietarios'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+        throw new \InvalidArgumentException('Confirma que desde ahora se les escribe a los propietarios.');
+      }
+      $next[$key] = ['modo' => $mode, 'prueba' => $trial, 'cambio' => $now, 'por' => trim($employee)];
+      $changed[$key] = $title . ': ' . mb_strtolower(self::MODES[$mode]);
+    }
+    if ($changed === []) return 'No hubo cambios.';
+
+    $pdo = $db->pdo();
+    $owns = !$pdo->inTransaction();
+    if ($owns) $pdo->beginTransaction();
+    try {
+      $settings->set(self::SETTING, $next, $userId);
+      // Vuelve a empezar la cuenta, también si se apagó y se enciende igual que estaba.
+      if (isset($changed[self::FOLLOW_UP]) && $next[self::FOLLOW_UP]['modo'] !== self::OFF) {
+        $stored = $settings->get(FollowUpPolicy::SETTING, []);
+        $settings->set(FollowUpPolicy::SETTING, ['desde' => $now, 'solo' => self::scope($settings, self::FOLLOW_UP)] + (is_array($stored) ? $stored : []), $userId);
+      }
+      if (isset($changed[self::CAPTATION])) $settings->set(Captation\CaptationReview::SETTING, ['desde' => 0, 'solo' => ''], $userId);
+      if ($owns) $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($owns) $pdo->rollBack();
+      $settings->refresh();
+      throw $exception;
+    }
+    $settings->refresh();
+    return 'Guardado. ' . implode('. ', $changed) . '.';
+  }
+}

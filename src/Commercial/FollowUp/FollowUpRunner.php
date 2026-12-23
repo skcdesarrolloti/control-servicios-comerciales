@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Commercial\FollowUp;
 
 use SCM\Commercial\Calls\CommercialCallsNotifier;
+use SCM\Commercial\ModuleActivation;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Support\ColombiaBusinessCalendar;
@@ -19,13 +20,18 @@ use SCM\Support\ColombiaBusinessCalendar;
  */
 final class FollowUpRunner
 {
+  /** A quién aplica (FollowUpTrial::scope). */
+  private string $only;
+
+  /** @param string|null $only null lo toma de Configuración. */
   public function __construct(
     private Database $db,
     private Settings $settings,
     private ?CommercialCallsNotifier $notifier = null,
     private ?TaskEventReader $reader = null,
-    private string $only = FollowUpTrial::EMPLOYEE
+    ?string $only = null
   ) {
+    $this->only = $only ?? FollowUpTrial::scope($settings);
   }
 
   /** @return array{abierto:bool,tareas:int,avisos:int,cerradas:int} */
@@ -33,6 +39,9 @@ final class FollowUpRunner
   {
     if (!FollowUpPolicy::from($this->settings)->clock()->isOpen($now)) {
       return ['abierto' => false, 'tareas' => 0, 'avisos' => 0, 'cerradas' => 0];
+    }
+    if ($this->only === ModuleActivation::OFF) {
+      return ['abierto' => true, 'tareas' => 0, 'avisos' => 0, 'cerradas' => 0];
     }
     $policy = FollowUpPolicy::start($this->settings, $now, $this->only);
     [$tasks, $controls] = $this->evaluate($policy, 0, $now);

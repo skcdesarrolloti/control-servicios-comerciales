@@ -4,7 +4,7 @@ El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en
 
 Son permanentes y cubren todas las tareas abiertas de **arriendo** (`Arriendo` y `Arriendo o venta`) y de **venta** (`Venta`, compradores), cada negocio con sus tiempos. Captación y recaptación tienen sus propios controles ([captaciones-por-revisar.md](captaciones-por-revisar.md)); avalúo no entra.
 
-> **En prueba.** Mientras `FollowUpTrial::EMPLOYEE` (`src/Commercial/FollowUp/FollowUpTrial.php`) tenga un `id_empleado` (hoy `1`), el cron solo revisa las tareas a cargo de esa persona y todos los avisos, también los de supervisión, le llegan solo a ella. Para activarlo a todo el equipo se deja en `''`: ese día vuelve a empezar la cuenta.
+> **En prueba.** Se apagan, se prueban con una persona o se activan para todos en **Configuración › Seguimiento y calidad › Activación** (`ModuleActivation`). Nacen en prueba con el `id_empleado` 1: el cron solo revisa las tareas a cargo de esa persona y todos los avisos, también los de supervisión, le llegan solo a ella. Al cambiar de estado vuelve a empezar la cuenta: no sale de una vez lo que se acumuló.
 
 ## Qué se controla
 

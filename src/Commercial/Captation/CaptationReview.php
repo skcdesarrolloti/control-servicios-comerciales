@@ -11,6 +11,7 @@ use SCM\Commercial\CommercialTicketsRepository;
 use SCM\Commercial\FollowUp\FollowUpPolicy;
 use SCM\Commercial\FollowUp\FollowUpRunner;
 use SCM\Commercial\FollowUp\FollowUpTrial;
+use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\TaskTouch;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -32,6 +33,8 @@ final class CaptationReview
   /** Desde cuándo se revisan las tareas ya cerradas; las abiertas entran todas. */
   public const SINCE = '2026-01-01';
   public const DEFAULT_HOURS = 16;
+  /** Desde cuándo se avisa y a quién aplicaba. */
+  public const SETTING = 'commercial_captation_review';
   public const PER_PAGE = 50;
   private const DAY = 86400;
 
@@ -51,11 +54,14 @@ final class CaptationReview
   private const URGENT = ['cita_sin_cumplir'];
 
   private CaptationClosing $closing;
+  /** A quién aplica (CaptationTrial::scope). */
+  private string $only;
   /** @var \Closure(int,array<string,mixed>,array<string,mixed>,?list<array<string,mixed>>):void */
   private \Closure $notify;
 
-  public function __construct(private Database $db, private Settings $settings, private string $only = CaptationTrial::EMPLOYEE, ?\Closure $notify = null)
+  public function __construct(private Database $db, private Settings $settings, ?string $only = null, ?\Closure $notify = null)
   {
+    $this->only = $only ?? CaptationTrial::scope($settings);
     $this->closing = new CaptationClosing($db);
     $this->notify = $notify ?? function (int $id, array $task, array $notice, ?array $supervisors): void {
       $notifier = new CommercialCallsNotifier($this->db, $this->settings);
@@ -349,6 +355,7 @@ final class CaptationReview
    */
   public function run(int $now): array
   {
+    if ($this->only === ModuleActivation::OFF) return ['revisadas' => 0, 'avisos' => 0, 'resueltas' => 0];
     $first = $this->start($now);
     $clock = FollowUpPolicy::from($this->settings)->clock();
     $limit = self::hours($this->settings) * 60;
@@ -407,10 +414,10 @@ final class CaptationReview
   /** Si es la primera corrida (o cambió a quién aplica): lo que ya había no avisa. */
   private function start(int $now): bool
   {
-    $stored = $this->settings->get('commercial_captation_review', []);
+    $stored = $this->settings->get(self::SETTING, []);
     $stored = is_array($stored) ? $stored : [];
     if ((int) ($stored['desde'] ?? 0) > 0 && (string) ($stored['solo'] ?? '') === $this->only) return false;
-    $this->settings->set('commercial_captation_review', ['desde' => $now, 'solo' => $this->only], 0, true);
+    $this->settings->set(self::SETTING, ['desde' => $now, 'solo' => $this->only], 0, true);
     $this->settings->refresh();
     return true;
   }

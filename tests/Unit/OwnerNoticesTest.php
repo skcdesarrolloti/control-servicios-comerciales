@@ -326,9 +326,29 @@ final class OwnerNoticesTest extends TestCase
     self::assertStringNotContainsString('<script>', $html);
   }
 
+  public function testTurnedOffNothingIsSentButOwnersCanStillAnswer(): void
+  {
+    $this->service()->run($this->now);
+    $group = OwnerNoticeAccess::verify($this->messages[0]['button']);
+    $sent = count($this->mails);
+    $off = $this->service(\SCM\Commercial\ModuleActivation::OFF);
+    self::assertSame(['mensajes' => 0, 'inmuebles' => 0], $off->run($this->now + 10 * 86400));
+    self::assertFalse($off->isTrial());
+    $listing = $off->listing(['grupo_aviso' => 'sin_avisar'], '', true, $this->now);
+    self::assertSame(['Avisos apagados'], array_values(array_unique(array_column($listing['rows'], 'impide'))));
+    self::assertGreaterThan(0, $listing['counts']['esperando'], 'Lo ya enviado se sigue viendo.');
+    $html = CommercialOwnerNoticesView::render($listing, [], null, 'http://x');
+    self::assertStringContainsString('data-owner-notices-off', $html);
+    self::assertStringNotContainsString('data-owner-notice-send', $html);
+    self::assertSame(1, $off->answer($group, ['84016' => ['respuesta' => 'igual']], false, $this->now + 60));
+    self::assertCount($sent, $this->mails);
+    $this->expectExceptionMessage('apagados en Configuración');
+    $off->sendOne('90002', '5', true, $this->now);
+  }
+
   public function testItStartsOnlyForWhoIsMarkedInPermissions(): void
   {
-    self::assertSame('1', OwnerNotices::TRIAL_EMPLOYEE, 'Nace en prueba.');
+    self::assertTrue((new OwnerNotices($this->db, new Settings($this->db)))->isTrial(), 'Nace en prueba.');
     self::assertContains('avisos_propietario', CommercialAccessPolicy::OPT_IN_SUBVIEWS['inmuebles']);
     self::assertNotContains('avisos_propietario', CommercialAccessPolicy::defaultSubviews('inmuebles'));
     self::assertContains(OwnerNotices::ACTION, CommercialAccessPolicy::OPT_IN_ACTIONS);

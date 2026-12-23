@@ -7,6 +7,7 @@ namespace SCM\Views;
 use SCM\Commercial\Captation\CaptationClosing;
 use SCM\Commercial\Captation\CaptationReview;
 use SCM\Commercial\Captation\CaptationTrial;
+use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Core\Auth;
 use SCM\Core\Database;
@@ -30,8 +31,9 @@ final class CommercialCaptationReviewView
   }
 
   /** @param array<string,mixed> $input */
-  public static function page(array $input, Database $db, Settings $settings, CommercialAccessPolicy $policy, string $baseUrl, ?int $now = null, string $only = CaptationTrial::EMPLOYEE): string
+  public static function page(array $input, Database $db, Settings $settings, CommercialAccessPolicy $policy, string $baseUrl, ?int $now = null, ?string $only = null): string
   {
+    $only ??= CaptationTrial::scope($settings);
     $team = $policy->seesTeam(CaptationReview::VIEW, $input);
     $portfolio = (string) ($input['portafolio'] ?? '') === '1';
     $me = trim(Auth::employeeId());
@@ -62,7 +64,9 @@ final class CommercialCaptationReviewView
         </div>
       </div>
 
-      <?php if ($only !== ''): ?>
+      <?php if ($only === ModuleActivation::OFF): ?>
+        <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note" data-captation-off><span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications_off</span><p><strong>Avisos apagados.</strong> La lista es real y se puede corregir, pero no se avisa a nadie y las tareas se cierran como antes.</p></div>
+      <?php elseif ($only !== ''): ?>
         <div class="flex items-start gap-3 p-4 rounded-2xl bg-tertiary-fixed/40 border border-tertiary-fixed text-sm text-on-surface" role="note" data-captation-trial><span class="material-symbols-outlined text-[20px]" aria-hidden="true">science</span><p><strong>En prueba.</strong> La lista es real, pero los avisos y las reglas nuevas para cerrar, postergar y trasladar solo aplican a una persona del equipo.</p></div>
       <?php endif; ?>
 

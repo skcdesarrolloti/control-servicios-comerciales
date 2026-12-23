@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Commercial\Captation;
 
 use SCM\Core\Database;
+use SCM\Core\Settings;
 
 /**
  * Traslado de una captación con aceptación: la tarea pasa de una vez a la lista de quien la recibe (si no, no podría
@@ -17,9 +18,10 @@ final class CaptationHandoff
 
   private string $only;
 
-  public function __construct(private Database $db, string $only = CaptationTrial::EMPLOYEE)
+  /** @param string|null $only A quién aplica; null lo toma de Configuración. */
+  public function __construct(private Database $db, ?string $only = null)
   {
-    $this->only = $only;
+    $this->only = $only ?? CaptationTrial::scope(new Settings($db));
   }
 
   private function table(): string
