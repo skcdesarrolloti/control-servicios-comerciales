@@ -400,6 +400,7 @@ final class CommercialApiController
     if ($this->policy->canAct('cerrar') && $detail['closure_form']) {
       try {
         $detail['proofs'] = (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->proofs($ticketPk);
+        $detail['asks_proof'] = \SCM\Commercial\Closures\TaskClosures::asksProof($this->settings, \SCM\Core\Auth::employeeId());
       } catch (\Throwable $exception) {
         error_log('[cierres:soportes] ' . $exception->getMessage());
       }
@@ -1462,7 +1463,7 @@ final class CommercialApiController
     }
     // Arriendo y venta: también se dice si la pausa se habló con el cliente y qué se hará al retomarla (TaskClosures).
     $before = $this->taskRow($ticketPk);
-    $closures = \SCM\Commercial\Closures\ClosureCatalog::appliesTo($before, \SCM\Core\Auth::employeeId(), $this->settings) ? new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings) : null;
+    $closures = \SCM\Commercial\Closures\ClosureCatalog::appliesTo($before, \SCM\Core\Auth::employeeId(), $this->settings) ? new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings, \SCM\Commercial\Closures\TaskClosures::asksProof($this->settings, \SCM\Core\Auth::employeeId())) : null;
     if ($closures?->alreadySaved($ticketPk, $input['token'] ?? '')) {
       JsonResponse::success(['message' => 'La tarea ya quedó postergada.', 'refresh' => true]);
     }
@@ -1649,7 +1650,7 @@ final class CommercialApiController
     if ($message === '') {
       JsonResponse::error('Escribe la observación del cierre.', 422);
     }
-    $closures = new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings);
+    $closures = new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings, \SCM\Commercial\Closures\TaskClosures::asksProof($this->settings, \SCM\Core\Auth::employeeId()));
     if ($closures->alreadySaved($ticketPk, $input['token'] ?? '')) {
       JsonResponse::success(['message' => 'La tarea ya quedó cerrada.', 'refresh' => true]);
     }

@@ -55,9 +55,9 @@ final class TaskClosuresTest extends TestCase
     $_SESSION = $this->previousSession;
   }
 
-  private function closures(): TaskClosures
+  private function closures(bool $asksProof = true): TaskClosures
   {
-    return new TaskClosures($this->db, new Settings($this->db));
+    return new TaskClosures($this->db, new Settings($this->db), $asksProof);
   }
 
   /** @return array<string,mixed> */
@@ -226,6 +226,24 @@ final class TaskClosuresTest extends TestCase
     self::assertSame('', $this->closures()->preparePause(['pausa_acordada' => 'no'] + $input, 'Negociación pendiente', (int) strtotime('2027-02-15 07:00:00'), 1, false, $now)['fila']['soporte_tipo'], 'La pausa nuestra no lleva ese límite.');
     $this->expectExceptionMessage('es un reintento');
     $this->closures()->preparePause($input, 'Sin respuesta del cliente por ahora', (int) strtotime('2027-01-15 07:00:00'), 1, false, $now);
+  }
+
+  public function testWhoIsNotInTheTrialClosesAndPostponesAsBefore(): void
+  {
+    $now = (int) strtotime('2026-12-23 10:00:00');
+    $row = $this->closures(false)->preparePause(['pausa_acordada' => 'desconocido', 'proxima_accion' => 'Volver a llamarlo'], 'Otro', (int) strtotime('2027-02-15'), 1, false, $now)['fila'];
+    self::assertSame(['desconocido', ''], [$row['pausa_acordada'], $row['soporte_tipo']]);
+    self::assertSame('', $this->closures(false)->preparePause(['pausa_acordada' => 'si', 'proxima_accion' => 'Volver a llamarlo'], 'Otro', (int) strtotime('2027-02-15'), 1, false, $now)['fila']['soporte_tipo']);
+    $row = $this->closures(false)->prepareClose($this->task(), ['resultado' => 'R05', 'motivo_cierre' => 'Se cansó de esperar', 'motivo_fuente' => 'cliente'], false, '303', 303)['fila'];
+    self::assertSame('', $row['revision']);
+    self::assertArrayNotHasKey('soporte_tipo', $row, 'Queda por comprobar, no como cumplido.');
+    self::assertTrue(TaskClosures::asksProof(new Settings($this->db), '1'), 'Nace en prueba con el funcionario 1.');
+    self::assertFalse(TaskClosures::asksProof(new Settings($this->db), '303'));
+    $policy = CommercialCallsDatabase::policy($this->db);
+    $detail = ['ticket' => ['tema_ayuda' => 'Venta'] + $this->task(), 'timeline' => [], 'closure_form' => true];
+    self::assertStringNotContainsString('name="soporte_pausa"', CommercialTicketModalView::render($detail, $policy, []));
+    $html = CommercialTicketModalView::render($detail + ['asks_proof' => true], $policy, []);
+    foreach (['name="soporte_pausa"', 'name="soporte_motivo"'] as $field) self::assertStringContainsString($field, $html);
   }
 
   public function testWhatTheClientSaidNeedsProofAndASecondReasonIsApart(): void

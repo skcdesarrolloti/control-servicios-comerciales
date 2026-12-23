@@ -12,6 +12,7 @@ use SCM\Commercial\CommercialTicketsRepository;
 use SCM\Commercial\CompetitorAgencies;
 use SCM\Commercial\FollowUp\ContactLog;
 use SCM\Commercial\FollowUp\TaskEventReader;
+use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\Studies\CommercialStudiesService;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -42,7 +43,8 @@ final class TaskClosures
   private string $table;
   private bool $ready = false;
 
-  public function __construct(private Database $db, private Settings $settings)
+  /** @param bool $asksProof Si a quien opera se le pide con qué se sabe lo que dijo el cliente (ModuleActivation::PROOFS). */
+  public function __construct(private Database $db, private Settings $settings, private bool $asksProof = false)
   {
     $this->table = $db->table('scm_task_closures');
   }
@@ -157,7 +159,7 @@ final class TaskClosures
       }
     }
     // Ya no sigue buscando y dice que lo dijo el cliente: con qué se sabe.
-    if ($result === 'R05' && $row['motivo_fuente'] === 'cliente') {
+    if ($this->asksProof && $result === 'R05' && $row['motivo_fuente'] === 'cliente') {
       $proof = $this->proof($id, $text('soporte_motivo', 30), $hasFiles);
       $row = $proof + $row;
       if ($proof['soporte_tipo'] === self::NO_PROOF) {
@@ -205,6 +207,12 @@ final class TaskClosures
     $code = $result === 'R01' || in_array($result, ClosureCatalog::LINKED, true) ? '' : ClosureCatalog::reasonCode($reason);
     $row += ['motivo' => $reason, 'motivo_codigo' => $code, 'no_contactar' => $quiet ? 1 : 0, 'token' => $text('token', 40)];
     return ['estado' => $status, 'motivo' => $reason, 'inmobiliaria' => $agency, 'nota' => implode(' · ', $note) . '.', 'silencio' => $quiet, 'fila' => $row];
+  }
+
+  /** Si esta persona ya usa los soportes: en prueba, solo una; activos, todo el equipo. */
+  public static function asksProof(Settings $settings, string $actor): bool
+  {
+    return ModuleActivation::includes($actor, ModuleActivation::scope($settings, ModuleActivation::PROOFS));
   }
 
   /** El soporte elegido, revisado. @return array{soporte_tipo:string,soporte_id:string} */
@@ -255,10 +263,10 @@ final class TaskClosures
       throw new \InvalidArgumentException('Indica si la pausa se habló con el cliente.');
     }
     $proof = ['soporte_tipo' => '', 'soporte_id' => ''];
-    if ($agreed === 'si') {
+    if ($this->asksProof && $agreed === 'si') {
       $proof = $this->proof($task, $text('soporte_pausa', 30), $hasFiles);
     }
-    if ($agreed === 'desconocido' && $resume > (int) ColombiaBusinessCalendar::addBusinessDays($now, self::RETRY_DAYS)?->setTime(23, 59)->getTimestamp()) {
+    if ($this->asksProof && $agreed === 'desconocido' && $resume > (int) ColombiaBusinessCalendar::addBusinessDays($now, self::RETRY_DAYS)?->setTime(23, 59)->getTimestamp()) {
       throw new \InvalidArgumentException('Si no has podido hablar con el cliente es un reintento: elige una fecha dentro de los próximos ' . self::RETRY_DAYS . ' días hábiles.');
     }
     $next = $text('proxima_accion', 200);

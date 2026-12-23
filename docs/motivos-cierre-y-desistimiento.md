@@ -23,9 +23,9 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 - **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
 - Todo esto es interno; al cliente solo le llega la observación.
 
-- **Lo dijo el cliente:** hay que decir con qué se sabe (mensaje, gestión o archivo). Sin soporte se puede cerrar y queda **por confirmar**. Además se puede elegir **otro motivo que influyó**: va aparte y no cambia el principal.
+- **Lo dijo el cliente** (en prueba: Configuración › Activación › **Soporte de retomas y motivos**): hay que decir con qué se sabe (mensaje, gestión o archivo). Sin soporte se puede cerrar y queda **por confirmar**. Además se puede elegir **otro motivo que influyó**: va aparte y no cambia el principal.
 
-**Postergar** en arriendo pide además qué se hará al retomarla y si la pausa se habló con el cliente. De ahí salen tres clases de retoma:
+**Postergar** en arriendo pide además qué se hará al retomarla y si la pausa se habló con el cliente. De ahí salen tres clases de retoma (lo que pide cada una está en la misma prueba):
 
 | Respuesta | Clase | Qué pide |
 | --- | --- | --- |

@@ -566,7 +566,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($closureForm ? self::pauseFields($detail['proofs'] ?? []) : '') . (isset($detail['captation']) ? CommercialCaptationReviewView::pauseField() : '')); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($closureForm ? self::pauseFields($detail['proofs'] ?? [], (bool) ($detail['asks_proof'] ?? false)) : '') . (isset($detail['captation']) ? CommercialCaptationReviewView::pauseField() : '')); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -575,7 +575,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'activate', 'Activar tarea', 'Selecciona el estado con el que retoma la gestión activa. El cliente recibe el motivo por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'motivo', CommercialStatusCatalog::OPEN, 'Nuevo', 'Activar tarea ahora', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('cerrar') && !$isClosed && $closureForm): ?>
-          <?php echo self::closeAnsweredForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? [], $categories, $reasons['cierre'], $closureKind); ?>
+          <?php echo self::closeAnsweredForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? [], $categories, $reasons['cierre'], $closureKind, (bool) ($detail['asks_proof'] ?? false)); ?>
         <?php elseif ($policy->canAct('cerrar') && !$isClosed): ?>
           <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, (isset($detail['captation']) ? CommercialCaptationReviewView::closeFields($detail['captation']) : '') . self::reasonField('motivo_cierre', 'Motivo del cierre', $grouped('cierre'), 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $grouped('desistimiento'), 'desistido', $agencies)); ?>
         <?php endif; ?>
@@ -1032,12 +1032,12 @@ final class CommercialTicketModalView
 
   /** Postergar una tarea de arriendo o de venta: si la pausa se habló con el cliente y qué se hará al retomarla. Son internos. */
   /** @param array<string,string> $proofs Mensajes del cliente y gestiones de la tarea que sirven de soporte. */
-  private static function pauseFields(array $proofs = []): string
+  private static function pauseFields(array $proofs = [], bool $asksProof = false): string
   {
     return '<input type="hidden" name="token" value="' . bin2hex(random_bytes(16)) . '">'
       . str_replace(' data-closure-required', ' required', self::formSelect('pausa_acordada', '¿La pausa se habló con el cliente?', \SCM\Commercial\Closures\ClosureCatalog::PAUSE_AGREED))
-      . '<div data-pause-for="si" hidden>' . self::formSelect('soporte_pausa', '¿Con qué se sabe que lo acordó?', $proofs + self::PROOF_OPTIONS) . '</div>'
-      . '<p data-pause-for="desconocido" class="text-[11px] text-secondary" hidden>Es un reintento, no una fecha acordada: elige un día dentro de los próximos ' . \SCM\Commercial\Closures\TaskClosures::RETRY_DAYS . ' días hábiles.</p>'
+      . (!$asksProof ? '' : '<div data-pause-for="si" hidden>' . self::formSelect('soporte_pausa', '¿Con qué se sabe que lo acordó?', $proofs + self::PROOF_OPTIONS) . '</div>'
+      . '<p data-pause-for="desconocido" class="text-[11px] text-secondary" hidden>Es un reintento, no una fecha acordada: elige un día dentro de los próximos ' . \SCM\Commercial\Closures\TaskClosures::RETRY_DAYS . ' días hábiles.</p>')
       . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué vas a hacer cuando la retomes? <em class="text-rose-600">*</em></span>'
       . '<input type="text" name="proxima_accion" required minlength="5" maxlength="200" autocomplete="off" placeholder="Ej.: llamarlo para confirmar la fecha de mudanza" class="' . self::FORM_FIELD . '"><span class="block text-[11px] text-secondary">Es interno: el cliente no lo ve.</span></label>';
   }
@@ -1051,7 +1051,7 @@ final class CommercialTicketModalView
    * @param array<string,array<string,string>> $categories
    * @param list<string> $closing Motivos de cierre de Configuración
    */
-  private static function closeAnsweredForm(int $pk, array $reasons, array $agencies, array $proofs, array $categories, array $closing = [], string $kind = \SCM\Commercial\Closures\ClosureCatalog::RENT): string
+  private static function closeAnsweredForm(int $pk, array $reasons, array $agencies, array $proofs, array $categories, array $closing = [], string $kind = \SCM\Commercial\Closures\ClosureCatalog::RENT, bool $asksProof = false): string
   {
     $sale = $kind === \SCM\Commercial\Closures\ClosureCatalog::SALE;
     $catalog = \SCM\Commercial\Closures\ClosureCatalog::class;
@@ -1095,7 +1095,7 @@ final class CommercialTicketModalView
         . '<div data-closure-reason="known">' . self::formSelect('motivo_fuente', '¿Quién dice que ese fue el motivo?', \SCM\Commercial\Closures\TaskClosures::SOURCES) . '</div>'
         . '<label class="block space-y-1" data-closure-reason="unknown" data-unknown-label="' . esc_attr($catalog::UNKNOWN_LABEL) . '" style="display:none"><span class="block text-xs font-semibold text-on-surface">¿Qué intentaste para saber el motivo? <em class="text-rose-600">*</em></span><textarea name="motivo_detalle" rows="2" maxlength="300" data-closure-required placeholder="Ej.: le pregunté por WhatsApp y prefirió no decirlo" class="' . self::FORM_FIELD . '"></textarea></label>'
         . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Influyó otro motivo? <span class="font-normal text-secondary">(opcional)</span></span><select name="motivo_secundario" class="' . self::FORM_FIELD . '"><option value="">Ninguno</option>' . preg_replace('#<option value="(' . preg_quote(esc_attr($catalog::UNKNOWN_LABEL), '#') . '|' . preg_quote(esc_attr(\SCM\Commercial\CommercialTaskReasons::OTHER), '#') . ')">[^<]*</option>#', '', $options) . '</select></label>'); ?>
-      <?php echo $part(['R05'], '<div data-closure-client-said hidden>' . self::formSelect('soporte_motivo', '¿Con qué se sabe que lo dijo el cliente?', $proofs + self::PROOF_OPTIONS) . '</div>'); ?>
+      <?php if ($asksProof) echo $part(['R05'], '<div data-closure-client-said hidden>' . self::formSelect('soporte_motivo', '¿Con qué se sabe que lo dijo el cliente?', $proofs + self::PROOF_OPTIONS) . '</div>'); ?>
       <?php echo $part(['R03'], '<label class="block text-xs font-semibold text-on-surface" for="closure-agency-' . $pk . '">¿Con qué inmobiliaria? <span class="font-normal text-secondary">(si lo dijo)</span></label><select id="closure-agency-' . $pk . '" name="inmobiliaria" multiple data-allow-create data-max="1" data-close-on-pick data-placeholder="Busca o escribe la inmobiliaria…" class="' . self::FORM_FIELD . '">' . $agency . '</select>'); ?>
       <?php echo $part($catalog::EXTERNAL, '<div class="rounded-xl bg-surface-container-low p-3.5 space-y-3 border border-surface-container"><p class="text-xs font-semibold text-on-surface">¿Cómo sabemos que ya ' . ($sale ? 'compró' : 'arrendó') . '?</p><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
         . self::formSelect('canal_confirmacion', '¿Por dónde lo confirmó?', array_combine(\SCM\Commercial\Closures\TaskClosures::CHANNELS, \SCM\Commercial\Closures\TaskClosures::CHANNELS))
