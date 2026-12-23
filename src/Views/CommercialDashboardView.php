@@ -861,6 +861,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-paste-images.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-paste-images.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-requests.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-requests.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-notices.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-notices.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-sale-reviews.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-sale-reviews.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-price-review.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-price-review.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-market-samples.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-market-samples.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
@@ -1335,6 +1336,15 @@ final class CommercialDashboardView
                 <span><?php echo $canSeeAll ? 'Avisos a propietarios' : 'Avisos a mis propietarios'; ?></span>
               </span>
               <span class="font-label-sm text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('avisos_propietario', 'Por atender')); ?></span>
+            </a>
+            <?php endif; ?>
+            <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'ventas_revisar')): ?>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="inmuebles" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'inmuebles', 'property_subtab' => 'ventas_revisar'])); ?>">
+              <span class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] text-primary">real_estate_agent</span>
+                <span><?php echo $canSeeAll ? 'Ventas por revisar' : 'Mis ventas por revisar'; ?></span>
+              </span>
+              <span class="font-label-sm text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold"><?php echo esc_html($propertyBadge('ventas_revisar', 'Por revisar')); ?></span>
             </a>
             <?php endif; ?>
             <?php if (!$policy instanceof CommercialAccessPolicy || $policy->canSubview('inmuebles', 'precios_atipicos')): ?>
@@ -4389,7 +4399,7 @@ final class CommercialDashboardView
     $total = (int) ($result['total'] ?? 0);
     $pagination = is_array($result['pagination'] ?? null) ? $result['pagination'] : [];
     $currentSubtab = trim((string) ($filters['property_subtab'] ?? 'publicos'));
-    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
+    $validSubtabs = ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'];
     if (!in_array($currentSubtab, $validSubtabs, true)) {
       $currentSubtab = 'publicos';
     }
@@ -4491,6 +4501,8 @@ final class CommercialDashboardView
         <?php echo CommercialPriceReviewView::render(is_array($options['price_reviews'] ?? null) ? $options['price_reviews'] : ['rows' => [], 'counts' => [], 'estado' => 'pendiente', 'selected' => 0], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl); ?>
       <?php elseif ($currentSubtab === 'avisos_propietario'): ?>
         <?php echo CommercialOwnerNoticesView::render(is_array($options['owner_notices'] ?? null) ? $options['owner_notices'] : ['rows' => [], 'counts' => array_fill_keys(array_keys(\SCM\Commercial\OwnerNotices\OwnerNotices::GROUPS), 0), 'grupo' => 'respondieron', 'trial' => ''], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl, $canSeeAll ? $funcionarios : []); ?>
+      <?php elseif ($currentSubtab === 'ventas_revisar'): ?>
+        <?php echo CommercialSaleReviewsView::render(is_array($options['sale_reviews'] ?? null) ? $options['sale_reviews'] : ['rows' => [], 'counts' => array_fill_keys(array_keys(\SCM\Commercial\Sales\SaleReviews::GROUPS), 0), 'grupo' => 'por_revisar'], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl, $canSeeAll ? $funcionarios : [], (array) ($options['sale_agencies'] ?? [])); ?>
       <?php elseif ($currentSubtab === 'solicitudes_propietario'): ?>
         <?php echo CommercialOwnerRequestsView::render(is_array($options['owner_requests'] ?? null) ? $options['owner_requests'] : ['rows' => [], 'counts' => ['pendientes' => 0, 'atendidas' => 0], 'estado' => 'pendientes'], $filters, $policy instanceof CommercialAccessPolicy ? $policy : null, $baseUrl); ?>
       <?php else: ?>
@@ -4720,6 +4732,7 @@ final class CommercialDashboardView
       'adelantados' => ['label' => $canSeeAll ? 'Códigos adelantados' : 'Mis códigos adelantados', 'icon' => 'pin', 'desc' => 'Códigos reservados antes de tener la información del inmueble. Continúa el ingreso, registra el aviso nuevo o elimina el código si la captación se desistió.'],
       'solicitudes_propietario' => ['label' => $canSeeAll ? 'Solicitudes del propietario' : 'Solicitudes de mis propietarios', 'icon' => 'contact_mail', 'desc' => 'Lo que piden los propietarios desde su menú: actualizar, cambiar el precio, publicar de nuevo o retirar el inmueble. Al hacer la acción, la solicitud queda atendida.'],
       'avisos_propietario' => ['label' => $canSeeAll ? 'Avisos a propietarios' : 'Avisos a mis propietarios', 'icon' => 'forward_to_inbox', 'desc' => 'Antes de que venza la actualización de un inmueble, su propietario recibe el informe de promoción y nos dice si sigue disponible. Aquí se aprueban los informes y ves qué respondieron, a quién hay que llamar y qué hay que volver a revisar.'],
+      'ventas_revisar' => ['label' => $canSeeAll ? 'Ventas por revisar' : 'Mis ventas por revisar', 'icon' => 'real_estate_agent', 'desc' => 'Lo que quedó como Vendido: si la venta fue nuestra, de otros o falta confirmarla. Una venta queda confirmada como nuestra cuando está registrada y tiene su soporte.'],
       'precios_atipicos' => ['label' => $canSeeAll ? 'Precios atípicos por m²' : 'Mis inmuebles con precio atípico', 'icon' => 'price_check', 'desc' => 'Inmuebles que no se publicaron porque su valor por m² se sale del rango del mercado. Revisa sus muestras y autoriza la publicación, envíalos a actualizar o cita al consultor/a.'],
       'no_publicos' => ['label' => 'Inmuebles no públicos', 'icon' => 'inventory_2', 'desc' => 'Inmuebles arrendados, vendidos o inactivos.'],
       'todos' => ['label' => 'Todos los inmuebles', 'icon' => 'apps', 'desc' => 'Todo el inventario en cualquier estado: elige un estado o usa los filtros para encontrar el inmueble.'],
@@ -6322,7 +6335,7 @@ final class CommercialDashboardView
     'Contratos de mandato' => ['mandato_crear', 'mandato_inmueble_arrendado', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
-    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_eliminar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'propietario_avisar', 'propietario_aprobar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
+    'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_eliminar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];

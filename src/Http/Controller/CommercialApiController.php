@@ -93,6 +93,7 @@ final class CommercialApiController
     $tabCounts = $navigation['tabs'];
     $tabCounts += $this->policy->canView('inmuebles') ? (new CommercialPropertiesRepository($this->db))->menuCounts($this->policy->canSeeAll('inmuebles')) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($this->policy, $this->db, $this->settings);
+    $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($this->policy, $this->db);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
     if ($bucket === 'anadir_aviso') {
@@ -183,6 +184,10 @@ final class CommercialApiController
       } elseif ($propFilters['property_subtab'] === 'avisos_propietario') {
         $propOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time(), $this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
         $propResult = ['rows' => [], 'total' => \SCM\Views\CommercialOwnerNoticesView::pending($propOptions['owner_notices'], $this->policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE)), 'pagination' => []];
+      } elseif ($propFilters['property_subtab'] === 'ventas_revisar') {
+        $propOptions['sale_reviews'] = (new \SCM\Commercial\Sales\SaleReviews($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
+        $propOptions['sale_agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
+        $propResult = ['rows' => [], 'total' => $propOptions['sale_reviews']['counts']['por_revisar'], 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'precios_atipicos') {
         $propOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($this->policy));
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['price_reviews']['counts']['pendiente'] ?? 0), 'pagination' => []];
@@ -416,6 +421,7 @@ final class CommercialApiController
     if ($this->policy->canAct('cerrar') && \SCM\Commercial\CommercialPropertySaleService::appliesTo($detail['ticket'])) {
       try {
         $detail['sale'] = (new \SCM\Commercial\CommercialPropertySaleService($this->db, $this->settings))->candidates($detail['ticket']);
+        $detail['sale_proof'] = \SCM\Commercial\ModuleActivation::includes(\SCM\Core\Auth::employeeId(), \SCM\Commercial\ModuleActivation::scope($this->settings, \SCM\Commercial\ModuleActivation::SALES));
       } catch (\Throwable $exception) {
         error_log('[tareas:venta] ' . $exception->getMessage());
       }
@@ -1474,7 +1480,7 @@ final class CommercialApiController
     $pause = null;
     if ($closures !== null) {
       try {
-        $pause = $closures->preparePause($input, $reason, $resume->getTimestamp());
+        $pause = $closures->preparePause($input, $reason, $resume->getTimestamp(), $ticketPk, self::hasUploads(['evidencia', 'documento']), time());
       } catch (\InvalidArgumentException $exception) {
         JsonResponse::error($exception->getMessage(), 422);
       }
@@ -1709,6 +1715,9 @@ final class CommercialApiController
     return false;
   }
 
+  /** Formatos del soporte de una venta. */
+  private const SALE_PROOF = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png'];
+
   /**
    * Marcar inmueble vendido desde una tarea de venta (CommercialPropertySaleService): con el permiso de cerrar y sobre
    * una tarea que la persona puede ver. La venta se le acredita al responsable de la tarea.
@@ -1729,6 +1738,17 @@ final class CommercialApiController
       JsonResponse::error($exception->getMessage(), 422);
     } catch (\RuntimeException $exception) {
       JsonResponse::error($exception->getMessage(), 409);
+    }
+    // El soporte de la venta (cierre de ventas, en prueba). La venta ya quedó: si esto falla, sale en Ventas por revisar.
+    if (\SCM\Commercial\ModuleActivation::includes(\SCM\Core\Auth::employeeId(), \SCM\Commercial\ModuleActivation::scope($this->settings, \SCM\Commercial\ModuleActivation::SALES))) {
+      try {
+        $proof = (string) (StoredFileService::fromRuntime()->storeFiles('soporte_archivo', self::SALE_PROOF, 1, 'Promesa o escritura')[0]['url'] ?? '') ?: mb_substr(trim(strip_tags(is_scalar($input['soporte_venta'] ?? null) ? (string) $input['soporte_venta'] : '')), 0, 200);
+        (new \SCM\Commercial\Sales\SaleReviews($this->db))->fromTask($result['venta'], $result['codigo'], $ticketPk, $proof, trim(\SCM\Core\Auth::employeeId()), time());
+        if ($proof === '') $result['message'] .= ' Falta su soporte: agrégalo en Inmuebles › Ventas por revisar.';
+      } catch (\Throwable $exception) {
+        error_log('[venta:soporte] ' . $exception->getMessage());
+        $result['message'] .= ' No se pudo guardar el soporte: agrégalo en Inmuebles › Ventas por revisar.';
+      }
     }
     JsonResponse::success(['message' => $result['message'], 'refresh' => true]);
   }
@@ -3319,6 +3339,21 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[solicitudes-propietario] ' . $exception->getMessage()); JsonResponse::error('No se pudo cerrar la solicitud. Intenta de nuevo.', 500); }
   }
 
+  /** Inmuebles › Ventas por revisar: si la venta fue nuestra o de otros, su soporte o su anulación. @param array<string,mixed> $input clave, decision y sus datos */
+  public function saleReviewSave(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', 'ventas_revisar') || !$this->policy->canAct(\SCM\Commercial\Sales\SaleReviews::ACTION)) JsonResponse::error('No tienes permiso para revisar ventas.', 403);
+    $employee = trim(\SCM\Core\Auth::employeeId());
+    if ($employee === '') JsonResponse::error('No se pudo identificar al funcionario.', 403);
+    try {
+      $file = (string) (StoredFileService::fromRuntime()->storeFiles('archivo', self::SALE_PROOF, 1, 'Promesa o escritura')[0]['url'] ?? '');
+      JsonResponse::success((new \SCM\Commercial\Sales\SaleReviews($this->db))->resolve(trim((string) ($input['clave'] ?? '')), $input, $employee, $this->policy->canSeeAll('inmuebles'), time(), $file));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[ventas:revisar] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
+  }
+
   /** Inmuebles › Avisos a propietarios: pedir la aprobación del aviso de un inmueble. @param array<string,mixed> $input */
   public function ownerNoticeSend(array $input): never
   {
@@ -3636,7 +3671,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

@@ -129,7 +129,7 @@ final class ClosureCatalog
   public const OTHER_PAUSE = 'P15';
 
   /** ¿La postergación se habló con el cliente? */
-  public const PAUSE_AGREED = ['si' => 'Sí, el cliente lo pidió o estuvo de acuerdo', 'no' => 'No, es una pausa nuestra', 'desconocido' => 'No hemos podido hablarlo con el cliente'];
+  public const PAUSE_AGREED = ['si' => 'Sí, el cliente lo pidió o estuvo de acuerdo', 'no' => 'No, es una pausa nuestra', 'desconocido' => 'No hemos podido hablarlo con el cliente: es un reintento'];
 
   /** Tareas de colocación en arriendo: a ellas siempre les aplica este cierre. @param array<string,mixed> $task */
   public static function applies(array $task): bool

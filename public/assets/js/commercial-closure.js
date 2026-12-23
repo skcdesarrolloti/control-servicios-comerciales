@@ -15,6 +15,16 @@
     });
   }
 
+  // «Lo dijo el cliente»: con qué se sabe.
+  function syncSaid(form) {
+    var box = form.querySelector("[data-closure-client-said]");
+    var source = form.elements.motivo_fuente;
+    if (!box || !source) return;
+    var shown = form.elements.resultado.value === "R05" && !source.disabled && source.value === "cliente";
+    box.hidden = !shown;
+    box.querySelectorAll("select").forEach(function (field) { field.disabled = !shown; field.required = shown; });
+  }
+
   function sync(form) {
     var select = form.elements.resultado;
     var code = select.value;
@@ -30,11 +40,21 @@
       });
     });
     syncReason(form);
+    syncSaid(form);
     var option = select.options[select.selectedIndex];
     form.querySelector("[data-closure-help]").textContent = option ? option.getAttribute("data-help") || "" : "";
   }
 
   document.addEventListener("change", function (event) {
+    // Postergar: el soporte del acuerdo o el aviso de que es un reintento.
+    if (event.target.name === "pausa_acordada") {
+      event.target.form.querySelectorAll("[data-pause-for]").forEach(function (part) {
+        var on = part.getAttribute("data-pause-for") === event.target.value;
+        part.hidden = !on;
+        part.querySelectorAll("select").forEach(function (field) { field.disabled = !on; field.required = on; });
+      });
+      return;
+    }
     var form = event.target.closest && event.target.closest("[data-closure-form]");
     if (!form) return;
     // Desde Responder se eligió un estado de cierre: se marca la primera respuesta que queda en ese estado.
@@ -46,7 +66,8 @@
       sync(form);
       return;
     }
-    if (event.target.name === "motivo_cierre") syncReason(form);
+    if (event.target.name === "motivo_cierre") { syncReason(form); syncSaid(form); }
+    if (event.target.name === "motivo_fuente") syncSaid(form);
     if (event.target.name === "resultado") {
       sync(form);
       var reason = form.elements.motivo_cierre;

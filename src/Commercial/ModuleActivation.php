@@ -47,7 +47,7 @@ final class ModuleActivation
       self::TRIAL => 'Las reglas nuevas y los avisos son solo para esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'Las reglas nuevas y los avisos son para todo el equipo.',
     ]],
-    self::SALES => ['Cierre de ventas', 'Al cerrar o postergar una tarea de venta pregunta qué pasó con el cliente, como en arriendo.', [
+    self::SALES => ['Cierre de ventas', 'Al cerrar o postergar una tarea de venta pregunta qué pasó con el cliente, como en arriendo, y al marcar un inmueble vendido pide el soporte de la venta.', [
       self::OFF => 'Las tareas de venta se cierran y se postergan como antes.',
       self::TRIAL => 'El formulario nuevo le sale solo a esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'El formulario nuevo le sale a todo el equipo.',

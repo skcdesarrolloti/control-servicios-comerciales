@@ -36,6 +36,7 @@ final class TaskClosuresTest extends TestCase
     $pdo->exec('CREATE TABLE wp_jet_cct_notas_ticket (_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, id_empleado TEXT, observacion TEXT)');
     $pdo->exec('CREATE TABLE wp_jet_cct_estudios_aseguradoras (_ID INTEGER PRIMARY KEY, id_ticket TEXT, fecha INTEGER, estado TEXT, fecha_respuesta INTEGER)');
     $pdo->exec('CREATE TABLE wp_jet_cct_inmobiliarias (_ID INTEGER PRIMARY KEY, inmobiliaria TEXT, cct_status TEXT, cct_author_id TEXT, cct_created TEXT, cct_modified TEXT)');
+    $pdo->exec('CREATE TABLE wp_jet_cct_inmuebles_vendidos (_ID INTEGER PRIMARY KEY, id__ticket TEXT)');
     $pdo->exec("CREATE TABLE wp_scm_task_closures (id INTEGER PRIMARY KEY, token TEXT, id_tarea INTEGER, accion TEXT, resultado TEXT DEFAULT '', motivo TEXT DEFAULT '', motivo_codigo TEXT DEFAULT '', motivo_fuente TEXT DEFAULT '', canal TEXT DEFAULT '', soporte_tipo TEXT DEFAULT '', soporte_id TEXT DEFAULT '', inmobiliaria TEXT DEFAULT '', ofrecido TEXT DEFAULT '', barrio_final TEXT DEFAULT '', canon_final INTEGER, tarea_relacionada INTEGER DEFAULT 0, intentos INTEGER DEFAULT 0, pausa_acordada TEXT DEFAULT '', proxima_accion TEXT DEFAULT '', fecha_retomar INTEGER DEFAULT 0, no_contactar INTEGER DEFAULT 0, detalle TEXT DEFAULT '', revision TEXT DEFAULT '', tema TEXT DEFAULT '', id_empleado TEXT DEFAULT '', autor TEXT DEFAULT '', estado_previo TEXT DEFAULT '', fecha INTEGER, UNIQUE (id_tarea, token))");
     $pdo->exec('ALTER TABLE wp_jet_cct_tickets ADD COLUMN fecha_actualizacion INTEGER');
     $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'panel');
@@ -197,11 +198,13 @@ final class TaskClosuresTest extends TestCase
 
   public function testPauseSaysIfItWasAgreedAndCountsRepeatedOnes(): void
   {
-    $pause = $this->closures()->preparePause(['pausa_acordada' => 'si', 'proxima_accion' => 'Llamarla para confirmar la mudanza'], 'Esperando documentos del cliente', 1791000000);
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 50, 'id_ticket' => '1', 'fecha' => 1789000000, 'id_empleado' => 'cliente', 'respuesta' => 'Llámeme más adelante']);
+    $pause = $this->closures()->preparePause(['pausa_acordada' => 'si', 'soporte_pausa' => 'h50', 'proxima_accion' => 'Llamarla para confirmar la mudanza'], 'Esperando documentos del cliente', 1791000000, 1, false, 1790000000);
+    self::assertSame(['mensaje', '50'], [$pause['fila']['soporte_tipo'], $pause['fila']['soporte_id']], 'Lo acordado con el cliente lleva con qué se sabe.');
     self::assertSame(['P06', 'si', 1791000000], [$pause['fila']['motivo_codigo'], $pause['fila']['pausa_acordada'], $pause['fila']['fecha_retomar']]);
     foreach ([['pausa_acordada' => '', 'proxima_accion' => 'Llamarla'], ['pausa_acordada' => 'no', 'proxima_accion' => '']] as $wrong) {
       try {
-        $this->closures()->preparePause($wrong, 'Otro', 1791000000);
+        $this->closures()->preparePause($wrong, 'Otro', 1791000000, 1, false, 1790000000);
         self::fail('Debía rechazarse.');
       } catch (\InvalidArgumentException) {
         self::assertTrue(true);
@@ -213,6 +216,29 @@ final class TaskClosuresTest extends TestCase
     self::assertSame(2, $this->closures()->pausesInARow($this->task()));
     $this->db->insert('wp_jet_cct_historial_del_ticket', ['id_ticket' => '1', 'fecha' => 1790002500, 'id_empleado' => 'cliente', 'respuesta' => 'Sigo interesada']);
     self::assertSame(1, $this->closures()->pausesInARow($this->task()), 'Si el cliente respondió en el medio, empieza de nuevo.');
+  }
+
+  public function testARetryWithoutTalkingToTheClientIsShort(): void
+  {
+    $now = (int) strtotime('2026-12-23 10:00:00');
+    $input = ['pausa_acordada' => 'desconocido', 'proxima_accion' => 'Volver a llamarlo en la tarde'];
+    self::assertSame('desconocido', $this->closures()->preparePause($input, 'Sin respuesta del cliente por ahora', (int) strtotime('2026-12-29 07:00:00'), 1, false, $now)['fila']['pausa_acordada']);
+    self::assertSame('', $this->closures()->preparePause(['pausa_acordada' => 'no'] + $input, 'Negociación pendiente', (int) strtotime('2027-02-15 07:00:00'), 1, false, $now)['fila']['soporte_tipo'], 'La pausa nuestra no lleva ese límite.');
+    $this->expectExceptionMessage('es un reintento');
+    $this->closures()->preparePause($input, 'Sin respuesta del cliente por ahora', (int) strtotime('2027-01-15 07:00:00'), 1, false, $now);
+  }
+
+  public function testWhatTheClientSaidNeedsProofAndASecondReasonIsApart(): void
+  {
+    $this->db->insert('wp_jet_cct_historial_del_ticket', ['_ID' => 50, 'id_ticket' => '1', 'fecha' => 1790001000, 'id_empleado' => 'cliente', 'respuesta' => 'Llámeme más adelante']);
+    $input = ['resultado' => 'R05', 'motivo_cierre' => 'Se cansó de esperar', 'motivo_fuente' => 'cliente'];
+    $this->assertRejected('Elige el soporte', $input);
+    self::assertSame(['mensaje', ''], [$this->close(['soporte_motivo' => 'h50'] + $input)['fila']['soporte_tipo'], $this->close(['soporte_motivo' => 'h50'] + $input)['fila']['revision']]);
+    self::assertSame('pendiente', $this->close(['soporte_motivo' => 'ninguno'] + $input)['fila']['revision']);
+    self::assertArrayNotHasKey('soporte_tipo', $this->close(['motivo_fuente' => 'consultor'] + $input)['fila'], 'Lo que creemos no lleva soporte.');
+    $plan = $this->close(['soporte_motivo' => 'h50', 'motivo_secundario' => 'Recibió una mejor oferta económica'] + $input);
+    self::assertSame(['M08', 'Recibió una mejor oferta económica'], [$plan['fila']['motivo_codigo'], $plan['fila']['motivo_secundario']]);
+    $this->assertRejected('distinto del principal', ['soporte_motivo' => 'h50', 'motivo_secundario' => 'Se cansó de esperar'] + $input);
   }
 
   public function testRentTaskHasItsOwnCloseFormAndTheRestKeepTheirs(): void

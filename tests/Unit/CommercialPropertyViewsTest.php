@@ -20,6 +20,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'adelantados' => 'Códigos adelantados',
     'solicitudes_propietario' => 'Solicitudes del propietario',
     'avisos_propietario' => 'Avisos a propietarios',
+    'ventas_revisar' => 'Ventas por revisar',
     'precios_atipicos' => 'Precios atípicos por m²',
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',

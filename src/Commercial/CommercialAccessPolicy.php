@@ -93,6 +93,7 @@ final class CommercialAccessPolicy
     'captacion_revisar' => 'Captaciones por revisar: ligar el inmueble, indicar la otra tarea o decir que no hay nada que corregir',
     'propietario_avisar' => 'Avisos a propietarios: preguntarles si su inmueble sigue disponible (correo y WhatsApp) y registrar lo que respondan por teléfono',
     'propietario_aprobar' => 'Avisos a propietarios: aprobar o devolver los informes antes de que les lleguen y revisar después cómo va cada inmueble (los de todo el equipo)',
+    'venta_revisar' => 'Ventas por revisar: decir si la venta fue nuestra o de otros, agregar su soporte, registrar las que faltan y anular (cambia las metas)',
     'inmueble_despublicar' => 'Inmuebles: despublicar un inmueble público (arrendado, vendido, desistido, ocupado o vetado) con su motivo y evidencia',
     'inmueble_editar' => 'Inmuebles: editar un inmueble en borrador desde el listado',
     'inmueble_eliminar_adelantado' => 'Inmuebles: eliminar códigos adelantados que nunca se publicaron, con su motivo (los suyos, o todos si ve Inmuebles del equipo)',
@@ -129,7 +130,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['seguimiento_supervisar', 'ficha_cliente', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
+  public const OPT_IN_ACTIONS = ['seguimiento_supervisar', 'ficha_cliente', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -141,7 +142,7 @@ final class CommercialAccessPolicy
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
    * resultado muestra metas y ejecución de todos (gerencia); cada persona ve las suyas en Mis ejecuciones y presupuestos.
    */
-  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario']];
+  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario', 'ventas_revisar']];
 
   public const SUBVIEWS = [
     'inmuebles' => [
@@ -151,6 +152,7 @@ final class CommercialAccessPolicy
       'adelantados' => 'Códigos adelantados',
       'solicitudes_propietario' => 'Solicitudes del propietario',
       'avisos_propietario' => 'Avisos a propietarios',
+      'ventas_revisar' => 'Ventas por revisar',
       'precios_atipicos' => 'Precios atípicos por m²',
       'no_publicos' => 'Inmuebles no públicos',
       'todos' => 'Todos los inmuebles',

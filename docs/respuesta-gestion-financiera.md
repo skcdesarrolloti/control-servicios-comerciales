@@ -70,6 +70,8 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 - El canon es el pactado (hoja de cierre) y el área, la del mandato firmado. No use el canon de hoy del contrato: cambia con cada incremento anual.
 - `id_poligono` une cada negocio con el mapa.
 - **Para comprobar la lectura:** 2026 trae 156 contratos entregados, los 156 con valor por m², y una mediana de $20.615 (corte del 23 de diciembre). La única venta registrada no tiene área comprobable.
+- Desde la 1.31.0, cada negocio trae `atribucion`, `datos_faltantes`, `id_cierre` y, en ventas, `confirmada`. `ventas_por_conciliar` trae las que dicen Vendido sin una venta nuestra registrada: no suman en ningún total.
+- `id_negocio` es la clave común con `ejecucion/mensual` (`tipo=Numero de negocios`) y con `resultado_busqueda` del detalle, que ahora trae también `fecha_ejecucion`. Para acreditar una venta en un corte, use esa fecha y no el estado de la tarea.
 
 ## 4. Diferencias con lo que pedían los documentos
 
@@ -81,8 +83,8 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 ## 5. Decisiones que se necesitan
 
 1. ¿Se registra qué campaña trajo a cada cliente y cuánto se gastó en ella? Sin eso no se puede hacer 2.4A.2 ni 2.4B.2.
-2. Fecha de retoma válida: se cuenta si se acordó con el cliente o si es una pausa nuestra, y no si no se ha podido hablar con él. ¿De acuerdo?
-3. Causa sustentada: la que dijo el cliente o la aseguradora, o la que el cliente confirmó en la encuesta. Lo que cree el equipo no cuenta. ¿De acuerdo?
+2. ¿Está bien que un reintento sin hablar con el cliente sea máximo de 5 días hábiles? Las tres clases de retoma ya salen separadas (`por_clase`), como pidió gerencia.
+3. ¿Quién confirma las ventas en Inmuebles › Ventas por revisar? Ahí están la tarea 5840 (lote 64395) y la venta de agosto, que solo necesita su soporte.
 4. ¿Quién de Mercadeo aprueba los informes a propietarios y hace la revisión de los 15 días? El panel ya pide la aprobación de cada versión antes de enviar.
 5. ¿Qué es una «oportunidad calificada»? Hoy se usa un criterio propuesto, sin aprobar.
 6. ¿Se mantiene el recordatorio al propietario que no responde en 3 días? Lleva el mismo informe ya aprobado.

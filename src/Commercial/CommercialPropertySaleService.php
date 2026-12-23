@@ -97,7 +97,7 @@ final class CommercialPropertySaleService
    * Registra la venta. El controlador ya validó el permiso de cerrar y el alcance de la tarea.
    * @param array<string,mixed> $task
    * @param array<string,mixed> $input codigo, valor, fecha (Y-m-d), cliente, observacion
-   * @return array{codigo:string,valor:int,message:string}
+   * @return array{venta:int,codigo:string,valor:int,message:string}
    */
   public function markSold(array $task, array $input, ?int $now = null): array
   {
@@ -166,6 +166,7 @@ final class CommercialPropertySaleService
         'id_empleado' => (string) $seller['id_empleado'], 'empleado' => $sellerName,
         'tipo_inmueble' => (string) ($property['tipo_inmueble'] ?? ''), 'destinacion' => (string) ($property['destinacion'] ?? ''), 'valor' => (string) $value,
       ], true);
+      $saleId = (int) $this->db->lastInsertId();
       // 2. Historial del inmueble.
       $this->insert('jet_cct_historial_del_inmueble', $common + [
         'fecha' => $now, 'id_inmueble' => $code, 'id_inmueble_data' => (string) $propertyId, 'id_empleado' => $actorId, 'funcionario' => $actorName,
@@ -209,7 +210,7 @@ final class CommercialPropertySaleService
     }
 
     $this->notify($task, $code, $summary, (string) ($seller['correo'] ?? ''), $actorId === (string) $seller['id_empleado']);
-    return ['codigo' => $code, 'valor' => $value, 'message' => 'Inmueble #' . $code . ' marcado como vendido por ' . $money . '. La venta se le acreditó a ' . $sellerName . ' y la tarea quedó cerrada.'];
+    return ['venta' => $saleId, 'codigo' => $code, 'valor' => $value, 'message' => 'Inmueble #' . $code . ' marcado como vendido por ' . $money . '. La venta se le acreditó a ' . $sellerName . ' y la tarea quedó cerrada.'];
   }
 
   /** Valor en pesos sin puntos ni símbolos ("$ 350.000.000" => 350000000; los decimales con coma se ignoran). */

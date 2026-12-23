@@ -566,7 +566,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($closureForm ? self::pauseFields() : '') . (isset($detail['captation']) ? CommercialCaptationReviewView::pauseField() : '')); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($closureForm ? self::pauseFields($detail['proofs'] ?? []) : '') . (isset($detail['captation']) ? CommercialCaptationReviewView::pauseField() : '')); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -580,7 +580,7 @@ final class CommercialTicketModalView
           <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, (isset($detail['captation']) ? CommercialCaptationReviewView::closeFields($detail['captation']) : '') . self::reasonField('motivo_cierre', 'Motivo del cierre', $grouped('cierre'), 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $grouped('desistimiento'), 'desistido', $agencies)); ?>
         <?php endif; ?>
         <?php if ($canMarkSold): ?>
-          <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee); ?>
+          <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee, (bool) ($detail['sale_proof'] ?? false)); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('reasignar')): ?>
           <?php echo self::employeeForm($pk, $employees, (string) ($ticket['id_empleado'] ?? '')); ?>
@@ -1015,6 +1015,8 @@ final class CommercialTicketModalView
     return (string) ob_get_clean();
   }
 
+  /** Además de los mensajes y gestiones de la tarea. */
+  private const PROOF_OPTIONS = [\SCM\Commercial\Closures\TaskClosures::ATTACHED => 'La captura o el archivo que adjunto abajo', \SCM\Commercial\Closures\TaskClosures::NO_PROOF => 'No tengo soporte (queda por confirmar)'];
   private const FORM_FIELD = 'w-full text-xs sm:text-sm rounded-xl border border-surface-container focus:border-[#1E3C76] p-2.5 outline-none bg-white font-medium text-on-surface';
 
   /** @param array<string,string> $options valor => texto */
@@ -1029,10 +1031,13 @@ final class CommercialTicketModalView
   }
 
   /** Postergar una tarea de arriendo o de venta: si la pausa se habló con el cliente y qué se hará al retomarla. Son internos. */
-  private static function pauseFields(): string
+  /** @param array<string,string> $proofs Mensajes del cliente y gestiones de la tarea que sirven de soporte. */
+  private static function pauseFields(array $proofs = []): string
   {
     return '<input type="hidden" name="token" value="' . bin2hex(random_bytes(16)) . '">'
       . str_replace(' data-closure-required', ' required', self::formSelect('pausa_acordada', '¿La pausa se habló con el cliente?', \SCM\Commercial\Closures\ClosureCatalog::PAUSE_AGREED))
+      . '<div data-pause-for="si" hidden>' . self::formSelect('soporte_pausa', '¿Con qué se sabe que lo acordó?', $proofs + self::PROOF_OPTIONS) . '</div>'
+      . '<p data-pause-for="desconocido" class="text-[11px] text-secondary" hidden>Es un reintento, no una fecha acordada: elige un día dentro de los próximos ' . \SCM\Commercial\Closures\TaskClosures::RETRY_DAYS . ' días hábiles.</p>'
       . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Qué vas a hacer cuando la retomes? <em class="text-rose-600">*</em></span>'
       . '<input type="text" name="proxima_accion" required minlength="5" maxlength="200" autocomplete="off" placeholder="Ej.: llamarlo para confirmar la fecha de mudanza" class="' . self::FORM_FIELD . '"><span class="block text-[11px] text-secondary">Es interno: el cliente no lo ve.</span></label>';
   }
@@ -1088,11 +1093,13 @@ final class CommercialTicketModalView
       <?php echo $part($catalog::WITH_REASON, '<div class="space-y-1" data-commercial-reason-box><label class="block text-xs font-semibold text-on-surface" for="closure-reason-' . $pk . '">Motivo principal <em class="text-rose-600">*</em></label><select id="closure-reason-' . $pk . '" name="motivo_cierre" data-closure-required class="' . self::FORM_FIELD . '"><option value="">Elige un motivo</option>' . $options . '</select>'
         . '<div class="space-y-1 pt-1" data-commercial-reason-other hidden><label class="block text-xs font-semibold text-on-surface">¿Cuál es el motivo? <em class="text-rose-600">*</em><input type="text" name="motivo_otro" maxlength="60" disabled data-commercial-max-words="' . $words . '" placeholder="Escríbelo en máximo ' . $words . ' palabras" autocomplete="off" class="mt-1 ' . self::FORM_FIELD . '"></label></div></div>'
         . '<div data-closure-reason="known">' . self::formSelect('motivo_fuente', '¿Quién dice que ese fue el motivo?', \SCM\Commercial\Closures\TaskClosures::SOURCES) . '</div>'
-        . '<label class="block space-y-1" data-closure-reason="unknown" data-unknown-label="' . esc_attr($catalog::UNKNOWN_LABEL) . '" style="display:none"><span class="block text-xs font-semibold text-on-surface">¿Qué intentaste para saber el motivo? <em class="text-rose-600">*</em></span><textarea name="motivo_detalle" rows="2" maxlength="300" data-closure-required placeholder="Ej.: le pregunté por WhatsApp y prefirió no decirlo" class="' . self::FORM_FIELD . '"></textarea></label>'); ?>
+        . '<label class="block space-y-1" data-closure-reason="unknown" data-unknown-label="' . esc_attr($catalog::UNKNOWN_LABEL) . '" style="display:none"><span class="block text-xs font-semibold text-on-surface">¿Qué intentaste para saber el motivo? <em class="text-rose-600">*</em></span><textarea name="motivo_detalle" rows="2" maxlength="300" data-closure-required placeholder="Ej.: le pregunté por WhatsApp y prefirió no decirlo" class="' . self::FORM_FIELD . '"></textarea></label>'
+        . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">¿Influyó otro motivo? <span class="font-normal text-secondary">(opcional)</span></span><select name="motivo_secundario" class="' . self::FORM_FIELD . '"><option value="">Ninguno</option>' . preg_replace('#<option value="(' . preg_quote(esc_attr($catalog::UNKNOWN_LABEL), '#') . '|' . preg_quote(esc_attr(\SCM\Commercial\CommercialTaskReasons::OTHER), '#') . ')">[^<]*</option>#', '', $options) . '</select></label>'); ?>
+      <?php echo $part(['R05'], '<div data-closure-client-said hidden>' . self::formSelect('soporte_motivo', '¿Con qué se sabe que lo dijo el cliente?', $proofs + self::PROOF_OPTIONS) . '</div>'); ?>
       <?php echo $part(['R03'], '<label class="block text-xs font-semibold text-on-surface" for="closure-agency-' . $pk . '">¿Con qué inmobiliaria? <span class="font-normal text-secondary">(si lo dijo)</span></label><select id="closure-agency-' . $pk . '" name="inmobiliaria" multiple data-allow-create data-max="1" data-close-on-pick data-placeholder="Busca o escribe la inmobiliaria…" class="' . self::FORM_FIELD . '">' . $agency . '</select>'); ?>
       <?php echo $part($catalog::EXTERNAL, '<div class="rounded-xl bg-surface-container-low p-3.5 space-y-3 border border-surface-container"><p class="text-xs font-semibold text-on-surface">¿Cómo sabemos que ya ' . ($sale ? 'compró' : 'arrendó') . '?</p><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
         . self::formSelect('canal_confirmacion', '¿Por dónde lo confirmó?', array_combine(\SCM\Commercial\Closures\TaskClosures::CHANNELS, \SCM\Commercial\Closures\TaskClosures::CHANNELS))
-        . self::formSelect('soporte', 'Soporte', $proofs + [\SCM\Commercial\Closures\TaskClosures::ATTACHED => 'La captura o el archivo que adjunto abajo', \SCM\Commercial\Closures\TaskClosures::NO_PROOF => 'No tengo soporte (queda por confirmar)'])
+        . self::formSelect('soporte', 'Soporte', $proofs + self::PROOF_OPTIONS)
         . '</div><div class="grid grid-cols-1 sm:grid-cols-3 gap-3">'
         . self::formSelect('ofrecido', '¿Era un inmueble nuestro?', ['si' => 'Sí, se lo habíamos ofrecido', 'no' => 'No'], false)
         . '<label class="block space-y-1"><span class="block text-xs font-semibold text-on-surface">Barrio donde ' . ($sale ? 'compró' : 'arrendó') . ' <span class="font-normal text-secondary">(si lo dijo)</span></span><input type="text" name="barrio_final" maxlength="120" autocomplete="off" class="' . self::FORM_FIELD . '"></label>'
@@ -1311,7 +1318,7 @@ final class CommercialTicketModalView
    * fecha y el cliente. La venta se le acredita al responsable de la tarea; la tarea queda cerrada como Vendido.
    * @param list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}> $properties
    */
-  private static function saleForm(int $pk, array $properties, string $requester, string $assignee): string
+  private static function saleForm(int $pk, array $properties, string $requester, string $assignee, bool $withProof = false): string
   {
     $zone = new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE);
     $today = new \DateTimeImmutable('today', $zone);
@@ -1342,6 +1349,8 @@ final class CommercialTicketModalView
       . '</div>'
       . '<div class="space-y-1">' . $label('commercial-sale-client', 'Cliente que compró') . '<input type="text" id="commercial-sale-client" name="cliente" required maxlength="160" value="' . esc_attr($requester === 'Sin solicitante' ? '' : $requester) . '" class="' . $field . '"></div>'
       . '<div class="space-y-1">' . $label('commercial-sale-notes', 'Observación', false) . '<textarea id="commercial-sale-notes" name="observacion" rows="2" maxlength="2000" placeholder="Opcional: forma de pago, notaría, entrega…" class="' . $field . ' p-3"></textarea></div>'
+      . ($withProof ? '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-surface-container-low p-3.5 border border-surface-container"><div class="space-y-1">' . $label('commercial-sale-proof', 'Promesa o escritura (PDF o foto)', false) . '<input type="file" id="commercial-sale-proof" name="soporte_archivo" accept="application/pdf,image/jpeg,image/png" class="' . $field . '"></div>'
+        . '<div class="space-y-1">' . $label('commercial-sale-proof-text', 'O su número y notaría', false) . '<input type="text" id="commercial-sale-proof-text" name="soporte_venta" maxlength="200" autocomplete="off" placeholder="Escritura 1234, Notaría Tercera" class="' . $field . '"></div><p class="sm:col-span-2 text-[11px] text-secondary">Si todavía no lo tienes, la venta queda en Inmuebles › Ventas por revisar hasta que lo agregues.</p></div>' : '')
       . '<label class="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-on-surface cursor-pointer"><input type="checkbox" name="confirmar" value="1" required class="mt-0.5">'
       . '<span>Confirmo que el inmueble se vendió. La venta se le acredita en las metas a <strong>' . esc_html($assignee) . '</strong>, responsable de la tarea.</span></label>'
       . '<div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container"><span class="text-xs text-rose-600 mr-auto font-medium" data-commercial-form-message aria-live="polite"></span>'

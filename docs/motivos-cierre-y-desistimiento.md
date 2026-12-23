@@ -23,7 +23,15 @@ En las tareas de **Arriendo** y **Arriendo o venta**, Cerrar tarea no pide el es
 - **El cliente pidió que no lo contactemos más:** no se le envía el aviso del cierre.
 - Todo esto es interno; al cliente solo le llega la observación.
 
-**Postergar** en arriendo pide además si la pausa se habló con el cliente y qué se hará al retomarla. A la segunda postergación seguida sin avance se avisa a los marcados en *Tarea de arriendo sin atender a tiempo*.
+- **Lo dijo el cliente:** hay que decir con qué se sabe (mensaje, gestión o archivo). Sin soporte se puede cerrar y queda **por confirmar**. Además se puede elegir **otro motivo que influyó**: va aparte y no cambia el principal.
+
+**Postergar** en arriendo pide además qué se hará al retomarla y si la pausa se habló con el cliente. De ahí salen tres clases de retoma:
+
+| Respuesta | Clase | Qué pide |
+| --- | --- | --- |
+| Sí, el cliente lo pidió o estuvo de acuerdo | Acordada | Con qué se sabe |
+| No, es una pausa nuestra | Interna | Su motivo; queda quién la hizo |
+| No hemos podido hablarlo con el cliente | Reintento | Una fecha dentro de los próximos 5 días hábiles, para que no esconda la tarea | A la segunda postergación seguida sin avance se avisa a los marcados en *Tarea de arriendo sin atender a tiempo*.
 
 Cada cierre y postergación deja una fila en `wp_scm_task_closures` (se crea sola) con códigos fijos: resultado (R01–R08, A01, A02), motivo (M00–M24) y postergación (P01–P15). Los códigos no cambian aunque se edite el texto de la lista. Un estudio rechazado o desistido que cierra la tarea también queda ahí. Las que el acta de entrega del panel inmobiliario cierra solas (Entregado) cuentan como *Arrendó con nosotros*. En **Reportes › Motivos de cierre** salen **¿Qué pasó con los clientes de arriendo?** y la lista **Por confirmar**.
 
@@ -46,10 +54,10 @@ Está en Reportes gerenciales › **Motivos de cierre** (`reportes/tickets/contr
 | Medida | Meta | Cumple |
 | --- | --- | --- |
 | Cierres con motivo | 100 % | Un motivo concreto registrado por el equipo |
-| Postergaciones con fecha válida | 100 % | Fecha posterior al evento y acuerdo registrado (con el cliente o pausa nuestra) |
-| Clientes perdidos sin causa sustentada | Máximo 5 % | El motivo lo dijo el cliente o la aseguradora, o el cliente lo confirmó en la encuesta |
+| Postergaciones con fecha válida | 100 % | Fecha posterior al evento, y acordada con el cliente con su soporte o pausa nuestra. Un reintento no cuenta como acuerdo. Reportes trae las tres clases por separado |
+| Clientes perdidos sin causa sustentada | Máximo 5 % | El motivo lo dijo el cliente, con un soporte, o la aseguradora, o el cliente lo confirmó en la encuesta |
 
-Lo que no se puede comprobar dice **Pendiente**, nunca cero. En venta, la fecha y la causa quedan pendientes hasta que el formulario esté activo para todos.
+Lo que no se puede comprobar dice **Pendiente**, nunca cero: también lo de antes de que se pidiera el soporte (fase 15). En venta, la fecha y la causa quedan pendientes hasta que el formulario esté activo para todos.
 
 ## Las listas
 

@@ -82,12 +82,14 @@ final class CommercialDashboardController
     $propertiesRepository = new CommercialPropertiesRepository($this->db);
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($policy, $this->db, $this->settings);
+    $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($policy, $this->db);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
     $ownerRequests = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'solicitudes_propietario';
     $priceReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'precios_atipicos';
     $ownerNotices = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'avisos_propietario';
-    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices
+    $saleReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'ventas_revisar';
+    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices && !$saleReviews
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
@@ -104,6 +106,12 @@ final class CommercialDashboardController
       // Avisos a propietarios: los avisos y los inmuebles por vencer, no la búsqueda de inmuebles.
       $propertyOptions['owner_notices'] = (new \SCM\Commercial\OwnerNotices\OwnerNotices($this->db, $this->settings))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time(), $policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
       $propertyResult['total'] = \SCM\Views\CommercialOwnerNoticesView::pending($propertyOptions['owner_notices'], $policy->canAct(\SCM\Commercial\OwnerNotices\OwnerNotices::APPROVE));
+    }
+    if ($saleReviews) {
+      // Ventas por revisar: lo que quedó como Vendido, no la búsqueda de inmuebles.
+      $propertyOptions['sale_reviews'] = (new \SCM\Commercial\Sales\SaleReviews($this->db))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
+      $propertyOptions['sale_agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
+      $propertyResult['total'] = $propertyOptions['sale_reviews']['counts']['por_revisar'];
     }
     if ($priceReviews) {
       // Precios atípicos por m²: las revisiones del valor por m², no la búsqueda de inmuebles.
@@ -190,7 +198,7 @@ final class CommercialDashboardController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

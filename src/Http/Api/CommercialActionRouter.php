@@ -418,6 +418,7 @@ final class CommercialActionRouter
       'commercial_property_publish' => 'propertyPublish',
       'commercial_property_unpublish' => 'propertyUnpublish',
       'commercial_owner_request_close' => 'ownerRequestClose',
+      'commercial_sale_review_save' => 'saleReviewSave',
       'commercial_owner_notice_send' => 'ownerNoticeSend',
       'commercial_owner_notice_register' => 'ownerNoticeRegister',
       'commercial_owner_notice_report' => 'ownerNoticeReport',

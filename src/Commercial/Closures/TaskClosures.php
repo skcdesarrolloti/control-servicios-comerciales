@@ -36,6 +36,8 @@ final class TaskClosures
   public const ATTACHED = 'adjunto';
   public const TO_CONFIRM = 'pendiente';
   private const MIN_TEXT = 10;
+  /** Sin haber hablado con el cliente no hay una retoma acordada: es un reintento, y no puede esconder la tarea mucho tiempo. */
+  public const RETRY_DAYS = 5;
 
   private string $table;
   private bool $ready = false;
@@ -154,23 +156,22 @@ final class TaskClosures
         $row['motivo_fuente'] = $source;
       }
     }
+    // Ya no sigue buscando y dice que lo dijo el cliente: con qué se sabe.
+    if ($result === 'R05' && $row['motivo_fuente'] === 'cliente') {
+      $proof = $this->proof($id, $text('soporte_motivo', 30), $hasFiles);
+      $row = $proof + $row;
+      if ($proof['soporte_tipo'] === self::NO_PROOF) {
+        $row['revision'] = self::TO_CONFIRM;
+        $note[] = 'sin soporte: queda por confirmar';
+      }
+    }
     if (in_array($result, ClosureCatalog::EXTERNAL, true)) {
       $channel = $text('canal_confirmacion');
       if (!in_array($channel, self::CHANNELS, true)) {
         throw new \InvalidArgumentException('Elige por dónde confirmó el cliente que ya ' . ($sale ? 'compró.' : 'arrendó.'));
       }
-      $proof = $text('soporte', 30);
-      if ($proof === self::ATTACHED && !$hasFiles) {
-        throw new \InvalidArgumentException('Adjunta la captura o el archivo con que lo confirmó, o elige otro soporte.');
-      }
-      if (!in_array($proof, [self::ATTACHED, self::NO_PROOF], true) && !isset($this->proofs($id)[$proof])) {
-        throw new \InvalidArgumentException('Elige el soporte: un mensaje del cliente, una gestión de esta tarea o un archivo adjunto.');
-      }
-      $row += ['canal' => $channel, 'soporte_tipo' => match (true) {
-        $proof === self::ATTACHED, $proof === self::NO_PROOF => $proof,
-        default => $proof[0] === 'h' ? 'mensaje' : 'gestion',
-      }, 'soporte_id' => in_array($proof, [self::ATTACHED, self::NO_PROOF], true) ? '' : substr($proof, 1)];
-      if ($proof === self::NO_PROOF) {
+      $row += ['canal' => $channel] + $this->proof($id, $text('soporte', 30), $hasFiles);
+      if ($row['soporte_tipo'] === self::NO_PROOF) {
         $row['revision'] = self::TO_CONFIRM;
         $note[] = 'sin soporte: queda por confirmar';
       }
@@ -185,7 +186,12 @@ final class TaskClosures
     // Ya con todo validado: lo escrito en «Otro» y la inmobiliaria nueva quedan en sus listas.
     if (in_array($result, ClosureCatalog::WITH_REASON, true)) {
       $reason = CommercialTaskReasons::resolveOther($this->settings, 'desistimiento', $reason, $text('motivo_otro'), $offered, $userId);
-      $note[] = 'motivo: ' . $reason . ' (' . ($row['motivo_fuente'] !== '' ? mb_strtolower(self::SOURCES[$row['motivo_fuente']]) : 'se intentó: ' . $row['detalle']) . ')';
+      $second = $text('motivo_secundario', CommercialTaskReasons::MAX_LABEL);
+      if ($second !== '' && (!in_array($second, $offered, true) || CommercialTaskReasons::isOther($second) || $second === ClosureCatalog::UNKNOWN_LABEL || $second === $reason)) {
+        throw new \InvalidArgumentException('Elige otro motivo de la lista, distinto del principal, o déjalo vacío.');
+      }
+      $row['motivo_secundario'] = $second;
+      $note[] = 'motivo: ' . $reason . ' (' . ($row['motivo_fuente'] !== '' ? mb_strtolower(self::SOURCES[$row['motivo_fuente']]) : 'se intentó: ' . $row['detalle']) . ')' . ($second !== '' ? ' · también influyó: ' . $second : '');
     }
     if ($result === 'R03') {
       $agency = CompetitorAgencies::resolve($this->db, $input['inmobiliaria'] ?? '', $author);
@@ -199,6 +205,21 @@ final class TaskClosures
     $code = $result === 'R01' || in_array($result, ClosureCatalog::LINKED, true) ? '' : ClosureCatalog::reasonCode($reason);
     $row += ['motivo' => $reason, 'motivo_codigo' => $code, 'no_contactar' => $quiet ? 1 : 0, 'token' => $text('token', 40)];
     return ['estado' => $status, 'motivo' => $reason, 'inmobiliaria' => $agency, 'nota' => implode(' · ', $note) . '.', 'silencio' => $quiet, 'fila' => $row];
+  }
+
+  /** El soporte elegido, revisado. @return array{soporte_tipo:string,soporte_id:string} */
+  private function proof(int $task, string $proof, bool $hasFiles): array
+  {
+    if ($proof === self::ATTACHED && !$hasFiles) {
+      throw new \InvalidArgumentException('Adjunta la captura o el archivo con que lo confirmó, o elige otro soporte.');
+    }
+    if (in_array($proof, [self::ATTACHED, self::NO_PROOF], true)) {
+      return ['soporte_tipo' => $proof, 'soporte_id' => ''];
+    }
+    if (!isset($this->proofs($task)[$proof])) {
+      throw new \InvalidArgumentException('Elige el soporte: un mensaje del cliente, una gestión de esta tarea o un archivo adjunto.');
+    }
+    return ['soporte_tipo' => $proof[0] === 'h' ? 'mensaje' : 'gestion', 'soporte_id' => substr($proof, 1)];
   }
 
   /**
@@ -221,24 +242,32 @@ final class TaskClosures
   }
 
   /**
-   * Lo que se pide de más al postergar una tarea de arriendo o de venta.
+   * Lo que se pide de más al postergar una tarea de arriendo o de venta. Hay tres clases de retoma: la que se acordó con el
+   * cliente (con su soporte), la pausa nuestra (con su motivo y quién la hizo) y el reintento, si no se ha podido hablar con él.
    * @param array<string,mixed> $input
    * @return array{nota:string,fila:array<string,mixed>}
    */
-  public function preparePause(array $input, string $reason, int $resume): array
+  public function preparePause(array $input, string $reason, int $resume, int $task, bool $hasFiles, int $now): array
   {
     $text = static fn(string $key, int $max = 300): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags(stripslashes((string) $input[$key])))), 0, $max) : '';
     $agreed = $text('pausa_acordada');
     if (!isset(ClosureCatalog::PAUSE_AGREED[$agreed])) {
       throw new \InvalidArgumentException('Indica si la pausa se habló con el cliente.');
     }
+    $proof = ['soporte_tipo' => '', 'soporte_id' => ''];
+    if ($agreed === 'si') {
+      $proof = $this->proof($task, $text('soporte_pausa', 30), $hasFiles);
+    }
+    if ($agreed === 'desconocido' && $resume > (int) ColombiaBusinessCalendar::addBusinessDays($now, self::RETRY_DAYS)?->setTime(23, 59)->getTimestamp()) {
+      throw new \InvalidArgumentException('Si no has podido hablar con el cliente es un reintento: elige una fecha dentro de los próximos ' . self::RETRY_DAYS . ' días hábiles.');
+    }
     $next = $text('proxima_accion', 200);
     if (mb_strlen($next) < 5) {
       throw new \InvalidArgumentException('Escribe qué vas a hacer cuando retomes la tarea.');
     }
     return [
-      'nota' => 'Pausa: ' . mb_strtolower(ClosureCatalog::PAUSE_AGREED[$agreed]) . ' · al retomar: ' . $next . '.',
-      'fila' => ['accion' => 'postergacion', 'resultado' => '', 'motivo' => $reason, 'motivo_codigo' => ClosureCatalog::pauseCode($reason), 'motivo_fuente' => '', 'pausa_acordada' => $agreed,
+      'nota' => 'Pausa: ' . mb_strtolower(ClosureCatalog::PAUSE_AGREED[$agreed]) . ($proof['soporte_tipo'] === self::NO_PROOF ? ' (sin soporte)' : '') . ' · al retomar: ' . $next . '.',
+      'fila' => ['accion' => 'postergacion', 'resultado' => '', 'motivo' => $reason, 'motivo_codigo' => ClosureCatalog::pauseCode($reason), 'motivo_fuente' => '', 'pausa_acordada' => $agreed, ...$proof,
         'proxima_accion' => $next, 'fecha_retomar' => $resume, 'revision' => '', 'token' => $text('token', 40)],
     ];
   }
@@ -364,7 +393,7 @@ final class TaskClosures
     return array_values(array_filter(CommercialTicketsRepository::COMMERCIAL_TOPICS, static fn(string $topic): bool => ClosureCatalog::kind(['tema_ayuda' => $topic]) === $kind));
   }
 
-  /** Tareas que quedaron Entregado (o Vendido) sin cerrarse con el formulario: el cliente hizo el negocio con nosotros. */
+  /** Tareas que quedaron Entregado (o Vendido, con su venta registrada) sin cerrarse con el formulario: el cliente hizo el negocio con nosotros. */
   private function wonAlone(int $from, int $to, string $employee, string $kind): int
   {
     $topics = self::topics($kind);
@@ -377,6 +406,8 @@ final class TaskClosures
     return (int) $this->db->getVar(
       'SELECT COUNT(*) FROM `' . $this->db->table('jet_cct_tickets') . '` t WHERE t.`tema_ayuda` IN (' . implode(',', array_fill(0, count($topics), '?')) . ")"
       . " AND TRIM(t.`estado_comercial`) = ? AND (COALESCE(t.`fecha_actualizacion`, 0) + 0) BETWEEN (? + 0) AND (? + 0){$who}"
+      // Que la tarea diga Vendido no prueba que la venta sea nuestra (SaleReviews).
+      . ($kind === ClosureCatalog::SALE ? ' AND EXISTS (SELECT 1 FROM `' . $this->db->table('jet_cct_inmuebles_vendidos') . '` v WHERE CAST(v.`id__ticket` AS DECIMAL(20)) = t.`_ID`)' : '')
       . " AND NOT EXISTS (SELECT 1 FROM `{$this->table}` c WHERE c.`id_tarea` = t.`_ID` AND c.`accion` = 'cierre')",
       $args
     );
@@ -411,6 +442,7 @@ final class TaskClosures
           `resultado` VARCHAR(3) NOT NULL DEFAULT '',
           `motivo` VARCHAR(120) NOT NULL DEFAULT '',
           `motivo_codigo` VARCHAR(3) NOT NULL DEFAULT '',
+          `motivo_secundario` VARCHAR(120) NOT NULL DEFAULT '',
           `motivo_fuente` VARCHAR(15) NOT NULL DEFAULT '',
           `canal` VARCHAR(20) NOT NULL DEFAULT '',
           `soporte_tipo` VARCHAR(15) NOT NULL DEFAULT '',
@@ -445,16 +477,16 @@ final class TaskClosures
     $this->ready = true;
   }
 
-  /** Las que llegaron después de crear la tabla (fase 10). */
+  /** Las que llegaron después de crear la tabla (fases 10 y 15). */
   private function addColumns(): void
   {
     try {
-      $this->db->getVar("SELECT `editado` FROM `{$this->table}` LIMIT 1");
+      $this->db->getVar("SELECT `motivo_secundario` FROM `{$this->table}` LIMIT 1");
       return;
     } catch (\PDOException) {
       // Faltan: se agregan abajo.
     }
-    foreach (['version' => 'SMALLINT NOT NULL DEFAULT 1', 'editado' => 'BIGINT NOT NULL DEFAULT 0'] as $column => $type) {
+    foreach (['version' => 'SMALLINT NOT NULL DEFAULT 1', 'editado' => 'BIGINT NOT NULL DEFAULT 0', 'motivo_secundario' => "VARCHAR(120) NOT NULL DEFAULT ''"] as $column => $type) {
       try {
         $this->db->pdo()->exec("ALTER TABLE `{$this->table}` ADD COLUMN {$column} {$type}");
       } catch (\PDOException $exception) {
