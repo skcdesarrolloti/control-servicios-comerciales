@@ -32,6 +32,14 @@ if (isset($_GET['tab']) && $_GET['tab'] === 'seguimiento' && (int) $db->getVar("
     $db->insert('wp_jet_cct_inmuebles', ['codigo' => $code, 'tipo_inmueble' => 'Apartamento', 'tipo_negocio' => 'Arriendo', 'destinacion' => 'Vivienda', 'precio_arriendo' => $rent, 'barrio' => $place, 'ciudad' => 'Cartagena', 'estado' => 'Publicado', 'cct_modified' => date('Y-m-d H:i:s')]);
   }
 }
+// Captaciones por revisar (?tab=captaciones_revisar): columnas y tablas que solo usa esa vista.
+if (($_GET['tab'] ?? '') === 'captaciones_revisar' && (int) $db->getVar("SELECT COUNT(*) FROM pragma_table_info('wp_jet_cct_inmuebles') WHERE name = 'tipo_captacion'") === 0) {
+  foreach (['tipo_captacion', 'fecha_publicacion', 'fecha_captacion', 'id_ticket'] as $column) $db->pdo()->exec("ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN $column TEXT");
+  foreach (['id_inmueble_data', 'fecha_retomar'] as $column) $db->pdo()->exec("ALTER TABLE wp_jet_cct_tickets ADD COLUMN $column TEXT");
+  $db->pdo()->exec('CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT)');
+  $db->pdo()->exec('CREATE TABLE wp_jet_cct_recaptaciones (_ID INTEGER PRIMARY KEY AUTOINCREMENT, id_inmueble TEXT, id_ticket TEXT)');
+  $db->pdo()->exec('CREATE TABLE calendario_actividades (id INTEGER PRIMARY KEY, id_ticket INTEGER, fecha_fin TEXT, estado TEXT)');
+}
 // Función MySQL que usa la configuración de permisos del panel.
 $db->pdo()->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', array_map('strval', $parts)));
 if ((int) $db->getVar("SELECT COUNT(*) FROM pragma_table_info('wp_jet_cct_tickets') WHERE name = 'fecha_actualizacion'") === 0) {
@@ -84,12 +92,24 @@ $policy = new SCM\Commercial\CommercialAccessPolicy($settings, $db, ['13']);
 // ?ventana_tarea=ID: la ventana real de la tarea, para probar Registrar gestión.
 if (isset($_GET['ventana_tarea'])) {
   $task = $db->getRow('SELECT * FROM wp_jet_cct_tickets WHERE _ID = ?', [(int) $_GET['ventana_tarea']]);
-  echo SCM\Views\CommercialTicketModalView::render(['ticket' => $task, 'timeline' => []], $policy, []);
+  // Captación: ?captacion=1 muestra lo que se pide de más al cerrar y al postergar, y un traslado por aceptar.
+  $captation = isset($_GET['captacion']) ? ['captation' => [], 'handoff' => ['para' => trim(SCM\Core\Auth::employeeId()), 'para_nombre' => 'Yo', 'de_nombre' => 'Consultor Dos', 'motivo' => 'Cambio de zona']] : [];
+  echo SCM\Views\CommercialTicketModalView::render(['ticket' => $task, 'timeline' => []] + $captation, $policy, []);
   exit;
 }
 // ?tab=seguimiento: Alertas de seguimiento con tres tareas atrasadas (tools/check-commercial-follow-up.cjs).
 $followUp = ($_GET['tab'] ?? '') === 'seguimiento';
 $quality = ($_GET['tab'] ?? '') === 'calidad';
+// ?tab=captaciones_revisar: Captaciones por revisar (tools/check-commercial-captation.cjs). Con abierta=1, la 911 sin cerrar.
+$captations = ($_GET['tab'] ?? '') === 'captaciones_revisar';
+if ($captations && isset($_GET['abierta'])) $db->update('wp_jet_cct_tickets', ['estado' => 'En proceso', 'estado_comercial' => 'Contactado'], ['_ID' => 911]);
+if ($captations && (int) $db->getVar('SELECT COUNT(*) FROM wp_jet_cct_tickets WHERE _ID = 911') === 0) {
+  foreach ([[911, 'Captado', 'Cerrado', 'Marta Prueba'], [912, 'Duplicado', 'Cerrado', 'Luis Prueba'], [913, 'Contactado', 'Cerrado', 'Ana Prueba']] as [$id, $commercial, $general, $client]) {
+    $db->insert('wp_jet_cct_tickets', ['_ID' => $id, 'fecha' => time() - 5 * 86400, 'fecha_actualizacion' => time() - 2 * 86400, 'tema_ayuda' => 'Captacion', 'estado' => $general, 'estado_comercial' => $commercial, 'solicitante' => $client, 'id_empleado' => '202', 'nombre_empleado' => 'Consultor Dos']);
+  }
+  $db->insert('wp_jet_cct_inmuebles', ['codigo' => '95001', 'estado' => 'Publico', 'tipo_captacion' => 'Nueva', 'fecha_publicacion' => time() - 3 * 86400]);
+  $db->insert('wp_jet_cct_historial_del_ticket', ['id_ticket' => '911', 'respuesta' => 'Su inmueble código <b>95001</b> ha sido publicado en nuestra página web.']);
+}
 if ($quality) $db->pdo()->exec(Tests\Fixtures\CommercialCallsDatabase::SURVEYS);
 if ($followUp) {
   $db->pdo()->exec("CREATE TABLE IF NOT EXISTS wp_scm_followup_incidents (id INTEGER PRIMARY KEY, id_tarea INTEGER, regla TEXT, ciclo TEXT, id_empleado TEXT, nivel INTEGER, estado TEXT, inicio INTEGER, limite INTEGER, abierta_en INTEGER, actualizada_en INTEGER, resuelta_en INTEGER DEFAULT 0, evidencia TEXT DEFAULT '', politica INTEGER, decision TEXT DEFAULT '', decision_nota TEXT DEFAULT '', decision_por TEXT DEFAULT '', decision_en INTEGER DEFAULT 0, UNIQUE (id_tarea, regla, ciclo))");
@@ -106,7 +126,8 @@ if ($followUp) {
   }
 }
 $html = SCM\Views\CommercialDashboardView::render([
-  'bucket' => $followUp ? 'seguimiento' : ($quality ? 'calidad' : 'llamadas'),
+  'bucket' => $followUp ? 'seguimiento' : ($quality ? 'calidad' : ($captations ? 'captaciones_revisar' : 'llamadas')),
+  'captation_html' => $captations ? SCM\Views\CommercialCaptationReviewView::page($_GET, $db, $settings, $policy, SCM_BASE_URL) : '',
   'quality_html' => $quality ? SCM\Views\CommercialQualityView::page($_GET, $db, $policy, SCM_BASE_URL) : '',
   'follow_up_html' => $followUp ? SCM\Views\CommercialFollowUpView::page($_GET, $db, $settings, $policy, SCM_BASE_URL, null, '') : '',
   'policy' => $policy,

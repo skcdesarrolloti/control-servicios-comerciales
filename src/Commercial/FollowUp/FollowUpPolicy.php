@@ -135,7 +135,7 @@ final class FollowUpPolicy
       }
       $lines[] = ['key' => $line, 'title' => $label, 'rules' => $rules];
     }
-    return ['rules' => $lines[0]['rules'], 'lineas' => $lines, 'horario' => $this->clock->schedule()];
+    return ['rules' => $lines[0]['rules'], 'lineas' => $lines, 'horario' => $this->clock->schedule(), 'captacion_horas' => (int) ($this->stored['captacion_horas'] ?? 0) ?: \SCM\Commercial\Captation\CaptationReview::DEFAULT_HOURS];
   }
 
   public function version(): int
@@ -177,8 +177,9 @@ final class FollowUpPolicy
    * @param array<string,mixed> $limits control => [preventivo, límite, escalamiento] de arriendo
    * @param array<string,mixed> $schedule
    * @param array<string,mixed>|null $saleLimits Los de venta; null deja los que había.
+   * @param int|null $captationHours Horas hábiles para resolver una captación por revisar (CaptationReview); null deja las que había.
    */
-  public static function save(Settings $settings, array $limits, array $schedule, int $userId, ?array $saleLimits = null): void
+  public static function save(Settings $settings, array $limits, array $schedule, int $userId, ?array $saleLimits = null, ?int $captationHours = null): void
   {
     $stored = $settings->get(self::SETTING, []);
     $stored = is_array($stored) ? $stored : [];
@@ -192,6 +193,12 @@ final class FollowUpPolicy
         }
         $clean[self::storedKey($line)][$rule] = $values;
       }
+    }
+    if ($captationHours !== null) {
+      if ($captationHours < 1 || $captationHours > 240) {
+        throw new \InvalidArgumentException('Las horas para resolver una captación por revisar van de 1 a 240.');
+      }
+      $clean['captacion_horas'] = $captationHours;
     }
     $hours = BusinessHoursClock::validSchedule($schedule);
     if ($hours === null) {

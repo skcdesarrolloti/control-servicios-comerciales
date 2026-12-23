@@ -197,9 +197,9 @@ final class CommercialOwnerNoticesView
               <?php foreach (OwnerNotices::ANSWERS as $key => $answer): if ($key === 'llamar') continue; ?><option value="<?php echo $e($key); ?>"><?php echo $e($answer[1]); ?></option><?php endforeach; ?>
             </select>
           </label>
-          <label class="block text-xs font-bold text-on-surface" data-owner-notice-price hidden>Precio que pide <span class="font-normal text-secondary">(si cambió)</span>
+          <div data-owner-notice-price hidden><label class="block text-xs font-bold text-on-surface">Precio que pide <span class="font-normal text-secondary">(si cambió)</span>
             <input type="text" name="precio" inputmode="numeric" maxlength="20" class="mt-1.5 <?php echo self::INPUT; ?>" placeholder="Por ejemplo: 1.800.000">
-          </label>
+          </label></div>
           <label class="block text-xs font-bold text-on-surface">Detalle
             <textarea name="detalle" rows="3" maxlength="<?php echo OwnerNotices::MAX_DETAIL; ?>" class="mt-1.5 <?php echo self::INPUT; ?>" placeholder="Qué dijo, para que quede en el historial del inmueble"></textarea>
           </label>

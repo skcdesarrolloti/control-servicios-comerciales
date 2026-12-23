@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,captation?:list<string>,handoff?:array<string,mixed>|null,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -551,6 +551,7 @@ final class CommercialTicketModalView
 
     <!-- BEGIN: RightColumnTraceability -->
     <section class="lg:col-span-7 flex flex-col gap-5">
+      <?php if (is_array($detail['handoff'] ?? null)) echo CommercialCaptationReviewView::handoffBanner($pk, $detail['handoff'], trim((string) \SCM\Core\Auth::employeeId())); ?>
       <!-- Contenedor de Formularios de Workflow -->
       <div class="commercial-workflow-stack space-y-4" data-commercial-workflow-stack hidden>
         <?php if ($policy->canAct('responder')): ?>
@@ -564,7 +565,7 @@ final class CommercialTicketModalView
           <?php echo self::messageForm($pk, 'follow_up', 'Registrar gestión de seguimiento', 'Revisión interna de la tarea: qué pasó, en qué va o qué falta. Le llega al consultor/a responsable y a quienes estén marcados en Notificaciones internas; el cliente no lo recibe.', 'observacion', 'Describe detalladamente la gestión comercial efectuada…', 'Guardar seguimiento', false, true); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar')): ?>
-          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($rentClosure ? self::pauseFields() : '')); ?>
+          <?php echo self::messageForm($pk, 'postpone', 'Postergar tarea', 'La tarea pasa a Postergado hasta la fecha que elijas: ese día a las 7:00 a. m. (o el siguiente día hábil si es domingo o festivo) vuelve sola a Nuevo y te llega un correo para retomarla. El cliente recibe el motivo y la fecha por correo y WhatsApp, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', 'Escribe el mensaje para el cliente…', 'Postergar tarea', true, true, self::reasonField('motivo_postergacion', 'Motivo de la postergación', $grouped('postergacion'), '', $agencies) . self::resumeField() . ($rentClosure ? self::pauseFields() : '') . (isset($detail['captation']) ? CommercialCaptationReviewView::pauseField() : '')); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('postergar') && $isPostponed): ?>
           <?php echo self::resumeDateForm($pk, $resumeTs); ?>
@@ -575,7 +576,7 @@ final class CommercialTicketModalView
         <?php if ($policy->canAct('cerrar') && !$isClosed && $rentClosure): ?>
           <?php echo self::rentCloseForm($pk, $reasons['desistimiento'], $agencies, $detail['proofs'] ?? [], $categories, $reasons['cierre']); ?>
         <?php elseif ($policy->canAct('cerrar') && !$isClosed): ?>
-          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, self::reasonField('motivo_cierre', 'Motivo del cierre', $grouped('cierre'), 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $grouped('desistimiento'), 'desistido', $agencies)); ?>
+          <?php echo self::statusMessageForm($pk, 'close', 'Cerrar tarea', 'Selecciona el resultado final y registra las observaciones. El cliente las recibe por correo y WhatsApp, salvo en Duplicado y Trasladado, y se avisa a los funcionarios de Notificaciones internas.', 'observacion', CommercialStatusCatalog::CLOSED, 'Finalizado', 'Confirmar cierre de tarea', true, true, (isset($detail['captation']) ? CommercialCaptationReviewView::closeFields($detail['captation']) : '') . self::reasonField('motivo_cierre', 'Motivo del cierre', $grouped('cierre'), 'otros', $agencies) . self::reasonField('motivo_cierre', 'Motivo del desistimiento', $grouped('desistimiento'), 'desistido', $agencies)); ?>
         <?php endif; ?>
         <?php if ($canMarkSold): ?>
           <?php echo self::saleForm($pk, $saleProperties, $requester, $assignee); ?>

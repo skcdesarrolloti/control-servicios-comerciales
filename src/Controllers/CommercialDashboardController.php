@@ -76,7 +76,7 @@ final class CommercialDashboardController
     }
     $navigation = $repository->scopedNavigation($bucket, $filters, $currentEmployeeFilter, $policy);
     $tabCounts = $navigation['tabs'];
-    $result = in_array($bucket, ['actualizaciones', 'avisos', 'calendario', 'inmuebles', 'notificaciones', 'llamadas', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'precaptacion', 'anadir_aviso', 'herramientas', 'promocion', 'reportes_comerciales', 'seguimiento', 'calidad'], true) ? ['rows' => [], 'counts' => $repository->statusCounts($filters), 'pagination' => []] : $repository->search($bucket === 'inicio' ? 'abiertos' : $bucket, $filters);
+    $result = in_array($bucket, ['actualizaciones', 'avisos', 'calendario', 'inmuebles', 'notificaciones', 'llamadas', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'precaptacion', 'anadir_aviso', 'herramientas', 'promocion', 'reportes_comerciales', 'seguimiento', 'captaciones_revisar', 'calidad'], true) ? ['rows' => [], 'counts' => $repository->statusCounts($filters), 'pagination' => []] : $repository->search($bucket === 'inicio' ? 'abiertos' : $bucket, $filters);
     $homeDashboard = $repository->homeDashboard($navigation['home'], $policy);
     $canSeeAll = $policy->canSeeAll('inmuebles');
     $propertiesRepository = new CommercialPropertiesRepository($this->db);
@@ -150,6 +150,7 @@ final class CommercialDashboardController
       'quotes_html' => $bucket === 'cotizaciones' ? \SCM\Views\CommercialQuotesView::page($input, new \SCM\Commercial\Quotes\CommercialQuotesService(new \SCM\Commercial\Quotes\CommercialQuotesRepository($this->db), $this->settings, $policy), $policy) : '',
       'studies_html' => $bucket === 'estudios' ? \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $policy), $policy) : '',
       'follow_up_html' => $bucket === 'seguimiento' ? \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $policy, (string) SCM_BASE_URL) : '',
+      'captation_html' => $bucket === 'captaciones_revisar' ? \SCM\Views\CommercialCaptationReviewView::page($input, $this->db, $this->settings, $policy, (string) SCM_BASE_URL) : '',
       'show_score' => $this->ratesMe(),
       'quality_html' => $bucket === 'calidad' ? \SCM\Views\CommercialQualityView::page($input, $this->db, $policy, (string) SCM_BASE_URL) : '',
       'closings_html' => $bucket === 'cierres' ? \SCM\Views\CommercialClosingSheetsView::page($input, new \SCM\Commercial\Mandates\ClosingSheetsListing($this->db, $policy)) : '',

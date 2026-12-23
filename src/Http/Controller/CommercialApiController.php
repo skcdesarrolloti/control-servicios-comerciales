@@ -114,6 +114,8 @@ final class CommercialApiController
       $html = \SCM\Views\CommercialStudiesView::page($input, new \SCM\Commercial\Studies\CommercialStudiesService(new \SCM\Commercial\Studies\CommercialStudiesRepository($this->db), $this->settings, $this->policy), $this->policy);
     } elseif ($bucket === 'seguimiento') {
       $html = \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
+    } elseif ($bucket === 'captaciones_revisar') {
+      $html = \SCM\Views\CommercialCaptationReviewView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'calidad') {
       $html = \SCM\Views\CommercialQualityView::page($input, $this->db, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'cierres') {
@@ -394,6 +396,17 @@ final class CommercialApiController
         $detail['proofs'] = (new \SCM\Commercial\Closures\TaskClosures($this->db, $this->settings))->proofs($ticketPk);
       } catch (\Throwable $exception) {
         error_log('[cierres:soportes] ' . $exception->getMessage());
+      }
+    }
+    // Captación: traslado por aceptar y, a quien ya le aplican las reglas nuevas, con qué se cierra (CaptationTrial).
+    if (\SCM\Commercial\Captation\CaptationTrial::isCaptation($detail['ticket'])) {
+      try {
+        $detail['handoff'] = (new \SCM\Commercial\Captation\CaptationHandoff($this->db))->pending($ticketPk);
+        if (\SCM\Commercial\Captation\CaptationTrial::applies($detail['ticket'], \SCM\Core\Auth::employeeId())) {
+          $detail['captation'] = array_map('strval', array_keys((new \SCM\Commercial\Captation\CaptationClosing($this->db))->linked([$ticketPk])[$ticketPk] ?? []));
+        }
+      } catch (\Throwable $exception) {
+        error_log('[captacion:ventana] ' . $exception->getMessage());
       }
     }
     // Catálogo de inmobiliarias (el de Añadir aviso y precaptación) para los motivos que preguntan con cuál se hizo el negocio.
@@ -833,7 +846,7 @@ final class CommercialApiController
   }
 
   /** Traslada la tarea y avisa al nuevo responsable (y al cliente). Devuelve el mensaje para la persona. */
-  private function transferTask(int $ticketPk, string $newEmployeeId, string $observacion): string
+  private function transferTask(int $ticketPk, string $newEmployeeId, string $observacion, bool $askAccept = true): string
   {
     if ($observacion === '') {
       JsonResponse::error('Escribe el motivo del traslado: queda en el historial y le llega al nuevo responsable (al cliente no).', 422);
@@ -869,11 +882,103 @@ final class CommercialApiController
       error_log('[tareas:traslado] ' . $exception->getMessage());
     }
 
-    $message = 'Tarea trasladada a ' . ($newEmpNombre ?: 'nuevo responsable') . '.';
+    // Captación: quien la recibe la acepta o la devuelve (CaptationHandoff).
+    $waiting = false;
+    if ($askAccept) {
+      $this->captationSafely(function () use (&$waiting, $ticketPk, $ticket, $target, $newEmployeeId, $newEmpNombre, $observacion): void {
+        $waiting = (new \SCM\Commercial\Captation\CaptationHandoff($this->db))->start(['_ID' => $ticketPk] + $ticket, (string) ($target['id'] ?? $newEmployeeId), $newEmpNombre, wp_strip_all_tags($observacion), trim(\SCM\Core\Auth::employeeId()), time());
+      });
+    }
+    $message = 'Tarea trasladada a ' . ($newEmpNombre ?: 'nuevo responsable') . ($waiting ? ': falta que la acepte.' : '.');
     if (trim($newEmpCelular) !== '') {
       $message .= ' Notificación por WhatsApp encolada.';
     }
     return $message;
+  }
+
+  /** Lo propio de captación que va después de una acción ya hecha: si falla, queda en el registro y no la deshace. */
+  private function captationSafely(\Closure $work): void
+  {
+    try {
+      $work();
+    } catch (\Throwable $exception) {
+      error_log('[captacion:registro] ' . $exception->getMessage());
+    }
+  }
+
+  /**
+   * Aceptar o devolver una captación trasladada, desde la ventana de la tarea.
+   * @param array<string,mixed> $input
+   */
+  public function captationHandoff(array $input): never
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $accept = (string) ($input['decision'] ?? '') === 'aceptar';
+    if (!$accept && (string) ($input['decision'] ?? '') !== 'devolver') {
+      JsonResponse::error('Elige si la aceptas o la devuelves.', 422);
+    }
+    $note = stripslashes(is_scalar($input['nota'] ?? null) ? (string) $input['nota'] : '');
+    $handoffs = new \SCM\Commercial\Captation\CaptationHandoff($this->db);
+    try {
+      $row = $handoffs->answer($ticketPk, \SCM\Core\Auth::employeeId(), $accept, $note, time());
+      if (!$accept) {
+        $active = array_column($this->tickets->activeEmployeesByCargos($this->commercialCargos), 'id');
+        if (!in_array((string) $row['de'], array_map('strval', $active), true)) {
+          $handoffs->undo((int) $row['id']);
+          throw new \InvalidArgumentException(($row['de_nombre'] ?: 'Quien la tenía') . ' ya no puede recibirla. Trasládala a otra persona.');
+        }
+      }
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    if ($accept) {
+      $this->tickets->addInternalNote($ticketPk, 'Traslado aceptado por ' . esc_html(\SCM\Core\Auth::user()) . '.');
+      JsonResponse::success(['message' => 'Aceptaste la tarea: desde ahora respondes por ella.']);
+    }
+    $this->transferTask($ticketPk, (string) $row['de'], 'Devuelta: ' . trim(wp_strip_all_tags($note)), false);
+    JsonResponse::success(['message' => 'Devuelta a ' . $row['de_nombre'] . '. Ya le avisamos.']);
+  }
+
+  /** Captaciones por revisar: ligar el inmueble a la tarea. @param array<string,mixed> $input */
+  public function captationLink(array $input): never
+  {
+    $this->captationFix($input, fn(\SCM\Commercial\Captation\CaptationReview $review, int $task, string $me, ?string $scope): array => $review->link($task, (string) ($input['codigo'] ?? ''), $this->policy->canAct('cerrar'), $me, $scope, time()));
+  }
+
+  /** Captaciones por revisar: cuál es la otra tarea. @param array<string,mixed> $input */
+  public function captationOriginal(array $input): never
+  {
+    $this->captationFix($input, fn(\SCM\Commercial\Captation\CaptationReview $review, int $task, string $me, ?string $scope): array => $review->setOriginal($task, $input['tarea_relacionada'] ?? '', $me, $scope, time()));
+  }
+
+  /** Captaciones por revisar: no hay nada que corregir. @param array<string,mixed> $input */
+  public function captationDismiss(array $input): never
+  {
+    $this->captationFix($input, fn(\SCM\Commercial\Captation\CaptationReview $review, int $task, string $me, ?string $scope): array => $review->dismiss($task, (string) ($input['regla'] ?? ''), (string) ($input['ciclo'] ?? ''), stripslashes((string) ($input['nota'] ?? '')), $me, $scope, time()));
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\Captation\CaptationReview,int,string,?string):array{message:string,nota:string} $work */
+  private function captationFix(array $input, \Closure $work): never
+  {
+    $this->verify($input);
+    $view = \SCM\Commercial\Captation\CaptationReview::VIEW;
+    if (!$this->policy->canView($view) || !$this->policy->canAct(\SCM\Commercial\Captation\CaptationReview::ACTION)) JsonResponse::error('No tienes permiso para corregir captaciones.', 403);
+    $me = trim(\SCM\Core\Auth::employeeId());
+    if ($me === '') JsonResponse::error('No se pudo identificar al funcionario.', 403);
+    $task = (int) ($input['tarea'] ?? 0);
+    try {
+      $result = $work(new \SCM\Commercial\Captation\CaptationReview($this->db, $this->settings), $task, $me, $this->policy->canSeeAll($view) ? null : $me);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\Throwable $exception) {
+      error_log('[captacion:corregir] ' . $exception->getMessage());
+      JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500);
+    }
+    $this->tickets->addInternalNote($task, esc_html($result['nota']));
+    JsonResponse::success(['message' => $result['message']]);
   }
 
   /** @param array<string,mixed> $input */
@@ -1354,6 +1459,14 @@ final class CommercialApiController
     if ($closures?->alreadySaved($ticketPk, $input['token'] ?? '')) {
       JsonResponse::success(['message' => 'La tarea ya quedó postergada.', 'refresh' => true]);
     }
+    $next = '';
+    if (\SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId())) {
+      try {
+        $next = \SCM\Commercial\Captation\CaptationClosing::nextStep($input['proxima_accion'] ?? '');
+      } catch (\InvalidArgumentException $exception) {
+        JsonResponse::error($exception->getMessage(), 422);
+      }
+    }
     $chosen = is_scalar($input['motivo_postergacion'] ?? null) ? trim(stripslashes((string) $input['motivo_postergacion'])) : '';
     $extra = $closures !== null && in_array($chosen, \SCM\Commercial\Closures\ClosureCatalog::pauseOptions(\SCM\Commercial\CommercialTaskReasons::options($this->settings, 'postergacion')), true);
     $reason = $extra ? $chosen : $this->taskReason('postergacion', $input['motivo_postergacion'] ?? '');
@@ -1380,7 +1493,10 @@ final class CommercialApiController
     $this->tickets->changeStatus($ticketPk, 'Postergado');
     $this->tickets->setResumeDate($ticketPk, $resume->getTimestamp());
     $this->tickets->setTaskReason($ticketPk, 'postergacion', $reason, $agency);
-    $this->reasonNote($ticketPk, 'Motivo de la postergación', self::reasonWithAgency($reason, $agency) . ($pause !== null ? '. ' . rtrim($pause['nota'], '.') : ''));
+    $this->reasonNote($ticketPk, 'Motivo de la postergación', self::reasonWithAgency($reason, $agency) . ($pause !== null ? '. ' . rtrim($pause['nota'], '.') : '') . ($next !== '' ? '. Al retomar: ' . rtrim($next, '.') : ''));
+    if ($next !== '') {
+      $this->captationSafely(fn() => (new \SCM\Commercial\Captation\CaptationClosing($this->db))->recordPause($ticketPk, $next, $resume->getTimestamp(), trim(\SCM\Core\Auth::employeeId()), time()));
+    }
     if ($closures !== null) {
       $this->recordClosure($closures, $before, ['motivo' => $reason] + $pause['fila'], $agency);
       $this->warnRepeatedPause($closures, $ticketPk);
@@ -1469,6 +1585,16 @@ final class CommercialApiController
     if ($status === \SCM\Commercial\CommercialPropertySaleService::SOLD && \SCM\Commercial\CommercialPropertySaleService::appliesTo($this->taskRow($ticketPk))) {
       JsonResponse::error('Para cerrar como Vendido usa «Marcar inmueble vendido»: registra la venta para las metas.', 422);
     }
+    // Captación: con qué inmueble se captó o cuál es la otra tarea (CaptationClosing).
+    $captation = \SCM\Commercial\Captation\CaptationTrial::applies($before, \SCM\Core\Auth::employeeId()) ? new \SCM\Commercial\Captation\CaptationClosing($this->db) : null;
+    $plan = null;
+    if ($captation !== null) {
+      try {
+        $plan = $captation->prepare($before, $status, $input);
+      } catch (\InvalidArgumentException $exception) {
+        JsonResponse::error($exception->getMessage(), 422);
+      }
+    }
     // Desistido (arriendo o venta) se explica con un motivo de desistimiento; los demás cierres, con uno de cierre.
     $list = \SCM\Commercial\CommercialTaskReasons::closureList($status);
     $reason = $list === 'desistimiento' ? $this->desistReason($input['motivo_cierre'] ?? '') : $this->taskReason($list, $input['motivo_cierre'] ?? '');
@@ -1481,6 +1607,10 @@ final class CommercialApiController
     $this->tickets->setResumeDate($ticketPk, null);
     $this->tickets->setTaskReason($ticketPk, $list, $reason, $agency);
     $this->reasonNote($ticketPk, $list === 'desistimiento' ? 'Motivo del desistimiento' : 'Motivo del cierre', self::reasonWithAgency($reason, $agency));
+    if ($captation !== null) {
+      if ($plan['nota'] !== '') $this->reasonNote($ticketPk, 'Captación', $plan['nota']);
+      $this->captationSafely(fn() => $captation->record($before, $plan, trim(\SCM\Core\Auth::employeeId()), time()));
+    }
     $notice = in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $task) => $notifier->taskClosed($ticketPk, $task, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));

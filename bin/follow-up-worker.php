@@ -58,6 +58,15 @@ try {
       error_log('[avisos-propietario] ' . $error->getMessage());
     }
   }
+  // Captaciones por revisar (CaptationReview). Si falla, lo demás sigue.
+  $captations = ['avisos' => 0];
+  if ($result['abierto']) {
+    try {
+      $captations = (new \SCM\Commercial\Captation\CaptationReview(\SCM\Core\App::db(), \SCM\Core\App::settings()))->run($now);
+    } catch (Throwable $error) {
+      error_log('[captacion] ' . $error->getMessage());
+    }
+  }
   // Recuperación comercial: lo que supervisión hizo en una tarea vencida va a Reportes (RecoveryInterventions).
   $recovered = ['enviadas' => 0, 'rechazadas' => 0];
   if ($result['abierto']) {
@@ -71,7 +80,7 @@ try {
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $trial = \SCM\Commercial\FollowUp\FollowUpTrial::EMPLOYEE;
-  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . ($trial !== '' ? 'EN PRUEBA, solo id_empleado ' . $trial . '. ' : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · avisos a propietarios: {$owners['mensajes']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

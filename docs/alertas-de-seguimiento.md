@@ -2,7 +2,7 @@
 
 El panel revisa cada 5 minutos, en horario laboral, si cada cliente que busca en arriendo o quiere comprar ya recibió su primer contacto, su cotización o propuesta y su seguimiento. Si algo se atrasa avisa primero al consultor/a y, si sigue igual, a supervisión. Fase 2 del plan de [seguimiento-con-ia](seguimiento-con-ia/plan-de-implementacion.md).
 
-Son permanentes y cubren todas las tareas abiertas de **arriendo** (`Arriendo` y `Arriendo o venta`) y de **venta** (`Venta`, compradores), cada negocio con sus tiempos. Captación, recaptación y avalúo no entran.
+Son permanentes y cubren todas las tareas abiertas de **arriendo** (`Arriendo` y `Arriendo o venta`) y de **venta** (`Venta`, compradores), cada negocio con sus tiempos. Captación y recaptación tienen sus propios controles ([captaciones-por-revisar.md](captaciones-por-revisar.md)); avalúo no entra.
 
 > **En prueba.** Mientras `FollowUpTrial::EMPLOYEE` (`src/Commercial/FollowUp/FollowUpTrial.php`) tenga un `id_empleado` (hoy `1`), el cron solo revisa las tareas a cargo de esa persona y todos los avisos, también los de supervisión, le llegan solo a ella. Para activarlo a todo el equipo se deja en `''`: ese día vuelve a empezar la cuenta.
 

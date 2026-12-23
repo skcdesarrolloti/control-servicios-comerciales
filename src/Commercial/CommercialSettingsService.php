@@ -346,7 +346,7 @@ final class CommercialSettingsService
         if (is_array($data['categorias'] ?? null)) \SCM\Commercial\Closures\ReasonCategories::save($this->settings, $data['categorias'], Auth::userId());
         return 'Motivos guardados.';
       case 'seguimiento':
-        \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId(), is_array($data['plazos_venta'] ?? null) ? $data['plazos_venta'] : null);
+        \SCM\Commercial\FollowUp\FollowUpPolicy::save($this->settings, is_array($data['plazos'] ?? null) ? $data['plazos'] : [], is_array($data['horario'] ?? null) ? $data['horario'] : [], Auth::userId(), is_array($data['plazos_venta'] ?? null) ? $data['plazos_venta'] : null, isset($data['captacion_horas']) ? (int) $data['captacion_horas'] : null);
         return 'Alertas de seguimiento guardadas.';
       case 'encuestas':
         $survey = \SCM\Surveys\SurveySettings::save($this->db, \SCM\Commercial\Quality\QualitySurvey::PANEL, $data, trim(Auth::employeeId()), time());

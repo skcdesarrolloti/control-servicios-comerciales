@@ -384,7 +384,7 @@ final class CommercialFollowUpTest extends TestCase
     self::assertContains('seguimiento', \SCM\Commercial\CommercialSettingsService::SECTIONS);
     $dashboard = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/js/commercial-dashboard.js');
     self::assertStringContainsString('contact: "commercial_ticket_contact"', $dashboard);
-    self::assertStringContainsString('"avisos", "seguimiento", "calidad"]', $dashboard);
+    self::assertStringContainsString('"avisos", "seguimiento", "captaciones_revisar", "calidad"]', $dashboard);
     self::assertContains('seguimiento_escalamiento', \SCM\Commercial\CommercialInternalNotifications::events());
   }
 
