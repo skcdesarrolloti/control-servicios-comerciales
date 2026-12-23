@@ -1,6 +1,6 @@
 # Respuesta a Gestión Financiera: qué API usar
 
-Reportes gerenciales **1.28.0**, en producción desde el 23 de diciembre de 2026. Responde los documentos 2.1 a 2.4, 1.1, 7A y el informe al propietario.
+Reportes gerenciales **1.29.0**, en producción desde el 23 de diciembre de 2026. Responde los documentos 2.1 a 2.4, 1.1, 7A y el informe al propietario.
 
 - **Base:** `https://sucasainmobiliaria.com.co/reportesgerenciales/index.php?route=…`
 - **Acceso:** el mismo token que Gestión Financiera ya usa (`X-Reportes-Token`), con `rol=gerencia`.
@@ -33,16 +33,16 @@ Reportes gerenciales **1.28.0**, en producción desde el 23 de diciembre de 2026
 | 2.1 Requisitos del cliente | **Disponible** | `reportes/tickets/conversion/detalle`, en `filas[].demanda`. Faltan el municipio de cada barrio, la fecha de cada consulta y cómo estaba la ficha del inmueble ese día |
 | 2.2 Cliente anónimo y primer contacto | **Disponible** | En el mismo detalle: `id_cliente_anonimo` y `medio_primer_contacto` |
 | 2.2 Oferta al solicitar | **Disponible** | En el mismo detalle: `oferta_al_solicitar` |
-| 2.3 `resultado_busqueda` y `cierre.codigo_principal` dentro del detalle | **Pendiente** | Mientras tanto: `desenlaces[]` de `control-cierres`, que se cruza por `id_busqueda` |
+| 2.3 Resultado de la búsqueda y código de la causa | **Disponible** | En el mismo detalle: `resultado_busqueda` y `cierre.codigo_principal`, con los códigos de `MarketUnmet::CAUSES`. `MarketUnmet` los lee sin cambios |
 | 2.3A.1 Eventos únicos | **Disponible** | `reportes/tickets/control-cierres`, en `eventos[]` |
 | 2.3A.2 Pérdidas sin causa sustentada | **Disponible** | La misma ruta, en `lineas[].total.perdidas` y `desenlaces[]` |
 | 2.4A.1 Geometría | **Disponible** | `barrios/poligonos` |
 | 2.4B.1 Valor contratado por m² | **Disponible** | `reportes/negocios/cerrados` |
 | 2.4A.2 y 2.4B.2 Pilotos y campañas | **Espera una decisión** | Hoy no se registra qué campaña trajo a cada cliente ni cuánto costó |
 | 1.1 Oportunidades, cupos y metas | **Disponible** | `reportes/mercadeo/oportunidades`, `reportes/portales/cupos`, `presupuestos/metas-aprobadas` |
-| 7A.1 Resultados de portales por operación | **Pendiente** | `reportes/portales/resultados` aún no acepta `tema` |
-| 7A.2 Estado de carga por portal y mes | **Pendiente** | La misma ruta no dice qué meses faltan |
-| 7A.3 Filtrar anuncios por operación | **Pendiente** | `reportes/portales/anuncios` trae `operaciones[]` en cada anuncio, pero no filtra antes de paginar |
+| 7A.1 Resultados de portales por operación | **Disponible** | `reportes/portales/resultados&tema=Arriendo` (o `Venta`) y `por_operacion` |
+| 7A.2 Estado de carga por portal y mes | **Disponible** | La misma ruta, en `portales[].carga` |
+| 7A.3 Filtrar anuncios por operación | **Disponible** | `reportes/portales/anuncios&operacion=arriendo` (`venta` o `sin_identificar`) y `totales` |
 
 ## 3. Las tres rutas nuevas
 
@@ -85,4 +85,5 @@ GeoJSON en WGS84, longitud y latitud, con los 205 territorios oficiales de la Al
 3. Causa sustentada: la que dijo el cliente o la aseguradora, o la que el cliente confirmó en la encuesta. Lo que cree el equipo no cuenta. ¿De acuerdo?
 4. ¿Mercadeo debe aprobar cada informe antes de que le llegue al propietario? Hoy sale solo, con los avisos en prueba.
 5. ¿Qué es una «oportunidad calificada»? Hoy se usa un criterio propuesto, sin aprobar.
-6. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.
+6. El informe ofrece revisar los resultados a los 15 días y el panel todavía no lo recuerda: se agrega el recordatorio o se quita la frase.
+7. Aprobar las metas de 2027 y dar el valor del contrato de Ciencuadras.
