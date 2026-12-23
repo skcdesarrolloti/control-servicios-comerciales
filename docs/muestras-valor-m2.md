@@ -49,9 +49,10 @@ Revisado el 23 de diciembre de 2026. **No agregar un lector para los que lo proh
 
 `src/Commercial/MarketSamples/`: `SampleRules` (reglas), `MarketSampleSources` (direcciones y lectores), `MarketSampleHttp` (lectura) y `MarketSamples` (servicio). Vista `MarketSamplesView`, script `commercial-market-samples.js`, acción `commercial_market_samples`. Tablas `wp_scm_market_samples` y `wp_scm_market_searches`, que se crean solas.
 
+Probado desde el servidor el 23 de diciembre de 2026 con las cuatro alertas abiertas: todas las fuentes respondieron y trajeron 92 avisos nuevos; solo uno se compara directamente (lote en Boston). Un barrio que el sitio no tiene sale con 0 avisos (Asesorar, en esos cuatro).
+
 Si un sitio cambia su página, la fuente sale en rojo con «Cambió su formato»: hay que ajustar su lector en `MarketSampleSources`. La idea de los lectores viene de `gestion-avaluatoria`.
 
 ## Falta
 
-- Buscar una vez desde el servidor: un sitio puede responderle distinto que a un computador de la oficina.
 - Permiso escrito de Fincaraíz y Ciencuadras, si se quieren leer solos.
