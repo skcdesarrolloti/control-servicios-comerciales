@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\MarketSamples\SampleRules;
 use SCM\Commercial\PriceReview\CommercialPriceReview;
 use SCM\Commercial\PriceReview\PriceReviewRepository;
 
@@ -22,7 +23,7 @@ final class CommercialPriceReviewView
   private const PRIMARY = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-white hover:bg-primary/90 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap';
 
   /**
-   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,selected:int} $listing
+   * @param array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,selected:int,reglas?:bool} $listing
    * @param array<string,mixed> $filters
    */
   public static function render(array $listing, array $filters, ?CommercialAccessPolicy $policy, string $baseUrl): string
@@ -69,7 +70,7 @@ final class CommercialPriceReviewView
           <p class="text-xs text-secondary">Aquí llegan los inmuebles que no se publicaron porque su valor por m² se sale del rango del mercado.</p>
         </div>
       <?php else: ?>
-        <?php foreach ($listing['rows'] as $row) echo self::card($row, $listing['selected'] === (int) $row['id'], $canResolve, $canSamples, $can, $e); ?>
+        <?php foreach ($listing['rows'] as $row) echo self::card($row, $listing['selected'] === (int) $row['id'], $canResolve, $canSamples, $can, $e, !empty($listing['reglas'])); ?>
       <?php endif; ?>
 
       <?php if ($canResolve): ?>
@@ -104,7 +105,7 @@ final class CommercialPriceReviewView
    * @param array<string,mixed> $row
    * @param \Closure(string):bool $can
    */
-  private static function card(array $row, bool $open, bool $canResolve, bool $canSamples, \Closure $can, \Closure $e): string
+  private static function card(array $row, bool $open, bool $canResolve, bool $canSamples, \Closure $can, \Closure $e, bool $rules = false): string
   {
     $id = (int) $row['id'];
     $code = (string) $row['codigo'];
@@ -170,26 +171,37 @@ final class CommercialPriceReviewView
             <?php echo $info('Variación', CommercialPriceReview::signed((float) $mode['variation']), !empty($mode['atypical']) ? 'Fuera del rango permitido' : 'Dentro del rango permitido'); ?>
           </div>
           <?php endif; ?>
-          <?php if ($canSamples && ($mode['items'] ?? []) !== []): ?>
+          <?php
+          // Reglas del 2.4D (en prueba): solo explican las muestras; no cambian el promedio ni el límite.
+          $assessed = $rules && $canSamples ? SampleRules::assess($check, $mode) : null;
+          $items = $assessed['items'] ?? $mode['items'] ?? [];
+          $rent = $assessed !== null && $mode['modo'] === 'Arriendo';
+          if ($rent) echo MarketSamplesView::rent($check, $mode);
+          if ($assessed !== null) echo MarketSamplesView::notices($assessed['notices']);
+          ?>
+          <?php if ($canSamples && $items !== []): ?>
             <details class="group"<?php echo $open ? ' open' : ''; ?>>
-              <summary class="cursor-pointer text-xs font-semibold text-primary">Ver las <?php echo $e(count($mode['items'])); ?> muestras de <?php echo $e(mb_strtolower((string) $mode['modo'])); ?></summary>
+              <summary class="cursor-pointer text-xs font-semibold text-primary">Ver las <?php echo $e(count($items)); ?> muestras de <?php echo $e(mb_strtolower((string) $mode['modo'])); ?></summary>
               <div class="mt-2 overflow-x-auto rounded-xl border border-surface-container">
                 <table class="w-full text-xs">
                   <thead class="bg-surface-container-low text-secondary uppercase tracking-wide text-[11px]"><tr>
                     <th scope="col" class="text-left px-3 py-2">Inmueble</th><th scope="col" class="text-left px-3 py-2">Barrio</th><th scope="col" class="text-left px-3 py-2">Estado</th>
-                    <th scope="col" class="text-right px-3 py-2">Precio</th><th scope="col" class="text-right px-3 py-2">Área</th><th scope="col" class="text-right px-3 py-2">Valor m²</th><th scope="col" class="text-right px-3 py-2">Frente al inmueble</th>
+                    <th scope="col" class="text-right px-3 py-2"><?php echo $rent ? 'Canon' : 'Precio'; ?></th><?php if ($rent): ?><th scope="col" class="text-right px-3 py-2">Administración</th><th scope="col" class="text-right px-3 py-2">Ocupación al mes</th><?php endif; ?><th scope="col" class="text-right px-3 py-2">Área</th><th scope="col" class="text-right px-3 py-2">Valor m²</th><th scope="col" class="text-right px-3 py-2">Frente al inmueble</th>
+                    <?php if ($assessed !== null): ?><th scope="col" class="text-left px-3 py-2">Comparación directa</th><?php endif; ?>
                     <?php if ($canResolve): ?><th scope="col" class="text-right px-3 py-2"><span class="sr-only">Acciones</span></th><?php endif; ?>
                   </tr></thead>
                   <tbody class="divide-y divide-surface-container">
-                    <?php foreach ($mode['items'] as $item): $gap = (float) $item['m2'] > 0 ? ((float) $mode['m2'] / (float) $item['m2'] - 1) * 100 : 0.0; ?>
+                    <?php foreach ($items as $item): $gap = (float) $item['m2'] > 0 ? ((float) $mode['m2'] / (float) $item['m2'] - 1) * 100 : 0.0; ?>
                     <tr class="<?php echo !empty($item['excluido']) ? 'opacity-60' : ''; ?>">
                       <td class="px-3 py-2"><?php if (trim((string) $item['codigo']) !== ''): ?><button type="button" class="font-semibold text-primary hover:underline cursor-pointer" data-commercial-property-detail="<?php echo $e($item['codigo']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver la información de esta muestra.">#<?php echo $e($item['codigo']); ?></button><?php else: ?>ID <?php echo $e($item['id']); ?><?php endif; ?><?php echo !empty($item['excluido']) ? ' <span class="text-[10px] text-secondary">(atípica, fuera del promedio)</span>' : ''; ?></td>
                       <td class="px-3 py-2"><?php echo $e($item['barrio']); ?></td>
                       <td class="px-3 py-2"><?php echo $e($item['estado']); ?></td>
                       <td class="px-3 py-2 text-right"><?php echo $e(CommercialPriceReview::money((float) $item['precio'])); ?></td>
+                      <?php if ($rent) echo MarketSamplesView::rentCells($item); ?>
                       <td class="px-3 py-2 text-right"><?php echo $e(number_format((float) $item['area'], 2, ',', '.')); ?> m²</td>
                       <td class="px-3 py-2 text-right font-semibold"><?php echo $e(CommercialPriceReview::money((float) $item['m2'])); ?></td>
                       <td class="px-3 py-2 text-right"><?php echo $e(CommercialPriceReview::signed($gap)); ?></td>
+                      <?php if ($assessed !== null): ?><td class="px-3 py-2"><?php echo MarketSamplesView::result($item['motivos']) . MarketSamplesView::details($item); ?></td><?php endif; ?>
                       <?php if ($canResolve): $sentOn = $samplesSent[(string) $item['codigo']] ?? ''; ?>
                       <td class="px-3 py-2 text-right whitespace-nowrap">
                         <?php if (trim((string) $item['codigo']) !== ''): ?>
@@ -205,6 +217,7 @@ final class CommercialPriceReviewView
               </div>
             </details>
           <?php endif; ?>
+          <?php if ($assessed !== null && $canResolve) echo MarketSamplesView::shell(['origen' => 'revision', 'id' => $id, 'modo' => (string) $mode['modo']]); ?>
         </section>
       <?php endforeach; ?>
 

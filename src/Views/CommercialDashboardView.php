@@ -862,6 +862,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-requests.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-requests.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-owner-notices.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-owner-notices.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-price-review.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-price-review.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-market-samples.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-market-samples.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-loader.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-loader.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-multiselect.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-multiselect.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/scm-form-drafts.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/scm-form-drafts.js')); ?>"></script>

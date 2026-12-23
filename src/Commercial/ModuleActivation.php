@@ -29,6 +29,7 @@ final class ModuleActivation
   public const OWNERS = 'propietarios';
   public const CAPTATION = 'captacion';
   public const SALES = 'ventas';
+  public const MARKET = 'muestras_m2';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -50,6 +51,11 @@ final class ModuleActivation
       self::OFF => 'Las tareas de venta se cierran y se postergan como antes.',
       self::TRIAL => 'El formulario nuevo le sale solo a esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'El formulario nuevo le sale a todo el equipo.',
+    ]],
+    self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
+      self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',
+      self::TRIAL => 'Solo las ve esa persona, si su cargo revisa los precios atípicos o tiene la vista completa de la calculadora.',
+      self::ACTIVE => 'Las ven todos los cargos que revisan los precios atípicos o tienen la vista completa de la calculadora.',
     ]],
   ];
 

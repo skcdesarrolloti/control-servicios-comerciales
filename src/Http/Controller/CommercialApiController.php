@@ -3402,6 +3402,41 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo enviar el inmueble a actualizar. Intenta de nuevo.', 500); }
   }
 
+  /**
+   * Muestras de otras inmobiliarias (en prueba: ModuleActivation::MARKET), desde una revisión de Precios atípicos (gerencia)
+   * o desde la Calculadora de mercado (vista completa): verlas, buscar más, agregar una a mano o quitarla.
+   */
+  public function marketSamples(array $input): never
+  {
+    $this->verify($input);
+    $review = ($input['origen'] ?? '') === 'revision';
+    $allowed = $review
+      ? $this->policy->canSubview('inmuebles', 'precios_atipicos') && $this->policy->canAct('inmueble_precio_atipico')
+      : $this->policy->canSubview('herramientas', 'calculadora_mercado') && $this->policy->canAct('mercado_vista_completa');
+    if (!$allowed || !\SCM\Commercial\MarketSamples\MarketSamples::enabledFor($this->settings, \SCM\Core\Auth::employeeId())) JsonResponse::error('No tienes permiso para ver las muestras de otras inmobiliarias.', 403);
+    $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? trim((string) $input[$key]) : '';
+    try {
+      $samples = new \SCM\Commercial\MarketSamples\MarketSamples($this->db);
+      $context = $review ? $samples->reviewContext((int) $text('id'), $text('modo')) : $samples::openContext($text('tipo'), $text('modo'), $text('barrio'));
+      $employee = fn(): array => (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->currentEmployee();
+      $operation = $text('operacion');
+      if ($operation === 'buscar') {
+        // Leer los sitios tarda: no se deja esperando a las demás peticiones de la persona.
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        set_time_limit(90);
+      }
+      $message = match ($operation) {
+        'ver' => '',
+        'buscar' => $samples->search($context, time()),
+        'agregar' => $samples->add($context, $input, $employee(), time()),
+        'quitar' => $samples->remove((int) $text('muestra'), $text('motivo'), $employee(), time()),
+        default => throw new \InvalidArgumentException('Acción no válida.'),
+      };
+      JsonResponse::success(['message' => $message, 'html' => \SCM\Views\MarketSamplesView::panel($samples->panel($context, time()))]);
+    } catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[muestras-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudieron cargar las muestras. Intenta de nuevo.', 500); }
+  }
+
   /** Precios atípicos › Recalcular: la revisión con los datos actuales del inmueble y las reglas de hoy (gerencia). */
   public function priceReviewRecalculate(array $input): never
   {

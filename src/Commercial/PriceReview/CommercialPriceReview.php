@@ -7,6 +7,8 @@ namespace SCM\Commercial\PriceReview;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertyEntryService;
+use SCM\Commercial\MarketSamples\MarketSamples;
+use SCM\Commercial\MarketSamples\SampleRules;
 use SCM\Commercial\Tools\MarketStatsService;
 use SCM\Core\Auth;
 use SCM\Core\Database;
@@ -133,14 +135,18 @@ final class CommercialPriceReview
     $barrio = trim((string) ($property['barrio'] ?? ''));
     $prices = PricePerMeter::prices($property);
     $out = ['checked' => false, 'atypical' => false, 'limit' => $config['variacion'], 'min_samples' => $config['muestras'], 'rph' => $rph, 'area' => $area, 'area_label' => $label,
-      'tipo' => $type, 'barrio' => $barrio, 'amoblado' => $furnished, 'fingerprint' => PricePerMeter::fingerprint($prices, $area), 'reason' => '', 'modes' => []];
+      'tipo' => $type, 'barrio' => $barrio, 'amoblado' => $furnished, 'fingerprint' => PricePerMeter::fingerprint($prices, $area), 'reason' => '', 'modes' => [],
+      'area_construida' => MarketStatsService::number($property['area_construida'] ?? '')];
     if ($type === '') return ['reason' => 'Elige el tipo de inmueble para revisar el valor por m².'] + $out;
     if ($prices === []) return ['reason' => 'Escribe el precio para revisar el valor por m².'] + $out;
     if ($area <= 0) return ['reason' => 'Escribe el área' . ($rph ? ' privada' : '') . ' para revisar el valor por m².'] + $out;
 
     foreach ($prices as $mode => $price) {
       $m2 = $price / $area;
-      [$items, $scope] = $this->comparables($type, $barrio, $mode, $code, $config['muestras'], $furnished);
+      [$items, $scope, $withoutArea] = $this->comparables($type, $barrio, $mode, $code, $config['muestras'], $furnished);
+      // Primero las del mismo barrio y área parecida (SampleRules): si se llega al tope guardado, no se pierden esas.
+      $direct = static fn(array $item): int => SampleRules::reasons((string) $item['barrio'], (float) $item['area'], $barrio, $area) === [] ? 0 : 1;
+      usort($items, static fn(array $a, array $b): int => $direct($a) <=> $direct($b));
       [$kept, $excluded] = PricePerMeter::withoutOutliers($items);
       $stats = PricePerMeter::stats(array_column($kept, 'm2'));
       $enough = $stats['n'] >= $config['muestras'];
@@ -150,6 +156,7 @@ final class CommercialPriceReview
       $out['atypical'] = $out['atypical'] || $atypical;
       $out['modes'][] = ['modo' => $mode, 'precio' => $price, 'm2' => $m2, 'scope' => $scope, 'enough' => $enough, 'variation' => round($variation, 2), 'atypical' => $atypical,
         'stats' => array_map(static fn(float|int $v): float|int => is_float($v) ? round($v, 2) : $v, $stats), 'excluded' => count($excluded),
+        'sin_area' => $withoutArea, 'administracion' => $mode === 'Arriendo' ? self::fee($property['precio_admin'] ?? null) : null,
         'items' => array_slice(array_merge(array_map(static fn(array $i): array => $i + ['excluido' => false], $kept), array_map(static fn(array $i): array => $i + ['excluido' => true], $excluded)), 0, self::MAX_ITEMS)];
     }
     if (!$out['checked']) $out['reason'] = 'No hay ' . $config['muestras'] . ' o más inmuebles parecidos (' . $type . ($furnished ? ' amoblado' : ' sin amoblar') . ($barrio !== '' ? ' en ' . $barrio . ' o su ruta' : '') . ') para comparar: se publica sin revisión del valor por m².';
@@ -250,7 +257,7 @@ final class CommercialPriceReview
     $consultant = $this->employee(trim((string) ($property['id_funcionario'] ?? ''))) ?? ['id_empleado' => trim((string) ($property['id_funcionario'] ?? '')), 'nombre' => trim((string) ($property['funcionario'] ?? '')), 'correo' => '', 'celular' => ''];
     $summary = self::publicSummary($check);
     $variation = self::worst($check);
-    $snapshot = json_encode($check, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $snapshot = json_encode($this->describeSamples($check), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $open = $this->reviews->forCode((string) $code, [PriceReviewRepository::PENDING])[0] ?? null;
     $event = ['fecha' => date('Y-m-d H:i:s'), 'quien' => $actorName, 'accion' => 'Intentó publicar', 'detalle' => $summary];
     if ($open !== null) {
@@ -312,7 +319,7 @@ final class CommercialPriceReview
   /**
    * Inmuebles › Precios atípicos. $person null = todo el equipo; id_empleado = las de sus inmuebles o las que intentó publicar.
    * @param array<string,mixed> $filters
-   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,selected:int}
+   * @return array{rows:list<array<string,mixed>>,counts:array<string,int>,estado:string,selected:int,reglas:bool}
    */
   public function listing(array $filters, ?string $person): array
   {
@@ -328,7 +335,8 @@ final class CommercialPriceReview
       $history = json_decode((string) ($row['historial'] ?? ''), true);
       return ['check' => is_array($data) ? $data : [], 'events' => is_array($history) ? $history : []] + $row;
     }, $this->reviews->search($state, $person, trim((string) ($filters['busqueda'] ?? ''))));
-    return ['rows' => $rows, 'counts' => $this->reviews->counts($person), 'estado' => $state, 'selected' => $selected];
+    // Reglas del 2.4D y muestras externas: en prueba con una persona (Configuración › Seguimiento y calidad › Activación).
+    return ['rows' => $rows, 'counts' => $this->reviews->counts($person), 'estado' => $state, 'selected' => $selected, 'reglas' => MarketSamples::enabledFor($this->settings, Auth::employeeId())];
   }
 
   public function pendingCount(?string $person): int
@@ -420,7 +428,7 @@ final class CommercialPriceReview
     $code = (int) $review['codigo'];
     $property = $this->property($code);
     if ($property === null) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
-    $check = $this->evaluate($property, (string) $code);
+    $check = $this->describeSamples($this->evaluate($property, (string) $code));
     $actorName = trim((string) ($actor['nombre'] ?? ''));
     $before = trim((string) $review['resumen']);
     $after = $check['checked'] ? self::publicSummary($check) : (string) $check['reason'];
@@ -565,7 +573,7 @@ final class CommercialPriceReview
   /**
    * Muestras de la Calculadora de mercado: mismo tipo en el barrio y, si no alcanzan, en la ruta del barrio. Nunca el
    * inmueble mismo. Amoblado solo con amoblados; sin amoblar, solo con los que no lo están.
-   * @return array{0:list<array<string,mixed>>,1:string}
+   * @return array{0:list<array<string,mixed>>,1:string,2:int} Muestras, dónde se buscaron y cuántos parecidos no tienen área.
    */
   private function comparables(string $type, string $barrio, string $mode, string $code, int $minimum, bool $furnished = false): array
   {
@@ -573,24 +581,66 @@ final class CommercialPriceReview
     $market = new MarketStatsService($this->db);
     $own = static fn(array $result): array => array_values(array_filter($result['items'], static fn(array $item): bool => $code === '' || (string) $item['codigo'] !== $code));
     try {
-      $items = $own($market->analyze(['tipo_inmueble' => $type, 'barrio' => $barrio, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES, 'amoblado' => $furnished ? 'Si' : 'No']));
+      $found = $market->analyze(['tipo_inmueble' => $type, 'barrio' => $barrio, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES, 'amoblado' => $furnished ? 'Si' : 'No']);
+      $items = $own($found);
+      $withoutArea = $found['without_area'];
     } catch (\PDOException $error) {
       // Sin la tabla o sus columnas no hay con qué comparar: se publica sin revisión, pero queda en el registro.
       error_log('[precio-m2] No se pudo consultar el mercado: ' . $error->getMessage());
-      return [[], $scope($barrio)];
+      return [[], $scope($barrio), 0];
     }
     $label = $barrio !== '' ? $barrio : 'toda la ciudad';
     if ($barrio !== '' && count($items) < $minimum) {
       $route = $this->route($barrio);
       if ($route !== '') {
-        $wider = $own($market->analyze(['tipo_inmueble' => $type, 'ruta' => $route, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES, 'amoblado' => $furnished ? 'Si' : 'No']));
+        $found = $market->analyze(['tipo_inmueble' => $type, 'ruta' => $route, 'categoria' => $mode, 'estados' => self::SAMPLE_STATES, 'amoblado' => $furnished ? 'Si' : 'No']);
+        $wider = $own($found);
         if (count($wider) > count($items)) {
           $items = $wider;
+          $withoutArea = $found['without_area'];
           $label = 'la ruta ' . $route . ' (pocas en ' . $barrio . ')';
         }
       }
     }
-    return [$items, $scope($label)];
+    return [$items, $scope($label), $withoutArea];
+  }
+
+  /**
+   * Agrega a cada muestra lo que hace falta para leerla (administración, área construida, habitaciones, estrato y
+   * parqueadero), tal como está registrado: lo que no está queda vacío. Solo para la revisión que se guarda.
+   * @param array<string,mixed> $check @return array<string,mixed>
+   */
+  private function describeSamples(array $check): array
+  {
+    $codes = [];
+    foreach ($check['modes'] as $mode) foreach ($mode['items'] as $item) if ((string) $item['codigo'] !== '') $codes[] = (string) $item['codigo'];
+    $codes = array_values(array_unique($codes));
+    if ($codes === []) return $check;
+    $rows = [];
+    try {
+      foreach ($this->db->getResults('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo IN (' . implode(',', array_fill(0, count($codes), '?')) . ')', $codes) as $row) $rows[trim((string) $row['codigo'])] = $row;
+    } catch (\Throwable $error) {
+      error_log('[precio-m2] No se pudo completar el detalle de las muestras: ' . $error->getMessage());
+      return $check;
+    }
+    foreach ($check['modes'] as $m => $mode) {
+      foreach ($mode['items'] as $i => $item) {
+        $row = $rows[(string) $item['codigo']] ?? null;
+        if ($row === null) continue;
+        $parking = trim((string) ($row['parqueadero'] ?? ''));
+        $check['modes'][$m]['items'][$i] = $item + ['administracion' => $mode['modo'] === 'Arriendo' ? self::fee($row['precio_admin'] ?? null) : null, 'construida' => MarketStatsService::number($row['area_construida'] ?? ''),
+          'habitaciones' => trim((string) ($row['habitaciones'] ?? '')), 'estrato' => trim((string) ($row['estrato'] ?? '')), 'parqueadero' => $parking === '' ? '' : (MarketStatsService::isYes($parking) ? 'Si' : 'No'),
+          // En propiedad horizontal sin área privada registrada, el valor por m² salió de la construida: hay que decirlo.
+          'sin_privada' => MarketStatsService::isRph($row['pertenece_copropiedad'] ?? '') && MarketStatsService::number($row['area_privada'] ?? '') <= 0];
+      }
+    }
+    return $check;
+  }
+
+  /** Administración registrada; null si no se sabe (vacía no es cero). */
+  private static function fee(mixed $value): ?float
+  {
+    return trim((string) $value) === '' ? null : MarketStatsService::number($value);
   }
 
   private function route(string $barrio): string

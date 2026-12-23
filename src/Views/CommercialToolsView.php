@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\MarketSamples\MarketSamples;
 use SCM\Commercial\CommercialNetIncomeSimulator;
 use SCM\Commercial\CommercialOwnerPreapprovalService;
 use SCM\Commercial\Medios\MedioCatalog;
@@ -13,6 +14,7 @@ use SCM\Commercial\Tools\CleaningCalculator;
 use SCM\Commercial\Tools\CleaningSettings;
 use SCM\Commercial\Tools\UtmCatalog;
 use SCM\Commercial\Tools\UtmLinkBuilder;
+use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 
@@ -45,7 +47,7 @@ final class CommercialToolsView
   /**
    * Datos que necesitan las calculadoras de mercado y aseo según el permiso del cargo, y para el Generador UTM las campañas
    * del catálogo y los medios activos de la lista única (nombre y slug); el Plan estratégico, sus opciones e indicadores.
-   * @return array{market_admin:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>,property_map:array<string,mixed>,intelligence:list<string>}
+   * @return array{market_admin:bool,market_samples:bool,cleaning_internal:bool,cleaning_config:array<string,mixed>,utm_catalog:array<string,mixed>,utm_medios:list<array{label:string,value:string}>,plan:array<string,mixed>,rentability:array<string,mixed>,property_map:array<string,mixed>,intelligence:list<string>}
    */
   /** @param array<string,mixed> $input Filtros de la petición (Inteligencia inmobiliaria). */
   public static function context(string $tool, CommercialAccessPolicy $policy, Database $db, ?Settings $settings = null, array $input = []): array
@@ -53,6 +55,8 @@ final class CommercialToolsView
     return [
       'rentability' => $tool === 'calculadora_rentabilidad' && $policy->canSubview('herramientas', 'calculadora_rentabilidad') ? CommercialRentabilityView::context($policy, $db, $settings, $input) : [],
       'market_admin' => $policy->canAct('mercado_vista_completa'),
+      // Muestras de otras inmobiliarias, en prueba (Configuración › Seguimiento y calidad › Activación).
+      'market_samples' => $tool === 'calculadora_mercado' && $settings instanceof Settings && MarketSamples::enabledFor($settings, Auth::employeeId()),
       'cleaning_internal' => $policy->canAct('aseo_vista_interna'),
       'cleaning_config' => $tool === 'calculadora_aseo' ? (new CleaningSettings($db))->read() : [],
       'utm_catalog' => $tool === 'generador_utm' && $settings instanceof Settings ? UtmCatalog::read($settings) : [],
@@ -63,11 +67,11 @@ final class CommercialToolsView
     ];
   }
 
-  /** @param array{market_admin?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>,rentability?:array<string,mixed>,property_map?:array<string,mixed>,intelligence?:list<string>} $context */
+  /** @param array{market_admin?:bool,market_samples?:bool,cleaning_internal?:bool,cleaning_config?:array<string,mixed>,utm_catalog?:array<string,mixed>,utm_medios?:list<array{label:string,value:string}>,plan?:array<string,mixed>,rentability?:array<string,mixed>,property_map?:array<string,mixed>,intelligence?:list<string>} $context */
   public static function render(string $tool, ?CommercialOwnerPreapprovalService $service, string $baseUrl, array $context = []): string
   {
     if ($tool === 'ganancia_ocasional') return self::occasionalGain();
-    if ($tool === 'calculadora_mercado') return self::market(!empty($context['market_admin']));
+    if ($tool === 'calculadora_mercado') return self::market(!empty($context['market_admin']), !empty($context['market_samples']));
     if ($tool === 'calculadora_aseo') return self::cleaning(!empty($context['cleaning_internal']), $context['cleaning_config'] ?? []);
     if ($tool === 'generador_utm') return self::utm($context['utm_catalog'] ?? [], $context['utm_medios'] ?? []);
     if ($tool === 'plan_estrategico') return StrategicPlanView::render($context['plan'] ?? [], $baseUrl);
@@ -354,7 +358,7 @@ final class CommercialToolsView
   }
 
   /** Calculadora de mercado: los filtros se llenan con los valores reales de la tabla de inmuebles (commercial-calculators.js). */
-  private static function market(bool $admin): string
+  private static function market(bool $admin, bool $samples = false): string
   {
     $select = static fn(string $name, string $first = 'Todos', string $options = ''): string => '<span class="ctl-input"><select name="' . $name . '" data-market-field="' . $name . '"><option value="">' . self::e($first) . '</option>' . $options . '</select></span>';
     $field = static fn(string $label, string $control): string => '<label class="ctl-field"><span class="ctl-label">' . self::e($label) . '</span>' . $control . '</label>';
@@ -387,6 +391,7 @@ final class CommercialToolsView
       . '</form>'
       . '<div class="ctl-results" data-market-results></div>'
       . '<div data-market-table></div>'
+      . ($admin && $samples ? MarketSamplesView::shell(['origen' => 'calculadora']) : '')
       . '</section>';
   }
 
