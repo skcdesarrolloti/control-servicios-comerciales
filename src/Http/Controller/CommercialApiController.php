@@ -3712,6 +3712,64 @@ final class CommercialApiController
     JsonResponse::success(['historial' => (new \SCM\Commercial\Tools\ZoneEquivalences($this->db))->history()]);
   }
 
+  /** @param array<string,mixed> $input Mapa de cobertura › Rutas › Editar: barrios, sugerencias y lo que falta revisar. */
+  public function routesLoad(array $input): never
+  {
+    $this->routesAccess($input);
+    JsonResponse::success(['editor' => (new \SCM\Commercial\Routes\RouteCatalog($this->db))->forEditor()]);
+  }
+
+  /** @param array<string,mixed> $input Qué inmuebles y avisos cambian, antes de guardar. */
+  public function routesPreview(array $input): never
+  {
+    $this->routesAccess($input);
+    try {
+      JsonResponse::success(['resumen' => (new \SCM\Commercial\Routes\RouteChanges($this->db))->preview(['cambios' => json_decode((string) ($input['cambios'] ?? ''), true)] + $input)]);
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+  }
+
+  /** @param array<string,mixed> $input Un cambio con su motivo; responde con el editor y el mapa como quedaron. */
+  public function routesSave(array $input): never
+  {
+    $this->routesAccess($input);
+    $changes = new \SCM\Commercial\Routes\RouteChanges($this->db);
+    [$employee, $now] = [trim(Auth::employeeId()), time()];
+    try {
+      $message = match ((string) ($input['op'] ?? '')) {
+        'rutas' => $changes->saveRoutes(['cambios' => json_decode((string) ($input['cambios'] ?? ''), true)] + $input, $employee, $now),
+        'responsable' => $changes->saveResponsible($input, $employee, $now),
+        'ubicacion' => $changes->saveLocation($input, $employee, $now),
+        'cobertura' => $changes->saveCoverage($input, $employee, $now),
+        'unir' => $changes->saveMerge($input, $this->settings, $employee, $now),
+        'deshacer' => $changes->undo($input, $employee, $now),
+        default => throw new \InvalidArgumentException('Elige qué cambiar.'),
+      };
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    } catch (\Throwable $error) {
+      error_log('[rutas] ' . $error->getMessage());
+      JsonResponse::error('No se pudo guardar. No cambió nada.', 500);
+    }
+    $catalog = new \SCM\Commercial\Routes\RouteCatalog($this->db);
+    JsonResponse::success(['message' => $message, 'editor' => $catalog->forEditor(), 'mapa' => $catalog->forMap()]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function routesHistory(array $input): never
+  {
+    $this->routesAccess($input);
+    JsonResponse::success(['historial' => (new \SCM\Commercial\Routes\RouteChanges($this->db))->history()]);
+  }
+
+  /** @param array<string,mixed> $input */
+  private function routesAccess(array $input): void
+  {
+    $this->verify($input);
+    if (!\SCM\Commercial\Routes\RouteCatalog::canEdit($this->policy, $this->settings, Auth::employeeId())) JsonResponse::error('No tienes permiso para cambiar las rutas.', 403);
+  }
+
   /** @param array<string,mixed> $input */
   private function demandMapAccess(array $input): void
   {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Commercial\Locations;
 
 use PDO;
+use SCM\Commercial\Routes\RouteChanges;
 use SCM\Core\Database;
 
 /**
@@ -15,6 +16,7 @@ use SCM\Core\Database;
  * wp_jet_cct_paises. Los catálogos se enlazan por nombre (el barrio guarda el texto de su ciudad, departamento, país y
  * ruta), así que cambiar un nombre lo cambia también donde se usa dentro de los catálogos, y no se borra una ciudad,
  * departamento o país que todavía se usa. Los IDs de portales (Fincaraíz, Ciencuadras) se conservan tal cual.
+ * Un cambio de ruta queda en el historial del editor de rutas (RouteChanges), pero aquí no cambia la de los inmuebles.
  */
 final class LocationCatalogService
 {
@@ -22,8 +24,13 @@ final class LocationCatalogService
 
   /** @var array<string,list<string>> */
   private array $columns = [];
+  private RouteChanges $changes;
+  private string $batch = '';
 
-  public function __construct(private Database $db) {}
+  public function __construct(private Database $db)
+  {
+    $this->changes = new RouteChanges($db);
+  }
 
   /** @return array<string,mixed> */
   public function load(): array
@@ -98,8 +105,10 @@ final class LocationCatalogService
     if (!$this->ready()) throw new \RuntimeException('Las tablas de ubicaciones no existen en esta base.');
     $op = (string) ($data['op'] ?? '');
     $type = (string) ($data['tipo'] ?? '');
+    $this->changes->prepare();
+    $this->batch = RouteChanges::newBatch();
     if ($op === 'unassign') {
-      return $this->unassign((int) ($data['id'] ?? 0));
+      return $this->unassign((int) ($data['id'] ?? 0), $employeeId);
     }
     if (!in_array($type, self::TYPES, true)) throw new \InvalidArgumentException('Elige qué catálogo cambiar.');
     $id = (int) ($data['id'] ?? 0);
@@ -115,7 +124,7 @@ final class LocationCatalogService
           'departamentos' => $this->saveDepartamento($id, $fields, $employeeId),
           'paises' => $this->savePais($id, $fields, $employeeId),
         },
-        'delete' => $this->delete($type, $id, !empty($data['confirm'])),
+        'delete' => $this->delete($type, $id, !empty($data['confirm']), $employeeId),
         default => throw new \InvalidArgumentException('Acción no válida.'),
       };
       $pdo->commit();
@@ -155,6 +164,7 @@ final class LocationCatalogService
     $row = ['barrio' => $name, 'ciudad' => (string) $city['ciudad'], 'departamento' => (string) ($city['departamento'] ?? ''), 'pais' => (string) ($city['pais'] ?? ''),
       'ruta_asignada' => $route, 'latitud' => $values['latitud'], 'longitud' => $values['longitud'], 'codigo_postal' => $postal];
     $this->write('barrios', $current, $row, $employee);
+    $this->routeChanged($current ? $id : (int) $this->db->lastInsertId(), $name, (string) ($current['ruta_asignada'] ?? ''), $route, $employee);
     return $current ? 'Barrio ' . $name . ' actualizado.' : 'Barrio ' . $name . ' creado.';
   }
 
@@ -179,7 +189,9 @@ final class LocationCatalogService
       foreach ($this->rows('barrios', 'barrio') as $row) {
         $in = in_array((int) $row['_ID'], $ids, true);
         $was = trim((string) $row['ruta_asignada']) === $name;
-        if ($in !== $was) $this->db->update($table, ['ruta_asignada' => $in ? $name : '', 'cct_modified' => date('Y-m-d H:i:s')], ['_ID' => (int) $row['_ID']]);
+        if ($in === $was) continue;
+        $this->db->update($table, ['ruta_asignada' => $in ? $name : '', 'cct_modified' => date('Y-m-d H:i:s')], ['_ID' => (int) $row['_ID']]);
+        $this->routeChanged((int) $row['_ID'], (string) $row['barrio'], (string) $row['ruta_asignada'], $in ? $name : '', $employee);
       }
     }
     return $current ? 'Ruta ' . $name . ' actualizada.' : 'Ruta ' . $name . ' creada.';
@@ -244,7 +256,7 @@ final class LocationCatalogService
     return $current ? 'País ' . $name . ' actualizado.' : 'País ' . $name . ' creado.';
   }
 
-  private function delete(string $type, int $id, bool $confirmed): string
+  private function delete(string $type, int $id, bool $confirmed, string $employee): string
   {
     $row = $this->find($type, $id);
     if (!$row) throw new \InvalidArgumentException('Ese registro ya no existe.');
@@ -261,17 +273,24 @@ final class LocationCatalogService
     }
     if ($type === 'rutas') {
       // Sus barrios quedan sin ruta (como al quitarlos uno a uno).
+      foreach ($this->rows('barrios', 'barrio') as $barrio) if (trim((string) $barrio['ruta_asignada']) === trim($label)) $this->routeChanged((int) $barrio['_ID'], (string) $barrio['barrio'], $label, '', $employee);
       $this->db->pdo()->prepare('UPDATE `' . $this->db->table('jet_cct_barrios') . "` SET ruta_asignada = '' WHERE TRIM(ruta_asignada) = ?")->execute([trim($label)]);
     }
     $this->db->delete($this->db->table('jet_cct_' . $type), ['_ID' => $id]);
     return $label . ' eliminado.';
   }
 
-  private function unassign(int $barrioId): string
+  private function routeChanged(int $barrioId, string $name, string $before, string $after, string $employee): void
+  {
+    $this->changes->record($barrioId, $name, $before, $after, 'ubicaciones', $employee, time(), $this->batch);
+  }
+
+  private function unassign(int $barrioId, string $employee): string
   {
     $row = $this->find('barrios', $barrioId);
     if (!$row) throw new \InvalidArgumentException('Ese barrio ya no existe.');
     $this->db->update($this->db->table('jet_cct_barrios'), ['ruta_asignada' => '', 'cct_modified' => date('Y-m-d H:i:s')], ['_ID' => $barrioId]);
+    $this->routeChanged($barrioId, (string) $row['barrio'], (string) $row['ruta_asignada'], '', $employee);
     return $row['barrio'] . ' quedó sin ruta.';
   }
 

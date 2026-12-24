@@ -62,6 +62,8 @@ final class PropertyMapService
 
   /** Nombres que el equipo ubicó en el mapa de demanda (ZoneEquivalences). @var array<string,string>|null */
   private ?array $approved = null;
+  /** Nombre normalizado del polígono => su código. @var array<string,string>|null */
+  private ?array $codes = null;
   /** @var list<array{codigo:string,nombre:string,localidad:string,bbox:array{0:float,1:float,2:float,3:float},rings:list<list<list<array{0:float,1:float}>>>}>|null */
   private ?array $neighborhoods = null;
 
@@ -214,10 +216,22 @@ final class PropertyMapService
     $this->approved ??= ZoneEquivalences::approved($this->db);
     if (isset($this->approved[$key]) && $this->name($this->approved[$key]) !== '') return $this->approved[$key];
     $key = self::ALIASES[$key] ?? $key;
-    foreach ($this->neighborhoods() as $neighborhood) {
-      if (self::normalize($neighborhood['nombre']) === $key) return $neighborhood['codigo'];
+    if ($this->codes === null) {
+      $this->codes = [];
+      foreach ($this->neighborhoods() as $neighborhood) $this->codes[self::normalize($neighborhood['nombre'])] ??= $neighborhood['codigo'];
     }
-    return '';
+    return $this->codes[$key] ?? '';
+  }
+
+  /** Kilómetros desde el punto hasta el recuadro del barrio; 0 si cae dentro. */
+  public function distance(string $code, float $lat, float $lng): float
+  {
+    foreach ($this->neighborhoods() as $neighborhood) {
+      if ($neighborhood['codigo'] !== $code) continue;
+      [$minX, $minY, $maxX, $maxY] = $neighborhood['bbox'];
+      return hypot(max($minX - $lng, 0, $lng - $maxX) * 111.32 * cos(deg2rad($lat)), max($minY - $lat, 0, $lat - $maxY) * 110.57);
+    }
+    return INF;
   }
 
   public static function normalize(string $value): string

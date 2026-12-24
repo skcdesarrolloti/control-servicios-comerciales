@@ -58,7 +58,10 @@ final class CommercialPropertyNeighborhoodService
     $row = ['cct_status'=>'publish', 'cct_author_id'=>(string) $employee['id_empleado'], 'cct_created'=>$now, 'cct_modified'=>$now,
       'barrio'=>$name, 'pais'=>$country, 'departamento'=>(string) ($cityRow['departamento'] ?? ''), 'ciudad'=>$city, 'ruta_asignada'=>$route,
       'latitud'=>(string) round((float) $lat, 7), 'longitud'=>(string) round((float) $lng, 7), 'codigo_postal'=>$postal];
+    $changes = new \SCM\Commercial\Routes\RouteChanges($this->db);
+    if (!$this->db->pdo()->inTransaction()) $changes->prepare();
     $this->db->insert($this->db->table('jet_cct_barrios'), array_intersect_key($row, array_flip($this->columns('jet_cct_barrios'))));
+    $changes->record((int) $this->db->lastInsertId(), $name, '', $route, 'inmueble', (string) $employee['id_empleado'], time());
     $saved = ['value'=>$name, 'label'=>$name] + array_intersect_key($row, array_flip(['pais','departamento','ciudad','ruta_asignada','latitud','longitud','codigo_postal']));
     return ['neighborhood'=>self::choice($saved), 'created'=>true, 'message'=>'Barrio ' . $name . ' registrado en ' . $city . ' y seleccionado.'];
   }

@@ -35,6 +35,7 @@ final class ModuleActivation
   public const QUALIFICATION = 'calificacion';
   public const DEMAND_MAP = 'mapa_demanda';
   public const CAMPAIGNS = 'campanas';
+  public const ROUTES = 'rutas';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -76,6 +77,11 @@ final class ModuleActivation
       self::OFF => 'El mapa se ve como antes.',
       self::TRIAL => 'Solo le sale a esa persona, si su cargo tiene el Mapa de cobertura.',
       self::ACTIVE => 'Les sale a todos los cargos con el Mapa de cobertura. Quien no ve las tareas de todo el equipo, solo ve sus clientes.',
+    ]],
+    self::ROUTES => ['Rutas en el mapa', 'En el Mapa de cobertura agrega «Rutas de avisos»: qué ruta lleva cada barrio, con su color y su responsable. Quien tiene el permiso las cambia ahí mismo, con motivo e historial.', [
+      self::OFF => 'El mapa se ve como antes. Las rutas se cambian en Configuración › Ubicaciones.',
+      self::TRIAL => 'Solo le sale a esa persona. Ojo: si cambia una ruta, el cambio vale para todo el equipo.',
+      self::ACTIVE => 'Les sale a todos los cargos con el Mapa de cobertura. Las cambian solo los que tienen «Rutas de avisos: editar».',
     ]],
     self::CAMPAIGNS => ['Campañas y origen', 'Reconoce en las llamadas la referencia de una campaña y deja anotar en la tarea, en «Origen y canal», por cuál llegó el cliente. No cambia el medio ni la atención.', [
       self::OFF => 'No se reconocen campañas. Lo registrado se sigue viendo en Promoción.',

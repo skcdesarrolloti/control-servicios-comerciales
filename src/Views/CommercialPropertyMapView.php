@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Routes\RouteCatalog;
 use SCM\Commercial\Tools\DemandMap;
 use SCM\Commercial\Tools\PropertyMapService;
 use SCM\Commercial\Tools\ZoneEquivalences;
@@ -43,7 +44,19 @@ final class CommercialPropertyMapView
       }
     }
     return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => $canLocate, 'locate_all' => $policy->canSeeAll('inmuebles'), 'barrios' => $catalog,
+      'rutas' => $settings !== null && RouteCatalog::enabled($policy, $settings, Auth::employeeId()) ? self::routes($db, $input) + ['editar' => $policy->canAct(RouteCatalog::ACTION)] : null,
       'demanda' => $settings !== null && DemandMap::enabled($policy, $settings, Auth::employeeId()) ? self::demand($policy, $input) : null];
+  }
+
+  /** Las rutas para el mapa; ?analizar=rutas lo abre pintado así. @param array<string,mixed> $input @return array<string,mixed> */
+  private static function routes(Database $db, array $input): array
+  {
+    try {
+      return (new RouteCatalog($db))->forMap() + ['abrir' => (string) ($input['analizar'] ?? '') === 'rutas'];
+    } catch (\Throwable $error) {
+      error_log('[rutas] ' . $error->getMessage());
+      return ['rutas' => [], 'poligonos' => [], 'zonas' => [], 'abrir' => false];
+    }
   }
 
   /**
@@ -76,7 +89,7 @@ final class CommercialPropertyMapView
    * y los inmuebles sin ubicación). Los valores de la muestra y de la estrategia salen de Configuración.
    * @param array<string,mixed> $stats
    */
-  private static function guide(array $stats, bool $canLocate, bool $demand = false): string
+  private static function guide(array $stats, bool $canLocate, bool $demand = false, ?array $routes = null): string
   {
     $e = static fn($value): string => self::e($value);
     $percent = static fn($value): string => str_replace('.', ',', (string) (0 + (float) $value)) . ' %';
@@ -125,6 +138,12 @@ final class CommercialPropertyMapView
         $item('Sin coincidencia', 'Son zonas que no se pueden dibujar: otro municipio, una zona muy amplia o un nombre que no está en el mapa. Cuentan en el total. Con el permiso, <strong>Decir dónde queda</strong> las ubica para todos, con su motivo; en <strong>Zonas revisadas</strong> se puede revertir.'),
         $item('Inmuebles de hoy', 'La ficha del barrio dice cuántos inmuebles publicados hay hoy. No se restan de las búsquedas: son fechas distintas.'),
       ]],
+      'rutas' => ['Rutas', 'route', [
+        $item('Qué muestra', 'Elige <strong>Analizar por › Rutas de avisos</strong>. Cada barrio toma el color de su ruta, con su número. En gris, los que no tienen ruta. Con el filtro <strong>Ruta</strong> ves solo una.'),
+        $item('Barrios que no se dibujan', 'El mapa oficial no tiene algunos, como Turbaco. En el editor salen con un punto y en la lista.'),
+        $item('Editar rutas', !empty($routes['editar']) ? 'Elige una ruta y toca los barrios que van en ella. Nada cambia hasta que revisas qué inmuebles y avisos se mueven, escribes el motivo y guardas. En <strong>Historial</strong> se puede deshacer.' : 'Las cambia quien tiene el permiso, con su motivo.'),
+        $item('Inmuebles que van por otra ruta', 'La ruta del barrio y la del inmueble son dos datos. Al cambiar la del barrio pasan los que la seguían; los que van por otra se quedan, salvo que lo pidas.'),
+      ]],
       'ubicacion' => ['Sin ubicación', 'add_location_alt', [
         $item('Por qué salen abajo', 'Son inmuebles sin coordenadas cuyo barrio no coincide con ninguno de los barrios oficiales del mapa (otro municipio, una zona general o un sector con otro nombre). No salen en el mapa ni cuentan en ningún barrio.'),
         $item('Barrio', 'Elige el barrio del catálogo (ya viene elegido el que tiene el inmueble). Se guardan su barrio, ciudad, ruta, latitud, longitud y código postal, en el inmueble y en la web; queda en el centro del barrio.'),
@@ -134,6 +153,7 @@ final class CommercialPropertyMapView
     ];
     $nav = ''; $panes = ''; $first = true;
     if (!$demand) unset($tabs['demanda']);
+    if ($routes === null) unset($tabs['rutas']);
     foreach ($tabs as $key => [$label, $icon, $items]) {
       $nav .= '<button type="button" role="tab" aria-selected="' . ($first ? 'true' : 'false') . '" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ' . ($first ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high') . '" data-property-map-guide-tab="' . $key . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . $icon . '</span>' . $e($label) . '</button>';
       $panes .= '<ul class="space-y-2"' . ($first ? '' : ' hidden') . ' data-property-map-guide-pane="' . $key . '">' . implode('', $items) . '</ul>';
@@ -159,8 +179,10 @@ final class CommercialPropertyMapView
     $canLocate = !empty($context['can_locate']);
     $unlocated = array_values(array_filter($data['rows'], static fn(array $row): bool => $row['y'] === null && $row['n'] === ''));
     $demand = is_array($context['demanda'] ?? null) ? $context['demanda'] : null;
+    $routes = is_array($context['rutas'] ?? null) && $context['rutas']['rutas'] !== [] ? $context['rutas'] : null;
     $payload = [
       'demanda' => $demand,
+      'rutas' => $routes === null ? null : ['poligonos' => (object) $routes['poligonos'], 'zonas' => (object) $routes['zonas']] + $routes,
       'rows' => $data['rows'],
       'categories' => PropertyMapService::CATEGORIES,
       // Muestra mínima por barrio (confianza y error) y umbrales de ocupación de la estrategia (Configuración).
@@ -178,7 +200,7 @@ final class CommercialPropertyMapView
     ob_start(); ?>
     <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="mapa_barrios" data-commercial-property-map>
       <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.', '', '', self::guideButton()); ?>
-      <?php echo self::guide(is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null), $canLocate, is_array($context['demanda'] ?? null)); ?>
+      <?php echo self::guide(is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null), $canLocate, is_array($context['demanda'] ?? null), $routes); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">
@@ -219,6 +241,15 @@ final class CommercialPropertyMapView
                 <?php foreach ($people as $person): ?><option value="<?php echo $e('e:' . $person['id']); ?>"><?php echo $e($person['nombre'] . ($person['activo'] ? '' : ' (inactivo)')); ?></option><?php endforeach; ?>
               </select>
             </label>
+            <?php if ($routes !== null): ?>
+            <label class="block text-xs font-bold text-on-surface">Ruta
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-route>
+                <option value="">Todas las rutas</option>
+                <?php foreach ($routes['rutas'] as $route): ?><option value="<?php echo (int) $route['id']; ?>"><?php echo $e(RouteCatalog::label($route['nombre'])); ?></option><?php endforeach; ?>
+                <option value="sin">Barrios sin ruta</option>
+              </select>
+            </label>
+            <?php endif; ?>
             <label class="block text-xs font-bold text-on-surface">Presencia
               <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-presence>
                 <option value="">Todos los barrios</option>
@@ -233,6 +264,7 @@ final class CommercialPropertyMapView
                 <option value="m2">Valor por m² promedio</option>
                 <option value="canon">Canon promedio</option>
                 <option value="estrategia">Estrategia por barrio</option>
+                <?php if ($routes !== null): ?><option value="rutas"<?php echo $routes['abrir'] ? ' selected' : ''; ?>>Rutas de avisos</option><?php endif; ?>
                 <?php if ($demand !== null): ?><option value="demanda"<?php echo $demand['abrir'] ? ' selected' : ''; ?>>Demanda · búsquedas únicas</option><?php endif; ?>
               </select>
             </label>
@@ -258,6 +290,9 @@ final class CommercialPropertyMapView
             </div>
             <div data-demand-map-stage></div>
           </div>
+        <?php endif; ?>
+        <?php if ($routes !== null && !empty($routes['editar'])): ?>
+          <div class="space-y-4" data-property-map-routes-editor hidden></div>
         <?php endif; ?>
         <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6" data-property-map-cover>
           <div class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs overflow-hidden relative">
