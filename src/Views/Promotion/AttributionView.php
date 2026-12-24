@@ -71,7 +71,7 @@ final class AttributionView
         '<code>Ref. ' . PromotionUi::e($row['codigo']) . '</code><span class="cpr-cell-sub">utm_campaign: ' . PromotionUi::e(UtmLinkBuilder::slug($row['codigo'])) . '</span>',
         PromotionUi::e(PromotionUi::day($row['desde']) . ($row['hasta'] !== '' ? ' a ' . PromotionUi::day($row['hasta']) : ' en adelante')),
         '<span class="cpr-cell-main">' . PromotionUi::e(MarketingCampaigns::TYPES[$row['tipo']]) . '</span><span class="cpr-cell-sub">' . PromotionUi::e($medios) . '</span>',
-        '<span class="cpr-cell-main">' . PromotionUi::e(MarketingCampaigns::LINES[$row['linea']]) . '</span><span class="cpr-cell-sub">' . PromotionUi::e(implode(', ', array_map(static fn(string $key): string => MarketingCampaigns::AUDIENCES[$key] ?? $key, $row['audiencias']))) . '</span>',
+        '<span class="cpr-cell-main">' . PromotionUi::e(MarketingCampaigns::LINES[$row['linea']]) . '</span><span class="cpr-cell-sub" style="overflow-wrap:normal">' . PromotionUi::e(implode(', ', array_map(static fn(string $key): string => MarketingCampaigns::AUDIENCES[$key] ?? $key, $row['audiencias']))) . '</span>',
         PromotionUi::e($c['personas'][$row['responsable']] ?? 'Funcionario'),
         PromotionUi::e($row['presupuesto'] > 0 ? '$' . PromotionUi::number($row['presupuesto']) : 'Sin dato'),
       ];
@@ -79,7 +79,7 @@ final class AttributionView
     }
     $headers = [['Campaña'], ['Referencia'], ['Vigencia'], ['Medios'], ['Para'], ['Responsable'], ['Presupuesto aprobado', true]];
     return '<p class="cpr-alert">Pon la referencia en el mensaje del anuncio, del QR o de WhatsApp («Hola, vi el inmueble. Ref. VENTAMAR27»). Al registrar la llamada con ese texto, el cliente queda unido a la campaña sin escribir nada más.</p>'
-      . PromotionUi::tableCard('Campañas', count($c['campanas']) . ' registradas', $c['puede'] ? [...$headers, ['']] : $headers, $rows, 'Todavía no hay campañas. Lo que llegue mientras tanto se cuenta solo por su medio.');
+      . PromotionUi::tableCard('Campañas', count($c['campanas']) . (count($c['campanas']) === 1 ? ' registrada' : ' registradas'), $c['puede'] ? [...$headers, ['']] : $headers, $rows, 'Todavía no hay campañas. Lo que llegue mientras tanto se cuenta solo por su medio.');
   }
 
   /** @param array<string,mixed> $c */
