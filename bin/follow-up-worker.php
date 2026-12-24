@@ -71,6 +71,16 @@ try {
       error_log('[captacion] ' . $error->getMessage());
     }
   }
+  // Una vez por hora: desde cuándo está calificada cada búsqueda y qué contactos traen la referencia de una campaña.
+  $qualified = $campaigns = 0;
+  if ((int) date('i', $now) < 5) {
+    try {
+      if (ModuleActivation::scope(\SCM\Core\App::settings(), ModuleActivation::QUALIFICATION) !== ModuleActivation::OFF) $qualified = (new \SCM\Commercial\Requirements\QualificationListing(\SCM\Core\App::db()))->record($now);
+      if (ModuleActivation::scope(\SCM\Core\App::settings(), ModuleActivation::CAMPAIGNS) !== ModuleActivation::OFF) $campaigns = (new \SCM\Commercial\Attribution\CampaignEvents(\SCM\Core\App::db()))->detect($now);
+    } catch (Throwable $error) {
+      error_log('[calificacion-campanas] ' . $error->getMessage());
+    }
+  }
   // Recuperación comercial: lo que supervisión hizo en una tarea vencida va a Reportes (RecoveryInterventions).
   $recovered = ['enviadas' => 0, 'rechazadas' => 0];
   if ($result['abierto']) {
@@ -84,7 +94,7 @@ try {
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $modes = implode(' · ', array_map(static fn(string $module): string => ModuleActivation::MODULES[$module][0] . ' ' . ModuleActivation::describe(\SCM\Core\App::settings(), $module), array_keys(ModuleActivation::MODULES)));
-  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · informes a propietarios por aprobar: {$owners['por_aprobar']}, enviados: {$owners['mensajes']}, recordatorios: {$owners['recordatorios']}, por revisar después: {$owners['revisiones']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($qualified + $campaigns > 0 ? "Búsquedas calificadas: {$qualified} · contactos de campañas: {$campaigns}. " : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · informes a propietarios por aprobar: {$owners['por_aprobar']}, enviados: {$owners['mensajes']}, recordatorios: {$owners['recordatorios']}, por revisar después: {$owners['revisiones']} · avisos de captación: {$captations['avisos']} · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

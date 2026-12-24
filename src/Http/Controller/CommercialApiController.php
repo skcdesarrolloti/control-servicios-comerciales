@@ -1267,7 +1267,7 @@ final class CommercialApiController
   {
     [$task, $origin] = $this->originTask($input);
     try {
-      JsonResponse::success($origin->view($task));
+      JsonResponse::success($origin->view($task) + ['campanas' => $this->campaigns() ? (new \SCM\Commercial\Attribution\CampaignEvents($this->db, $this->settings))->view((int) $task['_ID']) : null]);
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
@@ -1279,12 +1279,24 @@ final class CommercialApiController
     [$task, $origin] = $this->originTask($input);
     $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
     try {
+      // Primero la campaña: si algo falta, no queda guardada la mitad.
+      $campaign = $this->campaigns() ? (new \SCM\Commercial\Attribution\CampaignEvents($this->db, $this->settings))->save((int) $task['_ID'], $input, trim(\SCM\Core\Auth::employeeId()), time()) : '';
+      if ($campaign !== '') {
+        $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(time()), ['_ID' => (int) $task['_ID']]);
+        $this->tickets->addInternalNote((int) $task['_ID'], esc_html($campaign));
+      }
       $note = $origin->save($task, $input, trim(\SCM\Core\Auth::employeeId()), time());
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
     if ($note !== '') $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
-    JsonResponse::success(['message' => $note !== '' ? 'Origen y canal guardados.' : 'No hubo cambios en el origen ni en el canal.']);
+    JsonResponse::success(['message' => $note . $campaign !== '' ? 'Origen y canal guardados.' : 'No hubo cambios en el origen ni en el canal.']);
+  }
+
+  /** Si esta persona puede anotar la campaña por la que llegó un cliente. */
+  private function campaigns(): bool
+  {
+    return \SCM\Commercial\ModuleActivation::includes(\SCM\Core\Auth::employeeId(), \SCM\Commercial\ModuleActivation::scope($this->settings, \SCM\Commercial\ModuleActivation::CAMPAIGNS));
   }
 
   /**
@@ -1353,6 +1365,7 @@ final class CommercialApiController
       $this->tickets->addInternalNote((int) $task['_ID'], esc_html("Ficha del cliente actualizada:\n" . implode("\n", $changes)));
     }
     if ($problem !== '') JsonResponse::error($problem, 422);
+    if ($this->qualifies()) $requirements->checkQualified($task, time());
     $status = $this->qualifies() ? $requirements->status($task, time()) : null;
     $missing = $status !== null && $status['estado'] === \SCM\Commercial\Requirements\Qualification::PENDING ? ' Para calificarla falta: ' . mb_strtolower(implode(', ', $status['faltan'])) . '.' : '';
     JsonResponse::success(['message' => ($changes !== [] ? 'Ficha del cliente guardada.' : 'No hubo cambios en la ficha.') . $missing, 'changes' => $changes, 'calificacion' => $status]);

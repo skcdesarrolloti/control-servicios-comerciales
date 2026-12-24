@@ -77,6 +77,7 @@ final class Qualification
   private static function applies(array $rule, string $operation, array $data): ?bool
   {
     $checks = [];
+    if (!empty($rule['abierta'])) $checks[] = ($data['abierta']['valor'] ?? true) === true;
     if (isset($rule['operacion'])) $checks[] = $operation === '' ? null : $operation === $rule['operacion'];
     $type = self::value('tipo_inmueble', $data);
     if (isset($rule['tipos'])) $checks[] = $type === null ? null : in_array($type, $rule['tipos'], true);

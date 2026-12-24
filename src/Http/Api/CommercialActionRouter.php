@@ -35,6 +35,11 @@ final class CommercialActionRouter
     'commercial_piece_links' => 'pieceLinks',
     'commercial_staff_card_save' => 'staffCardSave',
     'commercial_staff_card_remove' => 'staffCardRemove',
+    'commercial_attribution_campaign' => 'attributionCampaign',
+    'commercial_attribution_cost' => 'attributionCost',
+    'commercial_attribution_cost_void' => 'attributionCostVoid',
+    'commercial_attribution_import' => 'attributionImport',
+    'commercial_attribution_results' => 'attributionResults',
   ];
 
   /** Endpoints de Herramientas › Plan estratégico: los atiende StrategicPlanApiController, creado solo cuando se piden. */

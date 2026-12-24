@@ -82,8 +82,8 @@ final class DemandMap
     return $response;
   }
 
-  /** @param array<string,scalar> $params @return array{0:int,1:?array<string,mixed>} */
-  private static function request(array $params): array
+  /** También la usan los resultados de campañas. @param array<string,scalar> $params @return array{0:int,1:?array<string,mixed>} */
+  public static function request(array $params): array
   {
     if (!function_exists('curl_init')) return [0, null];
     $token = trim((string) (getenv('REPORTES_API_TOKEN') ?: ($_ENV['REPORTES_API_TOKEN'] ?? '')));

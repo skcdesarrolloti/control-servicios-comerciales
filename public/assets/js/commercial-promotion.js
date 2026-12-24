@@ -745,6 +745,67 @@
       submit.disabled = false;
     }
   });
+  // ── Campañas y resultados (AttributionView) ───────────────────────────────
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-atr-open], [data-atr-close]");
+    if (!target) return;
+    if (target.hasAttribute("data-atr-close")) { closeDialog(target.closest("dialog")); return; }
+    var dialog = document.querySelector('[data-atr-dialog="' + target.getAttribute("data-atr-open") + '"]');
+    if (!dialog) return;
+    var form = dialog.querySelector("form"), title = dialog.querySelector("[data-atr-title]"), data = null;
+    try { data = JSON.parse(target.getAttribute("data-atr-data") || "null"); } catch (_error) { data = null; }
+    form.reset();
+    var editing = Boolean(data && form.querySelector("[data-atr-reason]"));
+    // Un campo oculto no lo limpia reset().
+    form.querySelectorAll('input[type="hidden"]').forEach(function (field) { field.value = ""; });
+    form.querySelectorAll("[data-atr-reason]").forEach(function (field) { field.hidden = !editing; field.querySelector("input").required = editing; });
+    Array.prototype.forEach.call(form.elements, function (field) {
+      var name = field.name.replace("[]", "");
+      if (name === "codigo") field.readOnly = editing;
+      if (!data || !(name in data)) return;
+      if (field.multiple) Array.prototype.forEach.call(field.options, function (option) { option.selected = (data[name] || []).indexOf(option.value) !== -1; });
+      else field.value = data[name] == null ? "" : String(data[name]);
+    });
+    if (window.SCMMultiSelect) form.querySelectorAll("select[multiple]").forEach(function (field) { window.SCMMultiSelect.refresh(field); });
+    title.textContent = editing ? "Editar" : title.getAttribute("data-atr-title");
+    dialog.querySelector("[data-atr-error]").hidden = true;
+    dialog.showModal();
+  });
+  document.addEventListener("submit", async function (event) {
+    var form = event.target.closest && event.target.closest("form[data-atr-form]");
+    if (!form) return;
+    event.preventDefault();
+    var error = form.querySelector("[data-atr-error]"), submit = form.querySelector('[type="submit"]');
+    var data = new FormData(form);
+    data.set("action", form.getAttribute("data-atr-form"));
+    data.set("nonce", runtime.nonce || "");
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" });
+      var json = await response.json().catch(function () { return null; });
+      if (!response.ok || !json || !json.success) throw new Error((json && json.data && json.data.message) || "No se pudo guardar. Intenta de nuevo.");
+      closeDialog(form.closest("dialog"));
+      notify("success", json.data.message);
+      navigate("");
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally { submit.disabled = false; }
+  });
+  function loadAttribution() {
+    document.querySelectorAll("[data-atr-results]:not([data-atr-asked])").forEach(function (box) {
+      box.setAttribute("data-atr-asked", "1");
+      if (window.SCMLoader) window.SCMLoader.show({ title: "Buscando los resultados", detail: "Estamos contando las oportunidades del período. Puede tardar unos segundos." });
+      request("commercial_attribution_results", JSON.parse(box.getAttribute("data-filters") || "{}")).then(function (data) { box.innerHTML = data.html; }).catch(function (problem) {
+        box.innerHTML = '<p class="cpr-alert is-error">' + esc(problem.message) + "</p>";
+      }).finally(function () { if (window.SCMLoader) window.SCMLoader.hide(); });
+    });
+  }
+  // La pestaña llega por AJAX después de este script.
+  new MutationObserver(loadAttribution).observe(app || document.body, { childList: true, subtree: true });
+  loadAttribution();
+
   // Promoción › Videos de inmuebles y Banner y revista (PromotionSettingsView): la imagen se sube al elegirla y todo
   // queda en uso al pulsar Guardar (commercial_settings_save, que valida el permiso videos_editar o banner_editar).
   function promoSlotShow(slot, url, text) {

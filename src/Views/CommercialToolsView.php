@@ -59,7 +59,7 @@ final class CommercialToolsView
       'market_samples' => $tool === 'calculadora_mercado' && $settings instanceof Settings && MarketSamples::enabledFor($settings, Auth::employeeId()),
       'cleaning_internal' => $policy->canAct('aseo_vista_interna'),
       'cleaning_config' => $tool === 'calculadora_aseo' ? (new CleaningSettings($db))->read() : [],
-      'utm_catalog' => $tool === 'generador_utm' && $settings instanceof Settings ? UtmCatalog::read($settings) : [],
+      'utm_catalog' => $tool === 'generador_utm' && $settings instanceof Settings ? UtmCatalog::withCampaigns($db, $settings) : [],
       'utm_medios' => $tool === 'generador_utm' && $settings instanceof Settings ? (new MedioCatalog($db, $settings))->utmOptions() : [],
       'intelligence' => $tool === 'inteligencia_inmobiliaria' ? CommercialRentabilityView::sections($policy) : [],
       'property_map' => $tool === 'mapa_barrios' && $policy->canSubview('herramientas', 'mapa_barrios') ? CommercialPropertyMapView::context($policy, $db, $settings, $input) : [],

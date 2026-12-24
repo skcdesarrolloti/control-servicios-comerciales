@@ -64,6 +64,22 @@ final class UtmCatalog
   }
 
   /**
+   * Lo mismo más las campañas activas de Promoción › Campañas y resultados, que van primero.
+   * @return array{campanas:list<array{label:string,value:string}>}
+   */
+  public static function withCampaigns(\SCM\Core\Database $db, Settings $settings): array
+  {
+    $catalog = self::read($settings);
+    try {
+      $campaigns = (new \SCM\Commercial\Attribution\MarketingCampaigns($db, $settings))->utmOptions();
+    } catch (\Throwable) {
+      return $catalog;
+    }
+    $values = array_column($campaigns, 'value');
+    return ['campanas' => array_merge($campaigns, array_values(array_filter($catalog['campanas'], static fn(array $row): bool => !in_array($row['value'], $values, true))))];
+  }
+
+  /**
    * Valida y guarda las campañas (las listas anteriores de medios y fuentes se conservan como estaban).
    * @param array<string,mixed> $data
    * @throws \InvalidArgumentException Con el mensaje para el administrador.

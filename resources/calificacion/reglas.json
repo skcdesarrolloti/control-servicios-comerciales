@@ -34,9 +34,40 @@
         "amoblado": { "nombre": "Amoblado", "tipos": ["Apartamento", "Apartaestudio", "Casa", "Finca", "Oficina", "Consultorio"] },
         "caracteristicas": { "nombre": "Características", "no_tipos": ["Lote", "Bodega"] }
       }
+    },
+    {
+      "version": 2,
+      "desde": "2026-12-24",
+      "fuente": "Decisiones de Gerencia, punto 5: contacto válido, intención confirmada, próxima acción con fecha y responsable; zona o flexibilidad explícita, presupuesto según la operación y urgencia. Lo demás completa la ficha, no la califica.",
+      "campos": {
+        "operacion": { "nombre": "Si arrienda o compra", "necesario": true },
+        "contacto": { "nombre": "Contacto válido", "necesario": true },
+        "barrios": { "nombre": "Barrios", "necesario": true },
+        "presupuesto": { "nombre": "Presupuesto", "necesario": true, "con_valor": true },
+        "cuando": { "nombre": "Cuándo lo necesita", "necesario": true, "de": ["fecha_mudanza", "plazo_compra"] },
+        "responsable": { "nombre": "Responsable", "necesario": true },
+        "proxima_accion": { "nombre": "Próximo paso con fecha", "necesario": true, "abierta": true },
+        "tipo_inmueble": { "nombre": "Tipo de inmueble" },
+        "destinacion": { "nombre": "Destinación" },
+        "forma_pago": { "nombre": "Cómo paga", "operacion": "Venta" },
+        "finalidad_compra": { "nombre": "Para qué compra", "operacion": "Venta" },
+        "sector_economico": { "nombre": "Sector económico", "comercial": true, "sin_finalidad": ["inversion"] },
+        "habitaciones": { "nombre": "Habitaciones", "tipos": ["Apartamento", "Casa", "Finca"] },
+        "area": { "nombre": "Área" },
+        "flexibilidad_presupuesto": { "nombre": "Si puede ampliar el presupuesto" },
+        "financiacion_preaprobada": { "nombre": "Crédito preaprobado", "operacion": "Venta" },
+        "banos": { "nombre": "Baños", "no_tipos": ["Lote", "Proyecto"] },
+        "parqueaderos": { "nombre": "Parqueaderos", "no_tipos": ["Lote", "Proyecto"] },
+        "estratos": { "nombre": "Estratos", "tipos": ["Apartamento", "Apartaestudio", "Casa", "Finca"] },
+        "amoblado": { "nombre": "Amoblado", "tipos": ["Apartamento", "Apartaestudio", "Casa", "Finca", "Oficina", "Consultorio"] },
+        "caracteristicas": { "nombre": "Características", "no_tipos": ["Lote", "Bodega"] }
+      }
     }
   ],
   "casos": [
+    { "caso": "Regla de gerencia: con lo pactado queda calificada aunque falte la ficha", "version": 2, "operacion": "Arriendo", "datos": { "contacto": ["confirmado", true], "responsable": ["confirmado", true], "proxima_accion": ["confirmado", true], "abierta": ["confirmado", true], "barrios": ["sin_preferencia", null], "presupuesto": ["obligatorio", { "min": null, "max": 2000000 }], "fecha_mudanza": ["deseable", "2027-02-01"] }, "estado": "calificada", "pendientes": [], "completa": false },
+    { "caso": "Regla de gerencia: sin próximo paso con fecha no está calificada", "version": 2, "operacion": "Venta", "datos": { "contacto": ["confirmado", true], "responsable": ["confirmado", true], "abierta": ["confirmado", true], "barrios": ["deseable", ["Manga"]], "presupuesto": ["obligatorio", { "min": null, "max": 300000000 }], "plazo_compra": ["deseable", "En tres meses"] }, "estado": "pendiente", "pendientes": ["proxima_accion"], "completa": false },
+    { "caso": "Regla de gerencia: a una búsqueda cerrada no se le pide el próximo paso", "version": 2, "operacion": "Venta", "datos": { "contacto": ["confirmado", true], "responsable": ["confirmado", true], "abierta": ["confirmado", false], "barrios": ["deseable", ["Manga"]], "presupuesto": ["obligatorio", { "min": null, "max": 300000000 }], "plazo_compra": ["deseable", "En tres meses"] }, "estado": "calificada", "pendientes": [], "completa": false },
     { "caso": "Recién llegada, sin nada", "operacion": "Arriendo", "datos": {}, "estado": "pendiente", "pendientes": ["tipo_inmueble", "destinacion", "barrios", "presupuesto", "cuando"], "completa": false },
     { "caso": "Apartamento en arriendo con lo necesario", "operacion": "Arriendo", "datos": { "tipo_inmueble": ["obligatorio", "Apartamento"], "destinacion": ["obligatorio", "Vivienda"], "barrios": ["deseable", ["Manga", "Crespo"]], "presupuesto": ["obligatorio", { "min": null, "max": 2000000 }], "fecha_mudanza": ["deseable", "2027-02-01"], "habitaciones": ["obligatorio", 2] }, "estado": "calificada", "pendientes": [], "completa": false },
     { "caso": "Le da igual el barrio, pero falta el presupuesto", "operacion": "Arriendo", "datos": { "tipo_inmueble": ["obligatorio", "Apartaestudio"], "destinacion": ["obligatorio", "Vivienda"], "barrios": ["sin_preferencia", null], "presupuesto": ["sin_preferencia", null], "fecha_mudanza": ["sin_preferencia", null] }, "estado": "pendiente", "pendientes": ["presupuesto"], "completa": false },

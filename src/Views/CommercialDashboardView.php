@@ -6164,6 +6164,7 @@ final class CommercialDashboardView
   /** Ícono y ayuda de cada subpestaña de Promoción en el menú de escritorio (el móvil usa solo SUBVIEWS). */
   private const PROMOTION_MENU = [
     'analitica_web' => ['monitoring', 'Visitas, campañas y medios del sitio'],
+    'atribucion' => ['ads_click', 'Campañas, lo que costaron y los negocios que dejaron'],
     'actividad_portales' => ['login', 'Ingresos y menús de los portales de clientes'],
     'destacados_portales' => ['star', 'Activar solicitudes, cupos por persona y Premium'],
     'dashboard_portales' => ['dashboard', 'Panel de portales: publicación y sincronización'],
@@ -6307,7 +6308,7 @@ final class CommercialDashboardView
    * sale para el cargo que no tiene el menú Inmuebles.
    */
   private const PROMOTION_GROUPS = [
-    'Resultados' => ['analitica_web', 'redes_sociales', 'actividad_portales'],
+    'Resultados' => ['atribucion', 'analitica_web', 'redes_sociales', 'actividad_portales'],
     'Portales inmobiliarios' => ['dashboard_portales', 'destacados_portales'],
     'Piezas y material' => ['banco_piezas', 'videos_inmuebles', 'banner_revista', 'fichas_funcionarios', 'material_pop'],
   ];
@@ -6349,7 +6350,7 @@ final class CommercialDashboardView
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_eliminar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
     'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'plan_estrategico_editar'],
-    'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
+    'Promoción' => ['atribucion_gestionar', 'promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];
 
   /** @param array<int,string> $employeeCargoIds */

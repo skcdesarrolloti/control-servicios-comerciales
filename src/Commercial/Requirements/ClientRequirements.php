@@ -46,12 +46,13 @@ final class ClientRequirements
 
   /**
    * Filas que no son un dato de lo que busca: el cambio de arriendo a compra (o al revés), la otra tarea del mismo cliente
-   * con la misma necesidad y la excepción de calificación. Reportes las lee aparte (NecesidadesDemanda, Calificacion).
+   * con la misma necesidad, la excepción y la primera vez que quedó calificada. Reportes las lee aparte (NecesidadesDemanda, Calificacion).
    */
   public const OPERATION = 'operacion';
   public const NEED = 'necesidad';
   public const EXCEPTION_ROW = 'excepcion';
-  private const SPECIAL = [self::OPERATION => 'Si arrienda o compra', self::NEED => 'La misma necesidad', self::EXCEPTION_ROW => 'Calificada con excepción'];
+  public const QUALIFIED = 'calificacion';
+  private const SPECIAL = [self::QUALIFIED => 'Calificada', self::OPERATION => 'Si arrienda o compra', self::NEED => 'La misma necesidad', self::EXCEPTION_ROW => 'Calificada con excepción'];
 
   /** Dato => [nombre, tipo, tema (vacío = arriendo y venta), grupo]. */
   public const FIELDS = [
@@ -187,7 +188,7 @@ final class ClientRequirements
       'historial' => array_slice(array_reverse($history), 0, 40),
       'actualizada' => $rows !== [] ? date('d/m/Y', (int) $rows[count($rows) - 1]['fecha']) : '',
       'sectores' => self::sectors(), 'clases_area' => self::AREA_KINDS,
-      'calificacion' => $this->describe(self::qualification($task, $rows, $call, time())),
+      'calificacion' => $this->describe(self::qualification($task, $rows, $call, time(), $this->hasNext($task, time()))),
       'necesidad' => $this->need($task),
     ];
   }
@@ -212,9 +213,14 @@ final class ClientRequirements
    * @param array<string,mixed> $task @param list<array<string,mixed>> $rows @param array<string,mixed>|null $call
    * @return array{estado:string,pendientes:list<string>,completa:bool,campos:array<string,array{aplica:?bool,necesario:bool,respondido:bool}>,version:int,desde:int,excepcion:?array{motivo:string,id_empleado:string,fecha:int}}
    */
-  public static function qualification(array $task, array $rows, ?array $call, int $now): array
+  public static function qualification(array $task, array $rows, ?array $call, int $now, bool $next = false): array
   {
     $data = self::fromTask($task);
+    // Lo que no dice el cliente sino la tarea: si se le puede contactar, quién responde y si hay un próximo paso con fecha.
+    $phone = preg_replace('/\D+/', '', (string) ($task['celular_solicitante'] ?? '')) ?: preg_replace('/\D+/', '', (string) ($task['celular_wsp'] ?? ''));
+    $facts = ['contacto' => strlen((string) $phone) >= 7 || filter_var(trim((string) ($task['correo_solicitante'] ?? '')), FILTER_VALIDATE_EMAIL) !== false,
+      'responsable' => !in_array(trim((string) ($task['id_empleado'] ?? '')), ['', '0'], true), 'proxima_accion' => $next];
+    foreach (array_filter($facts) as $key => $yes) $data[$key] = ['estado' => self::CONFIRMED, 'valor' => $yes];
     $version = Qualification::version($now);
     $created = (int) ($task['fecha'] ?? 0);
     if (self::callSaysWhen($call)) $data['fecha_mudanza'] = ['estado' => self::CONFIRMED, 'valor' => 'llamada'];
@@ -241,7 +247,33 @@ final class ClientRequirements
   /** La calificación de una tarea abierta; null si no aplica. @param array<string,mixed> $task @return array<string,mixed>|null */
   public function status(array $task, int $now): ?array
   {
-    return self::applies($task) ? $this->describe(self::qualification($task, $this->rows((int) $task['_ID']), $this->call($task), $now)) : null;
+    return self::applies($task) ? $this->describe(self::qualification($task, $this->rows((int) $task['_ID']), $this->call($task), $now, $this->hasNext($task, $now))) : null;
+  }
+
+  /** @param array<string,mixed> $task */
+  private function hasNext(array $task, int $now): bool
+  {
+    return NextSteps::of($this->db, [$task], $now) !== [];
+  }
+
+  /** Al guardar la ficha: si con eso quedó calificada, deja desde cuándo. @param array<string,mixed> $task */
+  public function checkQualified(array $task, int $now): void
+  {
+    if (!self::applies($task)) return;
+    $rows = $this->rows((int) $task['_ID']);
+    $this->recordQualified($task, self::qualification($task, $rows, $this->call($task), $now, $this->hasNext($task, $now)), $rows, $now);
+  }
+
+  /**
+   * La primera vez que quedó calificada, con la versión de la regla y quién respondía por ella. Después no se repite ni se
+   * borra: es la base para medir resultados.
+   * @param array<string,mixed> $task @param array<string,mixed> $result qualification() @param list<array<string,mixed>> $rows
+   */
+  public function recordQualified(array $task, array $result, array $rows, int $now): bool
+  {
+    if ($result['estado'] === Qualification::PENDING || in_array(self::QUALIFIED, array_column($rows, 'campo'), true)) return false;
+    $this->add((int) $task['_ID'], self::QUALIFIED, self::CONFIRMED, ['version' => $result['version'], 'estado' => $result['estado']], trim((string) ($task['id_empleado'] ?? '')), $now);
+    return true;
   }
 
   /**
@@ -294,7 +326,7 @@ final class ClientRequirements
   {
     $reason = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags($reason))), 0, 300, 'UTF-8');
     if (mb_strlen($reason, 'UTF-8') < 10) throw new \InvalidArgumentException('Escribe por qué se puede calificar aunque falten datos.');
-    $status = self::qualification($task, $this->rows((int) $task['_ID']), $this->call($task), $now);
+    $status = self::qualification($task, $this->rows((int) $task['_ID']), $this->call($task), $now, $this->hasNext($task, $now));
     if ($status['pendientes'] === []) throw new \InvalidArgumentException('A esta búsqueda ya no le falta nada para calificarla.');
     $this->add((int) $task['_ID'], self::EXCEPTION_ROW, self::CONFIRMED, ['motivo' => $reason, 'campos' => $status['pendientes']], $employee, $now);
     $this->db->update($this->db->table('jet_cct_tickets'), TaskTouch::stamp($now), ['_ID' => (int) $task['_ID']]);
@@ -589,6 +621,7 @@ final class ClientRequirements
 
   private static function text(string $key, string $state, mixed $value): string
   {
+    if ($key === self::QUALIFIED) return is_array($value) ? mb_strtolower(Qualification::STATES[$value['estado']] ?? '', 'UTF-8') : '';
     if ($key === self::NEED) return $value === null ? 'es otra necesidad' : 'tarea #' . (int) $value;
     if ($key === self::OPERATION) return is_array($value) ? $value['de'] . ' → ' . $value['a'] : '';
     if ($key === self::EXCEPTION_ROW) return is_array($value) ? implode(', ', self::labels(array_map('strval', (array) $value['campos']))) . '. ' . $value['motivo'] : '';

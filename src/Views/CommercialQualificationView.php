@@ -143,6 +143,6 @@ final class CommercialQualificationView
   public static function notice(?array $status): string
   {
     if ($status === null || $status['estado'] !== Qualification::PENDING) return '';
-    return '<p class="flex items-start gap-2 text-xs sm:text-sm text-on-surface mt-2 px-3 py-2 rounded-xl bg-primary/10" data-purpose="qualification"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">fact_check</span><span><strong>Por calificar.</strong> Falta saber: ' . self::e(mb_strtolower(implode(', ', $status['faltan']), 'UTF-8')) . '. Se llena en Ficha del cliente.</span></p>';
+    return '<p class="flex items-start gap-2 text-xs sm:text-sm text-on-surface mt-2 px-3 py-2 rounded-xl bg-primary/10" data-purpose="qualification"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">fact_check</span><span><strong>Por calificar.</strong> Falta saber: ' . self::e(mb_strtolower(implode(', ', $status['faltan']), 'UTF-8')) . '. Lo que dice el cliente se llena en Ficha del cliente' . (in_array('Próximo paso con fecha', $status['faltan'], true) ? '; el próximo paso es una cita, la próxima llamada, un recordatorio o la fecha para retomarla' : '') . '.</span></p>';
   }
 }

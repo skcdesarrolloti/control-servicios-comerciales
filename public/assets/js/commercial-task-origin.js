@@ -23,10 +23,22 @@
       return '<option value="' + esc(key) + '"' + (key === chosen ? " selected" : "") + ">" + esc(list[key]) + "</option>";
     }).join("") + "</select>" + (help ? '<span class="mt-1 block text-[11px] leading-snug font-normal">' + help + "</span>" : "") + "</label>";
   }
+  // Por qué campaña llegó (SCM\Commercial\Attribution\CampaignEvents); solo le sale a quien la puede anotar.
+  function campaign(data) {
+    var info = data.campanas;
+    if (!info) return "";
+    var options = Object.assign({}, info.opciones);
+    if (info.contactos.length) options.ninguna = "No llegó por una campaña (quitar lo anotado)";
+    return '<div class="p-3 rounded-2xl border border-surface-container space-y-3" data-origin-campaign><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + select("campana", "Campaña", "Si la referencia venía en la llamada, ya está anotada.", options, "", Object.keys(info.opciones).length ? "Sin cambios" : "No hay campañas activas") +
+      '<label class="block text-xs font-semibold text-secondary">Cuándo nos contactó por ella<input type="datetime-local" data-origin="campana_fecha" class="' + FIELD + '"></label></div>' +
+      info.contactos.map(function (item) {
+        return '<p class="text-xs text-secondary"><strong class="text-on-surface">' + esc(item.campana) + "</strong> · " + esc(item.fecha) + " · " + esc(item.soporte) + (item.motivo ? ". " + esc(item.motivo) : "") + "</p>";
+      }).join("") + "</div>";
+  }
   function markup(data) {
     return '<div class="space-y-3 text-left" data-task-origin>' +
       '<div class="p-3 rounded-2xl border border-surface-container text-sm"><span class="block text-xs text-secondary">Medio registrado</span><strong class="text-on-surface">' + esc(data.medio || "Sin medio") + "</strong>" + (data.nota && !data.corregido ? '<span class="block text-xs text-secondary">' + esc(data.nota) + "</span>" : "") + "</div>" +
-      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + select("origen", "Origen", "Dónde nos conoció.", data.origenes, data.origen, "Por confirmar") + select("canal", "Canal", "Por dónde nos escribió o llamó.", data.canales, data.canal, "Por confirmar") + "</div>" +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + select("origen", "Origen", "Dónde nos conoció.", data.origenes, data.origen, "Por confirmar") + select("canal", "Canal", "Por dónde nos escribió o llamó.", data.canales, data.canal, "Por confirmar") + "</div>" + campaign(data) +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + select("soporte", "¿Cómo lo sabemos? *", "", data.soportes, "", "Selecciona") +
       '<label class="block text-xs font-semibold text-secondary">Motivo del cambio *<input type="text" maxlength="500" data-origin="motivo" class="' + FIELD + '" placeholder="Ej.: vio el anuncio en Instagram"></label></div>' +
       '<p class="text-xs text-secondary">El medio registrado no cambia. Esto solo corrige cómo se cuenta la tarea en los informes.</p>' +

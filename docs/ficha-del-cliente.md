@@ -24,15 +24,19 @@ Lo que no se pregunta según el caso se apaga: a una bodega no se le piden habit
 
 ## Calificación
 
-Una búsqueda está **calificada** cuando se sabe lo necesario:
+Una búsqueda está **calificada** cuando se cumple la regla que aprobó gerencia (versión 2, desde el 24/12/2026):
 
-| Siempre | Si compra | Si es para comercio | Si es apartamento, casa o finca |
-| --- | --- | --- | --- |
-| Tipo, destinación, barrios, presupuesto con valor y cuándo lo necesita | Cómo paga y para qué compra | Sector y área | Habitaciones |
+| El cliente dijo | La tarea tiene |
+| --- | --- |
+| Si arrienda o compra, en qué barrios o que le da igual, el presupuesto con valor y cuándo lo necesita | Un celular o correo válido, un responsable y un próximo paso con fecha: cita, próxima llamada, retoma o recordatorio |
+
+El tipo, la destinación, las habitaciones, la forma de pago, para qué compra, el sector y el área ya no la frenan: sirven para que quede **completa**.
 
 - Cuenta lo que el cliente dijo en la llamada, en la tarea o en la ficha. «Le da igual» es una respuesta, menos en el presupuesto.
 - «No aplica» en algo necesario no lo responde: para eso está **Calificarla aunque falte algo**, con su motivo (permiso `calificacion_exceptuar`). Solo cubre lo que falta ese día.
 - **Completa** es otra cosa: se sabe todo lo que se pregunta en ese caso.
+- **Desde cuándo:** la primera vez que queda calificada se guarda la fecha y la versión de la regla (campo `calificacion`), al guardar la ficha o en la revisión de cada hora. No se borra aunque después venza el próximo paso: con ella se miden los resultados.
+- A una búsqueda cerrada no se le pide el próximo paso.
 - Lo pendiente cuenta desde que se creó la tarea, o desde el 23/12/2026 si es de antes.
 - Si el tema dice «Arriendo o venta», falta definirlo en Editar datos.
 
@@ -42,7 +46,7 @@ Una búsqueda está **calificada** cuando se sabe lo necesario:
 **Activación › Calificación de búsquedas** decide a quién le sale el aviso. Las reglas viven en `resources/calificacion/reglas.json`,
 copia igual en Reportes, con los casos que prueban los dos.
 
-**Por confirmar con gerencia:** qué datos son necesarios (criterio nuestro) y quién puede calificar con excepción.
+**Por confirmar con gerencia:** quién puede calificar con excepción.
 
 ## Si le sirve arrendar o comprar
 

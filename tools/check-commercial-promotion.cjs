@@ -62,11 +62,11 @@ function daysBetween(from, to) {
     const menuLinks = page.locator('[data-commercial-dropdown-menu="promocion"] a');
     // Por grupos (Resultados, Portales inmobiliarios, Piezas y material); Destacados en portales va en el menú Inmuebles.
     const promoTabs = await menuLinks.evaluateAll((links) => links.map((link) => new URL(link.href).searchParams.get('tab')));
-    assert.deepEqual(promoTabs, ['analitica_web', 'redes_sociales', 'actividad_portales', 'dashboard_portales', 'banco_piezas', 'videos_inmuebles', 'banner_revista', 'fichas_funcionarios', 'material_pop']);
+    assert.deepEqual(promoTabs, ['atribucion', 'analitica_web', 'redes_sociales', 'actividad_portales', 'dashboard_portales', 'banco_piezas', 'videos_inmuebles', 'banner_revista', 'fichas_funcionarios', 'material_pop']);
     assert.equal(await page.locator('[data-commercial-menu-section="destacados"] a[href*="tab=destacados_portales"]').count(), 2);
     assert.match(await page.locator('[data-commercial-dropdown-menu="promocion"]').innerText(), /Visitas, campañas y medios del sitio/);
     await page.locator('[data-commercial-dropdown-trigger="promocion"]').click();
-    await menuLinks.nth(0).click();
+    await page.locator('[data-commercial-dropdown-menu="promocion"] a[href*="tab=analitica_web"]').click();
     await page.locator('[data-commercial-promotion="analitica_web"] [data-cpr-kpis]').waitFor();
     await page.waitForFunction(() => window.__commercialPromotionLoaded === true);
     assert.match(page.url(), /[?&]tab=analitica_web$/);
@@ -143,7 +143,7 @@ function daysBetween(from, to) {
 
     // Actividad de portales: filtros exactos, paginación y IP (el administrador la ve).
     await page.locator('[data-commercial-dropdown-trigger="promocion"]').click();
-    await menuLinks.nth(1).click();
+    await page.locator('[data-commercial-dropdown-menu="promocion"] a[href*="tab=actividad_portales"]').click();
     await page.locator('[data-commercial-promotion="actividad_portales"] [data-cpr-kpis]').waitFor();
     assert.match(page.url(), /[?&]tab=actividad_portales$/);
     assert.equal(await page.locator('[data-cpr-kpis] .cpr-stat__value').first().innerText(), '60');
@@ -273,7 +273,7 @@ function daysBetween(from, to) {
     await page.locator('[data-commercial-config-action="promocion"]').click();
     const medios = page.locator('[data-medios-root]');
     await medios.waitFor();
-    assert.deepEqual(await page.locator('[data-config-tab]').allTextContents(), ['Medios', 'Analítica web', 'Material POP', 'Banner y revista']);
+    assert.deepEqual(await page.locator('[data-config-tab]').allTextContents(), ['Medios', 'Analítica web', 'Material POP']);
     assert.equal(await page.locator('.swal2-confirm').isVisible(), false, 'Medios no tiene botón Guardar');
     assert.equal(await medios.locator('[data-medios-not-ready]').count(), 0);
     assert.ok(await medios.locator('[data-medio-row]').count() >= 42);

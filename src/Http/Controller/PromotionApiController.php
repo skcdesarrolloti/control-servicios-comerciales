@@ -182,6 +182,69 @@ final class PromotionApiController
     });
   }
 
+  /** Campañas y resultados: crea la campaña o deja su versión siguiente. @param array<string,mixed> $input */
+  public function attributionCampaign(array $input): never
+  {
+    $this->attribution($input, true, function (array $input): array {
+      $new = trim((string) ($input['campana'] ?? '')) === '';
+      $id = (new \SCM\Commercial\Attribution\MarketingCampaigns($this->db, $this->settings))->save($input, $this->author(), time());
+      return ['message' => $new ? 'Campaña ' . $id . ' creada.' : 'Campaña actualizada. La versión anterior queda en el historial.'];
+    });
+  }
+
+  /** @param array<string,mixed> $input */
+  public function attributionCost(array $input): never
+  {
+    $this->attribution($input, true, fn(array $input): array => ['message' => (new \SCM\Commercial\Attribution\CampaignCosts($this->db, $this->settings))->save($input, $this->author(), time())]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function attributionCostVoid(array $input): never
+  {
+    $this->attribution($input, true, function (array $input): array {
+      (new \SCM\Commercial\Attribution\CampaignCosts($this->db, $this->settings))->void((int) ($input['id'] ?? 0), trim(strip_tags((string) ($input['motivo'] ?? ''))), $this->author(), time());
+      return ['message' => 'Línea anulada.'];
+    });
+  }
+
+  /** @param array<string,mixed> $input */
+  public function attributionImport(array $input): never
+  {
+    $this->attribution($input, true, function (array $input): array {
+      $done = (new \SCM\Commercial\Attribution\CampaignCosts($this->db, $this->settings))->import(is_string($input['filas'] ?? null) ? strip_tags($input['filas']) : '', $this->author(), time());
+      return ['message' => 'Líneas nuevas: ' . $done['nuevas'] . '. Ya estaban: ' . $done['repetidas'] . '.'];
+    });
+  }
+
+  /** @param array<string,mixed> $input */
+  public function attributionResults(array $input): never
+  {
+    $this->attribution($input, false, static fn(array $input): array => ['html' => \SCM\Views\Promotion\AttributionView::results(\SCM\Commercial\Attribution\CampaignResults::remote()->load($input))]);
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(array<string,mixed>):array<string,mixed> $operation */
+  private function attribution(array $input, bool $write, \Closure $operation): never
+  {
+    $this->guard($input, 'atribucion', 'Campañas y resultados');
+    if ($write && !$this->policy->canAct(\SCM\Views\Promotion\AttributionView::ACTION)) JsonResponse::error('No tienes permiso para cambiar las campañas ni su gasto.', 403);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      $data = $operation($input);
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\RuntimeException $exception) {
+      error_log('[campanas] ' . $exception->getMessage());
+      JsonResponse::error($write || $exception instanceof \PDOException ? 'No se pudo guardar. Intenta de nuevo.' : $exception->getMessage(), $write ? 500 : 502);
+    }
+    JsonResponse::success($data);
+  }
+
+  /** Quién lo hace: su id_empleado, no el número interno de la sesión. */
+  private function author(): string
+  {
+    return trim(\SCM\Core\Auth::employeeId());
+  }
+
   /** Fichas de funcionarios: la imagen llega en el campo "ficha". @param array<string,mixed> $input */
   public function staffCardSave(array $input): never
   {

@@ -22,6 +22,6 @@ Las dos tablas se crean solas al usarlas por primera vez. No hay pasos en el ser
 - Reportes › Gestión comercial › **De dónde llegan**.
 - API: `reportes/mercadeo/medios` (catálogo), `reportes/mercadeo/origenes` (resumen), y los campos `medio`, `medio_primer_contacto`, `origen`, `canal_contacto` e `id_cliente_anonimo` en `reportes/tickets/conversion/detalle`.
 
-## Lo que no hace todavía
+## La campaña
 
-No dice qué trajo Mercadeo: la campaña, la estrategia y el área que generó el contacto no se registran. Se decide después.
+En el mismo botón se anota por qué campaña llegó el cliente, si se sabe (en prueba). Ver `docs/campanas-y-atribucion.md`.
