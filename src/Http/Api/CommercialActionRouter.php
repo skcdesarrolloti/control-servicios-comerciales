@@ -437,6 +437,9 @@ final class CommercialActionRouter
       'commercial_property_transfer_options' => 'propertyTransferOptions',
       'commercial_property_transfer' => 'propertyTransfer',
       'commercial_property_location_save' => 'propertyLocationSave',
+      'commercial_demand_map' => 'demandMap',
+      'commercial_zone_save' => 'zoneSave',
+      'commercial_zone_history' => 'zoneHistory',
       'commercial_property_neighborhood_assign' => 'propertyNeighborhoodAssign',
     ][$action] ?? null;
   }

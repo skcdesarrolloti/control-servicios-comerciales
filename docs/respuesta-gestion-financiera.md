@@ -32,6 +32,7 @@ Reportes gerenciales **1.29.0**, en producción desde el 23 de diciembre de 2026
 | Informe al propietario: interesados, toques, cotizaciones y visitas | **Disponible** | `reportes/oferta/cobertura` con `incluir_inmuebles=1`, en `inmuebles[].promocion` |
 | 2.1 Requisitos del cliente | **Disponible** | `reportes/tickets/conversion/detalle`, en `filas[].demanda`. Faltan el municipio de cada barrio, la fecha de cada consulta y cómo estaba la ficha del inmueble ese día |
 | 2.2 Cliente anónimo y primer contacto | **Disponible** | En el mismo detalle: `id_cliente_anonimo` y `medio_primer_contacto` |
+| 2.2.2 Mapa único de demanda y conciliación territorial | **Disponible desde la 1.35.0** | `reportes/demanda/territorio`, `incluir_ubicacion=1` en el detalle y el componente de `public/assets/mapa-demanda/` del panel. Ver `docs/mapa-de-demanda.md` |
 | 2.1 Ficha y calificación (tope ampliado, para qué compra, sector, prioridad, qué falta y necesidad única) | **Disponible desde la 1.34.0** | En el mismo detalle (`calificacion`, `id_necesidad`, `operacion`, `demanda.atributos`) y en `reportes/demanda/caracterizacion`. Ver `docs/demanda-ficha-cliente.md` de Reportes |
 | 2.2 Llamadas de cada tarea, comisionistas y contactos con dos búsquedas | **Disponible desde la 1.32.0** | En el mismo detalle: `incluir_llamadas=1` (solo gerencia) y `recurrentes=1`. Ver `docs/llamadas-vinculadas.md` de Reportes |
 | 2.2 Oferta al solicitar | **Disponible** | En el mismo detalle: `oferta_al_solicitar` |

@@ -60,6 +60,8 @@ final class PropertyMapService
     'zarabanda' => 'olaya herrera comuna 6',
   ];
 
+  /** Nombres que el equipo ubicó en el mapa de demanda (ZoneEquivalences). @var array<string,string>|null */
+  private ?array $approved = null;
   /** @var list<array{codigo:string,nombre:string,localidad:string,bbox:array{0:float,1:float,2:float,3:float},rings:list<list<list<array{0:float,1:float}>>>}>|null */
   private ?array $neighborhoods = null;
 
@@ -204,11 +206,13 @@ final class PropertyMapService
     return '';
   }
 
-  /** Código del barrio con ese nombre (sin tildes ni mayúsculas, o por su alias); '' si no hay. */
+  /** Código del barrio con ese nombre (sin tildes ni mayúsculas, por su alias o por lo que aprobó el equipo); '' si no hay. */
   public function byName(string $name): string
   {
     $key = self::normalize($name);
     if ($key === '') return '';
+    $this->approved ??= ZoneEquivalences::approved($this->db);
+    if (isset($this->approved[$key]) && $this->name($this->approved[$key]) !== '') return $this->approved[$key];
     $key = self::ALIASES[$key] ?? $key;
     foreach ($this->neighborhoods() as $neighborhood) {
       if (self::normalize($neighborhood['nombre']) === $key) return $neighborhood['codigo'];

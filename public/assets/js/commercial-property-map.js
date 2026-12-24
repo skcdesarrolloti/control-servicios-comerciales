@@ -855,7 +855,23 @@
     state.map.setLayoutProperty("columnas", "visibility", absentMode || !state.threeD ? "none" : "visible");
   }
 
+  /** Demanda es otro mapa (assets/mapa-demanda): se muestra en lugar de este y los filtros de inmuebles se esconden. */
+  function demandMode(state) {
+    var box = state.section.querySelector("[data-property-map-demand]"), on = state.metric === "demanda";
+    if (!box || !window.SCMDemandMap || on === state.demand) return on && !!box;
+    state.demand = on;
+    state.section.querySelector("[data-property-map-demand-note]").hidden = !on;
+    state.section.querySelectorAll("[data-property-map-cover], [data-property-map-unlocated]").forEach(function (node) { node.style.display = on ? "none" : ""; });
+    state.section.querySelectorAll("[data-property-map-category], [data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-localidad], [data-property-map-presence], [data-property-map-population], [data-property-map-pitch], [data-property-map-rotate], [data-property-map-reset]").forEach(function (node) {
+      node.disabled = on;
+      (node.closest("label") || node).style.display = on ? "none" : "";
+    });
+    if (on) { stopRotation(state); window.SCMDemandMap.show(box, state.demandConfig, state.geojson); } else { window.SCMDemandMap.hide(box); if (state.map) state.map.resize(); }
+    return on;
+  }
+
   function refreshAll(state) {
+    if (demandMode(state)) return;
     state.result = state.presence === "sin" ? null : analysis(state);
     renderLegend(state, state.result);
     renderCounts(state);
@@ -874,7 +890,7 @@
     state.metric = value("[data-property-map-metric]");
     state.population = value("[data-property-map-population]") || "pub";
     var population = section.querySelector("[data-property-map-population]");
-    if (population) population.disabled = !state.metric || state.metric === "estrategia";
+    if (population) population.disabled = !state.metric || state.metric === "estrategia" || state.metric === "demanda";
   }
 
   /** Quita Barrios, Localidad y Presencia (los demás filtros siguen) y vuelve a pintar todo. */
@@ -1284,7 +1300,7 @@
     try { payload = JSON.parse(script ? script.textContent : "{}") || {}; } catch (error) { payload = {}; }
     var state = {
       section: section, canvas: section.querySelector("[data-property-map-canvas]"), panel: section.querySelector("[data-property-map-panel]"),
-      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false, open: {},
+      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, demandConfig: payload.demanda || null, geojson: payload.geojson, demand: false, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false, open: {},
       map: null, mapReady: false, rotating: false, byCode: {}, placing: "", placeMarker: null, placePopup: null,
     };
     Object.keys(state.categoryInfo).forEach(function (key) { state.categories[key] = true; });
@@ -1392,6 +1408,7 @@
       var built = buildGroups(geo, state.rows);
       state.groups = built.groups; state.order = built.order;
       renderCounts(state); renderOptions(state); renderPanel(state); renderLegend(state, state.result);
+      if (state.demandConfig && state.demandConfig.abrir) { readFilters(state); refreshAll(state); }
       return loadLibrary().then(function (maplibregl) {
         if (document.contains(section)) buildMap(state, maplibregl);
       }).catch(function () {

@@ -33,6 +33,7 @@ final class ModuleActivation
   public const PROOFS = 'soportes';
   public const BROKERS = 'comisionistas';
   public const QUALIFICATION = 'calificacion';
+  public const DEMAND_MAP = 'mapa_demanda';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -69,6 +70,11 @@ final class ModuleActivation
       self::OFF => 'La ficha se llena como antes y en la tarea no sale qué falta. La lista se sigue viendo.',
       self::TRIAL => 'El aviso le sale solo a esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'El aviso les sale a todos los cargos que tienen la ficha del cliente.',
+    ]],
+    self::DEMAND_MAP => ['Mapa de demanda', 'En el Mapa de cobertura agrega «Demanda · búsquedas únicas»: en qué barrios buscan los clientes. Los demás modos del mapa no cambian.', [
+      self::OFF => 'El mapa se ve como antes.',
+      self::TRIAL => 'Solo le sale a esa persona, si su cargo tiene el Mapa de cobertura.',
+      self::ACTIVE => 'Les sale a todos los cargos con el Mapa de cobertura. Quien no ve las tareas de todo el equipo, solo ve sus clientes.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

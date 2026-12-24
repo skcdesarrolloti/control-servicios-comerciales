@@ -3659,6 +3659,54 @@ final class CommercialApiController
   }
 
   /**
+   * Mapa de cobertura › Demanda: búsquedas únicas por barrio, de Reportes (DemandMap). Solo las que la persona puede ver.
+   * @param array<string,mixed> $input
+   */
+  public function demandMap(array $input): never
+  {
+    $this->demandMapAccess($input);
+    $now = time();
+    try {
+      $params = \SCM\Commercial\Tools\DemandMap::params($input, $now) + \SCM\Commercial\Tools\DemandMap::scope($this->policy, Auth::employeeId());
+      // Lo que se queda esperando no bloquea las demás pantallas de la persona.
+      if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+      JsonResponse::success(['demanda' => \SCM\Commercial\Tools\DemandMap::remote()->load($params, $now, (string) ($input['nuevo'] ?? '') === '1')]);
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    } catch (\RuntimeException $error) {
+      JsonResponse::error($error->getMessage(), 502);
+    }
+  }
+
+  /** @param array<string,mixed> $input Dónde queda una zona que no está en el mapa (ZoneEquivalences). */
+  public function zoneSave(array $input): never
+  {
+    $this->demandMapAccess($input);
+    $this->authorize(\SCM\Commercial\Tools\ZoneEquivalences::ACTION, 'No tienes permiso para decir dónde queda una zona.');
+    try {
+      $message = (new \SCM\Commercial\Tools\ZoneEquivalences($this->db))->save($input, trim(Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
+    JsonResponse::success(['message' => $message]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function zoneHistory(array $input): never
+  {
+    $this->demandMapAccess($input);
+    $this->authorize(\SCM\Commercial\Tools\ZoneEquivalences::ACTION, 'No tienes permiso para ver las zonas revisadas.');
+    JsonResponse::success(['historial' => (new \SCM\Commercial\Tools\ZoneEquivalences($this->db))->history()]);
+  }
+
+  /** @param array<string,mixed> $input */
+  private function demandMapAccess(array $input): void
+  {
+    $this->verify($input);
+    if (!\SCM\Commercial\Tools\DemandMap::enabled($this->policy, $this->settings, Auth::employeeId())) JsonResponse::error('No tienes permiso para ver el mapa de demanda.', 403);
+  }
+
+  /**
    * Inteligencia inmobiliaria › Mapa de cobertura › Ubicar: guarda las coordenadas de un inmueble sin ubicación. Pide la
    * pestaña del mapa, Inmuebles y «Actualizar inmueble»; sin Inmuebles de todo el equipo, solo los suyos.
    * @param array<string,mixed> $input

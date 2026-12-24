@@ -491,6 +491,7 @@ final class CommercialDashboardView
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-property-video.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-property-video.css')); ?>">
   <!-- Estilo único (el de Inmuebles) para Actividades comerciales y sus popups: va después de las hojas de cada módulo. -->
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/commercial-unified.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/commercial-unified.css')); ?>">
+  <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/mapa-demanda/mapa-demanda.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/mapa-demanda/mapa-demanda.css')); ?>">
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/owner-report.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/owner-report.css')); ?>">
   <link rel="stylesheet" href="<?php echo esc_url($baseUrl . '/assets/css/scm-tooltip.css?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/css/scm-tooltip.css')); ?>">
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
@@ -889,6 +890,8 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-tools.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calculators.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calculators.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-utm.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-utm.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/mapa-demanda/mapa-demanda.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/mapa-demanda/mapa-demanda.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-demand-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-demand-map.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-map.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-entry.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-entry.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-media.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-media.js')); ?>"></script>
@@ -6345,7 +6348,7 @@ final class CommercialDashboardView
     'Precaptación' => ['precaptacion_crear', 'precaptacion_editar', 'precaptacion_ticket', 'precaptacion_catalogos'],
     'Club PPH' => ['pph_registrar', 'pph_editar'],
     'Inmuebles y avisos' => ['ingresar_inmueble', 'inmueble_multimedia', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_editar', 'inmueble_eliminar_adelantado', 'inmueble_eliminar', 'inmueble_actualizar', 'inmueble_publicar', 'inmueble_precio_atipico', 'inmueble_despublicar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'destacados_gestionar', 'registrar_aviso', 'editar_actor'],
-    'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'plan_estrategico_editar'],
+    'Herramientas' => ['mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'plan_estrategico_editar'],
     'Promoción' => ['promocion_ver_ip', 'destacados_administrar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar'],
   ];
 

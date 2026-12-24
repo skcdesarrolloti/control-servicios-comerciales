@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Tools\DemandMap;
 use SCM\Commercial\Tools\PropertyMapService;
+use SCM\Commercial\Tools\ZoneEquivalences;
+use SCM\Core\Auth;
 use SCM\Core\Database;
 
 /**
@@ -18,8 +21,8 @@ final class CommercialPropertyMapView
 {
   private const INPUT = 'w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs focus:bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary transition-all';
 
-  /** @return array<string,mixed> */
-  public static function context(CommercialAccessPolicy $policy, Database $db, ?\SCM\Core\Settings $settings = null): array
+  /** @param array<string,mixed> $input Filtros del mapa de demanda en la dirección. @return array<string,mixed> */
+  public static function context(CommercialAccessPolicy $policy, Database $db, ?\SCM\Core\Settings $settings = null, array $input = []): array
   {
     try {
       $data = (new PropertyMapService($db))->data();
@@ -39,7 +42,22 @@ final class CommercialPropertyMapView
         error_log('[commercial-mapa-barrios] catálogo de barrios: ' . $error->getMessage());
       }
     }
-    return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => $canLocate, 'locate_all' => $policy->canSeeAll('inmuebles'), 'barrios' => $catalog];
+    return ['data' => $data, 'error' => $failed, 'stats' => \SCM\Commercial\Tools\RentabilityCalculator::mapSettings($settings), 'can_locate' => $canLocate, 'locate_all' => $policy->canSeeAll('inmuebles'), 'barrios' => $catalog,
+      'demanda' => $settings !== null && DemandMap::enabled($policy, $settings, Auth::employeeId()) ? self::demand($policy, $input) : null];
+  }
+
+  /**
+   * Lo que necesita el modo Demanda. El enlace de Gestión Financiera trae line, year, month, month_to y geoRange: si vienen,
+   * el mapa abre en ese modo y en ese corte (el componente revisa cada uno).
+   * @param array<string,mixed> $input @return array<string,mixed>
+   */
+  private static function demand(CommercialAccessPolicy $policy, array $input): array
+  {
+    $filters = [];
+    foreach (['line', 'year', 'month', 'month_to', 'geoRange'] as $key) if (is_scalar($input[$key] ?? null)) $filters[$key] = mb_substr((string) $input[$key], 0, 12);
+    $year = (int) date('Y');
+    return ['filtros' => $filters === [] ? new \stdClass() : $filters, 'anios' => range($year, max(DemandMap::FIRST_YEAR, $year - 4)), 'homologar' => $policy->canAct(ZoneEquivalences::ACTION), 'decisiones' => ZoneEquivalences::DECISIONS, 'fuentes' => ZoneEquivalences::SOURCES,
+      'abrir' => (string) ($input['analizar'] ?? '') === 'demanda' || isset($filters['geoRange']), 'equipo' => $policy->canSeeAll('abiertos')];
   }
 
   private static function e(mixed $value): string
@@ -58,7 +76,7 @@ final class CommercialPropertyMapView
    * y los inmuebles sin ubicación). Los valores de la muestra y de la estrategia salen de Configuración.
    * @param array<string,mixed> $stats
    */
-  private static function guide(array $stats, bool $canLocate): string
+  private static function guide(array $stats, bool $canLocate, bool $demand = false): string
   {
     $e = static fn($value): string => self::e($value);
     $percent = static fn($value): string => str_replace('.', ',', (string) (0 + (float) $value)) . ' %';
@@ -100,6 +118,13 @@ final class CommercialPropertyMapView
         $item($swatch('#9B7FD1') . 'Explorar', 'No hay inmuebles en arriendo: zona por abrir.'),
         $item('Cómo leerla', 'Elige <strong>Analizar por › Estrategia por barrio</strong>. Los barrios marcados con «·» aún no alcanzan su muestra: tómalos como indicio. Sigue los filtros: con solo Venta dice que el diagnóstico está pendiente, porque todavía no hay ventas cerradas suficientes. La confianza, el error y los porcentajes de arrendados se cambian en Configuración › Herramientas › Inteligencia inmobiliaria.'),
       ]],
+      'demanda' => ['Demanda', 'person_search', [
+        $item('Qué muestra', 'Elige <strong>Analizar por › Demanda</strong>. Pinta en qué barrios buscan los clientes: cada búsqueda cuenta una vez, aunque tenga varias tareas o haya preguntado por varios anuncios. En 3D, la altura es el número de búsquedas.'),
+        $item('De dónde sale el barrio', 'Primero lo que dijo el cliente; si no lo dijo, el barrio que nombra el texto de la tarea; si tampoco, el del anuncio por el que preguntó. Los dos últimos son pistas: falta confirmarlos con el cliente.'),
+        $item('Los rangos', 'Cada barrio se pinta según su parte de las búsquedas con una sola zona. Los que aceptan varios barrios van aparte y no se suman.'),
+        $item('Sin coincidencia', 'Son zonas que no se pueden dibujar: otro municipio, una zona muy amplia o un nombre que no está en el mapa. Cuentan en el total. Con el permiso, <strong>Decir dónde queda</strong> las ubica para todos, con su motivo; en <strong>Zonas revisadas</strong> se puede revertir.'),
+        $item('Inmuebles de hoy', 'La ficha del barrio dice cuántos inmuebles publicados hay hoy. No se restan de las búsquedas: son fechas distintas.'),
+      ]],
       'ubicacion' => ['Sin ubicación', 'add_location_alt', [
         $item('Por qué salen abajo', 'Son inmuebles sin coordenadas cuyo barrio no coincide con ninguno de los barrios oficiales del mapa (otro municipio, una zona general o un sector con otro nombre). No salen en el mapa ni cuentan en ningún barrio.'),
         $item('Barrio', 'Elige el barrio del catálogo (ya viene elegido el que tiene el inmueble). Se guardan su barrio, ciudad, ruta, latitud, longitud y código postal, en el inmueble y en la web; queda en el centro del barrio.'),
@@ -108,6 +133,7 @@ final class CommercialPropertyMapView
       ]],
     ];
     $nav = ''; $panes = ''; $first = true;
+    if (!$demand) unset($tabs['demanda']);
     foreach ($tabs as $key => [$label, $icon, $items]) {
       $nav .= '<button type="button" role="tab" aria-selected="' . ($first ? 'true' : 'false') . '" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ' . ($first ? 'bg-inverse-surface text-on-secondary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high') . '" data-property-map-guide-tab="' . $key . '"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">' . $icon . '</span>' . $e($label) . '</button>';
       $panes .= '<ul class="space-y-2"' . ($first ? '' : ' hidden') . ' data-property-map-guide-pane="' . $key . '">' . implode('', $items) . '</ul>';
@@ -132,7 +158,9 @@ final class CommercialPropertyMapView
     $total = count($data['rows']);
     $canLocate = !empty($context['can_locate']);
     $unlocated = array_values(array_filter($data['rows'], static fn(array $row): bool => $row['y'] === null && $row['n'] === ''));
+    $demand = is_array($context['demanda'] ?? null) ? $context['demanda'] : null;
     $payload = [
+      'demanda' => $demand,
       'rows' => $data['rows'],
       'categories' => PropertyMapService::CATEGORIES,
       // Muestra mínima por barrio (confianza y error) y umbrales de ocupación de la estrategia (Configuración).
@@ -150,7 +178,7 @@ final class CommercialPropertyMapView
     ob_start(); ?>
     <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="mapa_barrios" data-commercial-property-map>
       <?php echo CommercialRentabilityView::header('mapa_barrios', $baseUrl, $total, 'Dónde están los inmuebles de la empresa en Cartagena: los públicos en <strong class="text-on-surface">arriendo</strong>, <strong class="text-on-surface">venta</strong> y <strong class="text-on-surface">arriendo o venta</strong>, y los <strong class="text-on-surface">arrendados</strong> según su contrato vigente. En 3D, la altura de cada columna es el número de inmuebles del barrio.', '', '', self::guideButton()); ?>
-      <?php echo self::guide(is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null), $canLocate); ?>
+      <?php echo self::guide(is_array($context['stats'] ?? null) ? $context['stats'] : \SCM\Commercial\Tools\RentabilityCalculator::mapSettings(null), $canLocate, is_array($context['demanda'] ?? null)); ?>
 
       <?php if (!empty($context['error'])): ?>
         <div class="bg-error-container/40 p-10 rounded-2xl border border-error/20 shadow-xs text-center space-y-2" data-property-map-error role="alert">
@@ -160,6 +188,7 @@ final class CommercialPropertyMapView
         </div>
       <?php else: ?>
         <div class="bg-surface-container-lowest p-6 rounded-3xl border border-surface-container shadow-xs space-y-5" aria-label="Filtros del mapa">
+          <p class="text-xs text-on-surface rounded-xl bg-surface-container-low p-3" data-property-map-demand-note hidden>Estás viendo dónde buscan los clientes, no los inmuebles. Para volver a ellos, elige otra opción en <strong>Analizar por</strong>.</p>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Qué inmuebles se ven">
             <?php foreach (PropertyMapService::CATEGORIES as $key => $category): ?>
               <button type="button" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-surface-container text-on-surface border border-transparent transition-all cursor-pointer aria-pressed:bg-inverse-surface aria-pressed:text-on-secondary" aria-pressed="true" data-property-map-category="<?php echo $e($key); ?>" data-scm-tip="<?php echo $e($category['label']); ?>" data-scm-tip-detail="Mostrar u ocultar estos inmuebles en el mapa.">
@@ -204,6 +233,7 @@ final class CommercialPropertyMapView
                 <option value="m2">Valor por m² promedio</option>
                 <option value="canon">Canon promedio</option>
                 <option value="estrategia">Estrategia por barrio</option>
+                <?php if ($demand !== null): ?><option value="demanda"<?php echo $demand['abrir'] ? ' selected' : ''; ?>>Demanda · búsquedas únicas</option><?php endif; ?>
               </select>
             </label>
             <label class="block text-xs font-bold text-on-surface">Población
@@ -220,7 +250,16 @@ final class CommercialPropertyMapView
           </div>
         </div>
 
-        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6">
+        <?php if ($demand !== null): ?>
+          <div class="space-y-4" data-property-map-demand hidden>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <p class="text-xs text-secondary max-w-3xl"><strong class="text-on-surface">Dónde buscan los clientes.</strong> Cada búsqueda cuenta una vez, aunque tenga varias tareas o anuncios. <?php echo $demand['equipo'] ? 'Son las de toda la empresa' : 'Son solo las de tus tareas'; ?>, con la misma cuenta de Reportes y Gestión Financiera.</p>
+              <?php if ($demand['homologar']): ?><button type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 text-xs font-semibold cursor-pointer" data-demand-map-history><span class="material-symbols-outlined text-[16px]" aria-hidden="true">history</span>Zonas revisadas</button><?php endif; ?>
+            </div>
+            <div data-demand-map-stage></div>
+          </div>
+        <?php endif; ?>
+        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6" data-property-map-cover>
           <div class="bg-surface-container-lowest rounded-2xl border border-surface-container shadow-xs overflow-hidden relative">
             <div class="h-[460px] sm:h-[620px] w-full bg-surface-container-low" data-property-map-canvas role="region" aria-label="Mapa de los barrios de Cartagena"></div>
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-container-lowest/85 text-center p-6" data-property-map-loading>
