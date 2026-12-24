@@ -159,13 +159,13 @@ final class AttributionTest extends TestCase
     $asked = [];
     $results = new CampaignResults(function (array $params) use (&$asked): array {
       $asked = $params;
-      return [200, ['success' => true, 'totales' => ['oportunidades' => 14, 'calificadas' => 12, 'cierres' => 2], 'gasto' => ['total' => 600000, 'pendiente' => 0],
+      return [200, ['success' => true, 'totales' => ['oportunidades' => 14, 'calificadas' => 12, 'cierres' => 2], 'gasto' => ['total' => 600000, 'pendiente' => 0], 'por_publico' => [['publico' => 'arrendatario', 'calificadas' => 0], ['publico' => 'propietario', 'calificadas' => 12]],
         'campanas' => [['nombre' => 'Ventas <i>', 'tipo' => 'pagada', 'oportunidades' => 14, 'calificadas' => 12, 'asistencias' => 3, 'cierres' => 2, 'gasto' => ['asignado' => 600000],
           'indicadores' => ['costo_por_calificada' => ['valor' => 50000], 'costo_por_cierre' => ['valor' => 300000], 'efectividad' => ['valor' => null, 'motivo' => 'Todavía no se cumplen los días']]]]]];
     });
     $html = AttributionView::results($results->load(['anio' => '2027', 'mes' => '3', 'linea' => 'venta', 'publico' => 'otro', 'campana' => 'CMP-0001']));
     self::assertSame(['route' => 'reportes/mercadeo/campanas', 'rol' => 'gerencia', 'year' => 2027, 'month_from' => 3, 'month_to' => 3, 'linea' => 'venta', 'campana' => 'CMP-0001'], $asked);
-    foreach (['$50.000', '$300.000', 'Todavía no se cumplen los días', 'Ventas &lt;i&gt;'] as $text) self::assertStringContainsString($text, $html);
+    foreach (['Arrendatarios: 0 · Propietarios: 12', '$50.000', '$300.000', 'Todavía no se cumplen los días', 'Ventas &lt;i&gt;'] as $text) self::assertStringContainsString($text, $html);
     $this->expectExceptionMessage('falta subir su backend');
     (new CampaignResults(static fn(array $params): array => [404, null]))->load(['anio' => '2027']);
   }

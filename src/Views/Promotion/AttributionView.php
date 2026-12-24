@@ -132,8 +132,11 @@ final class AttributionView
       return match ($kind) { 'pesos' => '$' . $n($indicator['valor']), 'pct' => PromotionUi::e(PromotionUi::percent((float) $indicator['valor'])), default => PromotionUi::e(str_replace('.', ',', (string) $indicator['valor'])) };
     };
     [$t, $g] = [$data['totales'] ?? [], $data['gasto'] ?? []];
+    // Quién está calificado: sin esto, las de propietarios parecen clientes.
+    $who = [];
+    foreach ($data['por_publico'] ?? [] as $row) $who[] = (MarketingCampaigns::AUDIENCES[$row['publico'] ?? ''] ?? 'Arriendo o compra') . ': ' . PromotionUi::number((int) ($row['calificadas'] ?? 0));
     $html = '<div class="cpr-stats">' . PromotionUi::stat('Oportunidades', PromotionUi::number((int) ($t['oportunidades'] ?? 0)), 'Cada cliente cuenta una vez, aunque escriba por varios portales', 'groups')
-      . PromotionUi::stat('Calificadas', PromotionUi::number((int) ($t['calificadas'] ?? 0)), 'Con lo necesario para atenderlas', 'verified')
+      . PromotionUi::stat('Calificadas', PromotionUi::number((int) ($t['calificadas'] ?? 0)), $who !== [] ? implode(' · ', $who) : 'Con lo necesario para atenderlas', 'verified')
       . PromotionUi::stat('Negocios cerrados', PromotionUi::number((int) ($t['cierres'] ?? 0)), 'De las oportunidades de este período', 'handshake')
       . PromotionUi::stat('Gasto con soporte', '$' . PromotionUi::number((int) ($g['total'] ?? 0)), 'Por asignar: $' . PromotionUi::number((int) ($g['pendiente'] ?? 0)), 'receipt_long') . '</div>';
     $rows = [];
@@ -146,7 +149,7 @@ final class AttributionView
       [['Campaña'], ['Llegaron', true], ['Calificadas', true], ['Ayudó', true], ['Negocios', true], ['Gasto', true], ['Por calificada', true], ['Por negocio', true], ['De calificada a negocio', true]], $rows, 'Ninguna oportunidad de este período trae una campaña.');
     $rows = [];
     foreach ($data['grupos'] ?? [] as $row) $rows[] = ['<span class="cpr-cell-main">' . PromotionUi::e($row['nombre'] ?? '') . '</span><span class="cpr-cell-sub">' . PromotionUi::e($row['nota'] ?? '') . '</span>', $n($row['oportunidades'] ?? 0), $n($row['calificadas'] ?? 0), $n($row['cierres'] ?? 0)];
-    $html .= PromotionUi::tableCard('Cómo llegaron', 'Todas las oportunidades del período, cada una en un solo grupo', [['Grupo'], ['Oportunidades', true], ['Calificadas', true], ['Negocios', true]], $rows, 'No hay oportunidades en este período.');
+    $html .= PromotionUi::tableCard('Cómo llegaron', 'Cada oportunidad está en un solo grupo. Un negocio puede salir en dos si el propietario y el cliente llegaron distinto: el total lo cuenta una vez.', [['Grupo'], ['Oportunidades', true], ['Calificadas', true], ['Negocios', true]], $rows, 'No hay oportunidades en este período.');
     $rows = [];
     foreach ($data['medios'] ?? [] as $row) $rows[] = [PromotionUi::e($row['nombre'] ?? 'Por confirmar'), $n($row['oportunidades'] ?? 0), $n($row['calificadas'] ?? 0), $n($row['asistencias'] ?? 0), $n($row['cierres'] ?? 0)];
     $html .= PromotionUi::tableCard('Por medio', 'El primer medio por el que nos contactó', [['Medio'], ['Llegaron', true], ['Calificadas', true], ['Ayudó', true], ['Negocios', true]], $rows, 'No hay oportunidades en este período.');
