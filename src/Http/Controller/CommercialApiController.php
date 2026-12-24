@@ -117,6 +117,8 @@ final class CommercialApiController
       $html = \SCM\Views\CommercialFollowUpView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'captaciones_revisar') {
       $html = \SCM\Views\CommercialCaptationReviewView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
+    } elseif ($bucket === 'por_calificar') {
+      $html = \SCM\Views\CommercialQualificationView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'calidad') {
       $html = \SCM\Views\CommercialQualityView::page($input, $this->db, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'cierres') {
@@ -433,6 +435,14 @@ final class CommercialApiController
         $detail['broker_notice'] = (new \SCM\Commercial\Calls\BrokerMarks($this->db))->noticeFor($detail['ticket']);
       } catch (\Throwable $exception) {
         error_log('[tareas:comisionista] ' . $exception->getMessage());
+      }
+    }
+    // Qué falta saber del cliente para calificar la búsqueda (en prueba: ModuleActivation::QUALIFICATION).
+    if ($this->policy->canAct(\SCM\Commercial\Requirements\ClientRequirements::ACTION) && $this->qualifies()) {
+      try {
+        $detail['qualification'] = (new \SCM\Commercial\Requirements\ClientRequirements($this->db))->status($detail['ticket'], time());
+      } catch (\Throwable $exception) {
+        error_log('[tareas:calificacion] ' . $exception->getMessage());
       }
     }
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
@@ -1303,10 +1313,18 @@ final class CommercialApiController
   {
     [$task, $requirements] = $this->requirementsTask($input);
     try {
-      JsonResponse::success($requirements->view($task));
+      $view = $requirements->view($task);
+      if (!$this->qualifies()) $view['calificacion'] = null;
+      JsonResponse::success($view + ['puede_exceptuar' => $this->policy->canAct(\SCM\Commercial\Requirements\ClientRequirements::EXCEPT)]);
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     }
+  }
+
+  /** Si a esta persona le salen los avisos de calificación. */
+  private function qualifies(): bool
+  {
+    return \SCM\Commercial\ModuleActivation::includes(\SCM\Core\Auth::employeeId(), \SCM\Commercial\ModuleActivation::scope($this->settings, \SCM\Commercial\ModuleActivation::QUALIFICATION));
   }
 
   /** @param array<string,mixed> $input */
@@ -1315,15 +1333,29 @@ final class CommercialApiController
     [$task, $requirements] = $this->requirementsTask($input);
     $raw = is_string($input['ficha'] ?? null) ? $input['ficha'] : '';
     $card = json_decode($raw, true) ?? json_decode(stripslashes($raw), true);
-    try {
-      $changes = $requirements->save($task, is_array($card) ? $card : [], trim(\SCM\Core\Auth::employeeId()), time());
-    } catch (\InvalidArgumentException $exception) {
-      JsonResponse::error($exception->getMessage(), 422);
+    $me = trim(\SCM\Core\Auth::employeeId());
+    $reason = is_string($input['excepcion'] ?? null) ? trim($input['excepcion']) : '';
+    if ($reason !== '' && (!$this->policy->canAct(\SCM\Commercial\Requirements\ClientRequirements::EXCEPT) || !$this->qualifies())) {
+      JsonResponse::error('No tienes permiso para calificar una búsqueda a la que le faltan datos.', 403);
     }
+    $changes = [];
+    $problem = '';
+    try {
+      $changes = $requirements->save($task, is_array($card) ? $card : [], $me, time());
+      $task = $this->taskRow((int) $task['_ID']);
+      if (is_scalar($input['necesidad'] ?? null) && ($need = $requirements->relate($task, max(0, (int) $input['necesidad']), $me, time())) !== '') $changes[] = $need;
+      if ($reason !== '') $changes[] = 'Calificada con excepción. Faltaba: ' . $requirements->except($task, $reason, $me, time());
+    } catch (\InvalidArgumentException $exception) {
+      $problem = $exception->getMessage();
+    }
+    // Lo que alcanzó a guardarse deja su nota aunque la excepción o el vínculo no hayan pasado.
     if ($changes !== []) {
       $this->tickets->addInternalNote((int) $task['_ID'], esc_html("Ficha del cliente actualizada:\n" . implode("\n", $changes)));
     }
-    JsonResponse::success(['message' => $changes !== [] ? 'Ficha del cliente guardada.' : 'No hubo cambios en la ficha.', 'changes' => $changes]);
+    if ($problem !== '') JsonResponse::error($problem, 422);
+    $status = $this->qualifies() ? $requirements->status($task, time()) : null;
+    $missing = $status !== null && $status['estado'] === \SCM\Commercial\Requirements\Qualification::PENDING ? ' Para calificarla falta: ' . mb_strtolower(implode(', ', $status['faltan'])) . '.' : '';
+    JsonResponse::success(['message' => ($changes !== [] ? 'Ficha del cliente guardada.' : 'No hubo cambios en la ficha.') . $missing, 'changes' => $changes, 'calificacion' => $status]);
   }
 
   /**
@@ -1343,7 +1375,7 @@ final class CommercialApiController
     }
     $glossary = new \SCM\Commercial\Calls\CommercialCallsRepository($this->db);
     $list = static fn(int $id): array => array_map('strval', array_column($glossary->glossary($id), 'value'));
-    return [$task, new \SCM\Commercial\Requirements\ClientRequirements($this->db, ['tipos' => $list(783), 'destinaciones' => $list(785), 'barrios' => $this->tickets->neighborhoodOptions()])];
+    return [$task, new \SCM\Commercial\Requirements\ClientRequirements($this->db, ['tipos' => $list(783), 'destinaciones' => $list(785), 'barrios' => $this->tickets->neighborhoodOptions()], $this->settings)];
   }
 
   /**

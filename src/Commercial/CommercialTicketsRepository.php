@@ -2756,10 +2756,12 @@ final class CommercialTicketsRepository
     if ($update === []) {
       return [];
     }
+    $requirements = isset($update['tema_ayuda']) ? (new Requirements\ClientRequirements($this->db))->prepare() : null;
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {
       $this->db->update($table, $update + TaskTouch::stamp(), ['_ID' => $ticketPk]);
+      $requirements?->operationChanged($ticketPk, (string) ($ticket['tema_ayuda'] ?? ''), $update['tema_ayuda'], Auth::employeeId(), time());
       $synced = [];
       if ($contactKeys !== []) {
         $employee = Auth::employeeId() !== '' ? Auth::employeeId() : (string) Auth::userId();

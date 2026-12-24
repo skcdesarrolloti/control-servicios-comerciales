@@ -29,6 +29,7 @@ final class CommercialAccessPolicy
     'seguimiento' => 'Alertas de seguimiento',
     'calidad' => 'Encuestas de calidad',
     'captaciones_revisar' => 'Captaciones por revisar',
+    'por_calificar' => 'Búsquedas por calificar',
     'todas' => 'Todas las tareas',
     'actualizaciones' => 'Actualizaciones de inmuebles',
     'avisos' => 'Avisos en fachada',
@@ -50,6 +51,7 @@ final class CommercialAccessPolicy
     'reasignar' => 'Trasladar tareas a otro funcionario',
     'seguimiento_supervisar' => 'Alertas de seguimiento: marcarlas como revisadas o como falsa alarma (supervisión; nunca las de sus propias tareas)',
     'ficha_cliente' => 'Ficha del cliente: ver y editar lo que busca (tipo, barrios, presupuesto, habitaciones, plazo…) desde la tarea',
+    'calificacion_exceptuar' => 'Ficha del cliente: dejar calificada una búsqueda aunque falte un dato, con su motivo',
     'ofertas_compra' => 'Ofertas de compra: registrar en la tarea de venta cuánto ofreció el cliente y qué respondió el propietario',
     'origen_corregir' => 'Origen y canal: corregir en la tarea dónde nos conoció el cliente y por dónde escribió, con motivo (el medio registrado no cambia)',
     'tarea_editar_datos' => 'Editar datos de la tarea: asunto, descripción, tema, prioridad y datos del cliente (nombre, correo, celular y país, que también corrigen su llamada y la ficha del cliente; cambiar el responsable además pide Trasladar tareas)',
@@ -131,13 +133,13 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['seguimiento_supervisar', 'ficha_cliente', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
+  public const OPT_IN_ACTIONS = ['seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
    * administrativo las ven siempre.
    */
-  public const OPT_IN_VIEWS = ['promocion', 'reportes_comerciales', 'calidad', 'captaciones_revisar'];
+  public const OPT_IN_VIEWS = ['promocion', 'reportes_comerciales', 'calidad', 'captaciones_revisar', 'por_calificar'];
 
   /**
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
@@ -237,7 +239,7 @@ final class CommercialAccessPolicy
   /** Grupos del menú del encabezado, en el mismo orden, para la configuración de accesos. */
   public const VIEW_GROUPS = [
     'General' => ['inicio', 'calendario'],
-    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'seguimiento', 'captaciones_revisar', 'calidad', 'reportes_comerciales'],
+    'Actividades comerciales' => ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'abiertos', 'mis_tickets', 'postergados', 'cerrados', 'seguimiento', 'captaciones_revisar', 'por_calificar', 'calidad', 'reportes_comerciales'],
     'Inventario' => ['inmuebles'],
     'Promoción' => ['promocion'],
     'Comunicación y herramientas' => ['notificaciones', 'herramientas'],
@@ -259,6 +261,7 @@ final class CommercialAccessPolicy
     'club_pph' => ['Solo sus aliados', 'Aliados de todo el equipo'],
     'seguimiento' => ['Solo las alertas de sus tareas', 'Alertas de todo el equipo'],
     'captaciones_revisar' => ['Solo las de sus tareas', 'Captaciones de todo el equipo'],
+    'por_calificar' => ['Solo las de sus tareas', 'Búsquedas de todo el equipo'],
     'actualizaciones' => ['Solo sus inmuebles', 'Inmuebles de todo el equipo'],
     'avisos' => ['Solo sus avisos', 'Avisos de todo el equipo'],
     'abiertos' => ['Solo sus tareas', 'Tareas de todo el equipo'],

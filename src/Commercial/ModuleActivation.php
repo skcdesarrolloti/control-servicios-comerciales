@@ -32,6 +32,7 @@ final class ModuleActivation
   public const MARKET = 'muestras_m2';
   public const PROOFS = 'soportes';
   public const BROKERS = 'comisionistas';
+  public const QUALIFICATION = 'calificacion';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -63,6 +64,11 @@ final class ModuleActivation
       self::OFF => 'La llamada guarda si es comisionista, como antes, sin avisos.',
       self::TRIAL => 'El aviso y la corrección le salen solo a esa persona. A los demás no les cambia nada.',
       self::ACTIVE => 'El aviso le sale a todo el equipo y la corrección a los cargos con ese permiso.',
+    ]],
+    self::QUALIFICATION => ['Calificación de búsquedas', 'En las tareas de arriendo y de venta dice qué falta saber del cliente para calificarlo. No frena ninguna gestión.', [
+      self::OFF => 'La ficha se llena como antes y en la tarea no sale qué falta. La lista se sigue viendo.',
+      self::TRIAL => 'El aviso le sale solo a esa persona. A los demás no les cambia nada.',
+      self::ACTIVE => 'El aviso les sale a todos los cargos que tienen la ficha del cliente.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

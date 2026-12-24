@@ -772,6 +772,8 @@ final class CommercialDashboardView
             echo (string) ($data['follow_up_html'] ?? '');
           } elseif ($bucket === 'captaciones_revisar') {
             echo (string) ($data['captation_html'] ?? '');
+          } elseif ($bucket === 'por_calificar') {
+            echo (string) ($data['qualification_html'] ?? '');
           } elseif ($bucket === 'mandatos') {
             echo (string) ($data['mandates_html'] ?? '');
           } elseif ($bucket === 'cierres') {
@@ -996,10 +998,10 @@ final class CommercialDashboardView
       <?php endif; ?>
 
       <!-- Actividades comerciales: registrar (precaptación, aviso), gestión de tareas, actualizaciones y avisos en fachada -->
-      <?php $commercialViews = array_merge(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'seguimiento', 'captaciones_revisar', 'calidad'], $taskViews); ?>
+      <?php $commercialViews = array_merge(['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'seguimiento', 'captaciones_revisar', 'por_calificar', 'calidad'], $taskViews); ?>
       <?php if (array_intersect($commercialViews, $views) !== []): ?>
         <div class="relative group/nav" data-commercial-dropdown="comerciales">
-          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo ($isTaskActive || in_array($bucket, ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'seguimiento', 'captaciones_revisar', 'calidad'], true)) ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="comerciales" data-commercial-dropdown-trigger="comerciales" aria-expanded="false">
+          <button type="button" class="flex items-center gap-space-xs px-2 xl:px-3 py-space-xs font-label-md text-label-md <?php echo ($isTaskActive || in_array($bucket, ['llamadas', 'precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'anadir_aviso', 'actualizaciones', 'avisos', 'seguimiento', 'captaciones_revisar', 'por_calificar', 'calidad'], true)) ? ($activeClasses . ' active') : $inactiveClasses; ?> cursor-pointer select-none" data-commercial-tab="comerciales" data-commercial-dropdown-trigger="comerciales" aria-expanded="false">
             <span class="material-symbols-outlined text-[16px]" aria-hidden="true">business_center</span>
             <span>Actividades comerciales</span>
             <span class="material-symbols-outlined text-[16px] group-hover/nav:rotate-180 transition-transform" aria-hidden="true">expand_more</span>
@@ -1163,6 +1165,12 @@ final class CommercialDashboardView
                 <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="captaciones_revisar" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'captaciones_revisar'])); ?>">
                   <span class="material-symbols-outlined text-[18px] text-primary">rule</span>
                   <span>Captaciones por revisar</span>
+                </a>
+              <?php endif; ?>
+              <?php if (in_array('por_calificar', $views, true) && !self::duplicatesPortfolio('por_calificar', $policy)): ?>
+                <a class="flex items-center gap-2 px-3 py-2 rounded-xl font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="por_calificar" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'por_calificar'])); ?>">
+                  <span class="material-symbols-outlined text-[18px] text-primary">fact_check</span>
+                  <span>Búsquedas por calificar</span>
                 </a>
               <?php endif; ?>
               <?php if (in_array('calidad', $views, true)): ?>
@@ -1718,7 +1726,7 @@ final class CommercialDashboardView
       'inicio' => 'home', 'calendario' => 'calendar_month', 'llamadas' => 'call', 'cotizaciones' => 'request_quote', 'estudios' => 'verified_user',
       'mandatos' => 'contract_edit', 'cierres' => 'handshake', 'club_pph' => 'diversity_3', 'anadir_aviso' => 'add_photo_alternate',
       'actualizaciones' => 'published_with_changes', 'avisos' => 'signpost', 'abiertos' => 'inbox', 'postergados' => 'hourglass_empty',
-      'cerrados' => 'task_alt', 'todas' => 'select_all', 'seguimiento' => 'notifications_active', 'captaciones_revisar' => 'rule', 'calidad' => 'reviews',
+      'cerrados' => 'task_alt', 'todas' => 'select_all', 'seguimiento' => 'notifications_active', 'captaciones_revisar' => 'rule', 'por_calificar' => 'fact_check', 'calidad' => 'reviews',
     ];
     $toolIcons = ['simulador_ingreso_neto' => 'savings', 'ganancia_ocasional' => 'calculate', 'calculadora_mercado' => 'query_stats', 'calculadora_aseo' => 'cleaning_services', 'calculadora_rentabilidad' => 'percent', 'mapa_barrios' => 'view_in_ar', 'generador_utm' => 'link', 'plan_estrategico' => 'flag'];
     $intelligenceListed = false;
@@ -1887,7 +1895,7 @@ final class CommercialDashboardView
    */
   private static function duplicatesPortfolio(string $view, $policy): bool
   {
-    return in_array($view, ['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'avisos', 'seguimiento', 'captaciones_revisar'], true)
+    return in_array($view, ['precaptacion', 'cotizaciones', 'estudios', 'mandatos', 'cierres', 'club_pph', 'avisos', 'seguimiento', 'captaciones_revisar', 'por_calificar'], true)
       && $policy instanceof CommercialAccessPolicy && !$policy->canSeeAll($view);
   }
 
@@ -1914,6 +1922,7 @@ final class CommercialDashboardView
       // Ayudas de control: abren solo lo que pide acción. El subtítulo sale sobre la primera que el cargo pueda abrir.
       ['tab' => 'seguimiento', 'label' => 'Mis alertas', 'icon' => 'notifications_active', 'params' => ['portafolio' => '1'], 'pending' => true],
       ['tab' => 'captaciones_revisar', 'label' => 'Mis captaciones por revisar', 'icon' => 'rule', 'params' => ['portafolio' => '1'], 'pending' => true],
+      ['tab' => 'por_calificar', 'label' => 'Mis búsquedas por calificar', 'icon' => 'fact_check', 'params' => ['portafolio' => '1'], 'pending' => true],
       ['tab' => 'actualizaciones', 'label' => 'Inmuebles por vencer', 'icon' => 'published_with_changes', 'params' => ['portafolio' => '1', 'estado_actualizacion' => 'Pendientes'], 'pending' => true],
       ['tab' => 'avisos', 'label' => 'Avisos pendientes', 'icon' => 'signpost', 'params' => ['portafolio' => '1', 'estado_aviso' => 'Pendientes'], 'pending' => true],
     ];
@@ -6326,7 +6335,7 @@ final class CommercialDashboardView
   /** Acciones de la configuración de accesos, agrupadas por módulo. Toda acción de CommercialAccessPolicy::ACTIONS va en un grupo. */
   private const PERMISSION_ACTION_GROUPS = [
     'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales'],
-    'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'ficha_cliente', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
+    'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'ofertas_compra', 'captacion_revisar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],
     'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar', 'comisionista_verificar'],
