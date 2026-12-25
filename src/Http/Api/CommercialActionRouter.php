@@ -446,6 +446,7 @@ final class CommercialActionRouter
       'commercial_routes_preview' => 'routesPreview',
       'commercial_routes_save' => 'routesSave',
       'commercial_routes_history' => 'routesHistory',
+      'commercial_sign_control_accept' => 'signControlAccept',
       'commercial_demand_map' => 'demandMap',
       'commercial_zone_save' => 'zoneSave',
       'commercial_zone_history' => 'zoneHistory',

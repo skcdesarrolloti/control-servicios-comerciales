@@ -36,6 +36,7 @@ final class ModuleActivation
   public const DEMAND_MAP = 'mapa_demanda';
   public const CAMPAIGNS = 'campanas';
   public const ROUTES = 'rutas';
+  public const SIGNS = 'avisos';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -82,6 +83,11 @@ final class ModuleActivation
       self::OFF => 'El mapa se ve como antes. Las rutas se cambian en Configuración › Ubicaciones.',
       self::TRIAL => 'Solo le sale a esa persona. Ojo: si cambia una ruta, el cambio vale para todo el equipo.',
       self::ACTIVE => 'Les sale a todos los cargos con el Mapa de cobertura. Las cambian solo los que tienen «Rutas de avisos: editar».',
+    ]],
+    self::SIGNS => ['Control de avisos', 'En Avisos en fachada agrega «Avisos por resolver»: qué avisos están vencidos, sin colocar, sin fecha o en otra ruta. Cada día le escribe a Mercadeo lo pendiente y a Gerencia un resumen por ruta.', [
+      self::OFF => 'La lista no sale y no se le escribe a nadie. Avisos en fachada sigue igual.',
+      self::TRIAL => 'La lista le sale solo a esa persona y los dos correos le llegan solo a ella.',
+      self::ACTIVE => 'La lista les sale a los cargos con Avisos en fachada: quien no ve todo el equipo, solo ve sus inmuebles. Los correos les llegan a los que marques en Notificaciones internas.',
     ]],
     self::CAMPAIGNS => ['Campañas y origen', 'Reconoce en las llamadas la referencia de una campaña y deja anotar en la tarea, en «Origen y canal», por cuál llegó el cliente. No cambia el medio ni la atención.', [
       self::OFF => 'No se reconocen campañas. Lo registrado se sigue viendo en Promoción.',

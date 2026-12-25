@@ -1857,7 +1857,7 @@ final class CommercialTicketsRepository
     return $this->employeeWhereForAlias($filters, $alias, ['id_funcionario']);
   }
 
-  /** @param array<string,mixed> $row @return array{status:string,label:string,days:int,max:int,colocado:bool,sin_fecha:bool} */
+  /** @param array<string,mixed> $row @return array{status:string,label:string,days:int,max:int,colocado:bool,sin_fecha:bool,desde:int} */
   private function signState(array $row): array
   {
     $limits = [];

@@ -94,6 +94,7 @@ final class CommercialApiController
     $tabCounts += $this->policy->canView('inmuebles') ? (new CommercialPropertiesRepository($this->db))->menuCounts($this->policy->canSeeAll('inmuebles')) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($this->policy, $this->db);
+    $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
     if ($bucket === 'anadir_aviso') {
@@ -154,6 +155,8 @@ final class CommercialApiController
       );
     } elseif ($bucket === 'avisos' && \SCM\Views\CommercialSignRegistryView::requested($input)) {
       $html = \SCM\Views\CommercialSignRegistryView::page($input, $this->db, $this->policy, $this->baseUrl);
+    } elseif ($bucket === 'avisos' && \SCM\Views\CommercialSignControlView::requested($input, $this->policy, $this->settings)) {
+      $html = \SCM\Views\CommercialSignControlView::page($input, $this->db, $this->settings, $this->policy, $this->baseUrl);
     } elseif ($bucket === 'avisos') {
       $html = CommercialDashboardView::renderSignsPage(
         $filters,
@@ -3761,6 +3764,18 @@ final class CommercialApiController
   {
     $this->routesAccess($input);
     JsonResponse::success(['historial' => (new \SCM\Commercial\Routes\RouteChanges($this->db))->history()]);
+  }
+
+  /** @param array<string,mixed> $input Avisos por resolver: un inmueble que va por otra ruta a propósito, o volver a revisarlo. */
+  public function signControlAccept(array $input): never
+  {
+    $this->routesAccess($input);
+    if (!\SCM\Commercial\Signs\SignControl::enabled($this->policy, $this->settings, Auth::employeeId())) JsonResponse::error('No tienes permiso para ver los avisos por resolver.', 403);
+    try {
+      JsonResponse::success(['message' => (new \SCM\Commercial\Signs\SignControl($this->db))->accept((string) ($input['codigo'] ?? ''), (string) ($input['aceptar'] ?? '') === '1', (string) ($input['nota'] ?? ''), trim(Auth::employeeId()), time())]);
+    } catch (\InvalidArgumentException $error) {
+      JsonResponse::error($error->getMessage(), 422);
+    }
   }
 
   /** @param array<string,mixed> $input */

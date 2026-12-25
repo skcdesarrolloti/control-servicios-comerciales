@@ -887,6 +887,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calendar-schedule.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calendar-schedule.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-notifications.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-notifications.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-signs.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-signs.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-sign-control.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-sign-control.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-tools.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-tools.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-calculators.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-calculators.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-utm.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-utm.js')); ?>"></script>
@@ -1127,6 +1128,12 @@ final class CommercialDashboardView
             <?php endif; ?>
             <?php if (in_array('avisos', $views, true)): ?>
               <div class="flex items-center gap-1.5 px-3 pt-2 pb-1 font-label-sm text-[11px] uppercase font-semibold text-secondary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">signpost</span><span><?php echo esc_html(self::controlTitle('avisos', $policy)); ?></span></div>
+              <?php if (isset($tabCounts['avisos.' . CommercialSignControlView::MODE])): $signsToSolve = (int) $tabCounts['avisos.' . CommercialSignControlView::MODE]; ?>
+              <a class="flex items-center justify-between px-space-md py-space-sm font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="avisos" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'avisos', 'vista' => CommercialSignControlView::MODE])); ?>">
+                <span>Avisos por resolver</span>
+                <?php if ($signsToSolve > 0): ?><span class="font-label-sm text-label-sm bg-error-container text-on-error-container px-space-xs py-0.5 rounded font-semibold"><?php echo esc_html(number_format($signsToSolve, 0, ',', '.')); ?></span><?php endif; ?>
+              </a>
+              <?php endif; ?>
               <a class="flex items-center justify-between px-space-md py-space-sm font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-commercial-tab="avisos" href="<?php echo esc_url(self::url($baseUrl, ['tab' => 'avisos', 'estado_aviso' => 'Vencido'])); ?>">
                 <span>Retoques Vencidos</span>
                 <span class="font-label-sm text-label-sm bg-error-container text-on-error-container px-space-xs py-0.5 rounded font-semibold">Vencidos</span>
@@ -1640,7 +1647,7 @@ final class CommercialDashboardView
       </button>
       <?php
         // Menú móvil: las mismas secciones del encabezado de escritorio, en acordeón (una abierta a la vez) y con íconos.
-        $mobileSections = self::mobileNavSections($views, $baseUrl, $policy, $portfolioLinks);
+        $mobileSections = self::mobileNavSections($views, $baseUrl, $policy, $portfolioLinks, $tabCounts);
         $mobileOpen = self::mobileSectionOf($bucket);
         if (!isset($mobileSections[$mobileOpen]) || $mobileOpen === 'top') {
           $mobileOpen = 'portafolio';
@@ -1713,9 +1720,10 @@ final class CommercialDashboardView
    * @param array<int,string> $views
    * @param CommercialAccessPolicy|null $policy
    * @param array<int,array<string,mixed>> $portfolioLinks
+   * @param array<string,int> $tabCounts Una entrada que depende de él (Avisos por resolver) solo sale si viene su conteo.
    * @return array<string,array{0:string,1:string,2:array<int,array{label:string,tab:string,href:string,icon:string,external?:bool}>}>
    */
-  public static function mobileNavSections(array $views, string $baseUrl, $policy, array $portfolioLinks): array
+  public static function mobileNavSections(array $views, string $baseUrl, $policy, array $portfolioLinks, array $tabCounts = []): array
   {
     $sections = [
       'portafolio' => ['Mi portafolio', 'folder_shared', []],
@@ -1828,6 +1836,7 @@ final class CommercialDashboardView
       } elseif ($view === 'avisos') {
         // El control (retoques y nuevos) siempre; Avisos registrados del equipo solo con su alcance (como en escritorio).
         $list[] = $item(self::controlTitle($view, $policy), $view, ['tab' => $view], $icons[$view]);
+        if (isset($tabCounts['avisos.' . CommercialSignControlView::MODE])) $list[] = $item('Avisos por resolver', $view, ['tab' => $view, 'vista' => CommercialSignControlView::MODE], 'assignment_late');
         if ($teamRecord) {
           $list[] = $item('Avisos', $view, ['tab' => $view, 'vista' => \SCM\Views\CommercialSignRegistryView::MODE], 'list_alt');
         }

@@ -37,7 +37,7 @@ final class SignState
   /**
    * @param array<string,mixed> $row presenta_aviso, tipo_negocio, fecha_retoque, fecha_aviso, fecha_captacion y cct_created
    * @param array<string,int> $limits limits()
-   * @return array{status:string,label:string,days:int,max:int,colocado:bool,sin_fecha:bool}
+   * @return array{status:string,label:string,days:int,max:int,colocado:bool,sin_fecha:bool,desde:int}
    */
   public static function evaluate(array $row, array $limits, int $now): array
   {
@@ -53,7 +53,7 @@ final class SignState
       $days >= max(0, $max - self::ALERT_DAYS) => ['retoque_alerta', 'Retoque por vencer'],
       default => ['ok', 'Aviso al día'],
     };
-    return ['status' => $status, 'label' => $label, 'days' => $days, 'max' => $max, 'colocado' => $placed, 'sin_fecha' => $from <= 0];
+    return ['status' => $status, 'label' => $label, 'days' => $days, 'max' => $max, 'colocado' => $placed, 'sin_fecha' => $from <= 0, 'desde' => $from];
   }
 
   /** @param array<string,int> $limits */
@@ -64,7 +64,8 @@ final class SignState
     return $limits[$rent && !$sale ? 'dia-retoque-arriendo' : ($sale && !$rent ? 'dia-retoque-venta' : 'dia-retoque-arriendo-venta')];
   }
 
-  private static function time(mixed $value): int
+  /** Una fecha guardada como número o como texto; 0 si no hay. */
+  public static function time(mixed $value): int
   {
     if (is_numeric($value)) return max(0, (int) $value);
     $value = trim((string) $value);

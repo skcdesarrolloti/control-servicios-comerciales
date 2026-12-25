@@ -170,18 +170,19 @@ final class RouteCatalog
    * @param list<array<string,mixed>>|null $routes
    * @return array<int,array{id:int,nombre:string,ciudad:string,ruta:int,poligono:string,lat:?float,lng:?float}>
    */
-  public function neighborhoods(?array $routes = null): array
+  public function neighborhoods(?array $routes = null, bool $polygons = true): array
   {
     if ($this->columnsOf('jet_cct_barrios') === []) return [];
     $ids = array_column($routes ?? $this->routes(), 'id', 'nombre');
-    $map = $this->map ??= new PropertyMapService($this->db);
+    // Leer los dibujos del mapa es lo que más tarda: quien no los usa los deja por fuera.
+    $map = $polygons ? ($this->map ??= new PropertyMapService($this->db)) : null;
     $out = [];
     foreach ($this->db->getResults('SELECT _ID, barrio, ciudad, ruta_asignada, latitud, longitud FROM `' . $this->db->table('jet_cct_barrios') . "` WHERE TRIM(COALESCE(barrio, '')) <> ''") as $row) {
       $name = trim((string) $row['barrio']);
       $city = trim((string) ($row['ciudad'] ?? ''));
       [$lat, $lng] = PropertyMapService::coordinates($row['latitud'] ?? '', $row['longitud'] ?? '');
       $out[(int) $row['_ID']] = ['id' => (int) $row['_ID'], 'nombre' => $name, 'ciudad' => $city, 'ruta' => (int) ($ids[trim((string) ($row['ruta_asignada'] ?? ''))] ?? 0),
-        'poligono' => self::inCartagena($city) ? $map->byName($name) : '', 'lat' => $lat, 'lng' => $lng];
+        'poligono' => $map !== null && self::inCartagena($city) ? $map->byName($name) : '', 'lat' => $lat, 'lng' => $lng];
     }
     uasort($out, static fn(array $a, array $b): int => strcmp(PropertyMapService::normalize($a['nombre']), PropertyMapService::normalize($b['nombre'])) ?: $a['id'] <=> $b['id']);
     return $out;

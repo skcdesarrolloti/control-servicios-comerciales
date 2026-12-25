@@ -846,6 +846,8 @@ final class CommercialPropertyEntryService
     (new PropertyChangeLog($this->db))->record($code, $this->lastChanges, $origin, $authorId);
     if ($property) { $propertyId = (int) $property['_ID']; unset($cct['cct_created']); $this->update('jet_cct_inmuebles', $cct, ['_ID'=>$propertyId]); }
     else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
+    // El aviso que se puso con el código adelantado deja aquí su fecha: sin ella el control lo daría siempre por al día.
+    if ($data['presenta-aviso'] === 'Si') (new Signs\SignDates($this->db))->complete([(string) $code]);
     $this->setMeta($code, 'id_inmueble_data', $propertyId);
     $this->taxonomies($code, $data);
     foreach ([941=>$employee['id_empleado'],658=>$owner['_ID']] as $relation => $parent) {

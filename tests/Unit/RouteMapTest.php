@@ -245,6 +245,18 @@ final class RouteMapTest extends TestCase
     self::assertSame(['Turbaco: de Ruta 9 a sin ruta'], $this->changes()->history()[0]['lineas']);
   }
 
+  public function testOnePropertyGoesToTheRouteOfItsNeighborhoodAndTheOthersStay(): void
+  {
+    $this->db->insert('wp_jet_cct_inmuebles', ['codigo' => '105', 'barrio' => 'Manga', 'ciudad' => 'Cartagena', 'ruta' => '1', 'estado' => 'Publico', 'desea_aviso' => 'Si', 'cct_modified' => '2026-01-01 00:00:00']);
+    $input = ['cambios' => [['id' => 1, 'antes' => 4, 'ruta' => 4]], 'otras' => '1', 'solo' => '103', 'motivo' => self::WHY];
+    self::assertSame('Manga queda en la Ruta 4, con 1 inmueble.', $this->changes()->saveRoutes($input, '1007', self::NOW));
+    self::assertSame(['4', '1', ''], [$this->route('103'), $this->route('105'), $this->route('101')], 'Los demás del barrio no se tocan.');
+    $this->fails('ya cambió', fn() => $this->changes()->saveRoutes($input, '1007', self::NOW));
+    $this->fails('ya cambió', fn() => $this->changes()->saveRoutes(['solo' => '105', 'cambios' => [['id' => 1, 'antes' => 4, 'ruta' => 6]]] + $input, '1007', self::NOW));
+    $this->changes()->undo(['lote' => $this->changes()->history()[0]['lote'], 'motivo' => self::WHY], '1007', self::NOW);
+    self::assertSame('1', $this->route('103'), 'Se puede deshacer.');
+  }
+
   public function testOnlyWhoShouldSeesTheRoutesAndTheEditor(): void
   {
     $settings = new Settings($this->db);

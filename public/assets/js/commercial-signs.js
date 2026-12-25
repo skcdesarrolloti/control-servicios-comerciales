@@ -330,6 +330,22 @@
     var back = backToTask && root.querySelector("[data-commercial-return-case]");
     if (back) back.click();
   });
+  /** Desde Avisos por resolver (?tab=anadir_aviso&aviso_tipo=Retoque&aviso_codigo=123): abre el formulario con el inmueble consultado. */
+  function prefill() {
+    var root = document.querySelector("[data-commercial-signs]:not([data-sign-task]):not([data-sign-prefilled])");
+    if (!root) return;
+    root.setAttribute("data-sign-prefilled", "");
+    var query = new URLSearchParams(window.location.search), code = query.get("aviso_codigo") || "";
+    if (query.get("tab") !== "anadir_aviso" || !/^[1-9]\d*$/.test(code)) return;
+    start(root, query.get("aviso_tipo") === "Nuevo" ? "Nuevo" : "Retoque");
+    var form = root.querySelector("[data-sign-form]");
+    field(form, "id_inmueble").value = code;
+    // El aviso nuevo pide además su tarea: la consulta la hace la persona al escribirla.
+    if (field(form, "id_ticket").disabled) lookup(root); else field(form, "id_ticket").focus();
+  }
+  prefill();
+  new MutationObserver(prefill).observe(document.body, { childList: true, subtree: true });
+
   window.initCommercialTaskSign = function (root) {
     if (!root) return;
     start(root, "Nuevo");

@@ -83,6 +83,7 @@ final class CommercialDashboardController
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($policy, $this->db);
+    $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
     $ownerRequests = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'solicitudes_propietario';
@@ -166,7 +167,9 @@ final class CommercialDashboardController
       'pph_html' => $bucket === 'club_pph' ? \SCM\Views\CommercialClubPphView::page($input, new \SCM\Commercial\Pph\ClubPphService($this->db, $policy, $this->settings)) : '',
       'mandates_html' => $bucket === 'mandatos' ? \SCM\Views\CommercialMandatesView::page($input, new \SCM\Commercial\Mandates\CommercialMandatesService($this->db, $policy)) : '',
       // Avisos › Avisos registrados y Mis avisos (?tab=avisos&vista=registro): el listado de lo registrado, no el control.
-      'sign_registry_html' => $bucket === 'avisos' && \SCM\Views\CommercialSignRegistryView::requested($input) ? \SCM\Views\CommercialSignRegistryView::page($input, $this->db, $policy, (string) SCM_BASE_URL) : '',
+      'sign_registry_html' => $bucket === 'avisos' && \SCM\Views\CommercialSignRegistryView::requested($input) ? \SCM\Views\CommercialSignRegistryView::page($input, $this->db, $policy, (string) SCM_BASE_URL)
+        // Avisos por resolver (?vista=resolver), si a la persona ya le sale.
+        : ($bucket === 'avisos' && \SCM\Views\CommercialSignControlView::requested($input, $policy, $this->settings) ? \SCM\Views\CommercialSignControlView::page($input, $this->db, $this->settings, $policy, (string) SCM_BASE_URL) : ''),
       'calls_html' => $bucket === 'llamadas' ? \SCM\Views\CommercialCallsView::page($input, new \SCM\Commercial\Calls\CommercialCallsService($this->db, $this->settings, $policy, $this->config), $policy) : '',
       'report_sub' => $bucket === 'reportes_comerciales' ? (string) ($input['reporte_sub'] ?? '') : '',
       'tools_view' => $bucket === 'herramientas' ? (string) ($input['herramienta'] ?? '') : '',

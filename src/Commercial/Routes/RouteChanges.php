@@ -321,6 +321,8 @@ final class RouteChanges
     if ($sent === []) throw new \InvalidArgumentException('No hay cambios para guardar.');
     if (count($sent) > self::MAX) throw new \InvalidArgumentException('Son demasiados barrios a la vez: guarda por partes.');
     $others = filter_var($input['otras'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    // Un solo inmueble, desde Avisos por resolver: los demás del barrio no se tocan.
+    $only = trim(is_scalar($input['solo'] ?? null) ? (string) $input['solo'] : '');
     if ($lock && $this->lock() !== '') $this->db->getResults('SELECT _ID FROM `' . $this->db->table('jet_cct_barrios') . '`' . $this->lock());
     $routes = $this->catalog->routes();
     $names = array_column($routes, 'nombre', 'id');
@@ -339,6 +341,7 @@ final class RouteChanges
       $move = $other = [];
       $signs = 0;
       foreach ($properties[$id] ?? [] as $property) {
+        if ($only !== '' && $property['codigo'] !== $only) continue;
         $follows = $property['ruta'] === '' || $property['ruta'] === $old;
         if (!$follows && $property['publicado'] && $property['ruta'] !== $new) $other[] = ['codigo' => $property['codigo'], 'ruta' => $property['ruta']];
         // Sin ruta nueva no hay a dónde pasarlos: conservan la suya.
@@ -346,6 +349,7 @@ final class RouteChanges
         $move[$property['ruta']][] = $property['codigo'];
         if ($property['aviso']) $signs++;
       }
+      if ($only !== '' && ($before !== $after || $move === [])) throw new \InvalidArgumentException('El #' . $only . ' ya cambió. Actualiza la página.');
       $plan[$id] = ['id' => $id, 'nombre' => $row['nombre'], 'antes' => $before, 'antes_nombre' => $old, 'ruta' => $after, 'ruta_nombre' => $new, 'inmuebles' => array_sum(array_map('count', $move)), 'avisos' => $signs, 'otras' => $other, 'mueve' => $move];
     }
     return [array_values($plan), $neighborhoods, $properties];
