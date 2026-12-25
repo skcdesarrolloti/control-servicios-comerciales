@@ -182,8 +182,7 @@
     if (tab === "precios") return "El promedio deja fuera los valores atípicos. Con menos de " + FEW + " inmuebles dice «Muy pocos» y no pinta el mapa; «dispersos» quiere decir que los valores son muy distintos entre sí. " + tail;
     if (tab === "inmuebles") return tail;
     var data = demandOf(state, state.view.line);
-    if (!data || data.cargando) return "Leyendo las búsquedas de Reportes…";
-    if (data.error) return "";
+    if (!data || data.cargando || data.error) return "";
     return "De " + plural(data.total, "búsqueda", "búsquedas") + (state.input.demandaEquipo ? "" : " de tus tareas") + " en " + state.view.year + ", " + number(data.rutas.todas) + " piden un solo barrio y ese barrio está en el mapa: son las que se reparten. Las demás aceptan varios barrios, quedan fuera o no dicen dónde. No cambian con los filtros de arriba.";
   }
 
@@ -216,6 +215,7 @@
         return '<button type="button" role="tab" aria-selected="' + on + '" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ' + (on ? "bg-inverse-surface text-on-secondary" : "bg-surface-container text-on-surface hover:bg-surface-container-high") + '" data-routes-view-tab="' + tab[0] + '">' + icon(tab[2]) + tab[1] + "</button>";
       }).join("") + '</div><div class="flex flex-wrap gap-3">' + controls + "</div></div>"
       + (data && data.error ? '<div class="p-8 rounded-2xl bg-surface-container-low text-center space-y-2" role="alert"><span class="material-symbols-outlined text-[32px] text-error" aria-hidden="true">cloud_off</span><p class="text-xs font-semibold text-on-surface">' + esc(data.error) + '</p><button type="button" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer" data-routes-view-retry>Intentar de nuevo</button></div>'
+        : data && data.cargando ? '<div class="p-8 rounded-2xl bg-surface-container-low text-center space-y-2" role="status" data-routes-loading-demand><span class="material-symbols-outlined text-[32px] text-primary animate-spin" aria-hidden="true">progress_activity</span><p class="text-xs font-semibold text-on-surface">Contando las búsquedas de cada ruta…</p><p class="text-[11px] text-secondary">Puede tardar unos segundos.</p></div>'
         : '<div class="overflow-x-auto rounded-2xl border border-surface-container" data-routes-table tabindex="0" role="region" aria-label="Comparación de las rutas"><table class="w-full text-xs"><thead><tr class="bg-surface-container-low text-secondary"><th scope="col" class="px-3 py-2.5 text-left font-semibold sticky left-0 bg-surface-container-low">Ruta</th>' + cols.map(function (column) {
           var on = column.id === current.sort;
           return '<th scope="col" class="px-3 py-2.5 text-right font-semibold" aria-sort="' + (on ? (current.down ? "descending" : "ascending") : "none") + '"><button type="button" class="inline-flex items-center gap-1 cursor-pointer text-right hover:text-on-surface ' + (on ? "text-on-surface font-bold" : "") + '" data-routes-sort="' + esc(column.id) + '"' + (column.tip ? ' data-scm-tip="' + esc(column.label) + '" data-scm-tip-detail="' + esc(column.tip) + '"' : "") + ">" + esc(column.label) + (on ? icon(current.down ? "arrow_downward" : "arrow_upward") : "") + "</button></th>";
