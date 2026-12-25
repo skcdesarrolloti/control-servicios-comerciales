@@ -82,12 +82,17 @@ final class RouteCatalog
     $names = array_column($routes, 'nombre', 'id');
     $outside = (new RouteChanges($this->db, $this))->outside();
     $counts = array_fill_keys(array_column($neighborhoods, 'id'), ['inmuebles' => 0, 'publicados' => 0, 'avisos' => 0, 'otras' => []]);
+    // Por la ruta de cada inmueble, como en Revisar y guardar y en Avisos en fachada: la de su barrio puede ser otra.
+    $signs = [];
     foreach ($this->propertiesByNeighborhood($neighborhoods) as $id => $properties) {
       foreach ($properties as $property) {
         $counts[$id]['inmuebles']++;
         if (!$property['publicado']) continue;
         $counts[$id]['publicados']++;
-        if ($property['aviso']) $counts[$id]['avisos']++;
+        if ($property['aviso']) {
+          $counts[$id]['avisos']++;
+          $signs[$property['ruta']] = ($signs[$property['ruta']] ?? 0) + 1;
+        }
         $counts[$id]['otras'][] = [$property['codigo'], $property['ruta']];
       }
     }
@@ -97,7 +102,7 @@ final class RouteCatalog
       $count['otras'] = $own === '' ? [] : array_values(array_filter($count['otras'], static fn(array $item): bool => $item[1] !== '' && $item[1] !== $own));
       $neighborhoods[$key] += $count + ['fuera' => isset($outside[$row['id']])];
     }
-    foreach ($routes as $key => $route) $routes[$key]['avisos'] = array_sum(array_map(static fn(array $row): int => $row['ruta'] === $route['id'] ? $row['avisos'] : 0, $neighborhoods));
+    foreach ($routes as $key => $route) $routes[$key]['avisos'] = $signs[$route['nombre']] ?? 0;
     return ['rutas' => $routes, 'barrios' => array_values($neighborhoods), 'sugerencias' => (object) $this->suggestions($neighborhoods, $names),
       'repetidos' => self::repeated($neighborhoods), 'ubicaciones' => $this->locations($neighborhoods), 'personas' => $this->people()];
   }

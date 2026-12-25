@@ -95,6 +95,7 @@ final class RouteMapTest extends TestCase
     $rows = array_column($editor['barrios'], null, 'id');
     self::assertSame([5, 3, 3], [$rows[1]['inmuebles'], $rows[1]['publicados'], $rows[1]['avisos']]);
     self::assertSame([['103', '1']], $rows[1]['otras'], 'Solo los publicados que van por otra ruta.');
+    self::assertSame(['1' => 1, '2' => 1, '4' => 1], array_filter(array_column($editor['rutas'], 'avisos', 'nombre')), 'Los avisos van por la ruta de cada inmueble, la misma cuenta de Revisar y guardar.');
     self::assertSame([1, 1], [$rows[3]['inmuebles'], $rows[4]['inmuebles']], 'Cada registro con los suyos, aunque se llamen casi igual.');
     $suggested = (array) $editor['sugerencias'];
     self::assertSame([5, 5, 'Boston'], [$suggested[3]['gerencia'], $suggested[3]['cerca'], $suggested[3]['cerca_de']]);

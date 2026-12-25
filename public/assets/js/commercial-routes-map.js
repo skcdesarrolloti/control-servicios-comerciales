@@ -206,7 +206,7 @@
     return '<ul class="divide-y divide-surface-container">' + state.data.rutas.map(function (route) {
       return '<li class="py-2.5 flex items-center justify-between gap-2" data-routes-route="' + route.id + '"><div class="min-w-0"><p class="text-xs font-bold text-on-surface">' + chip(state, route.id) + ' <span class="font-normal text-secondary">· ' + plural(counts[route.id] || 0, "barrio", "barrios") + " · " + plural(route.avisos, "aviso", "avisos") + '</span></p><p class="text-[11px] ' + (route.responsable && !route.responsable.activo ? "text-error font-semibold" : "text-secondary") + ' truncate">' + (route.responsable ? esc(route.responsable.nombre) + (route.responsable.activo ? "" : " ya no está activo") : "Sin responsable") + "</p></div>"
         + '<button type="button" class="' + PLAIN + ' shrink-0" data-routes-owner="' + route.id + '">' + (route.responsable ? "Cambiar" : "Asignar") + "</button></li>";
-    }).join("") + '</ul><p class="text-[11px] text-secondary">Los avisos son los publicados que llevan aviso, por la ruta de su barrio. Las rutas se crean en Configuración › Ubicaciones.</p>';
+    }).join("") + '</ul><p class="text-[11px] text-secondary">Los avisos son los publicados que llevan aviso, por la ruta de cada inmueble. Las rutas se crean en Configuración › Ubicaciones.</p>';
   }
 
   function refresh(state) {
