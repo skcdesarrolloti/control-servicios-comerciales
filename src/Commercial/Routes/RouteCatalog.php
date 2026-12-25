@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial\Routes;
 
+use SCM\Commercial\Signs\SignState;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\Tools\PropertyMapService;
@@ -58,17 +59,55 @@ final class RouteCatalog
 
   /**
    * Lo que pinta el mapa: las rutas, los barrios de cada polígono y los que no tienen polígono, por su nombre.
-   * @return array{rutas:list<array<string,mixed>>,poligonos:array<string,list<array{0:int,1:string,2:int}>>,zonas:array<string,int>}
+   * @return array{rutas:list<array<string,mixed>>,poligonos:array<string,list<array{0:int,1:string,2:int}>>,zonas:array<string,int>,sin_ruta:int,avisos:array<string,array{0:int,1:string,2:int,3:int}>}
    */
   public function forMap(): array
   {
     $routes = $this->routes();
     $polygons = $zones = [];
+    $without = 0;
+    $outside = (new RouteChanges($this->db, $this))->outside();
     foreach ($this->neighborhoods($routes) as $row) {
+      if ($row['ruta'] === 0 && !isset($outside[$row['id']])) $without++;
       if ($row['poligono'] !== '') $polygons[$row['poligono']][] = [$row['id'], $row['nombre'], $row['ruta']];
       elseif ($row['ruta'] > 0) $zones[PropertyMapService::normalize($row['nombre'])] = $row['ruta'];
     }
-    return ['rutas' => $routes, 'poligonos' => $polygons, 'zonas' => $zones];
+    return ['rutas' => $routes, 'poligonos' => $polygons, 'zonas' => $zones, 'sin_ruta' => $without, 'avisos' => $this->signs($routes)];
+  }
+
+  /**
+   * Los inmuebles publicados que llevan aviso, con la ruta por la que va cada uno (la suya, no la de su barrio; 0 = sin ruta) y
+   * cómo está su aviso. Estado: ok, alerta, vencido, nuevo (por colocar, a tiempo), atrasado (por colocar, ya pasó el plazo) o
+   * sin_fecha (colocado, pero no se sabe cuándo).
+   * @param list<array<string,mixed>> $routes
+   * @return array<string,array{0:int,1:string,2:int,3:int}> código => ruta, estado, días que lleva, plazo en días
+   */
+  public function signs(array $routes, ?int $now = null): array
+  {
+    $columns = $this->columnsOf('jet_cct_inmuebles');
+    if (!in_array('desea_aviso', $columns, true)) return [];
+    $ids = array_column($routes, 'id', 'nombre');
+    $limits = SignState::limits($this->db);
+    $wanted = array_intersect(['codigo', 'ruta', 'estado', 'tipo_negocio', 'desea_aviso', 'presenta_aviso', 'fecha_retoque', 'fecha_aviso', 'fecha_captacion', 'cct_created'], $columns);
+    $out = [];
+    foreach ($this->db->getResults('SELECT `' . implode('`, `', $wanted) . '` FROM `' . $this->db->table('jet_cct_inmuebles') . "` WHERE LOWER(TRIM(COALESCE(desea_aviso, ''))) LIKE '%si%'") as $row) {
+      $code = trim((string) $row['codigo']);
+      if ($code === '' || !self::published($row)) continue;
+      $sign = SignState::evaluate($row, $limits, $now ?? time());
+      $state = match (true) {
+        !$sign['colocado'] => $sign['status'] === 'ok' ? 'nuevo' : 'atrasado',
+        $sign['sin_fecha'] => 'sin_fecha',
+        default => ['retoque_vencido' => 'vencido', 'retoque_alerta' => 'alerta'][$sign['status']] ?? 'ok',
+      };
+      $out[$code] = [(int) ($ids[trim((string) ($row['ruta'] ?? ''))] ?? 0), $state, $sign['days'], $sign['max']];
+    }
+    return $out;
+  }
+
+  /** @param array<string,mixed> $row */
+  private static function published(array $row): bool
+  {
+    return in_array(mb_strtolower(trim((string) ($row['estado'] ?? '')), 'UTF-8'), ['publico', 'publicado', 'público'], true);
   }
 
   /**
@@ -173,7 +212,7 @@ final class RouteCatalog
       $city = PropertyMapService::normalize((string) ($row['ciudad'] ?? ''));
       $id = $ids[0];
       if (count($ids) > 1 && $city !== '') foreach ($ids as $candidate) if (PropertyMapService::normalize($neighborhoods[$candidate]['ciudad']) === $city) { $id = $candidate; break; }
-      $public = in_array(mb_strtolower(trim((string) ($row['estado'] ?? '')), 'UTF-8'), ['publico', 'publicado', 'público'], true);
+      $public = self::published($row);
       // El mismo conteo de Avisos en fachada: publicados que llevan aviso.
       $out[$id][] = ['codigo' => $code, 'ruta' => trim((string) ($row['ruta'] ?? '')), 'publicado' => $public, 'aviso' => $public && str_contains(mb_strtolower((string) ($row['desea_aviso'] ?? ''), 'UTF-8'), 'si')];
     }

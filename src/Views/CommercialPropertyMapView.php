@@ -55,7 +55,7 @@ final class CommercialPropertyMapView
       return (new RouteCatalog($db))->forMap() + ['abrir' => (string) ($input['analizar'] ?? '') === 'rutas'];
     } catch (\Throwable $error) {
       error_log('[rutas] ' . $error->getMessage());
-      return ['rutas' => [], 'poligonos' => [], 'zonas' => [], 'abrir' => false];
+      return ['rutas' => [], 'poligonos' => [], 'zonas' => [], 'avisos' => [], 'sin_ruta' => 0, 'abrir' => false];
     }
   }
 
@@ -140,6 +140,9 @@ final class CommercialPropertyMapView
       ]],
       'rutas' => ['Rutas', 'route', [
         $item('Qué muestra', 'Elige <strong>Analizar por › Rutas de avisos</strong>. Cada barrio toma el color de su ruta, con su número. En gris, los que no tienen ruta. Con el filtro <strong>Ruta</strong> ves solo una.'),
+        $item('Cómo va cada ruta', 'La tabla de abajo compara las rutas por sus <strong>avisos</strong> (al día, por vencer, vencidos y sin colocar), <strong>precios</strong>, <strong>inmuebles</strong> por negocio, tipo o destinación' . ($demand ? ' y <strong>demanda</strong>' : '') . '. Sigue los filtros de arriba. Toca el título de una columna para ordenar.'),
+        $item('Pintar el mapa por', 'Está junto al mapa. Elige una cifra y el mapa toma su color: más oscuro, más alto. La leyenda dice cuánto es cada color. En gris van las rutas con menos de 5 inmuebles, muy pocos para un promedio.'),
+        $item('Una sola ruta', 'Tócala en la lista, en la tabla o en el filtro <strong>Ruta</strong>. El panel dice sus cifras y qué avisos hay que atender, primero los más vencidos.'),
         $item('Barrios que no se dibujan', 'El mapa oficial no tiene algunos, como Turbaco. En el editor salen con un punto y en la lista.'),
         $item('Editar rutas', !empty($routes['editar']) ? 'Elige una ruta y toca los barrios que van en ella. Nada cambia hasta que revisas qué inmuebles y avisos se mueven, escribes el motivo y guardas. En <strong>Historial</strong> se puede deshacer.' : 'Las cambia quien tiene el permiso, con su motivo.'),
         $item('Inmuebles que van por otra ruta', 'La ruta del barrio y la del inmueble son dos datos. Al cambiar la del barrio pasan los que la seguían; los que van por otra se quedan, salvo que lo pidas.'),
@@ -182,7 +185,7 @@ final class CommercialPropertyMapView
     $routes = is_array($context['rutas'] ?? null) && $context['rutas']['rutas'] !== [] ? $context['rutas'] : null;
     $payload = [
       'demanda' => $demand,
-      'rutas' => $routes === null ? null : ['poligonos' => (object) $routes['poligonos'], 'zonas' => (object) $routes['zonas']] + $routes,
+      'rutas' => $routes === null ? null : ['poligonos' => (object) $routes['poligonos'], 'zonas' => (object) $routes['zonas'], 'avisos' => (object) ($routes['avisos'] ?? [])] + $routes,
       'rows' => $data['rows'],
       'categories' => PropertyMapService::CATEGORIES,
       // Muestra mínima por barrio (confianza y error) y umbrales de ocupación de la estrategia (Configuración).
@@ -196,6 +199,8 @@ final class CommercialPropertyMapView
       if ($row['t'] !== '') $types[$row['t']] = ($types[$row['t']] ?? 0) + 1;
     }
     arsort($types);
+    $destinations = array_values(array_unique(array_filter(array_column($data['rows'], 'd'), static fn($value): bool => $value !== '')));
+    natcasesort($destinations);
     $people = is_array($data['people'] ?? null) ? $data['people'] : [];
     ob_start(); ?>
     <section class="w-full px-margin py-6 space-y-6" data-commercial-tool="mapa_barrios" data-commercial-property-map>
@@ -247,6 +252,12 @@ final class CommercialPropertyMapView
                 <option value="">Todas las rutas</option>
                 <?php foreach ($routes['rutas'] as $route): ?><option value="<?php echo (int) $route['id']; ?>"><?php echo $e(RouteCatalog::label($route['nombre'])); ?></option><?php endforeach; ?>
                 <option value="sin">Barrios sin ruta</option>
+              </select>
+            </label>
+            <label class="block text-xs font-bold text-on-surface">Destinación
+              <select class="mt-1.5 <?php echo self::INPUT; ?>" data-property-map-destination>
+                <option value="">Todas las destinaciones</option>
+                <?php foreach ($destinations as $destination): ?><option value="<?php echo $e($destination); ?>"><?php echo $e($destination); ?></option><?php endforeach; ?>
               </select>
             </label>
             <?php endif; ?>
@@ -317,6 +328,7 @@ final class CommercialPropertyMapView
           </aside>
         </div>
 
+        <?php if ($routes !== null): ?><div data-property-map-routes-compare hidden></div><?php endif; ?>
         <?php if ($unlocated !== [] || (int) $data['fuera'] > 0): ?>
           <div class="bg-surface-container-lowest p-6 rounded-2xl border border-surface-container shadow-xs text-xs text-secondary space-y-3" data-property-map-unlocated>
             <?php if ((int) $data['fuera'] > 0): ?><p><span class="font-semibold text-on-surface"><?php echo $e(number_format((int) $data['fuera'], 0, ',', '.')); ?></span> <?php echo (int) $data['fuera'] === 1 ? 'inmueble queda' : 'inmuebles quedan'; ?> fuera de los barrios de Cartagena (Turbaco, Serena del Mar, Arjona…): salen en el mapa con su punto y una columna por zona.</p><?php endif; ?>

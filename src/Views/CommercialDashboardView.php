@@ -892,6 +892,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-utm.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-utm.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/mapa-demanda/mapa-demanda.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/mapa-demanda/mapa-demanda.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-routes-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-routes-map.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-routes-compare.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-routes-compare.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-demand-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-demand-map.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-map.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-map.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-property-entry.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-property-entry.js')); ?>"></script>

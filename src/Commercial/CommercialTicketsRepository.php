@@ -1857,37 +1857,12 @@ final class CommercialTicketsRepository
     return $this->employeeWhereForAlias($filters, $alias, ['id_funcionario']);
   }
 
-  /** @param array<string,mixed> $row @return array<string,mixed> */
+  /** @param array<string,mixed> $row @return array{status:string,label:string,days:int,max:int,colocado:bool,sin_fecha:bool} */
   private function signState(array $row): array
   {
-    $hasSign = str_contains(mb_strtolower(trim((string) ($row['presenta_aviso'] ?? '')), 'UTF-8'), 'si');
-    if (!$hasSign) {
-      $captured = $this->parseMixedTimestamp($row['fecha_captacion'] ?? null);
-      if ($captured <= 0) {
-        $captured = $this->parseMixedTimestamp($row['cct_created'] ?? null);
-      }
-      $days = $captured > 0 ? (int) floor((time() - $captured) / 86400) : 0;
-      $limit = $this->systemConfigInt('dias-atraso-aviso-nuevo', 5);
-      return [
-        'status' => $days > $limit ? 'instalacion_atrasada' : 'ok',
-        'label' => $days > $limit ? 'Aviso nuevo atrasado' : 'Aviso nuevo al día',
-        'days' => max(0, $days),
-      ];
-    }
-
-    $reference = $this->parseMixedTimestamp($row['fecha_retoque'] ?? null);
-    if ($reference <= 0) {
-      $reference = $this->parseMixedTimestamp($row['fecha_aviso'] ?? null);
-    }
-    $days = $reference > 0 ? (int) floor((time() - $reference) / 86400) : 0;
-    $max = $this->signRetouchLimit((string) ($row['tipo_negocio'] ?? ''));
-    if ($days >= $max) {
-      return ['status' => 'retoque_vencido', 'label' => 'Retoque vencido', 'days' => max(0, $days), 'max' => $max];
-    }
-    if ($days >= max(0, $max - 10)) {
-      return ['status' => 'retoque_alerta', 'label' => 'Retoque por vencer', 'days' => max(0, $days), 'max' => $max];
-    }
-    return ['status' => 'ok', 'label' => 'Aviso al día', 'days' => max(0, $days), 'max' => $max];
+    $limits = [];
+    foreach (Signs\SignState::LIMITS as $key => $default) $limits[$key] = $this->systemConfigInt($key, $default);
+    return Signs\SignState::evaluate($row, $limits, time());
   }
 
   /** @param array<string,mixed> $row @return array{estado:string,dias:int,max:int,fecha_captacion:string,label:string} */
@@ -1910,20 +1885,6 @@ final class CommercialTicketsRepository
       'max' => $limit,
       'fecha_captacion' => date('d/m/Y', $captured),
     ];
-  }
-
-  private function signRetouchLimit(string $businessType): int
-  {
-    $type = mb_strtolower($businessType, 'UTF-8');
-    $hasRent = str_contains($type, 'arriendo');
-    $hasSale = str_contains($type, 'venta');
-    if ($hasRent && !$hasSale) {
-      return $this->systemConfigInt('dia-retoque-arriendo', 45);
-    }
-    if ($hasSale && !$hasRent) {
-      return $this->systemConfigInt('dia-retoque-venta', 60);
-    }
-    return $this->systemConfigInt('dia-retoque-arriendo-venta', 70);
   }
 
   /** @param array<string,mixed> $row @return array{status:string,label:string,days:int,max:int,min:int} */

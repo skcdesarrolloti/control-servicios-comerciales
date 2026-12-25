@@ -84,7 +84,25 @@ final class RouteMapTest extends TestCase
     $all = array_merge(...array_values($map['poligonos']));
     self::assertContains([1, 'Manga', 4], $all);
     self::assertContains([3, 'Líbano', 0], $all, 'Sin ruta también sale.');
+    self::assertSame(5, $map['sin_ruta'], 'Los mismos que lista el editor.');
     self::assertFalse($this->hasTable(), 'Mirar no crea nada.');
+  }
+
+  public function testEverySignGoesByTheRouteOfItsPropertyWithItsState(): void
+  {
+    foreach (['tipo_negocio TEXT', 'presenta_aviso TEXT', 'fecha_retoque TEXT', 'fecha_aviso TEXT', 'fecha_captacion TEXT', 'cct_created TEXT'] as $column) $this->db->pdo()->exec('ALTER TABLE wp_jet_cct_inmuebles ADD COLUMN ' . $column);
+    $set = fn(string $code, array $values): int => $this->db->update('wp_jet_cct_inmuebles', $values + ['tipo_negocio' => 'Arriendo'], ['codigo' => $code]);
+    $set('100', ['presenta_aviso' => 'Si', 'fecha_retoque' => (string) (self::NOW - 50 * 86400)]);
+    $set('101', ['presenta_aviso' => 'Si']);
+    $set('103', ['presenta_aviso' => 'Si', 'fecha_retoque' => (string) (self::NOW - 40 * 86400)]);
+    $set('200', ['fecha_captacion' => (string) (self::NOW - 8 * 86400)]);
+    $catalog = new RouteCatalog($this->db);
+    self::assertEquals([
+      '100' => [4, 'vencido', 50, 45], '101' => [0, 'sin_fecha', 0, 45], '103' => [1, 'alerta', 40, 45], '200' => [2, 'atrasado', 8, 5],
+    ], $catalog->signs($catalog->routes(), self::NOW), 'Manga es de la Ruta 4, pero el 103 va por la 1. Los arrendados y los que no quieren aviso no cuentan.');
+    self::assertCount(4, $catalog->forMap()['avisos']);
+    $avisos = array_filter(array_column($catalog->forEditor()['rutas'], 'avisos', 'nombre'));
+    self::assertSame(['1' => 1, '2' => 1, '4' => 1], $avisos, 'La misma cuenta del editor.');
   }
 
   private function hasTable(): bool { return $this->db->getVar("SELECT 1 FROM sqlite_master WHERE name = 'wp_scm_route_changes'") !== null; }
@@ -243,11 +261,13 @@ final class RouteMapTest extends TestCase
     self::assertMatchesRegularExpression('/function routesAccess.*?verify\(.*?canEdit/s', $source);
 
     $data = ['rows' => [], 'totals' => [], 'sin_ubicacion' => 0, 'fuera' => 0, 'people' => []];
-    self::assertStringNotContainsString('data-property-map-route>', CommercialPropertyMapView::render(['data' => $data], 'https://panel.test/public'));
+    $without = CommercialPropertyMapView::render(['data' => $data], 'https://panel.test/public');
+    foreach (['data-property-map-route>', 'data-property-map-routes-compare', 'data-property-map-destination'] as $mark) self::assertStringNotContainsString($mark, $without);
     $routes = (new RouteCatalog($this->db))->forMap() + ['abrir' => true];
     $html = CommercialPropertyMapView::render(['data' => $data, 'rutas' => $routes + ['editar' => false]], 'https://panel.test/public');
     self::assertStringContainsString('<option value="rutas" selected>Rutas de avisos</option>', $html);
     self::assertStringNotContainsString('data-property-map-routes-editor', $html);
+    self::assertStringContainsString('data-property-map-routes-compare', $html, 'Comparar no es cambiar.');
     self::assertStringContainsString('data-property-map-routes-editor', CommercialPropertyMapView::render(['data' => $data, 'rutas' => $routes + ['editar' => true]], 'https://panel.test/public'));
   }
 }

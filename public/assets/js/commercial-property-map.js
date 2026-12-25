@@ -198,6 +198,7 @@
 
   function routeColor(state, group) {
     if (!group.routes.length) return "#E3E6EE";
+    if (state.compare && state.compare.color(group.routes[0])) return state.compare.color(group.routes[0]);
     return group.routes.length > 1 ? "#5b6478" : state.routeById[group.routes[0]].color;
   }
 
@@ -209,22 +210,58 @@
     }) };
   }
 
-  function routesPanel(state) {
-    var info = state.routesConfig, counts = {}, barrios = {}, without = 0;
-    // Cada ruta cuenta lo suyo con los demás filtros, aunque se esté viendo otra.
-    var chosen = state.route; state.route = "";
-    visibleRows(state).forEach(function (row) { if (row.g) state.groups[row.g].routes.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; }); });
-    state.route = chosen;
-    Object.keys(info.poligonos).forEach(function (key) { info.poligonos[key].forEach(function (item) { if (item[2]) barrios[item[2]] = (barrios[item[2]] || 0) + 1; else without++; }); });
+  /** Cuántos barrios del catálogo lleva cada ruta; en 0, los que no tienen, los mismos del editor. */
+  function routeBarrios(info) {
+    var barrios = { 0: Number(info.sin_ruta) || 0 };
+    Object.keys(info.poligonos).forEach(function (key) { info.poligonos[key].forEach(function (item) { if (item[2]) barrios[item[2]] = (barrios[item[2]] || 0) + 1; }); });
     Object.keys(info.zonas).forEach(function (name) { barrios[info.zonas[name]] = (barrios[info.zonas[name]] || 0) + 1; });
-    return '<section class="space-y-3 pb-4 border-b border-surface-container" data-property-map-routes-panel><div><h2 class="text-sm font-bold text-on-surface">Rutas de avisos</h2><p class="text-[11px] text-secondary mt-0.5">Toca una para ver solo sus barrios. Los inmuebles son los de los filtros.</p></div>'
+    return barrios;
+  }
+
+  /** Los inmuebles con los demás filtros, sin mirar la ruta elegida: cada ruta cuenta lo suyo aunque se esté viendo otra. */
+  function rowsOfAllRoutes(state) {
+    var chosen = state.route; state.route = "";
+    var rows = visibleRows(state);
+    state.route = chosen;
+    return rows;
+  }
+
+  function routesOf(state, row) { return row.g ? state.groups[row.g].routes : []; }
+
+  /** Cómo va cada ruta (commercial-routes-compare.js): le entrega lo que pasa los filtros y vuelve a pintar cuando se pide otra cifra. */
+  function compareRoutes(state) {
+    var box = state.section.querySelector("[data-property-map-routes-compare]"), on = state.metric === "rutas" && !!box && !!window.SCMRoutesCompare;
+    if (box) box.hidden = !on;
+    if (!on) return;
+    if (!state.compare) state.compare = window.SCMRoutesCompare.mount(box, { panel: state.panel, post: window.SCMRoutesEditor.post, label: routeLabel }, function () { refreshAll(state); });
+    var info = state.routesConfig, rows = rowsOfAllRoutes(state), shown = {}, barrios = routeBarrios(info);
+    rows.forEach(function (row) { shown[row.c] = true; });
+    var everything = rows.length === state.rows.length;
+    state.compare.update({
+      rutas: info.rutas, elegida: state.route, barrios: barrios, sinRuta: barrios[0], rows: rows, all: state.rows, categories: state.categoryInfo, mean: meterStats,
+      demanda: !!state.demandConfig, demandaEquipo: !!(state.demandConfig && state.demandConfig.equipo), anios: state.demandConfig ? state.demandConfig.anios : [],
+      routesOf: function (row) { return routesOf(state, row); },
+      routesOfPolygon: function (key) { return state.groups[key] ? state.groups[key].routes : []; },
+      signs: Object.keys(info.avisos || {}).filter(function (code) { return state.byCode[code] ? shown[code] : everything; }).map(function (code) {
+        var sign = info.avisos[code], row = state.byCode[code];
+        return { codigo: code, ruta: sign[0], estado: sign[1], dias: sign[2], plazo: sign[3], barrio: row ? row.b : "" };
+      }),
+    });
+  }
+
+  function routesPanel(state) {
+    var info = state.routesConfig, counts = {}, barrios = routeBarrios(info), without = barrios[0];
+    rowsOfAllRoutes(state).forEach(function (row) { routesOf(state, row).forEach(function (id) { counts[id] = (counts[id] || 0) + 1; }); });
+    var signs = function (id) { return state.compare ? state.compare.signs(id) : 0; };
+    var card = state.route && state.compare ? state.compare.card(state.route, function (id, attrs, head, body) { return accordion(state, id, attrs, head, body); }) : "";
+    return (state.compare ? state.compare.paintField() : "") + card + '<section class="space-y-3 pb-4 border-b border-surface-container" data-property-map-routes-panel><div><h2 class="text-sm font-bold text-on-surface">Rutas de avisos</h2><p class="text-[11px] text-secondary mt-0.5">Toca una para ver solo sus barrios. Los inmuebles son los de los filtros.</p></div>'
       + '<ul class="space-y-1">' + info.rutas.map(function (route) {
         var on = String(route.id) === state.route;
         return '<li><button type="button" class="w-full text-left px-3 py-2 rounded-xl cursor-pointer transition-colors flex items-center gap-3 ' + (on ? "bg-surface-container" : "hover:bg-surface-container-low") + '" data-property-map-route-pick="' + route.id + '" aria-pressed="' + on + '"><span class="w-3.5 h-3.5 rounded shrink-0" style="background:' + esc(route.color) + '" aria-hidden="true"></span>'
           + '<span class="min-w-0 flex-1"><span class="block text-xs font-bold text-on-surface">' + esc(routeLabel(route.nombre)) + '</span><span class="block text-[11px] text-secondary truncate">' + (route.responsable ? esc(route.responsable.nombre) + (route.responsable.activo ? "" : " (inactivo)") : "Sin responsable") + "</span></span>"
-          + '<span class="text-right text-[11px] text-secondary whitespace-nowrap"><strong class="text-on-surface">' + number(barrios[route.id] || 0) + "</strong> barrios<br>" + number(counts[route.id] || 0) + " inmuebles</span></button></li>";
+          + '<span class="text-right text-[11px] text-secondary whitespace-nowrap"><strong class="text-on-surface">' + number(barrios[route.id] || 0) + "</strong> barrios<br>" + number(counts[route.id] || 0) + " inmuebles<br>" + number(signs(route.id)) + (signs(route.id) === 1 ? " aviso" : " avisos") + "</span></button></li>";
       }).join("") + "</ul>"
-      + (without ? '<button type="button" class="w-full text-left px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs text-on-surface cursor-pointer" data-property-map-route-pick="sin" aria-pressed="' + (state.route === "sin") + '"><strong>' + number(without) + "</strong> " + (without === 1 ? "barrio del mapa no tiene" : "barrios del mapa no tienen") + " ruta</button>" : "")
+      + (without ? '<button type="button" class="w-full text-left px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs text-on-surface cursor-pointer" data-property-map-route-pick="sin" aria-pressed="' + (state.route === "sin") + '"><strong>' + number(without) + "</strong> " + (without === 1 ? "barrio no tiene" : "barrios no tienen") + " ruta</button>" : "")
       + (info.editar ? '<button type="button" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold cursor-pointer" data-property-map-routes-edit><span class="material-symbols-outlined text-[18px]" aria-hidden="true">edit_road</span>Editar rutas</button>' : "") + "</section>";
   }
 
@@ -233,23 +270,24 @@
     var box = state.section.querySelector("[data-property-map-routes-editor]");
     if (!box || !window.SCMRoutesEditor) return;
     box.hidden = !on;
-    state.section.querySelectorAll('[data-property-map-cover], [data-property-map-unlocated], [aria-label="Filtros del mapa"]').forEach(function (node) { node.style.display = on ? "none" : ""; });
+    state.section.querySelectorAll('[data-property-map-cover], [data-property-map-routes-compare], [data-property-map-unlocated], [aria-label="Filtros del mapa"]').forEach(function (node) { node.style.display = on ? "none" : ""; });
     if (!on) { if (state.map) state.map.resize(); return; }
     stopRotation(state);
     window.SCMRoutesEditor.open(box, {
       geo: state.geo, library: loadLibrary, style: STYLE, start: START, polygonsOf: polygonsOf, anchorOf: anchorOf, bboxOf: bboxOf,
-      saved: function (map) { state.routesConfig.rutas = map.rutas; state.routesConfig.poligonos = map.poligonos; state.routesConfig.zonas = map.zonas; applyRoutes(state); refreshAll(state); },
+      saved: function (map) { state.routesConfig.rutas = map.rutas; state.routesConfig.poligonos = map.poligonos; state.routesConfig.zonas = map.zonas; state.routesConfig.avisos = map.avisos; state.routesConfig.sin_ruta = map.sin_ruta; applyRoutes(state); refreshAll(state); },
       close: function () { editRoutes(state, false); state.section.scrollIntoView({ behavior: "smooth", block: "start" }); },
     });
     box.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  /** El inmueble cumple la categoría, el consultor/a y el tipo (sin mirar el barrio). */
+  /** El inmueble cumple la categoría, el consultor/a, el tipo y la destinación (sin mirar el barrio). */
   function rowMatches(state, row, anyCategory) {
     if (!anyCategory && !state.categories[row.k]) return false;
     if (state.owner === "mine" && !row.m) return false;
     // Una persona por su id_funcionario (el nombre del inmueble puede ser el de antes de un traslado).
     if (state.owner.indexOf("e:") === 0 && row.e !== state.owner.slice(2)) return false;
+    if (state.destination && row.d !== state.destination) return false;
     return !state.typeCount || !!state.types[row.t];
   }
 
@@ -656,7 +694,7 @@
   function renderLegend(state, result) {
     var legend = state.section.querySelector("[data-property-map-legend]");
     if (!legend) return;
-    legend.innerHTML = state.metric === "rutas" ? '<p style="font-weight:700;margin:0 0 6px">Rutas de avisos</p><div style="display:grid;grid-template-columns:repeat(2,auto);gap:3px 12px">' + state.routesConfig.rutas.concat([{ nombre: "", color: "#E3E6EE" }]).map(function (route) {
+    legend.innerHTML = state.metric === "rutas" && state.compare && state.compare.legend() ? state.compare.legend() : state.metric === "rutas" ? '<p style="font-weight:700;margin:0 0 6px">Rutas de avisos</p><div style="display:grid;grid-template-columns:repeat(2,auto);gap:3px 12px">' + state.routesConfig.rutas.concat([{ nombre: "", color: "#E3E6EE" }]).map(function (route) {
       return '<span style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + esc(route.color) + ';flex:none"></span>' + (route.nombre ? esc(routeLabel(route.nombre)) : "Sin ruta") + "</span>";
     }).join("") + "</div>" : legendHtml(state, result);
     legend.classList.remove("hidden");
@@ -937,8 +975,8 @@
     if (!box || !window.SCMDemandMap || on === state.demand) return on && !!box;
     state.demand = on;
     state.section.querySelector("[data-property-map-demand-note]").hidden = !on;
-    state.section.querySelectorAll("[data-property-map-cover], [data-property-map-unlocated]").forEach(function (node) { node.style.display = on ? "none" : ""; });
-    state.section.querySelectorAll("[data-property-map-category], [data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-route], [data-property-map-localidad], [data-property-map-presence], [data-property-map-population], [data-property-map-pitch], [data-property-map-rotate], [data-property-map-reset]").forEach(function (node) {
+    state.section.querySelectorAll("[data-property-map-cover], [data-property-map-routes-compare], [data-property-map-unlocated]").forEach(function (node) { node.style.display = on ? "none" : ""; });
+    state.section.querySelectorAll("[data-property-map-category], [data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-route], [data-property-map-destination], [data-property-map-localidad], [data-property-map-presence], [data-property-map-population], [data-property-map-pitch], [data-property-map-rotate], [data-property-map-reset]").forEach(function (node) {
       node.disabled = on;
       (node.closest("label") || node).style.display = on ? "none" : "";
     });
@@ -949,6 +987,7 @@
   function refreshAll(state) {
     if (demandMode(state)) return;
     state.result = state.presence === "sin" || state.metric === "rutas" ? null : analysis(state);
+    compareRoutes(state);
     renderLegend(state, state.result);
     renderCounts(state);
     renderPanel(state);
@@ -964,6 +1003,7 @@
     state.localidad = value("[data-property-map-localidad]");
     state.presence = value("[data-property-map-presence]");
     state.route = value("[data-property-map-route]");
+    state.destination = value("[data-property-map-destination]");
     state.metric = value("[data-property-map-metric]");
     state.population = value("[data-property-map-population]") || "pub";
     var population = section.querySelector("[data-property-map-population]");
@@ -1004,7 +1044,7 @@
       var value = c ? c.by[cat] || 0 : 0;
       return value ? '<span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:9999px;background:' + esc(state.categoryInfo[cat].color) + '"></span>' + esc(state.categoryInfo[cat].label) + ": <b>" + number(value) + "</b></span>" : "";
     }).join("");
-    return '<div style="font:12px/1.45 inherit;color:#0b2e67"><b style="font-size:13px">' + esc(group.name) + "</b><br>" + (state.metric === "rutas" ? "<b>" + (group.routes.length ? esc(routeNames(state, group)) : "Sin ruta") + "</b><br>" : "") + (c ? lines : "Sin presencia con estos filtros") + "</div>";
+    return '<div style="font:12px/1.45 inherit;color:#0b2e67"><b style="font-size:13px">' + esc(group.name) + "</b><br>" + (state.metric === "rutas" ? "<b>" + (group.routes.length ? esc(routeNames(state, group)) : "Sin ruta") + "</b><br>" + (group.routes.length && state.compare && state.compare.value(group.routes[0]) ? esc(state.compare.value(group.routes[0])) + " en la ruta<br>" : "") : "") + (c ? lines : "Sin presencia con estos filtros") + "</div>";
   }
 
   function pointPopup(state, code) {
@@ -1382,7 +1422,7 @@
     try { payload = JSON.parse(script ? script.textContent : "{}") || {}; } catch (error) { payload = {}; }
     var state = {
       section: section, canvas: section.querySelector("[data-property-map-canvas]"), panel: section.querySelector("[data-property-map-panel]"),
-      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, demandConfig: payload.demanda || null, routesConfig: payload.rutas || null, routeById: {}, route: "", geojson: payload.geojson, demand: false, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false, open: {},
+      rows: payload.rows || [], categoryInfo: payload.categories || {}, categories: {}, stats: payload.stats || {}, demandConfig: payload.demanda || null, routesConfig: payload.rutas || null, routeById: {}, route: "", destination: "", compare: null, geojson: payload.geojson, demand: false, metric: "", population: "pub", result: null, owner: "", types: {}, typeCount: 0, barrios: {}, barrioCount: 0, localidad: "", presence: "", selected: "", threeD: false, open: {},
       map: null, mapReady: false, rotating: false, byCode: {}, placing: "", placeMarker: null, placePopup: null,
     };
     Object.keys(state.categoryInfo).forEach(function (key) { state.categories[key] = true; });
@@ -1455,7 +1495,7 @@
           Array.prototype.forEach.call(multi.options, function (option) { option.selected = false; });
           if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(multi);
         });
-        section.querySelectorAll("[data-property-map-owner], [data-property-map-route], [data-property-map-localidad], [data-property-map-presence], [data-property-map-metric]").forEach(function (single) { single.value = ""; });
+        section.querySelectorAll("[data-property-map-owner], [data-property-map-route], [data-property-map-destination], [data-property-map-localidad], [data-property-map-presence], [data-property-map-metric]").forEach(function (single) { single.value = ""; });
         var populationSelect = section.querySelector("[data-property-map-population]"); if (populationSelect) populationSelect.value = "pub";
         readFilters(state);
         select(state, "", false);
@@ -1479,7 +1519,7 @@
     });
     // Filtros: Barrios y Tipo en burbujas (scm-multiselect.js), Localidad, Consultor/a y Presencia.
     section.addEventListener("change", function (event) {
-      if (!event.target.closest("[data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-route], [data-property-map-localidad], [data-property-map-presence], [data-property-map-metric], [data-property-map-population]")) return;
+      if (!event.target.closest("[data-property-map-barrios], [data-property-map-types], [data-property-map-owner], [data-property-map-route], [data-property-map-destination], [data-property-map-localidad], [data-property-map-presence], [data-property-map-metric], [data-property-map-population]")) return;
       readFilters(state);
       if (event.target.matches("[data-property-map-barrios]")) {
         var keys = Object.keys(state.barrios);

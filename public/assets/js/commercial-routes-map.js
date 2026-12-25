@@ -361,6 +361,7 @@
   window.addEventListener("beforeunload", function (event) { if (current && document.contains(current.box) && !current.box.hidden && drafts(current).length) { event.preventDefault(); event.returnValue = ""; } });
 
   window.SCMRoutesEditor = {
+    post: post,
     /** @param host lo que presta commercial-property-map.js: geo, library, style, start, geometría, saved(mapa) y close() */
     open: function (box, host) {
       var state = box.scmRoutes;
