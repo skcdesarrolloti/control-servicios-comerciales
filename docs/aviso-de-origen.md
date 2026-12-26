@@ -39,6 +39,10 @@ Tabla `wp_scm_sign_periods`, una fila por tramo:
 
 Lo de antes se arma una vez, en la primera corrida, con el registro de avisos y las despublicaciones. Desde ahí `bin/follow-up-worker.php` anota los cambios cada 15 minutos, a toda hora y aunque el módulo esté apagado: lo que no se anota se pierde.
 
+## Resultados por ruta y mes
+
+Los cuenta solo Reportes, con esta tabla, la de las llamadas, la de avisos por resolver y la de cambios de ruta: `reportes/avisos-en-fachada/rendimiento` (`backend/AvisosFachada.php`, `backend/docs/avisos-en-fachada.md`). Un cambio de columnas o de valores va en los dos.
+
 ## Probar en la copia local
 
 `db-local/seed-avisos.sql`, `php capturador/avisos-revisar.php` y `node capturador/fase23.cjs CARPETA`.
