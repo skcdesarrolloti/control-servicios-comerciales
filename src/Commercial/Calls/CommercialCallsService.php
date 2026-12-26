@@ -90,16 +90,23 @@ final class CommercialCallsService
     }
     $page = max(1, (int) ($input['ll_pag'] ?? 1));
     $team = $this->seesTeam();
-    $result = $this->repository->search($filters, $team ? null : $this->me(), $page, self::PER_PAGE, $this->pphMedio());
+    // Qué aviso vio, solo para quien ya lo anota (CallSigns).
+    $signs = CallSigns::enabled($this->settings, $this->me()) ? new CallSigns($this->db, $this->settings) : null;
+    $wanted = is_scalar($input['ll_aviso'] ?? null) ? (string) $input['ll_aviso'] : '';
+    $filters['aviso'] = $signs !== null && in_array($wanted, ['con', 'falta'], true) ? $wanted : '';
+    $result = $this->repository->search($filters + ($signs !== null && $filters['aviso'] !== '' ? ['aviso_sql' => $signs->filter($filters['aviso'])] : []), $team ? null : $this->me(), $page, self::PER_PAGE, $this->pphMedio());
     $taskIds = array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $result['rows']);
     $tasks = $this->repository->taskStatuses($taskIds);
     $origins = $this->repository->taskOrigins($taskIds);
     $names = $this->repository->employeeNames();
     $me = $this->me();
     $marks = $this->marks(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows']));
-    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team, $marks): array {
+    $signMedios = $signs !== null ? $signs->medios() : [];
+    $seen = $signs !== null ? $signs->last(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows'])) : [];
+    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team, $marks, $signMedios, $seen): array {
       $task = self::taskId($row);
       return [
+        'aviso' => isset($signMedios[trim((string) ($row['medio'] ?? ''))]) ? CallSigns::describe($seen[(int) $row['_ID']] ?? null) : null,
         'id' => (int) $row['_ID'],
         'fecha' => self::dateLabel($row['fecha'] ?? 0),
         'hora' => self::timeLabel($row['fecha'] ?? 0),
@@ -441,7 +448,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call), 'broker' => $this->brokerData($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call), 'broker' => $this->brokerData($call), 'aviso' => $this->signData($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -454,7 +461,7 @@ final class CommercialCallsService
       }
       $deserved = $this->contactDeservedTask(CommercialCallsRepository::digits((string) ($source['celular'] ?? '')));
     }
-    return ['mode' => $from > 0 ? 'repeat' : 'new', 'call' => $call, 'factores' => [], 'can_repeat' => false, 'deserved' => $deserved];
+    return ['mode' => $from > 0 ? 'repeat' : 'new', 'call' => $call, 'factores' => [], 'can_repeat' => false, 'deserved' => $deserved, 'aviso' => $this->signData(null)];
   }
 
   /**
@@ -476,6 +483,43 @@ final class CommercialCallsService
       $detail = self::dateLabel($mark['fecha']) . ($who !== '' ? ' · ' . $who : '') . (trim((string) $mark['nota']) !== '' ? ' · ' . $mark['nota'] : '');
     }
     return ['texto' => $known['texto'], 'detalle' => $detail, 'puede' => $this->policy->canAct(BrokerMarks::ACTION)];
+  }
+
+  /** Si a esta persona ya se le pregunta qué aviso vio el cliente. */
+  public function asksSign(): bool
+  {
+    return CallSigns::enabled($this->settings, $this->me());
+  }
+
+  /**
+   * Lo que necesita la pregunta «¿Qué aviso vio?». Null si a esta persona aún no se le pregunta (CallSigns::enabled).
+   * @param array<string,mixed>|null $call null en una llamada nueva
+   * @return array{medios:list<string>,avisos:list<array{codigo:string,texto:string,detalle:string}>,actual:array{estado:string,codigo:string,texto:string},motivo:string}|null
+   */
+  private function signData(?array $call): ?array
+  {
+    if (!CallSigns::enabled($this->settings, $this->me())) {
+      return null;
+    }
+    $signs = new CallSigns($this->db, $this->settings);
+    $mark = $call === null ? null : ($signs->last([(int) $call['_ID']])[(int) $call['_ID']] ?? null);
+    return ['medios' => array_map('strval', array_keys($signs->medios())), 'avisos' => (new \SCM\Commercial\Signs\SignPeriods($this->db))->standing(), 'actual' => CallSigns::describe($mark), 'motivo' => $mark !== null && $mark['estado'] === CallSigns::PENDING ? (string) $mark['motivo'] : ''];
+  }
+
+  /**
+   * Si el aviso de ese inmueble estaba puesto el día de la llamada.
+   * @param array<string,mixed> $input codigo, fecha y hora, o el id de la llamada
+   * @return array{texto:string,seguro:bool}
+   */
+  public function sign(array $input): array
+  {
+    if (!CallSigns::enabled($this->settings, $this->me()) || (!$this->policy->canAct('llamadas_crear') && !$this->policy->canAct('llamadas_editar'))) {
+      throw new \RuntimeException('No tienes permiso para consultar avisos.');
+    }
+    $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? trim((string) $input[$key]) : '';
+    $time = (int) $text('id') > 0 ? (int) ($this->accessible((int) $text('id'))['fecha'] ?? 0) : self::callTimestamp($text('fecha'), $text('hora'));
+    $read = (new CallSigns($this->db, $this->settings))->read($text('codigo'), $time ?: time());
+    return ['texto' => $read['texto'], 'seguro' => $read['seguro']];
   }
 
   /**
@@ -550,6 +594,9 @@ final class CommercialCallsService
       error_log('[llamadas:comisionistas] ' . $exception->getMessage());
       $brokers = null;
     }
+    // Qué aviso vio, si a esta persona ya se le pregunta.
+    $signs = CallSigns::enabled($this->settings, $me) ? new CallSigns($this->db, $this->settings) : null;
+    $signs?->prepare();
     $pdo->beginTransaction();
     try {
       $current = null;
@@ -567,6 +614,7 @@ final class CommercialCallsService
         $data += ['cct_status' => 'publish', 'cct_author_id' => $me, 'cct_created' => $now, 'sucursal' => $this->branchOf($me)];
         $id = $this->repository->insert($data);
         $brokers?->registered($id, (string) ($data['comisionista'] ?? ''), is_scalar($input['comisionista_leido'] ?? null) ? (string) $input['comisionista_leido'] : '', $me, time());
+        $signs?->save($id, $data, $input, $me, time(), true);
         if ($data['merece_ticket'] === 'Si' && isset(self::CLIENT_TOPICS[(string) $data['tema_ayuda']])) {
           $clientId = $this->ensureClient($id, $data, $me);
           $this->repository->update($id, ['id_cliente' => (string) $clientId]);
@@ -586,6 +634,7 @@ final class CommercialCallsService
           $data['comisionista'] = $broker;
         }
         $this->repository->update($id, $data);
+        $signs?->save($id, $data + $current, $input, $me, time(), false);
         // Los datos del cliente corregidos pasan a su tarea (con nota interna) y a su ficha de cliente.
         $synced = (new ContactSync($this->db))->propagate('call', $id, self::taskId($current), ContactSync::fromCall($current), ContactSync::fromCall($data + $current), $me);
       }

@@ -71,6 +71,14 @@ try {
       error_log('[captacion] ' . $error->getMessage());
     }
   }
+  // Desde cuándo está puesto cada aviso y cuándo se quitó (SignPeriods). Va antes, y aunque lo demás esté apagado: lo que no se anota se pierde.
+  if ((int) date('i', $now) % 15 < 5) {
+    try {
+      (new \SCM\Commercial\Signs\SignPeriods(\SCM\Core\App::db()))->sync($now);
+    } catch (Throwable $error) {
+      error_log('[avisos-historial] ' . $error->getMessage());
+    }
+  }
   // Avisos en fachada por resolver: qué es nuevo, qué se corrigió y los dos correos del día (SignControlNotifier).
   $signs = ['nuevas' => 0, 'cerradas' => 0, 'correos' => 0];
   if ($result['abierto'] && (int) date('i', $now) % 15 < 5) {

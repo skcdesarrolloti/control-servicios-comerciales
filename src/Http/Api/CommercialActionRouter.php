@@ -115,6 +115,7 @@ final class CommercialActionRouter
     'commercial_calls_history' => 'history',
     'commercial_calls_card' => 'card',
     'commercial_calls_property' => 'property',
+    'commercial_calls_sign' => 'sign',
     'commercial_calls_smart_fill' => 'smartFill',
   ];
 
@@ -447,6 +448,7 @@ final class CommercialActionRouter
       'commercial_routes_save' => 'routesSave',
       'commercial_routes_history' => 'routesHistory',
       'commercial_sign_control_accept' => 'signControlAccept',
+      'commercial_sign_periods' => 'signPeriods',
       'commercial_demand_map' => 'demandMap',
       'commercial_zone_save' => 'zoneSave',
       'commercial_zone_history' => 'zoneHistory',

@@ -6,7 +6,7 @@
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
   var lastFocus = null;
-  var FILTERS = ["ll_q", "ll_medio", "ll_tema", "ll_estado", "ll_comisionista", "ll_inmediato", "ll_mes", "ll_empleado", "ll_desde", "ll_hasta", "ll_tarjeta"];
+  var FILTERS = ["ll_q", "ll_medio", "ll_tema", "ll_estado", "ll_comisionista", "ll_aviso", "ll_inmediato", "ll_mes", "ll_empleado", "ll_desde", "ll_hasta", "ll_tarjeta"];
 
   function notify(type, message) {
     if (window.Swal) window.Swal.fire({ toast: true, position: "top-end", timer: 3200, showConfirmButton: false, icon: type, title: message });
@@ -595,11 +595,54 @@
     syncForm();
   }
 
+  // ¿Qué aviso vio?: solo si el medio es un aviso. Con uno elegido no se pregunta por qué no se sabe.
+  function signSelect(form) { return form.querySelector('select[name="aviso_codigo[]"]'); }
+  function syncSign(form) {
+    var box = form.querySelector("[data-ccl-sign]");
+    if (!box) return;
+    var medios = [];
+    try { medios = JSON.parse(box.getAttribute("data-medios") || "[]"); } catch (_error) {}
+    var medio = form.elements.medio ? form.elements.medio.value : box.getAttribute("data-medio");
+    var select = signSelect(form), reason = form.elements.aviso_pendiente, on = medios.indexOf(medio) >= 0;
+    box.hidden = !on;
+    var chosen = on && select.selectedOptions.length ? select.selectedOptions[0].value : "";
+    select.disabled = !on;
+    reason.disabled = !on || !!chosen;
+    if (chosen) { reason.value = ""; clearMissing(fieldBox(reason)); }
+    reason.required = on && !chosen && value(form, "id") === "0";
+    // El inmueble por el que pregunta puede ser el del aviso, pero lo dice la persona: nunca se marca solo.
+    var code = form.elements.id_inmueble && !form.elements.id_inmueble.disabled ? form.elements.id_inmueble.value.replace(/\D/g, "") : "";
+    var same = box.querySelector("[data-ccl-sign-same]"), use = box.querySelector("[data-ccl-sign-use]");
+    same.hidden = !on || !code || code === chosen;
+    use.textContent = "Vio el aviso del mismo inmueble por el que pregunta (#" + code + ")";
+    use.setAttribute("data-ccl-sign-use", code);
+  }
+  function pickSign(form, code) {
+    var select = signSelect(form);
+    Array.prototype.forEach.call(select.options, function (option) { option.selected = false; });
+    var option = Array.prototype.find.call(select.options, function (item) { return item.value === code; });
+    if (!option) { option = new Option("#" + code, code); select.add(option); }
+    option.selected = true;
+    if (window.SCMMultiSelect) window.SCMMultiSelect.refresh(select);
+    syncForm();
+    lookupSign(form);
+  }
+  function lookupSign(form) {
+    var select = signSelect(form), result = form.querySelector("[data-ccl-sign-result]");
+    var code = select && select.selectedOptions.length ? select.selectedOptions[0].value : "";
+    if (!code) { delete result.dataset.state; result.textContent = "Es el aviso que lo hizo llamar, aunque pregunte por otro inmueble. Si ya no está puesto, escribe su código."; return; }
+    result.textContent = "Consultando el aviso…";
+    request("commercial_calls_sign", { codigo: code, id: value(form, "id") === "0" ? "" : value(form, "id"), fecha: value(form, "fecha"), hora: value(form, "hora") }).then(function (data) {
+      result.textContent = data.texto; result.dataset.state = data.seguro ? "ok" : "error";
+    }).catch(function (error) { result.textContent = error.message; result.dataset.state = "error"; });
+  }
+
   function syncForm() {
     var form = content() && content().querySelector("[data-ccl-form]");
     if (form) {
       syncTopic(form);
       syncLinked(form);
+      syncSign(form);
       autoDescription(form, false);
       var box = form.querySelector("[data-ccl-pph]");
       if (box && form.elements.medio) box.hidden = form.elements.medio.value !== form.getAttribute("data-pph-medio");
@@ -778,6 +821,8 @@
   }
 
   document.addEventListener("click", function (event) {
+    var sameSign = event.target.closest("[data-ccl-sign-use]");
+    if (sameSign) { pickSign(sameSign.closest("form"), sameSign.getAttribute("data-ccl-sign-use")); return; }
     var compose = event.target.closest("[data-ccl-compose]");
     if (compose) {
       var composeForm = compose.closest("form");
@@ -888,6 +933,7 @@
     if (!form) return;
     if (event.target.name === "celular") lookupContact(form);
     if (event.target.name === "tarjeta_pph") lookupCard(form);
+    if (event.target.name === "aviso_codigo[]" || ((event.target.name === "fecha" || event.target.name === "hora") && signSelect(form) && signSelect(form).selectedOptions.length)) lookupSign(form);
     if (event.target.matches("[data-ccl-property-code]")) lookupProperty(event.target);
   });
   // Arrastrar capturas a cualquier parte del recuadro del llenado inteligente.

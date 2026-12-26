@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Views;
 
 use SCM\Commercial\Calls\BrokerMarks;
+use SCM\Commercial\Calls\CallSigns;
 use SCM\Commercial\Calls\CommercialCallsService;
 use SCM\Commercial\Calls\CommercialCallsSmartFill;
 use SCM\Commercial\CommercialAccessPolicy;
@@ -46,6 +47,7 @@ final class CommercialCallsView
       . $select('ll_tema', 'Motivo', $list($options['temas']), $f['tema'], 'Todos')
       . $select('ll_estado', 'Estado', ['pendientes' => 'Pendientes de crear tarea', 'con_tarea' => 'Con tarea', 'no_merece' => 'No merecen tarea'], $f['estado'], 'Todos')
       . $select('ll_comisionista', '¿Comisionista?', ['Si' => 'Comisionistas', 'No' => 'No comisionistas', CommercialCallsService::UNCONFIRMED => 'Por confirmar'], $f['comisionista'], 'Todos')
+      . ($service->asksSign() ? $select('ll_aviso', '¿Qué aviso vio?', ['con' => 'Se sabe cuál', 'falta' => 'Falta saber cuál'], $f['aviso'] ?? '', 'Todas') : '')
       . $select('ll_inmediato', '¿Cliente inmediato?', ['Si' => 'Inmediatos', 'No' => 'Para más adelante'], $f['inmediato'], 'Todos')
       . $select('ll_mes', 'Mes que necesita', $list($options['meses']), $f['mes'], 'Todos')
       . ($team ? $select('ll_empleado', 'Responsable', $employees, $f['empleado'], 'Todo el equipo') : '')
@@ -110,6 +112,7 @@ final class CommercialCallsView
       }
       $tags = ($row['comisionista'] ? '<span class="ccl-tag">Comisionista' . (($row['comisionista_fuente'] ?? '') === BrokerMarks::VERIFIED ? ' · comprobado' : '') . '</span>' : '')
         . ($row['mas_adelante'] ? '<span class="ccl-tag is-later">' . self::e($row['mes'] !== '' ? 'Para ' . $row['mes'] : 'Para más adelante') . '</span>' : '');
+      $sign = is_array($row['aviso'] ?? null) ? '<small data-ccl-row-sign="' . self::e($row['aviso']['estado'] ?: 'falta') . '">' . self::e($row['aviso']['texto']) . '</small>' : '';
       $html .= '<tr data-ccl-row="' . $id . '">'
         . '<td data-label="Fecha">' . self::e($row['fecha'] ?: 'Sin fecha') . (($row['hora'] ?? '') !== '' ? '<small>' . self::e($row['hora']) . '</small>' : '') . '</td>'
         . '<td data-label="Contacto"><strong>' . self::e($row['cliente'] ?: 'Sin nombre') . '</strong><small>' . self::e($row['celular']) . '</small><small>' . self::e($row['email']) . '</small>' . ($tags !== '' ? '<div class="ccl-tags">' . $tags . '</div>' : '')
@@ -117,7 +120,7 @@ final class CommercialCallsView
           . ((int) ($row['solicitudes'] ?? 1) > 1 ? '<button type="button" class="ccl-requests" data-ccl-history="' . $id . '" title="Ver todas sus solicitudes"><span class="material-symbols-outlined" aria-hidden="true">history</span>' . (int) $row['solicitudes'] . ' solicitudes</button>' : '')
           . '</td>'
         . '<td data-label="Motivo">' . self::e($row['tema']) . ($row['tipo'] !== '' || $row['inmueble'] !== '' ? '<small>' . self::e(trim($row['tipo'] . ($row['inmueble'] !== '' ? ' · #' . $row['inmueble'] : ''), ' ·')) . '</small>' : '') . '</td>'
-        . '<td data-label="Medio">' . self::e($row['medio'] ?: 'Sin medio') . $partner . '</td>'
+        . '<td data-label="Medio">' . self::e($row['medio'] ?: 'Sin medio') . $partner . $sign . '</td>'
         . '<td data-label="Responsable">' . self::e($row['responsable'] ?: 'Sin asignar') . '</td>'
         . '<td data-label="Tarea"><div class="ccl-task">' . $task . '</div></td>'
         . '<td data-label="Acciones"><div class="ccl-actions">' . $actions . '</div></td></tr>';
@@ -239,7 +242,7 @@ final class CommercialCallsView
       . self::input('usuario_wsp', 'Usuario WhatsApp', $v('usuario_wsp'), 'text', false, '', 'ccl-wide')
       . '</div>'
       . '<div class="ccl-repeat" data-ccl-contact role="status" hidden></div>'
-      . '<h3>Origen</h3><div class="ccl-origin">' . $origin . '</div>';
+      . '<h3>Origen</h3><div class="ccl-origin">' . $origin . '</div>' . self::signBox($data['aviso'] ?? null, $editing, $savedMedio);
     if ($editing) {
       $repeat = !empty($data['can_repeat']) ? '<button type="button" class="ccl-secondary" data-ccl-repeat="' . (int) $call['_ID'] . '">Nueva solicitud</button>' : '';
       return $html . self::brokerBox($data['broker'] ?? null) . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
@@ -297,6 +300,34 @@ final class CommercialCallsView
       . $merit
       . self::pairField('id_empleado', 'Asignar a', $employees, $v('id_empleado'), true)
       . '</div></div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
+  }
+
+  /**
+   * ¿Qué aviso vio? Sale cuando el medio es un aviso (commercial-calls.js). En una llamada nueva hay que decir cuál o por qué no
+   * se sabe; al editar, es para completarlo o corregirlo.
+   * @param array{medios:list<string>,avisos:list<array{codigo:string,texto:string,detalle:string}>,actual:array{estado:string,codigo:string,texto:string},motivo:string}|null $sign
+   */
+  private static function signBox(?array $sign, bool $editing, string $medio): string
+  {
+    if ($sign === null || $sign['medios'] === []) {
+      return '';
+    }
+    $current = $sign['actual']['codigo'];
+    $known = array_column($sign['avisos'], 'codigo');
+    $options = '';
+    foreach (array_merge($current !== '' && !in_array($current, $known, true) ? [['codigo' => $current, 'texto' => '#' . $current, 'detalle' => 'Ya no está puesto']] : [], $sign['avisos']) as $item) {
+      $options .= '<option value="' . self::e($item['codigo']) . '" data-chip="#' . self::e($item['codigo']) . '" data-detail="' . self::e($item['detalle']) . '"' . ($item['codigo'] === $current ? ' selected' : '') . '>' . self::e($item['texto']) . '</option>';
+    }
+    $reasons = [];
+    foreach (CallSigns::REASONS as $key => $label) {
+      $reasons[] = ['value' => $key, 'label' => $label];
+    }
+    return '<div data-ccl-sign data-medios="' . self::e((string) json_encode($sign['medios'], JSON_UNESCAPED_UNICODE)) . '" data-medio="' . self::e($medio) . '"' . (in_array($medio, $sign['medios'], true) ? '' : ' hidden') . '><h3 class="mb-2">¿Qué aviso vio?</h3>'
+      . ($editing ? '<div class="ccl-locked"><span class="material-symbols-outlined" aria-hidden="true">signpost</span><div><strong>' . self::e($sign['actual']['texto']) . '</strong><p>Complétalo o corrígelo aquí. Queda guardado quién lo cambió y cuándo; el medio de la llamada no cambia.</p></div></div>' : '')
+      . '<div class="ccl-grid"><label class="ccl-field ccl-wide"><span>Aviso que vio</span><select name="aviso_codigo[]" multiple data-max="1" data-close-on-pick data-allow-create data-placeholder="Código, barrio o punto de referencia">' . $options . '</select></label>'
+      . self::pairField('aviso_pendiente', 'Si no se sabe cuál, ¿por qué?', $reasons, $sign['motivo'], false) . '</div>'
+      . '<p class="ccl-hint" data-ccl-sign-same hidden><button type="button" class="ccl-link" data-ccl-sign-use></button></p>'
+      . '<p class="ccl-hint" data-ccl-sign-result role="status">Es el aviso que lo hizo llamar, aunque pregunte por otro inmueble. Si ya no está puesto, escribe su código.</p></div>';
   }
 
   /**

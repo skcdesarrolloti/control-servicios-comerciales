@@ -62,12 +62,13 @@ final class CommercialSignControlView
       'registrar' => $policy === null || ($policy->canView('anadir_aviso') && $policy->canAct('registrar_aviso')),
       'mapa' => $policy === null || RouteCatalog::enabled($policy, $settings, Auth::employeeId()),
       'rutas' => $policy === null || RouteCatalog::canEdit($policy, $settings, Auth::employeeId()),
+      'historial' => \SCM\Commercial\Calls\CallSigns::enabled($settings, Auth::employeeId()),
     ], $baseUrl);
   }
 
   /**
    * @param array{rows:list<array<string,mixed>>,total:int,counts:array<string,int>,grupo:string,avisos:int,rutas:list<array<string,mixed>>} $listing
-   * @param array<string,mixed> $input @param array<string,string> $names @param array{registrar:bool,mapa:bool,rutas:bool} $can
+   * @param array<string,mixed> $input @param array<string,string> $names @param array{registrar:bool,mapa:bool,rutas:bool,historial?:bool} $can
    */
   public static function render(array $listing, array $input, bool $team, array $names, array $can, string $baseUrl): string
   {
@@ -129,7 +130,7 @@ final class CommercialSignControlView
     <?php return (string) ob_get_clean();
   }
 
-  /** @param array<string,mixed> $item @param array<string,string> $names @param array{registrar:bool,mapa:bool,rutas:bool} $can @param \Closure(mixed):string $e */
+  /** @param array<string,mixed> $item @param array<string,string> $names @param array{registrar:bool,mapa:bool,rutas:bool,historial?:bool} $can @param \Closure(mixed):string $e */
   private static function row(array $item, string $group, array $names, array $can, string $base, \Closure $e): string
   {
     $reasons = array_column($item['motivos'], null, 'motivo');
@@ -138,7 +139,7 @@ final class CommercialSignControlView
     $accepted = $item['aceptado'];
     ob_start(); ?>
     <tr class="align-top" data-sign-control-row="<?php echo $e($item['codigo']); ?>">
-      <td class="px-4 py-3"><button type="button" class="font-semibold text-primary hover:underline cursor-pointer" data-commercial-property-detail="<?php echo $e($item['codigo']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">#<?php echo $e($item['codigo']); ?></button><span class="block text-on-surface"><?php echo $e(implode(' en ', array_filter([$item['tipo'] ?: 'Inmueble', $item['barrio']]))); ?></span><span class="block text-secondary"><?php echo $e($item['negocio']); ?></span></td>
+      <td class="px-4 py-3"><button type="button" class="font-semibold text-primary hover:underline cursor-pointer" data-commercial-property-detail="<?php echo $e($item['codigo']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver toda la información y las fotos del inmueble.">#<?php echo $e($item['codigo']); ?></button><span class="block text-on-surface"><?php echo $e(implode(' en ', array_filter([$item['tipo'] ?: 'Inmueble', $item['barrio']]))); ?></span><span class="block text-secondary"><?php echo $e($item['negocio']); ?></span><?php if (!empty($can['historial']) && !$item['definir']) echo CommercialSignPeriodsView::button($item['codigo']); ?></td>
       <td class="px-4 py-3 max-w-[360px] space-y-1">
         <?php if ($item['definir']): ?><p class="text-on-surface">No dice si el propietario quiere aviso.</p><?php endif; ?>
         <?php if ($group === 'aceptados' && $accepted !== null): ?><p class="text-on-surface"><?php echo $e($accepted['nota']); ?></p><p class="text-[11px] text-secondary"><?php echo $e(($names[$accepted['quien']] ?? 'Funcionario') . ' · ' . date('d/m/Y', (int) $accepted['cuando'])); ?></p>

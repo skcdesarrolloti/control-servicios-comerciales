@@ -22,7 +22,26 @@
     }).catch(function (error) { window.Swal.showValidationMessage(error.message); return false; });
   }
 
+  /** Historial del aviso: cuándo estuvo puesto (SignPeriods). También sale en Registros › Avisos. */
+  function openHistory(code) {
+    var load = function () {
+      var data = new FormData();
+      data.set("action", "commercial_sign_periods"); data.set("nonce", runtime.nonce || ""); data.set("codigo", code);
+      return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" }).then(function (response) {
+        return response.json().catch(function () { throw new Error("No se pudo procesar la respuesta. Intenta de nuevo."); }).then(function (json) {
+          if (!response.ok || !json.success) throw new Error((json.data && json.data.message) || "No se pudo abrir el historial.");
+          return json.data;
+        });
+      });
+    };
+    load().then(function (data) {
+      window.Swal.fire({ title: "Aviso del #" + code, width: 560, showConfirmButton: false, showCloseButton: true, html: data.html });
+    }).catch(function (error) { window.Swal.fire({ icon: "error", title: "No se pudo abrir", text: error.message }); });
+  }
+
   document.addEventListener("click", function (event) {
+    var past = event.target.closest("[data-sign-history]");
+    if (past && window.Swal) { openHistory(past.getAttribute("data-sign-history")); return; }
     var accept = event.target.closest("[data-sign-control-accept]"), revert = event.target.closest("[data-sign-control-revert]"), move = event.target.closest("[data-sign-control-move]"), button = accept || revert || move;
     if (!button || !window.Swal) return;
     var code = button.getAttribute(accept ? "data-sign-control-accept" : revert ? "data-sign-control-revert" : "data-sign-control-move"), label = button.getAttribute("data-label"), route = button.getAttribute("data-route");

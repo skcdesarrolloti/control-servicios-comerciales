@@ -54,6 +54,12 @@ final class CommercialSignRegistryView
     }
     $canTask = !$policy instanceof CommercialAccessPolicy || $policy->canAct('ver_ticket');
     $f = $listing['filters'];
+    // Historial del aviso: cuándo estuvo puesto (SignPeriods), para quien ya le sale.
+    try {
+      $history = \SCM\Commercial\Calls\CallSigns::enabled(new \SCM\Core\Settings($db), Auth::employeeId());
+    } catch (\Throwable) {
+      $history = false;
+    }
     $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
     $base = ['tab' => 'avisos', 'vista' => self::MODE] + ($portfolio ? ['portafolio' => '1'] : []);
     $current = array_filter([
@@ -163,6 +169,7 @@ final class CommercialSignRegistryView
                           <button type="button" class="inline-flex items-center gap-1 font-semibold text-primary hover:underline cursor-pointer" data-commercial-property-detail="<?php echo $e($row['inmueble']); ?>" data-scm-tip="Ficha" data-scm-tip-detail="Ver la ficha del inmueble."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">home</span>#<?php echo $e($row['inmueble']); ?></button>
                         <?php else: ?><span class="text-secondary">—</span><?php endif; ?>
                         <span class="block text-[11px] text-secondary"><?php echo $e(implode(' · ', array_filter([$row['tipo_inmueble'], $row['categoria']]))); ?></span>
+                        <?php if ($history && $row['inmueble'] !== '') echo CommercialSignPeriodsView::button($row['inmueble']); ?>
                       </td>
                       <td class="py-3 px-4 align-middle whitespace-nowrap">
                         <?php if ($row['tarea'] > 0 && $canTask): ?>

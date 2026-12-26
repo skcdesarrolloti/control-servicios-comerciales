@@ -3778,6 +3778,17 @@ final class CommercialApiController
     }
   }
 
+  /** @param array<string,mixed> $input Cuándo estuvo puesto el aviso de un inmueble. Quien no ve los de todo el equipo, solo los suyos. */
+  public function signPeriods(array $input): never
+  {
+    $this->verify($input);
+    $employee = trim(Auth::employeeId());
+    if (!$this->policy->canView('avisos') || !\SCM\Commercial\Calls\CallSigns::enabled($this->settings, $employee)) JsonResponse::error('No tienes permiso para ver el historial de los avisos.', 403);
+    $code = preg_replace('/\D+/', '', is_scalar($input['codigo'] ?? null) ? (string) $input['codigo'] : '') ?? '';
+    if (!$this->policy->canSeeAll('avisos') && ($employee === '' || trim((string) $this->db->getVar('SELECT id_funcionario FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE CAST(codigo AS CHAR) = ? ORDER BY _ID DESC LIMIT 1', [$code])) !== $employee)) JsonResponse::error('Solo puedes ver el historial de tus inmuebles.', 403);
+    JsonResponse::success(['html' => \SCM\Views\CommercialSignPeriodsView::render((new \SCM\Commercial\Signs\SignPeriods($this->db))->history($code, time()), time())]);
+  }
+
   /** @param array<string,mixed> $input */
   private function routesAccess(array $input): void
   {

@@ -115,6 +115,12 @@ final class CommercialCallsApiController
   }
 
   /** @param array<string,mixed> $input */
+  public function sign(array $input): never
+  {
+    $this->guarded($input, fn(): array => $this->service->sign($input));
+  }
+
+  /** @param array<string,mixed> $input */
   public function smartFill(array $input): never
   {
     // Las capturas del chat se leen en memoria desde el archivo temporal de PHP; nunca se guardan ni se registran.

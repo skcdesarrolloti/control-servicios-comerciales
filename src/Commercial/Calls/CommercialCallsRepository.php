@@ -49,7 +49,7 @@ final class CommercialCallsRepository
    * Una página del listado con una fila por persona: su solicitud más reciente que cumple los filtros y cuántas
    * solicitudes tiene en total. Los conteos también son de personas. $scope: null = todo el equipo; id_empleado = solo
    * lo suyo; '' = no se sabe quién es y no se muestra nada.
-   * @param array<string,string> $filters
+   * @param array<string,mixed> $filters
    * @return array{rows:list<array<string,mixed>>,total:int,counts:array{total:int,pendientes:int,con_tarea:int,pph:int,comisionistas:int,mas_adelante:int}}
    */
   public function search(array $filters, ?string $scope, int $page, int $perPage, string $pphMedio): array
@@ -126,7 +126,7 @@ final class CommercialCallsRepository
   }
 
   /**
-   * @param array<string,string> $f
+   * @param array<string,mixed> $f
    * @return array{0:string,1:list<string|int>}
    */
   private function where(array $f, ?string $scope, bool $withState): array
@@ -165,6 +165,11 @@ final class CommercialCallsRepository
         $clauses[] = '`fecha` ' . $operator . ' ?';
         $args[] = $timestamp;
       }
+    }
+    // Qué aviso vio (CallSigns::filter): el servicio trae la condición con sus valores.
+    if (is_array($f['aviso_sql'] ?? null)) {
+      $clauses[] = '(' . $f['aviso_sql'][0] . ')';
+      array_push($args, ...$f['aviso_sql'][1]);
     }
     if ($withState) {
       $state = [
