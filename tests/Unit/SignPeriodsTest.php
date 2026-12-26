@@ -132,6 +132,7 @@ final class SignPeriodsTest extends TestCase
   {
     $this->property('7', ['presenta_aviso' => 'No', 'barrio' => 'Manga <b>']); $this->sign('7', 'Retoque', 20);
     $periods = new SignPeriods($this->db);
+    self::assertStringContainsString('todavía no se ha armado', CommercialSignPeriodsView::render($periods->history('7', self::NOW), self::NOW));
     $periods->sync(self::NOW);
     $html = CommercialSignPeriodsView::render($periods->history('7', self::NOW), self::NOW);
     foreach (['al menos: hay fechas que no se saben', 'Ya estaba el', 'se vio por última vez el', 'Retirado'] as $text) self::assertStringContainsString($text, $html);

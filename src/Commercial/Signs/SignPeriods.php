@@ -199,13 +199,13 @@ final class SignPeriods
     return ['estado' => 'quitado', 'tramo' => null];
   }
 
-  /** Los tramos de un inmueble y cuántos días lleva puesto en total. @return array{dias:int,fiable:bool,tramos:list<array<string,mixed>>} */
+  /** Los tramos de un inmueble y cuántos días lleva puesto en total. @return array{listo:bool,dias:int,fiable:bool,tramos:list<array<string,mixed>>} listo = false: el historial todavía no se ha armado */
   public function history(string $code, int $now): array
   {
     $rows = $this->rows($code);
     $seconds = array_sum(array_map(static fn(array $row): int => max(0, ((int) $row['hasta'] ?: $now) - (int) $row['desde']), $rows));
     $unsure = array_filter($rows, static fn(array $row): bool => (int) $row['desde_fiable'] === 0 || ((int) $row['hasta'] > 0 && (int) $row['hasta_fiable'] === 0));
-    return ['dias' => (int) floor($seconds / 86400), 'fiable' => $unsure === [], 'tramos' => $rows];
+    return ['listo' => $this->exists(), 'dias' => (int) floor($seconds / 86400), 'fiable' => $unsure === [], 'tramos' => $rows];
   }
 
   /** @return list<array<string,mixed>> */

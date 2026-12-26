@@ -10,10 +10,11 @@ use SCM\Commercial\Signs\SignPeriods;
 /** Popup «Historial del aviso»: cuándo estuvo puesto el aviso de un inmueble, por qué ruta iba y cuántos días lleva (SignPeriods). */
 final class CommercialSignPeriodsView
 {
-  /** @param array{dias:int,fiable:bool,tramos:list<array<string,mixed>>} $history */
+  /** @param array{listo:bool,dias:int,fiable:bool,tramos:list<array<string,mixed>>} $history */
   public static function render(array $history, int $now): string
   {
     $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    if (!$history['listo']) return '<p class="text-sm text-secondary">El historial todavía no se ha armado. Se arma solo en la próxima revisión, que corre cada 15 minutos.</p>';
     if ($history['tramos'] === []) return '<p class="text-sm text-secondary">No hay registro de que este inmueble haya tenido aviso.</p>';
     $day = static fn($time): string => date('d/m/Y', (int) $time);
     $days = static fn(int $count): string => number_format($count, 0, ',', '.') . ($count === 1 ? ' día' : ' días');
