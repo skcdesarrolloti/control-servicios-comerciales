@@ -14,7 +14,7 @@ use SCM\Commercial\CommercialTimelineEditor;
 final class CommercialTicketModalView
 {
   /**
-   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,closure_form?:bool,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,captation?:list<string>,handoff?:array<string,mixed>|null,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
+   * @param array{ticket:array<string,mixed>,timeline:array<int,array<string,mixed>>,closure_form?:bool,recovery?:bool,proofs?:array<string,string>,analyses?:array<int,array<string,mixed>>,reply_guides?:array<int,array<string,mixed>>,agencies?:list<string>,quotes_count?:int,studies_count?:int,studies_approved?:int,mandates_count?:int,closing_mandate?:array{id:int,hoja:array{id:int,estado:string},total:int}|null,draft_code?:int,new_sign?:int,edit_options?:array<string,array<int,mixed>>,deliveries?:array<string,mixed>,captation?:list<string>,handoff?:array<string,mixed>|null,reasons?:array<string,list<string>>,sale?:list<array{codigo:string,titulo:string,precio_venta:int,estado:string,tipo_inmueble:string,destinacion:string,disponible:bool}>} $detail
    * @param array<int,array<string,string>> $employees
    */
   public static function render(array $detail, CommercialAccessPolicy $policy, array $employees): string
@@ -347,6 +347,12 @@ final class CommercialTicketModalView
                 <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-workflow="note">
                   <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#061D49]">lock</span>
                   <span>Nota interna</span>
+                </button>
+              <?php endif; ?>
+              <?php if (!empty($detail['recovery'])): ?>
+                <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer text-left" data-commercial-task-recovery="<?php echo esc_attr((string) $pk); ?>" data-scm-tip="Recuperación de Mercadeo" data-scm-tip-detail="Anota qué hiciste para recuperar a este cliente. Si termina en contrato o venta, se cuenta como negocio recuperado.">
+                  <span class="material-symbols-outlined text-[16px] text-secondary group-hover:text-[#1E3C76]">person_add</span>
+                  <span>Recuperación de Mercadeo</span>
                 </button>
               <?php endif; ?>
               <button type="button" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-[#EBF1FB] hover:text-[#1E3C76] text-on-surface border border-surface-container text-xs font-semibold transition-all group cursor-pointer" data-commercial-open-guides>

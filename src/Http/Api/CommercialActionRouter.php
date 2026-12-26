@@ -324,6 +324,8 @@ final class CommercialActionRouter
       'commercial_ticket_offer_save' => 'purchaseOfferSave',
       'commercial_ticket_origin' => 'taskOrigin',
       'commercial_ticket_origin_save' => 'taskOriginSave',
+      'commercial_ticket_recovery' => 'taskRecovery',
+      'commercial_ticket_recovery_save' => 'taskRecoverySave',
       'commercial_ticket_requirements' => 'clientRequirements',
       'commercial_ticket_requirements_save' => 'clientRequirementsSave',
       'commercial_ticket_neighborhoods_answer' => 'neighborhoodsAnswer',

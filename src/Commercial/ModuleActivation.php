@@ -38,6 +38,7 @@ final class ModuleActivation
   public const ROUTES = 'rutas';
   public const SIGNS = 'avisos';
   public const SIGN_ORIGIN = 'aviso_origen';
+  public const RECOVERY = 'recuperacion';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -99,6 +100,11 @@ final class ModuleActivation
       self::OFF => 'No se reconocen campañas. Lo registrado se sigue viendo en Promoción.',
       self::TRIAL => 'Las referencias se reconocen en todas las llamadas, pero la campaña solo la puede anotar esa persona.',
       self::ACTIVE => 'La puede anotar cada cargo con permiso para corregir el origen.',
+    ]],
+    self::RECOVERY => ['Recuperaciones de Mercadeo', 'En una tarea perdida o postergada, Mercadeo anota qué hizo para recuperar al cliente. Con eso se sabe después qué negocios volvieron por esa gestión y cuánto ingresó. No cambia la tarea.', [
+      self::OFF => 'No se anota nada nuevo. Lo registrado se conserva.',
+      self::TRIAL => 'El botón le sale solo a esa persona. Mientras tanto, los ingresos recuperados salen pendientes en los informes.',
+      self::ACTIVE => 'El botón les sale a los cargos con ese permiso. Los ingresos se cuentan desde el día en que se activa: para tener el año completo, actívalo a más tardar el 1 de enero.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',
@@ -210,6 +216,7 @@ final class ModuleActivation
     }
     if ($changed === []) return 'No hubo cambios.';
 
+    $recoveries = isset($changed[self::RECOVERY]) ? (new Recovery\MarketingRecoveries($db))->prepare() : null;
     $pdo = $db->pdo();
     $owns = !$pdo->inTransaction();
     if ($owns) $pdo->beginTransaction();
@@ -220,6 +227,7 @@ final class ModuleActivation
         $stored = $settings->get(FollowUpPolicy::SETTING, []);
         $settings->set(FollowUpPolicy::SETTING, ['desde' => $now, 'solo' => self::scope($settings, self::FOLLOW_UP)] + (is_array($stored) ? $stored : []), $userId);
       }
+      $recoveries?->mark($next[self::RECOVERY]['modo'], trim($employee), $now);
       if (isset($changed[self::CAPTATION])) $settings->set(Captation\CaptationReview::SETTING, ['desde' => 0, 'solo' => ''], $userId);
       if ($owns) $pdo->commit();
     } catch (\Throwable $exception) {

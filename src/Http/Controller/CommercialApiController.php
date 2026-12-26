@@ -448,6 +448,10 @@ final class CommercialApiController
         error_log('[tareas:calificacion] ' . $exception->getMessage());
       }
     }
+    // Tarea perdida o postergada: Mercadeo anota qué hizo para recuperar al cliente (en prueba: ModuleActivation::RECOVERY).
+    if ($this->policy->canAct(\SCM\Commercial\Recovery\MarketingRecoveries::ACTION) && \SCM\Commercial\Recovery\MarketingRecoveries::enabled($this->settings, \SCM\Core\Auth::employeeId())) {
+      $detail['recovery'] = (new \SCM\Commercial\Recovery\MarketingRecoveries($this->db))->applies($detail['ticket'], trim(\SCM\Core\Auth::employeeId()));
+    }
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
     if ($this->policy->canAct('tarea_editar_datos')) {
       try {
@@ -1318,6 +1322,56 @@ final class CommercialApiController
       JsonResponse::error('La tarea ya no existe.', 404);
     }
     return [$task, new \SCM\Commercial\Medios\TaskOrigin($this->db, $this->settings)];
+  }
+
+  /**
+   * Recuperación de Mercadeo de una tarea perdida o postergada (MarketingRecoveries).
+   * @param array<string,mixed> $input
+   */
+  public function taskRecovery(array $input): never
+  {
+    [$task, $recoveries] = $this->recoveryTask($input);
+    try {
+      JsonResponse::success($recoveries->view($task, trim(\SCM\Core\Auth::employeeId())));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /** @param array<string,mixed> $input */
+  public function taskRecoverySave(array $input): never
+  {
+    [$task, $recoveries] = $this->recoveryTask($input);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      $note = $recoveries->save($task, $input, trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
+    $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(time()), ['_ID' => (int) $task['_ID']]);
+    JsonResponse::success(['message' => ($input['quitar'] ?? '') !== '' ? 'Intervención quitada.' : 'Intervención registrada.']);
+  }
+
+  /**
+   * @param array<string,mixed> $input
+   * @return array{0:array<string,mixed>,1:\SCM\Commercial\Recovery\MarketingRecoveries}
+   */
+  private function recoveryTask(array $input): array
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $this->authorize(\SCM\Commercial\Recovery\MarketingRecoveries::ACTION, 'No tienes permiso para anotar recuperaciones de Mercadeo.');
+    if (!\SCM\Commercial\Recovery\MarketingRecoveries::enabled($this->settings, \SCM\Core\Auth::employeeId())) {
+      JsonResponse::error('Las recuperaciones de Mercadeo todavía no están activas para ti.', 403);
+    }
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->taskRow($ticketPk);
+    if ($task === []) {
+      JsonResponse::error('La tarea ya no existe.', 404);
+    }
+    return [$task, new \SCM\Commercial\Recovery\MarketingRecoveries($this->db)];
   }
 
   /**
