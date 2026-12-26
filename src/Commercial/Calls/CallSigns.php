@@ -118,7 +118,7 @@ final class CallSigns
     $part = $found['estado'] === 'puesto' ? $found['tramo'] : null;
     $label = '#' . $code . ', ' . implode(' en ', array_filter([trim((string) $property['tipo_inmueble']) ?: 'inmueble', trim((string) $property['barrio'])]));
     $text = match ($found['estado']) {
-      'puesto' => 'El aviso del ' . $label . ' estaba puesto ese día' . ($part !== null && (int) $part['desde_fiable'] === 1 ? ', desde el ' . CommercialCallsService::dateLabel($part['desde']) : '') . '.',
+      'puesto' => 'El aviso del ' . $label . ' estaba puesto ese día' . ($found['inicio'] !== null && (int) $found['inicio']['desde_fiable'] === 1 ? ', desde el ' . CommercialCallsService::dateLabel($found['inicio']['desde']) : '') . '.',
       'quitado' => 'Según el registro, el aviso del ' . $label . ' no estaba puesto ese día. Se guarda, pero queda por comprobar.',
       default => 'No hay registro de que el ' . $label . ' tuviera aviso ese día. Se guarda, pero queda por comprobar.',
     };

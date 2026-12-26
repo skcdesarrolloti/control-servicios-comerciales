@@ -126,6 +126,10 @@ final class SignPeriodsTest extends TestCase
     self::assertSame('sin_registro', $periods->at('2', self::ago(45))['estado'], 'Ya estaba puesto y no se sabe desde cuándo.');
     self::assertSame('sin_registro', $periods->at('999', self::NOW)['estado']);
     self::assertSame(['2', '3'], array_column($periods->standing(), 'codigo'));
+    $this->property('6', ['ruta' => '5']); $this->sign('6', 'Nuevo', 70); $this->sign('6', 'Retoque', 30, 'Si', '5');
+    $periods->sync(self::NOW);
+    $found = $periods->at('6', self::ago(3));
+    self::assertSame([5, self::ago(70)], [(int) $found['tramo']['ruta'], (int) ($found['inicio']['desde'] ?? 0)], 'Está puesto desde que se instaló, aunque después cambió de ruta.');
   }
 
   public function testThePopupDoesNotPretendToKnowTheDates(): void

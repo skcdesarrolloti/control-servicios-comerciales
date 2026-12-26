@@ -25,8 +25,8 @@ use SCM\Core\Database;
 final class SignPeriods
 {
   public const TABLE = 'scm_sign_periods';
-  public const STARTS = ['instalado' => 'Instalado', 'reactivado' => 'Reactivado', 'cambio' => 'Cambió'];
-  public const ENDS = ['retirado' => 'Retirado', 'suspendido' => 'Suspendido', 'cambio' => 'Cambió'];
+  public const STARTS = ['instalado' => 'Instalado', 'reactivado' => 'Reactivado', 'cambio' => 'Continuó'];
+  public const ENDS = ['retirado' => 'Retirado', 'suspendido' => 'Suspendido', 'cambio' => 'Pasó a otra ruta, barrio o negocio'];
   /** Con estos estados el aviso ya no promociona: se da por retirado. Con otro que no sea publicado, suspendido. */
   private const REMOVED = ['arrendado', 'vendido', 'desistido', 'ocupado', 'vetado'];
   private const COLUMNS = ['codigo', 'ciclo', 'desde', 'hasta', 'inicio', 'fin', 'desde_fiable', 'hasta_fiable', 'ruta', 'ruta_barrio', 'barrio', 'negocio', 'registro_desde', 'registro_hasta', 'detalle'];
@@ -188,15 +188,21 @@ final class SignPeriods
 
   /**
    * Si el aviso de un inmueble estaba puesto en ese momento.
-   * @return array{estado:string,tramo:array<string,mixed>|null} puesto, quitado (había otro tramo, pero no ese día) o sin_registro
+   * @return array{estado:string,tramo:array<string,mixed>|null,inicio:array<string,mixed>|null} puesto, quitado (había otro tramo, pero no ese día) o
+   *   sin_registro; inicio: el tramo en que se puso, antes de sus cambios de ruta
    */
   public function at(string $code, int $time): array
   {
     $rows = $this->rows($code);
-    foreach (array_reverse($rows) as $row) if ((int) $row['desde'] <= $time && ((int) $row['hasta'] === 0 || (int) $row['hasta'] > $time)) return ['estado' => 'puesto', 'tramo' => $row];
+    for ($index = count($rows) - 1; $index >= 0; $index--) {
+      $row = $rows[$index];
+      if ((int) $row['desde'] > $time || ((int) $row['hasta'] !== 0 && (int) $row['hasta'] <= $time)) continue;
+      while ($index > 0 && $rows[$index]['inicio'] === 'cambio') $index--;
+      return ['estado' => 'puesto', 'tramo' => $row, 'inicio' => $rows[$index]];
+    }
     // Antes del primer tramo, si ese ya estaba puesto y no se sabe desde cuándo, tampoco se puede negar.
-    if ($rows === [] || ($time < (int) $rows[0]['desde'] && (int) $rows[0]['desde_fiable'] === 0)) return ['estado' => 'sin_registro', 'tramo' => $rows[0] ?? null];
-    return ['estado' => 'quitado', 'tramo' => null];
+    if ($rows === [] || ($time < (int) $rows[0]['desde'] && (int) $rows[0]['desde_fiable'] === 0)) return ['estado' => 'sin_registro', 'tramo' => $rows[0] ?? null, 'inicio' => null];
+    return ['estado' => 'quitado', 'tramo' => null, 'inicio' => null];
   }
 
   /** Los tramos de un inmueble y cuántos días lleva puesto en total. @return array{listo:bool,dias:int,fiable:bool,tramos:list<array<string,mixed>>} listo = false: el historial todavía no se ha armado */

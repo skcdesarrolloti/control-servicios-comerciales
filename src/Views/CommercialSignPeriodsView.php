@@ -22,7 +22,7 @@ final class CommercialSignPeriodsView
     <div class="text-left space-y-4" data-sign-history-box>
       <p class="rounded-2xl bg-surface-container-low px-4 py-3 text-sm text-on-surface"><strong><?php echo $e($days($history['dias'])); ?></strong> puesto en total<?php echo $history['fiable'] ? '.' : ', al menos: hay fechas que no se saben.'; ?></p>
       <ol class="divide-y divide-surface-container">
-        <?php foreach (array_reverse($history['tramos']) as $row): $open = (int) $row['hasta'] === 0; $length = (int) floor(((int) $row['hasta'] ?: $now) / 86400) - (int) floor((int) $row['desde'] / 86400); ?>
+        <?php foreach (array_reverse($history['tramos']) as $row): $open = (int) $row['hasta'] === 0; $length = (int) floor((((int) $row['hasta'] ?: $now) - (int) $row['desde']) / 86400); ?>
           <li class="py-3 flex items-start gap-3 text-xs">
             <span class="mt-0.5 material-symbols-outlined text-[18px] <?php echo $open ? 'text-primary' : 'text-secondary'; ?>" aria-hidden="true"><?php echo $open ? 'signpost' : ($row['fin'] === 'suspendido' ? 'pause_circle' : ($row['fin'] === 'cambio' ? 'alt_route' : 'cancel')); ?></span>
             <div class="min-w-0 space-y-0.5">
