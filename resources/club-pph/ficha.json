@@ -1,0 +1,86 @@
+{
+  "nota": "Qué datos le faltan a la ficha de un aliado del Club PPH. Copia igual en Reportes: backend/club_pph_ficha.json. Un cambio de reglas es una versión nueva con su fecha; la anterior no se edita.",
+  "estados": {
+    "ausente": "Sin dato",
+    "formato_invalido": "Mal escrito",
+    "sin_verificar": "Anotado, sin confirmar",
+    "confirmado": "Confirmado",
+    "no_aplica": "No aplica",
+    "prefiere_no_informar": "Prefiere no decirlo"
+  },
+  "clases": {
+    "indispensable": "Hace falta",
+    "respuesta": "Sin respuesta",
+    "opcional": "Opcional"
+  },
+  "versiones": [
+    {
+      "version": 1,
+      "desde": null,
+      "hasta": "2026-12-26",
+      "tipo": "marca",
+      "descripcion": "Es una marca guardada en la ficha (informacion_completa distinta de «Si»). Nace en «No» al registrar al aliado y el panel no tiene dónde cambiarla: no mira ningún dato, así que no dice qué falta."
+    },
+    {
+      "version": 2,
+      "desde": "2026-12-26",
+      "hasta": null,
+      "tipo": "campos",
+      "descripcion": "Sale con alerta si falta o está mal escrito un dato que el formulario pide como obligatorio. El correo, el documento y la tarjeta física nunca la causan. A Familiar, Amistad y Funcionario no se les pide la propiedad horizontal.",
+      "sin_copropiedad": ["Familiar", "Amistad", "Funcionario"],
+      "vacios": ["", "0", "-", "na", "n a", "no aplica", "no tiene", "ninguno", "ninguna", "sin dato", "por confirmar"],
+      "edad": [14, 100],
+      "campos": {
+        "nombre": { "nombre": "Nombre", "clase": "indispensable" },
+        "cargo": { "nombre": "Cargo", "clase": "indispensable" },
+        "telefono": { "nombre": "Teléfono", "clase": "indispensable", "formato": "telefono" },
+        "nombre_copropiedad": { "nombre": "Propiedad horizontal donde trabaja", "clase": "indispensable", "copropiedad": true },
+        "barrio_copropiedad": { "nombre": "Barrio de la propiedad horizontal", "clase": "indispensable", "copropiedad": true },
+        "sexo": { "nombre": "Sexo", "clase": "respuesta" },
+        "cumpleanos": { "nombre": "Cumpleaños", "clase": "respuesta", "formato": "nacimiento" },
+        "barrio_residencia": { "nombre": "Barrio donde vive", "clase": "respuesta" },
+        "municipio": { "nombre": "Municipio donde vive", "clase": "respuesta" },
+        "correo": { "nombre": "Correo", "clase": "opcional", "formato": "correo" },
+        "documento": { "nombre": "Documento", "clase": "opcional", "formato": "documento" }
+      }
+    }
+  ],
+  "casos": [
+    {
+      "caso": "ficha completa sin correo, documento ni tarjeta: no hay alerta",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Uno", "cargo": "Portero", "telefono": "3001112233", "indicativo": "+57", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Masculino", "cumpleanos": "1990-03-15", "barrio_residencia": "Ternera", "municipio": "Cartagena", "correo": "", "documento": "0", "tiene_tarjeta": "No" },
+      "faltan": [], "motivo": null, "estados": { "correo": "ausente", "documento": "ausente", "telefono": "sin_verificar" }
+    },
+    {
+      "caso": "nació antes de 1970: su cumpleaños sí está",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Dos", "cargo": "Conserje", "telefono": "3001112234", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Femenino", "cumpleanos": "1961-05-02", "barrio_residencia": "Manga", "municipio": "Cartagena" },
+      "faltan": [], "motivo": null, "estados": { "cumpleanos": "sin_verificar" }
+    },
+    {
+      "caso": "falta el cumpleaños: alerta por un dato sin respuesta",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Tres", "cargo": "Portero", "telefono": "3001112235", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Masculino", "cumpleanos": "", "barrio_residencia": "Manga", "municipio": "Cartagena", "informacion_completa": "Si" },
+      "faltan": ["cumpleanos"], "motivo": "respuesta", "estados": { "cumpleanos": "ausente" }
+    },
+    {
+      "caso": "teléfono al que le falta un número y correo mal escrito: solo el teléfono causa la alerta",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Cuatro", "cargo": "Portero", "telefono": "300111223", "indicativo": "57", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Masculino", "cumpleanos": "1990-03-15", "barrio_residencia": "Manga", "municipio": "Cartagena", "correo": "aliado@correo" },
+      "faltan": ["telefono"], "motivo": "indispensable", "estados": { "telefono": "formato_invalido", "correo": "formato_invalido" }
+    },
+    {
+      "caso": "a un familiar no se le pide la propiedad horizontal",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Cinco", "cargo": "Familiar", "telefono": "+57 300 111 2236", "nombre_copropiedad": "", "barrio_copropiedad": "", "sexo": "Femenino", "cumpleanos": "1985-01-20", "barrio_residencia": "Manga", "municipio": "Cartagena" },
+      "faltan": [], "motivo": null, "estados": { "nombre_copropiedad": "no_aplica", "barrio_copropiedad": "no_aplica", "telefono": "sin_verificar" }
+    },
+    {
+      "caso": "sin cargo ni barrio, y con la fecha del registro como cumpleaños",
+      "hoy": "2026-12-26",
+      "ficha": { "nombre": "Aliado Seis", "cargo": "", "telefono": "4915112345678", "indicativo": "+49", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Sin dato", "sexo": "Masculino", "cumpleanos": "2025-02-18", "barrio_residencia": "Manga", "municipio": "Cartagena" },
+      "faltan": ["cargo", "barrio_copropiedad", "cumpleanos"], "motivo": "indispensable", "estados": { "cumpleanos": "formato_invalido", "telefono": "sin_verificar" }
+    }
+  ]
+}

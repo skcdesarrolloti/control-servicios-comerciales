@@ -36,7 +36,7 @@ final class PropertyMapService
   public const ACTIVE_LEASE_STATES = ['Entregado', 'Por recibir'];
   public const GEOJSON_URL = '/assets/data/cartagena-barrios.geojson';
   /** Nombre del barrio en el inmueble (normalizado) => nombre del polígono, cuando no coinciden. */
-  private const ALIASES = [
+  public const ALIASES = [
     'bosque' => 'el bosque',
     'centro historico' => 'centro',
     'ciudad amurallada' => 'centro',

@@ -320,8 +320,8 @@ final class ClubPphTest extends TestCase
     $links = (new \ReflectionMethod(CommercialDashboardView::class, 'portfolioLinks'))->invoke(null, ['club_pph'], null);
     self::assertContains('Mis Club PPH', array_column($links, 'label'));
     $groups = (new \ReflectionClassConstant(CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
-    self::assertSame(['pph_registrar', 'pph_editar'], $groups['Club PPH']);
-    self::assertSame(['registrar', 'aliados', 'historial', 'premios', 'fondo'], array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']));
+    self::assertSame(['pph_registrar', 'pph_editar', 'pph_conjuntos'], $groups['Club PPH']);
+    self::assertSame(['registrar', 'aliados', 'historial', 'premios', 'fondo', 'conjuntos'], array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']));
     self::assertSame(['aliados', 'historial', 'premios', 'fondo'], $service->sections(), 'Registrar aliado no es una píldora del listado.');
     self::assertSame(array_values(array_diff(array_keys(CommercialAccessPolicy::SUBVIEWS['club_pph']), ['registrar'])), array_keys(CommercialClubPphView::SECTIONS));
     self::assertSame('Formulario de registro', CommercialAccessPolicy::SCOPES['club_pph.registrar']);

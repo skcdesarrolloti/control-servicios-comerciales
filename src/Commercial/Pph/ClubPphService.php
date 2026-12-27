@@ -7,6 +7,7 @@ namespace SCM\Commercial\Pph;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialInternalNotifications;
+use SCM\Commercial\ModuleActivation;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -47,6 +48,7 @@ final class ClubPphService
   ];
   public const MONTHS = [1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
+  private ?bool $checks = null;
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
   /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
@@ -74,7 +76,38 @@ final class ClubPphService
    */
   public function sections(): array
   {
-    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $key !== 'registrar' && $this->policy->canSubview(self::VIEW, $key)));
+    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $key !== 'registrar' && $this->policy->canSubview(self::VIEW, $key) && ($key !== 'conjuntos' || $this->canPlaceBuildings())));
+  }
+
+  /**
+   * ¿A esta persona le sale qué le falta a cada ficha? (Configuración › Activación › Ficha del Club PPH). Sin eso, la alerta
+   * sigue siendo la marca de siempre.
+   */
+  public function checksFiles(): bool
+  {
+    return $this->checks ??= ModuleActivation::includes(Auth::employeeId(), ModuleActivation::scope($this->settings, ModuleActivation::PPH));
+  }
+
+  /** Conjuntos por ubicar: lo que se decide vale para todos los aliados, así que pide ver los de todo el equipo. */
+  public function canPlaceBuildings(): bool
+  {
+    return $this->checksFiles() && $this->seesTeam() && $this->policy->canSubview(self::VIEW, 'conjuntos');
+  }
+
+  /** @return array<string,mixed> */
+  public function buildings(): array
+  {
+    if (!$this->canPlaceBuildings()) throw new \RuntimeException('No tienes permiso para ver los conjuntos por ubicar.');
+    return (new AllyBuildings($this->db))->view() + ['puede' => $this->policy->canAct(AllyBuildings::ACTION)];
+  }
+
+  /** @param array<string,mixed> $input */
+  public function placeBuildings(array $input): string
+  {
+    if (!$this->canPlaceBuildings() || !$this->policy->canAct(AllyBuildings::ACTION)) throw new \RuntimeException('No tienes permiso para decir en qué barrio queda un conjunto.');
+    $me = trim(Auth::employeeId());
+    if ($me === '') throw new \RuntimeException('No se pudo identificar tu usuario de funcionario.');
+    return (new AllyBuildings($this->db))->save($input, $me, time());
   }
 
   /** Registrar › Club PPH: la página del formulario (subpestaña registrar) y la acción pph_registrar. */
@@ -111,7 +144,7 @@ final class ClubPphService
 
   /**
    * @param array<string,mixed> $input
-   * @return array{rows:list<array<string,mixed>>,total:int,puntos:int,page:int,per_page:int,filters:array<string,string>,estados:array<string,int>,mine:bool,team:bool,can_register:bool}
+   * @return array{rows:list<array<string,mixed>>,total:int,puntos:int,page:int,per_page:int,filters:array<string,string>,estados:array<string,int>,mine:bool,team:bool,can_register:bool,checks:bool,marca_anterior:int}
    */
   public function listing(array $input): array
   {
@@ -128,21 +161,39 @@ final class ClubPphService
       'mes' => isset(self::MONTHS[(int) $clean('pp_mes')]) ? (string) (int) $clean('pp_mes') : '',
       'desde' => $date('pp_desde'),
       'hasta' => $date('pp_hasta'),
+      'falta' => $this->checksFiles() && isset(AllyFile::required()[$clean('pp_falta')]) ? $clean('pp_falta') : '',
     ];
     $employee = $mine ? trim(Auth::employeeId()) : null;
     $page = max(1, (int) ($input['pp_pag'] ?? 1));
-    [$where, $args] = $this->where($filters, $employee, true);
+    [$where, $args] = $this->where($filters, $employee);
+    // La regla de la ficha se calcula aquí y no en SQL: es una sola, la misma que lee Reportes.
+    $incomplete = null;
+    $oldMark = 0;
+    if ($this->checksFiles()) {
+      $now = time();
+      $missing = [];
+      foreach ($this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE ' . $where, $args) as $row) $missing[(int) $row['_ID']] = AllyFile::evaluate($row, $now)['faltan'];
+      if ($filters['falta'] !== '') {
+        $missing = array_filter($missing, static fn(array $fields): bool => in_array($filters['falta'], $fields, true));
+        $where .= ' AND ' . self::inIds(array_keys($missing));
+      }
+      $incomplete = self::inIds(array_keys(array_filter($missing)));
+      $oldMark = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->table() . '` WHERE ' . $where . ' AND ' . self::STATES['incompletos'][1], $args);
+    }
     $counts = ['' => (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->table() . '` WHERE ' . $where, $args)];
     foreach (self::STATES as $key => [, $condition]) {
+      if ($key === 'incompletos' && $incomplete !== null) $condition = $incomplete;
+      if ($filters['estado'] === $key) $selected = $condition;
       $counts[$key] = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->table() . '` WHERE ' . $where . ' AND ' . $condition, $args);
     }
-    [$where, $args] = $this->where($filters, $employee, false);
+    if (isset($selected)) $where .= ' AND ' . $selected;
     $total = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->table() . '` WHERE ' . $where, $args);
     $points = (int) $this->db->getVar('SELECT COALESCE(SUM(`total_puntos` + 0), 0) FROM `' . $this->table() . '` WHERE ' . $where, $args);
     $rows = $this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE ' . $where . ' ORDER BY `_ID` DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args);
     return [
       'rows' => array_map(fn(array $row): array => $this->summary($row), $rows), 'total' => $total, 'puntos' => $points, 'page' => $page, 'per_page' => self::PER_PAGE,
       'filters' => $filters, 'estados' => $counts, 'mine' => $mine, 'team' => $team, 'can_register' => $this->canRegister(),
+      'checks' => $this->checksFiles(), 'marca_anterior' => $oldMark,
     ];
   }
 
@@ -151,7 +202,7 @@ final class ClubPphService
    * @param array<string,string> $filters
    * @return array{0:string,1:list<string>}
    */
-  private function where(array $filters, ?string $employee, bool $withoutState): array
+  private function where(array $filters, ?string $employee): array
   {
     $where = ['1=1'];
     $args = [];
@@ -186,19 +237,23 @@ final class ClubPphService
         $stamp = (int) $row['cumpleanos'];
         if ($stamp !== 0 && (int) date('n', $stamp) === (int) $filters['mes']) $ids[] = (int) $row['_ID'];
       }
-      $where[] = $ids === [] ? '1=0' : '`_ID` IN (' . implode(',', $ids) . ')';
-    }
-    if (!$withoutState && $filters['estado'] !== '') {
-      $where[] = self::STATES[$filters['estado']][1];
+      $where[] = self::inIds($ids);
     }
     return [implode(' AND ', $where), $args];
+  }
+
+  /** @param list<int> $ids */
+  private static function inIds(array $ids): string
+  {
+    return $ids === [] ? '1=0' : '`_ID` IN (' . implode(',', $ids) . ')';
   }
 
   /** @param array<string,mixed> $row @return array<string,mixed> */
   private function summary(array $row): array
   {
     $text = static fn(string $key): string => trim((string) ($row[$key] ?? ''));
-    $day = static fn(string $key): string => ((int) ($row[$key] ?? 0)) > 0 ? date('d/m/Y', (int) $row[$key]) : '';
+    // Quien nació antes de 1970 tiene la marca de tiempo negativa: solo el cero es «sin fecha».
+    $day = static fn(string $key): string => ((int) ($row[$key] ?? 0)) !== 0 ? date('d/m/Y', (int) $row[$key]) : '';
     return [
       'id' => (int) $row['_ID'], 'fecha' => $day('fecha'), 'tarjeta' => $text('tarjeta_bienvenida'), 'nombre' => $text('nombre'), 'cargo' => $text('cargo'),
       'telefono' => $text('telefono'), 'indicativo' => $text('indicativo'), 'copropiedad' => $text('nombre_copropiedad'), 'barrio' => $text('barrio_copropiedad'),
@@ -206,7 +261,7 @@ final class ClubPphService
       'puntos_fondo' => (int) ($row['puntos_fondo'] ?? 0), 'cumpleanos' => $day('cumpleanos'), 'observaciones' => $text('observaciones'),
       'activo' => $text('activo') === 'Si', 'tiene_tarjeta' => $text('tiene_tarjeta') === 'Si', 'fondo' => $text('pertenece_fondo') === 'Si',
       'interesado' => $text('interesado_fondo') === 'Si', 'completa' => $text('informacion_completa') === 'Si', 'referidos' => (int) ($row['total_referidos'] ?? 0),
-      'can_edit' => $this->canEdit($row),
+      'can_edit' => $this->canEdit($row), 'correo' => $text('correo'), 'ficha' => $this->checksFiles() ? AllyFile::evaluate($row, time()) : null,
     ];
   }
 

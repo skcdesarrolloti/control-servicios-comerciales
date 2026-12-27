@@ -29,6 +29,32 @@ El Club PPH sale de WordPress y del formulario `actores/club-pph/registro.php` y
   - Al consultor/a del aliado, por correo y WhatsApp, cuando lo registra otra persona.
   - A los marcados, por el canal elegido: de entrada solo correo.
 
+## Qué le falta a la ficha (fase 26)
+
+Respuesta a «SKC Red 04 · Calidad del Club PPH», punto 1. En prueba: Configuración › Seguimiento y calidad › Activación › **Ficha del Club PPH** (`ModuleActivation::PPH`).
+
+**La alerta de antes** («Información incompleta», versión 1) es una marca guardada: `informacion_completa` distinta de «Si». Nace en «No» al registrar al aliado y nada en el panel la cambia, ni completar la ficha. No mira ningún dato. Se conserva como está: con ella se armó la lista inicial del piloto (221 fichas el 26-dic-2026).
+
+**La regla nueva** (versión 2, `AllyFile`, `resources/club-pph/ficha.json`, copia igual en Reportes: `backend/club_pph_ficha.json`) sale si falta o está mal escrito un dato que el formulario pide como obligatorio:
+
+| Grupo | Datos | ¿Causa la alerta? |
+| --- | --- | --- |
+| Indispensable | Nombre, cargo, teléfono, propiedad horizontal y su barrio | Sí |
+| Sin respuesta | Sexo, cumpleaños, barrio y municipio donde vive | Sí |
+| Opcional | Correo y documento | No |
+| Aparte | Tarjeta física | No |
+
+- Estados: sin dato, mal escrito, anotado sin confirmar, no aplica. «Confirmado» y «Prefiere no decirlo» existen en la regla y se empiezan a usar con el piloto de revisión.
+- A Familiar, Amistad y Funcionario no se les pide la propiedad horizontal.
+- Teléfono de Colombia: diez números, celular (3…) o fijo (60…). Cumpleaños: entre 14 y 100 años (criterio propio, por confirmar): hay fichas con la fecha del registro.
+- Un cambio de regla es una versión nueva con su fecha, y va en los dos archivos. Los casos de prueba están en el mismo archivo.
+
+El listado escondía el cumpleaños de quien nació antes de 1970 (su marca de tiempo es negativa). Por eso parecía que faltaba. Ya sale, también al editar.
+
+### Conjuntos por ubicar
+
+Subpestaña `conjuntos` (se marca en Permisos; pide ver todo el equipo) y permiso `pph_conjuntos` para decidir. Lista los conjuntos que en las fichas salen con varios barrios, con uno que no está en el directorio o con el nombre de otro barrio (Parque Heredia sale casi siempre como Ternera). Una persona elige el barrio, dice cómo lo comprobó y por qué. No cambia ninguna ficha: es una fila nueva en `wp_scm_pph_buildings` y vale la última; quitarla también es una fila. Vale para todo el equipo y para Reportes, aunque el módulo esté en prueba.
+
 ## Historial, premios y fondo
 
 Cada sección es una subpestaña de `club_pph` (`CommercialAccessPolicy::SUBVIEWS`), así que en **Permisos** se puede quitar una sección a un cargo. Todas usan el mismo alcance que los aliados: sin ver el equipo (y en Mis Club PPH), solo los movimientos de sus aliados, por la tarjeta de los aliados con su `id_empleado`.

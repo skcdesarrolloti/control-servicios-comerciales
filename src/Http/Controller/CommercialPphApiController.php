@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Http\Controller;
 
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Pph\AllyFile;
 use SCM\Commercial\Pph\ClubPphRecordsService;
 use SCM\Commercial\Pph\ClubPphService;
 use SCM\Core\Csrf;
@@ -67,7 +68,7 @@ final class CommercialPphApiController
         $row = $this->service->find($id);
         if ($row === null) throw new \InvalidArgumentException('El aliado ya no existe.');
         if (!$this->service->canEdit($row)) throw new \RuntimeException('No tienes permiso para editar este aliado.');
-        return ['html' => CommercialClubPphView::form($this->service->options(), $row)];
+        return ['html' => CommercialClubPphView::form($this->service->options(), $row, $this->service->checksFiles() ? AllyFile::evaluate($row, time()) : null)];
       }
       if (!$this->service->canRegister()) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
       return ['html' => CommercialClubPphView::form($this->service->options())];
@@ -89,6 +90,15 @@ final class CommercialPphApiController
     $this->guarded($input, function () use ($input): array {
       if (!$this->policy->canView(ClubPphService::VIEW)) throw new \RuntimeException('No tienes permiso para ver el Club PPH.');
       return ['exists' => $this->service->phoneExists((string) ($input['telefono'] ?? ''), (int) ($input['except'] ?? 0))];
+    });
+  }
+
+  /** Conjuntos por ubicar: dice en qué barrio quedan, o lo quita. @param array<string,mixed> $input */
+  public function buildingsSave(array $input): never
+  {
+    $this->guarded($input, function () use ($input): array {
+      $message = $this->service->placeBuildings($input);
+      return ['message' => $message, 'html' => CommercialClubPphView::buildings($this->service->buildings())];
     });
   }
 

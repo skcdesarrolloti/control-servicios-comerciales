@@ -86,6 +86,7 @@ final class CommercialAccessPolicy
     'precaptacion_ticket' => 'Crear tarea desde precaptación',
     'precaptacion_catalogos' => 'Crear barrios e inmobiliarias',
     'pph_registrar' => 'Club PPH: registrar aliados nuevos (avisa al consultor/a y a Notificaciones internas)',
+    'pph_conjuntos' => 'Club PPH: decir en qué barrio queda un conjunto (vale para todo el equipo y para Reportes)',
     'pph_editar' => 'Club PPH: editar aliados, activarlos o desactivarlos y agregarlos al fondo (los suyos, o todos si ve el equipo)',
     'registrar_aviso' => 'Registrar avisos nuevos y retoques',
     'ingresar_inmueble' => 'Ingresar inmuebles desde una tarea',
@@ -137,7 +138,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['atribucion_gestionar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'rutas_editar', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
+  public const OPT_IN_ACTIONS = ['atribucion_gestionar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'pph_conjuntos', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'rutas_editar', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -149,7 +150,7 @@ final class CommercialAccessPolicy
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
    * resultado muestra metas y ejecución de todos (gerencia); cada persona ve las suyas en Mis ejecuciones y presupuestos.
    */
-  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario', 'ventas_revisar'], 'promocion' => ['atribucion']];
+  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario', 'ventas_revisar'], 'promocion' => ['atribucion'], 'club_pph' => ['conjuntos']];
 
   public const SUBVIEWS = [
     'inmuebles' => [
@@ -196,6 +197,7 @@ final class CommercialAccessPolicy
       'historial' => 'Historial de puntos',
       'premios' => 'Premios otorgados',
       'fondo' => 'Fondo PPH',
+      'conjuntos' => 'Conjuntos por ubicar',
     ],
     'reportes_comerciales' => [
       'mis_reportes' => 'Mis reportes',

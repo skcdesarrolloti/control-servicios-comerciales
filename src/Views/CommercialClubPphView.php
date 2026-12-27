@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SCM\Views;
 
+use SCM\Commercial\Pph\AllyBuildings;
+use SCM\Commercial\Pph\AllyFile;
 use SCM\Commercial\Pph\ClubPphRecordsService;
 use SCM\Commercial\Pph\ClubPphService;
 
@@ -47,6 +49,7 @@ final class CommercialClubPphView
     'historial' => ['history', 'Historial de puntos', 'Cada punto que ganaron los aliados: por inmuebles, clientes, referidos y avisos.'],
     'premios' => ['redeem', 'Premios otorgados', 'Los premios que los aliados reclamaron con sus puntos.'],
     'fondo' => ['savings', 'Fondo PPH', 'Los aportes al fondo del Club PPH, de los aliados y del fundador.'],
+    'conjuntos' => ['location_city', 'Conjuntos por ubicar', 'Conjuntos que los aliados escribieron con barrios distintos. Di en qué barrio queda cada uno; la ficha del aliado no cambia.'],
   ];
 
   /** @param array<string,mixed> $input */
@@ -58,8 +61,10 @@ final class CommercialClubPphView
     if ($section === 'registrar' || ($sections === [] && $service->canRegister())) {
       return self::registerPage($service);
     }
-    if (!in_array($section, $sections, true)) $section = $sections[0] ?? 'aliados';
     $portfolio = (string) ($input['portafolio'] ?? '') === '1';
+    // Los conjuntos son de todo el equipo: no salen en Mis Club PPH.
+    if ($portfolio) $sections = array_values(array_diff($sections, ['conjuntos']));
+    if (!in_array($section, $sections, true)) $section = $sections[0] ?? 'aliados';
     $nav = '';
     if (count($sections) > 1) {
       $nav = '<nav class="cst-pills cpph-sections" aria-label="Secciones del Club PPH">';
@@ -68,6 +73,9 @@ final class CommercialClubPphView
         $nav .= '<a class="cst-pill" data-commercial-tab="club_pph" href="?' . self::e(http_build_query($query)) . '" aria-pressed="' . ($key === $section ? 'true" aria-current="page' : 'false') . '">' . self::icon(self::SECTIONS[$key][0]) . self::e(self::SECTIONS[$key][1]) . '</a>';
       }
       $nav .= '</nav>';
+    }
+    if ($section === 'conjuntos') {
+      return self::buildingsPage($service->buildings(), $nav);
     }
     if ($section !== 'aliados') {
       return self::recordsPage($input, $section, $service, $nav);
@@ -87,6 +95,7 @@ final class CommercialClubPphView
       . '<label class="cqt-field cqt-wide"><span>Buscar</span><input type="search" name="pp_q" value="' . self::e($f['q']) . '" placeholder="Nombre, tarjeta, teléfono, documento o propiedad horizontal"></label>'
       . self::select('pp_cargo', 'Cargo', self::pairs(ClubPphService::CARGOS), $f['cargo'], 'Todos')
       . self::select('pp_mes', 'Cumpleaños en', ClubPphService::MONTHS, $f['mes'], 'Cualquier mes')
+      . ($listing['checks'] ? self::select('pp_falta', 'Le falta', AllyFile::required(), $f['falta'], 'Cualquier dato') : '')
       . ($listing['team'] && !$listing['mine'] ? self::select('pp_empleado', 'Consultor/a', $service->consultantsWithAllies(), $f['empleado'], 'Todo el equipo') : '')
       . '<label class="cqt-field"><span>Registrado desde</span><input type="date" name="pp_desde" value="' . self::e($f['desde']) . '"></label>'
       . '<label class="cqt-field"><span>Hasta</span><input type="date" name="pp_hasta" value="' . self::e($f['hasta']) . '"></label>'
@@ -186,15 +195,22 @@ final class CommercialClubPphView
     }
     $html .= '</div><div class="cqt-chips"><span class="cqt-chip"><strong>' . number_format($listing['total'], 0, ',', '.') . '</strong>' . ($listing['total'] === 1 ? 'aliado' : 'aliados') . '</span>'
       . '<span class="cqt-chip"><strong>' . number_format($listing['puntos'], 0, ',', '.') . '</strong>puntos acumulados</span></div>';
+    if ($listing['checks']) {
+      $html .= '<p class="cpph-rule">' . self::icon('info') . '<span>«Información incompleta» sale si falta o está mal escrito un dato que el formulario pide. El correo, el documento y la tarjeta física no cuentan.'
+        . ($listing['marca_anterior'] > 0 ? ' Con la marca de antes, que no miraba los datos, salían ' . number_format($listing['marca_anterior'], 0, ',', '.') . '.' : '') . '</span></p>';
+    }
     if ($listing['rows'] === []) {
       return $html . '<p class="cqt-empty">No hay aliados con estos filtros.</p>';
     }
     $html .= '<div class="cqt-table-wrap"><table class="cqt-table"><thead><tr><th>Tarjeta</th><th>Aliado</th><th>Contacto</th><th>Propiedad horizontal</th><th>Consultor/a</th><th>Membresía y puntos</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody>';
     foreach ($listing['rows'] as $row) {
       $tags = (!$row['activo'] ? '<span class="cqt-tag cpph-tag--off">Inactivo</span>' : '') . ($row['fondo'] ? '<span class="cqt-tag cpph-tag--ok">En el fondo</span>' : ($row['interesado'] ? '<span class="cqt-tag">Interesado en el fondo</span>' : ''))
-        . (!$row['tiene_tarjeta'] ? '<span class="cqt-tag cpph-tag--warn">Sin tarjeta</span>' : '');
-      $phone = $row['telefono'] !== '' ? ($row['indicativo'] !== '' && $row['indicativo'] !== '57' ? '+' . $row['indicativo'] . ' ' : '') . $row['telefono'] : '';
-      $whatsapp = $row['telefono'] !== '' ? 'https://wa.me/' . ($row['indicativo'] !== '' ? $row['indicativo'] : '57') . $row['telefono'] : '';
+        . (!$row['tiene_tarjeta'] ? '<span class="cqt-tag cpph-tag--warn">Sin tarjeta</span>' : '')
+        . ($row['ficha'] !== null ? self::missing($row['ficha']) : '');
+      // El indicativo viene como 57 o como +57.
+      $country = ClubPphService::digits($row['indicativo']) ?: '57';
+      $phone = $row['telefono'] !== '' ? ($country !== '57' ? '+' . $country . ' ' : '') . $row['telefono'] : '';
+      $whatsapp = $row['telefono'] !== '' ? 'https://wa.me/' . $country . ClubPphService::digits($row['telefono']) : '';
       $actions = '';
       if ($row['can_edit']) {
         $actions .= '<button type="button" class="cqt-secondary cqt-small" data-cpph-edit="' . $row['id'] . '">' . self::icon('edit') . 'Editar</button>';
@@ -203,7 +219,7 @@ final class CommercialClubPphView
       $html .= '<tr>'
         . '<td data-label="Tarjeta" class="cpph-nowrap"><strong>#' . self::e($row['tarjeta'] ?: '—') . '</strong><small>' . self::e($row['fecha']) . '</small></td>'
         . '<td data-label="Aliado"><strong>' . self::e($row['nombre'] ?: 'Sin nombre') . '</strong><small>' . self::e($row['cargo']) . ($row['cumpleanos'] !== '' ? ' · Cumpleaños ' . self::e(substr($row['cumpleanos'], 0, 5)) : '') . '</small>' . $tags . '</td>'
-        . '<td data-label="Contacto">' . ($whatsapp !== '' ? '<a class="cqt-link" href="' . self::e($whatsapp) . '" target="_blank" rel="noopener">' . self::icon('chat') . self::e($phone) . '</a>' : '<span class="cqt-muted">Sin teléfono</span>') . '</td>'
+        . '<td data-label="Contacto">' . ($whatsapp !== '' ? '<a class="cqt-link" href="' . self::e($whatsapp) . '" target="_blank" rel="noopener">' . self::icon('chat') . self::e($phone) . '</a>' : '<span class="cqt-muted">Sin teléfono</span>') . ($row['ficha'] !== null ? '<small class="cpph-mail">' . ($row['correo'] !== '' ? self::e($row['correo']) : 'Sin correo (opcional)') . '</small>' : '') . '</td>'
         . '<td data-label="Propiedad horizontal">' . ($row['copropiedad'] === '' && !ClubPphService::worksInBuilding($row['cargo']) ? '<span class="cqt-muted">No aplica</span>' : '<strong>' . self::e($row['copropiedad'] ?: 'Sin dato') . '</strong>' . ($row['barrio'] !== '' ? '<small>' . self::e($row['barrio']) . '</small>' : '')) . '</td>'
         . '<td data-label="Consultor/a">' . self::e($row['consultor'] ?: 'Sin consultor/a') . '</td>'
         . '<td data-label="Membresía"><span class="cqt-tag">' . self::e($row['membresia']) . '</span><small>' . number_format($row['puntos'], 0, ',', '.') . ' puntos' . ($row['puntos_fondo'] > 0 ? ' · ' . number_format($row['puntos_fondo'], 0, ',', '.') . ' en el fondo' : '') . ($row['referidos'] > 0 ? ' · ' . $row['referidos'] . ' referidos' : '') . '</small></td>'
@@ -217,6 +233,79 @@ final class CommercialClubPphView
       $html .= '<nav class="cqt-pager" aria-label="Páginas del Club PPH"><button type="button" class="cqt-secondary" data-cpph-list-page="' . ($page - 1) . '"' . ($page <= 1 ? ' disabled' : '') . '>Anterior</button><span>Página ' . $page . ' de ' . $pages . '</span><button type="button" class="cqt-secondary" data-cpph-list-page="' . ($page + 1) . '"' . ($page >= $pages ? ' disabled' : '') . '>Siguiente</button></nav>';
     }
     return $html;
+  }
+
+  /** Qué le falta a la ficha, en el listado. @param array<string,mixed> $file AllyFile::evaluate() */
+  private static function missing(array $file): string
+  {
+    $of = static fn(string $state): array => array_values(array_filter($file['faltan'], static fn(string $key): bool => $file['campos'][$key]['estado'] === $state));
+    $html = '';
+    foreach (['ausente' => 'Falta', 'formato_invalido' => 'Revisar'] as $state => $verb) {
+      if ($of($state) !== []) $html .= '<span class="cqt-tag cpph-tag--missing">' . $verb . ': ' . self::e(AllyFile::sentence($of($state))) . '</span>';
+    }
+    return $html;
+  }
+
+  /** Al editar: cada dato con su estado, los opcionales y la tarjeta física aparte. @param array<string,mixed> $file AllyFile::evaluate() */
+  private static function fileStatus(array $file, bool $card): string
+  {
+    $rules = AllyFile::rules();
+    $groups = array_fill_keys(array_keys($rules['clases']), '');
+    foreach ($file['campos'] as $field) {
+      $bad = in_array($field['estado'], AllyFile::MISSING, true);
+      $tone = $bad && $field['clase'] !== 'opcional' ? 'warn' : ($bad || $field['estado'] === 'no_aplica' ? 'off' : 'ok');
+      $groups[$field['clase']] .= '<li class="is-' . $tone . '">' . self::icon($tone === 'warn' ? 'error' : ($tone === 'ok' ? 'check_circle' : 'remove')) . '<span>' . self::e($field['nombre']) . '<small>' . self::e($rules['estados'][$field['estado']]) . '</small></span></li>';
+    }
+    $titles = ['indispensable' => 'Lo indispensable', 'respuesta' => 'Lo demás que pide el formulario', 'opcional' => 'Opcional: no causa la alerta'];
+    $html = '<section class="cpph-file" aria-label="Estado de la ficha"><p class="cpph-file-head' . ($file['alerta'] ? ' is-warn' : '') . '">' . self::icon($file['alerta'] ? 'error' : 'check_circle') . '<strong>'
+      . ($file['alerta'] ? 'Por completar: ' . self::e(AllyFile::sentence($file['faltan'], 12)) . '.' : 'No le falta ningún dato obligatorio.') . '</strong></p><details><summary>Ver dato por dato</summary><div class="cpph-file-grid">';
+    foreach ($groups as $class => $items) {
+      $html .= '<div><h3>' . $titles[$class] . '</h3><ul>' . $items . ($class === 'opcional' ? '<li class="is-' . ($card ? 'ok' : 'off') . '">' . self::icon($card ? 'check_circle' : 'remove') . '<span>Tarjeta física<small>' . ($card ? 'Entregada' : 'Sin entregar') . '</small></span></li>' : '') . '</ul></div>';
+    }
+    return $html . '</div></details></section>';
+  }
+
+  /** Conjuntos por ubicar. @param array<string,mixed> $view ClubPphService::buildings() */
+  private static function buildingsPage(array $view, string $nav): string
+  {
+    return '<section class="cqt cqt-page cst" data-cpph-page><header class="cqt-head"><span class="scm-head-icon" aria-hidden="true">' . '<span class="material-symbols-outlined">' . self::SECTIONS['conjuntos'][0] . '</span></span><div><p class="cqt-eyebrow">Actividades comerciales · Club PPH</p><h1>' . self::SECTIONS['conjuntos'][1] . '</h1><p>'
+      . self::SECTIONS['conjuntos'][2] . '</p></div></header>' . $nav . '<div data-cpph-buildings aria-live="polite">' . self::buildings($view) . '</div></section>';
+  }
+
+  /** @param array<string,mixed> $view ClubPphService::buildings() */
+  public static function buildings(array $view): string
+  {
+    $can = (bool) $view['puede'];
+    $number = static fn(int $value): string => number_format($value, 0, ',', '.');
+    $written = static fn(array $row): string => implode(', ', array_map(static fn(string $name, int $times): string => self::e($name) . ($times > 1 ? ' (' . $times . ')' : ''), array_map('strval', array_keys($row['barrios'])), array_values($row['barrios'])));
+    $html = '<div class="cqt-chips"><span class="cqt-chip"><strong>' . $number(count($view['pendientes'])) . '</strong>por ubicar</span><span class="cqt-chip"><strong>' . $number(count($view['ubicados'])) . '</strong>ubicados</span><span class="cqt-chip"><strong>' . $number($view['conjuntos']) . '</strong>conjuntos en total</span></div>';
+    if ($view['pendientes'] === []) {
+      $html .= '<p class="cqt-empty">' . self::icon('task_alt') . ' No hay conjuntos por ubicar.</p>';
+    } else {
+      $html .= '<form data-cpph-buildings-form><div class="cqt-table-wrap"><table class="cqt-table"><thead><tr>' . ($can ? '<th><span class="sr-only">Marcar</span></th>' : '') . '<th>Conjunto</th><th>Aliados</th><th>Barrio en sus fichas</th><th>Por qué revisarlo</th></tr></thead><tbody>';
+      foreach ($view['pendientes'] as $i => $row) {
+        $html .= '<tr>' . ($can ? '<td data-label="Marcar"><input type="checkbox" id="cpph-b-' . $i . '" value="' . self::e($row['clave']) . '" data-cpph-building-key></td>' : '')
+          . '<td data-label="Conjunto">' . ($can ? '<label for="cpph-b-' . $i . '">' : '') . '<strong>' . self::e($row['nombre']) . '</strong>' . ($can ? '</label>' : '') . '</td><td data-label="Aliados">' . $number($row['aliados']) . '</td><td data-label="Barrio en sus fichas">' . $written($row) . '</td>'
+          . '<td data-label="Por qué revisarlo">' . AllyBuildings::REASONS[$row['razon']] . ($row['sugerido'] !== null ? ': ' . self::e($row['sugerido']['barrio']) : '') . '</td></tr>';
+      }
+      $html .= '</tbody></table></div>';
+      if ($can) {
+        $html .= '<div class="cpph-place"><p><strong data-cpph-marked>Marca los conjuntos que quedan en el mismo barrio.</strong></p><div class="cqt-filters">'
+          . self::select('id_barrio', 'Quedan en', $view['barrios'], '', 'Elige el barrio', true)
+          . self::select('fuente', 'Cómo lo comprobaste', AllyBuildings::SOURCES, '', 'Elige una opción', true)
+          . '<label class="cqt-field cqt-wide"><span>Motivo <em aria-hidden="true">*</em></span><input name="motivo" maxlength="300" required autocomplete="off" placeholder="Ej. La administración dio la dirección"></label>'
+          . '<div class="cqt-filter-actions"><button type="submit" class="cqt-primary">' . self::icon('location_on') . 'Ubicar</button></div></div><p class="cpph-field-error" data-cpph-buildings-error role="alert" hidden></p></div>';
+      }
+      $html .= '</form>';
+    }
+    if ($view['ubicados'] === []) return $html;
+    $html .= '<h2 class="cpph-placed-title">Ya ubicados</h2><div class="cqt-table-wrap"><table class="cqt-table"><thead><tr><th>Conjunto</th><th>Aliados</th><th>Queda en</th><th>Cómo se supo</th>' . ($can ? '<th><span class="sr-only">Acciones</span></th>' : '') . '</tr></thead><tbody>';
+    foreach ($view['ubicados'] as $row) {
+      $html .= '<tr><td data-label="Conjunto"><strong>' . self::e($row['nombre']) . '</strong><small>En sus fichas: ' . $written($row) . '</small></td><td data-label="Aliados">' . $number($row['aliados']) . '</td><td data-label="Queda en"><strong>' . self::e($row['barrio']) . '</strong></td>'
+        . '<td data-label="Cómo se supo">' . self::e($row['fuente']) . '<small>' . self::e($row['motivo']) . ' · ' . self::e($row['quien']) . ', ' . self::e($row['fecha']) . '</small></td>'
+        . ($can ? '<td data-label="Acciones"><button type="button" class="cqt-secondary cqt-small" data-cpph-building-undo="' . self::e($row['clave']) . '" data-cpph-name="' . self::e($row['nombre']) . '">' . self::icon('undo') . 'Quitar</button></td>' : '') . '</tr>';
+    }
+    return $html . '</tbody></table></div>';
   }
 
   /** Burbujas de una sola opción (Sí/No, sexo), como las opciones cortas de Añadir precaptación. @param array<string,string> $values valor => texto */
@@ -275,7 +364,7 @@ final class CommercialClubPphView
   {
     $editing = $row !== null;
     $value = static fn(string $key): string => $editing ? trim((string) ($row[$key] ?? '')) : '';
-    $birthday = $editing && (int) ($row['cumpleanos'] ?? 0) > 0 ? date('Y-m-d', (int) $row['cumpleanos']) : '';
+    $birthday = $editing && (int) ($row['cumpleanos'] ?? 0) !== 0 ? date('Y-m-d', (int) $row['cumpleanos']) : '';
     [$countries, $country] = self::countryChoices($options['paises'], $value('indicativo'));
     $yesNo = ['Si' => 'Sí', 'No' => 'No'];
     $input = static fn(string $name, string $attrs): string => '<input id="cpph-' . $name . '" name="' . $name . '" value="' . self::e($value($name)) . '"' . $attrs . ' autocomplete="off">';
@@ -329,14 +418,14 @@ final class CommercialClubPphView
    * @param array<string,mixed> $options ClubPphService::options()
    * @param array<string,mixed>|null $row
    */
-  public static function form(array $options, ?array $row = null): string
+  public static function form(array $options, ?array $row = null, ?array $file = null): string
   {
     $editing = $row !== null;
     return '<form class="csg cpph-form cpph-form--dialog"' . self::formAttrs() . '>'
       . ($editing ? '<input type="hidden" name="id" value="' . (int) $row['_ID'] . '">' : '')
       . '<header class="cqt-viewer-head"><div><p class="cqt-eyebrow">Club PPH</p><h2 id="cpph-form-title">' . ($editing ? 'Editar aliado · tarjeta #' . self::e(trim((string) ($row['tarjeta_bienvenida'] ?? ''))) : 'Registrar aliado') . '</h2></div>'
       . '<button type="button" class="cqt-icon" data-cpph-close aria-label="Cerrar">' . self::icon('close') . '</button></header>'
-      . '<div class="cpph-form-body">' . self::sections($options, $row)
+      . '<div class="cpph-form-body">' . ($file !== null ? self::fileStatus($file, trim((string) ($row['tiene_tarjeta'] ?? '')) === 'Si') : '') . self::sections($options, $row)
       . '<p class="csg-error" data-cpph-error role="alert" hidden></p></div>'
       . '<footer class="cpph-form-foot"><p>Los campos con * son obligatorios.</p><button type="button" class="csg-secondary" data-cpph-close>Cancelar</button><button type="submit" class="csg-primary" data-cpph-submit>' . self::icon($editing ? 'save' : 'person_add') . ($editing ? 'Guardar cambios' : 'Registrar aliado') . '</button></footer>'
       . '</form>';

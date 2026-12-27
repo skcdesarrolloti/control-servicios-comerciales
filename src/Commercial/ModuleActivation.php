@@ -39,6 +39,7 @@ final class ModuleActivation
   public const SIGNS = 'avisos';
   public const SIGN_ORIGIN = 'aviso_origen';
   public const RECOVERY = 'recuperacion';
+  public const PPH = 'club_pph';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -105,6 +106,11 @@ final class ModuleActivation
       self::OFF => 'No se anota nada nuevo. Lo registrado se conserva.',
       self::TRIAL => 'El botón le sale solo a esa persona. Mientras tanto, los ingresos recuperados salen pendientes en los informes.',
       self::ACTIVE => 'El botón les sale a los cargos con ese permiso. Los ingresos se cuentan desde el día en que se activa: para tener el año completo, actívalo a más tardar el 1 de enero.',
+    ]],
+    self::PPH => ['Ficha del Club PPH', 'En cada aliado dice qué dato le falta o está mal escrito y cuáles son opcionales, en vez de una marca que no miraba ningún dato. También deja ubicar los conjuntos escritos con varios barrios. No le escribe a nadie.', [
+      self::OFF => 'El listado se ve como antes, con la marca «Información incompleta».',
+      self::TRIAL => 'Solo le sale a esa persona. Ojo: si ubica un conjunto en un barrio, vale para todo el equipo.',
+      self::ACTIVE => 'Les sale a todos los cargos con el Club PPH. Los conjuntos, solo a los que tienen «Conjuntos por ubicar».',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

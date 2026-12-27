@@ -427,6 +427,27 @@
 .cqt-table .cqt-tag + .cqt-tag { margin-left: 4px; }
 .cpph-form [hidden] { display: none !important; }
 .cqt-table td.cpph-nowrap, .cpph-row-actions .cqt-small { white-space: nowrap; }
+/* Qué le falta a la ficha (AllyFile) y conjuntos por ubicar (AllyBuildings). */
+.cqt-tag.cpph-tag--missing { display: block; width: fit-content; max-width: 280px; margin: 6px 0 0 !important; border-radius: 10px; white-space: normal; line-height: 1.4; background: #fef3d0; color: #7a5200; }
+.cqt-table small.cpph-mail { overflow-wrap: anywhere; }
+.cpph-rule { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--scm-muted); }
+.cpph-rule .material-symbols-outlined, .cpph-file .material-symbols-outlined { font-size: 18px; line-height: 1.2; flex: none; }
+.cpph-file { flex: none; padding: 14px 18px; border: 1px solid var(--scm-line); border-radius: 16px; background: #fff; }
+.cpph-file-head { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14px; line-height: 1.45; color: #14532d; }
+.cpph-file-head.is-warn { color: #7a5200; }
+.cpph-file summary { margin-top: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--scm-active); }
+.cpph-file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 20px; margin-top: 12px; }
+.cpph-file-grid h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--scm-muted); }
+.cpph-file-grid ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cpph-file-grid li { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.35; color: var(--scm-ink); }
+.cpph-file-grid li small { display: block; font-size: 12px; color: var(--scm-muted); }
+.cpph-file-grid li.is-ok .material-symbols-outlined { color: #14532d; }
+.cpph-file-grid li.is-warn .material-symbols-outlined { color: #7a5200; }
+.cpph-file-grid li.is-off .material-symbols-outlined { color: var(--scm-muted); }
+[data-cpph-list-filters] .cqt-filter-actions { flex-wrap: nowrap; }
+.cpph-place { margin-top: 16px; }
+.cpph-place > p { margin: 0 0 10px; color: var(--scm-ink); }
+.cpph-placed-title { margin: 28px 0 12px; font-size: 16px; font-weight: 700; color: var(--scm-ink); }
 @media (max-width: 640px) { .cpph-dialog-box { max-height: 100dvh; border-radius: 0; } }
 /* Club PPH: página Registrar aliado (Registrar › Club PPH) y el formulario, también al editar, con el diseño de Añadir aviso
    (csg-* de commercial-signs.css): secciones numeradas, grilla de dos columnas y opciones cortas como burbujas. */

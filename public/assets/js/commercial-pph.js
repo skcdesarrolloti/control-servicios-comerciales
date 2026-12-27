@@ -8,7 +8,7 @@
   if (!app) return;
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
-  var FILTERS = ["pp_q", "pp_estado", "pp_empleado", "pp_cargo", "pp_mes", "pp_desde", "pp_hasta", "pp_tipo", "pp_efectivo", "pp_inmueble", "pp_tarea", "pp_actor"];
+  var FILTERS = ["pp_q", "pp_estado", "pp_empleado", "pp_cargo", "pp_mes", "pp_desde", "pp_hasta", "pp_tipo", "pp_efectivo", "pp_inmueble", "pp_tarea", "pp_actor", "pp_falta"];
   var listPage = 1;
   var returnFocus = null;
 
@@ -175,9 +175,44 @@
       .then(function (answer) { if (answer.isConfirmed) go(); });
   }
 
+  // ── Conjuntos por ubicar ───────────────────────────
+  function saveBuildings(values, button, form) {
+    if (button) button.disabled = true;
+    request("commercial_pph_buildings_save", values).then(function (result) {
+      var holder = document.querySelector("[data-cpph-buildings]");
+      if (holder) holder.innerHTML = result.html || "";
+      notify("success", result.message);
+    }).catch(function (error) {
+      if (button) button.disabled = false;
+      var box = form && form.querySelector("[data-cpph-buildings-error]");
+      if (!box) { notify("error", error.message); return; }
+      box.textContent = error.message;
+      box.hidden = false;
+    });
+  }
+  function markedBuildings(form) {
+    return Array.prototype.slice.call(form.querySelectorAll("[data-cpph-building-key]:checked"));
+  }
+  function syncBuildings(form) {
+    var marked = markedBuildings(form);
+    var label = form.querySelector("[data-cpph-marked]");
+    if (label) label.textContent = marked.length ? marked.length + (marked.length === 1 ? " conjunto marcado." : " conjuntos marcados.") : "Marca los conjuntos que quedan en el mismo barrio.";
+    var box = form.querySelector("[data-cpph-buildings-error]");
+    if (box) box.hidden = true;
+  }
+  function undoBuilding(button) {
+    var ask = "Vuelve a la lista de conjuntos por ubicar. Lo que se decidió queda en el historial.";
+    if (!window.Swal) return;
+    window.Swal.fire({ title: "Quitar el barrio de " + (button.getAttribute("data-cpph-name") || "este conjunto"), text: ask, input: "text", inputLabel: "Motivo", inputAttributes: { maxlength: "300" }, showCancelButton: true, confirmButtonText: "Quitar", cancelButtonText: "Cancelar", confirmButtonColor: "#061d49",
+      inputValidator: function (value) { return String(value || "").trim().length < 5 ? "Escribe el motivo en pocas palabras." : undefined; } })
+      .then(function (answer) { if (answer.isConfirmed) saveBuildings({ decision: "revertir", claves: JSON.stringify([button.getAttribute("data-cpph-building-undo")]), motivo: answer.value }, button); });
+  }
+
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
+    var undo = target.closest("[data-cpph-building-undo]");
+    if (undo) { undoBuilding(undo); return; }
     var again = target.closest("[data-cpph-again]");
     if (again) { registerAgain(again); return; }
     var edit = target.closest("[data-cpph-edit]");
@@ -214,6 +249,10 @@
     if (!(form instanceof HTMLFormElement)) return;
     if (form.matches("[data-cpph-list-filters]")) { event.preventDefault(); refreshList(1); }
     else if (form.matches("[data-cpph-form]")) { event.preventDefault(); submitForm(form); }
+    else if (form.matches("[data-cpph-buildings-form]")) {
+      event.preventDefault();
+      saveBuildings({ decision: "ubicar", claves: JSON.stringify(markedBuildings(form).map(function (box) { return box.value; })), id_barrio: form.elements.id_barrio.value, fuente: form.elements.fuente.value, motivo: form.elements.motivo.value }, event.submitter, form);
+    }
   });
   document.addEventListener("input", function (event) {
     if (event.target instanceof Element && event.target.matches("[data-cpph-phone]")) checkPhone(event.target);
@@ -230,6 +269,8 @@
   }
   document.addEventListener("change", function (event) {
     var target = event.target;
+    var buildings = target instanceof Element && target.closest("[data-cpph-buildings-form]");
+    if (buildings) { syncBuildings(buildings); return; }
     // El aviso de "Completa: …" se va en cuanto la persona corrige algo.
     var changed = target instanceof Element && target.closest("[data-cpph-form]");
     if (changed) { var errorBox = changed.querySelector("[data-cpph-error]"); if (errorBox && !errorBox.hidden) showError(changed, ""); }

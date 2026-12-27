@@ -167,6 +167,7 @@ final class CommercialActionRouter
     'commercial_pph_save' => 'save',
     'commercial_pph_phone' => 'phone',
     'commercial_pph_fund' => 'fund',
+    'commercial_pph_buildings_save' => 'buildingsSave',
   ];
 
   /** Menú del usuario (Mi perfil, Mis políticas, Mis funciones, Mis ejecuciones y presupuestos): CommercialProfileApiController. */
