@@ -42,6 +42,7 @@ final class ModuleActivation
   public const PPH = 'club_pph';
   public const CONTACT = 'bajas';
   public const GATE = 'revision_envios';
+  public const PILOT = 'piloto_pph';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -113,6 +114,11 @@ final class ModuleActivation
       self::OFF => 'El listado se ve como antes, con la marca «Información incompleta».',
       self::TRIAL => 'Solo le sale a esa persona. Ojo: si ubica un conjunto en un barrio, vale para todo el equipo.',
       self::ACTIVE => 'Les sale a todos los cargos con el Club PPH. Los conjuntos, solo a los que tienen «Conjuntos por ubicar».',
+    ]],
+    self::PILOT => ['Piloto del Club PPH', 'La lista de aliados por revisar: con cada uno se confirma o se corrige su ficha, dónde trabaja y por dónde se le encuentra, y queda anotado cómo terminó. No le escribe a nadie ni cambia puntos o beneficios.', [
+      self::OFF => 'La lista no sale. Lo revisado se conserva.',
+      self::TRIAL => 'La lista le sale solo a esa persona. Ojo: lo que corrija cambia la ficha del aliado, y lo que revise cuenta en los indicadores.',
+      self::ACTIVE => 'Les sale a los cargos con «Piloto de revisión» en Permisos. Quien no ve todo el equipo, solo ve sus aliados.',
     ]],
     self::CONTACT => ['Bajas de publicidad', 'Deja registrar una sola vez a quien no quiere publicidad, pide una pausa o tiene un número equivocado. Vale en los envíos masivos y en Notificaciones, en todas las listas. No le escribe a nadie.', [
       self::OFF => 'No se registran bajas nuevas. Las que ya están se siguen respetando.',

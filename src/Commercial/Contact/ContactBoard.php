@@ -11,9 +11,13 @@ use SCM\Core\Settings;
 final class ContactBoard
 {
   public const PERMISSION = 'autoriza';
+  public const MAGAZINE_YES = 'esencia_si';
+  public const MAGAZINE_NO = 'esencia_no';
   /** Lo que se agrega a los motivos de una baja en la ventana: clave => [nombre, clase, ayuda]. */
   public const EXTRA = [
     self::PERMISSION => ['Autorizó recibir publicidad', 'permiso', 'Solo si quedó una prueba. Marca cada medio y cada tipo de mensaje que aceptó.'],
+    self::MAGAZINE_YES => ['Quiere la revista Esencia', 'permiso', 'Solo si quedó una prueba. No autoriza ofertas ni cambia sus beneficios.'],
+    self::MAGAZINE_NO => ['No quiere la revista Esencia', 'revista', 'Solo frena la revista. Decir que no vale igual que decir que sí y no cambia sus beneficios.'],
     'datos_rectificacion' => ['Pide corregir sus datos', 'solicitud', 'Se le da un radicado y un plazo. No frena la publicidad.'],
     'datos_consulta' => ['Pregunta qué datos tenemos', 'solicitud', 'Se le da un radicado y un plazo. No frena la publicidad.'],
   ];
@@ -43,6 +47,14 @@ final class ContactBoard
   {
     $reason = is_scalar($input['motivo'] ?? null) ? (string) $input['motivo'] : '';
     if ($reason === self::PERMISSION) return ['message' => (new ContactPermissions($this->db))->add($input, $actor, $now)];
+    if ($reason === self::MAGAZINE_YES) return ['message' => (new ContactPermissions($this->db))->add(['finalidades' => '["' . ContactRestrictions::MAGAZINE . '"]', 'canales' => (string) json_encode(array_values(array_intersect(ContactRestrictions::keys($input['canales'] ?? '', ContactRestrictions::CHANNELS), MagazinePreference::CHANNELS)))] + $input, $actor, $now)];
+    if ($reason === self::MAGAZINE_NO) {
+      // Si ya la había aceptado, la está retirando.
+      $restrictions = new ContactRestrictions($this->db);
+      [, $data] = $restrictions->person($input, ContactRestrictions::reader($input)('dato', 120));
+      $before = (new ContactPermissions($this->db))->accepted(['celular' => $data['celulares'][0] ?? '', 'correo' => $data['correos'][0] ?? ''], ContactRestrictions::MAGAZINE, array_keys(ContactPolicy::PROOFS));
+      return ['message' => $restrictions->add(['motivo' => $before === [] ? 'no_publicidad' : 'revoca', 'alcance' => 'algunos', 'canales' => '[]', 'finalidades' => '["' . ContactRestrictions::MAGAZINE . '"]'] + $input, $actor, $now)['message'] . ' Es solo para la revista.'];
+    }
     if (str_starts_with($reason, 'datos_')) return ['message' => $this->requests()->open(['tipo' => substr($reason, 6)] + $input, $actor, $now)['message']];
     $saved = (new ContactRestrictions($this->db))->add($input, $actor, $now);
     if ($reason !== 'supresion') return ['message' => $saved['message']];

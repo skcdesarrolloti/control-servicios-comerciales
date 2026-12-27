@@ -44,7 +44,7 @@ Respuesta a «SKC Red 04 · Calidad del Club PPH», punto 1. En prueba: Configur
 | Opcional | Correo y documento | No |
 | Aparte | Tarjeta física | No |
 
-- Estados: sin dato, mal escrito, anotado sin confirmar, no aplica. «Confirmado» y «Prefiere no decirlo» existen en la regla y se empiezan a usar con el piloto de revisión.
+- Estados: sin dato, mal escrito, anotado sin confirmar, no aplica. «Confirmado» y «Prefiere no decirlo» salen del piloto de revisión: confirmado vale mientras el dato no cambie, y quien prefiere no decir un dato no queda con la alerta, salvo en lo indispensable.
 - A Familiar, Amistad y Funcionario no se les pide la propiedad horizontal.
 - Teléfono de Colombia: diez números, celular (3…) o fijo (60…). Cumpleaños: entre 14 y 100 años (criterio propio, por confirmar): hay fichas con la fecha del registro.
 - Un cambio de regla es una versión nueva con su fecha, y va en los dos archivos. Los casos de prueba están en el mismo archivo.
@@ -54,6 +54,33 @@ El listado escondía el cumpleaños de quien nació antes de 1970 (su marca de t
 ### Conjuntos por ubicar
 
 Subpestaña `conjuntos` (se marca en Permisos; pide ver todo el equipo) y permiso `pph_conjuntos` para decidir. Lista los conjuntos que en las fichas salen con varios barrios, con uno que no está en el directorio o con el nombre de otro barrio (Parque Heredia sale casi siempre como Ternera). Una persona elige el barrio, dice cómo lo comprobó y por qué. No cambia ninguna ficha: es una fila nueva en `wp_scm_pph_buildings` y vale la última; quitarla también es una fila. Vale para todo el equipo y para Reportes, aunque el módulo esté en prueba.
+
+## Piloto de revisión (fase 29)
+
+Respuesta a «SKC Red 04», puntos 2 y 3. En prueba: Activación › **Piloto del Club PPH** (`ModuleActivation::PILOT`). Subpestaña `piloto` y permiso `pph_revisar` (los dos se marcan en Permisos); corregir un dato pide también `pph_editar`. Sin ver todo el equipo, solo salen los aliados propios.
+
+1. **La lista** (`wp_scm_pph_cohort`): las fichas con la marca de antes y altas hasta el 26-dic-2026 cuyo conjunto o barrio dice Parque Heredia, Manga o Castillogrande. Se guarda una vez y no cambia.
+2. **Desde cuándo cuenta** (`wp_scm_pph_pilot_log`): lo pone quien ve todo el equipo. Se puede cambiar mientras no haya revisiones. Antes de esa fecha no se revisa.
+3. **Revisar** (`wp_scm_pph_reviews`, solo se agregan filas). Abrir la ventana no cuenta. Vale la última; quien la hizo la puede quitar.
+
+| Resultado | Qué pide |
+| --- | --- |
+| Quedó al día | Cada dato obligatorio confirmado, corregido o «prefiere no decirlo»; si trabaja ahí; por dónde se le encuentra; cómo se habló y dónde quedó |
+| Falta algo | Qué falta y cuándo se vuelve a intentar |
+| No se pudo contactar | Qué se intentó y cuándo se vuelve a intentar |
+| Es la misma persona de otra ficha | La tarjeta de la otra. Las dos fichas se conservan |
+| Ya no está en el Club | Cómo se supo. No lo inactiva: eso se hace en Editar |
+
+- Qué confirmó queda con una huella del dato, no con el dato.
+- Dónde trabaja y por dónde se le encuentra valen hasta la próxima revisión (se proponen 180 días; criterio propio, por confirmar).
+- **Horas**: cada persona anota las suyas y otra, que vea todo el equipo, las confirma. Cambiarlas quita la confirmación.
+- El panel no calcula indicadores: los cuenta solo Reportes (`backend/ClubPphPiloto.php`, `docs/club-pph.md`). Un cambio de columnas o de resultados va en los dos.
+
+### Revista Esencia Inmobiliaria
+
+Es una finalidad aparte (`ContactRestrictions::MAGAZINE`): aceptar ofertas no es aceptar la revista, ni al revés. Se registra con **Gestionar contacto** («Quiere la revista Esencia» o «No quiere la revista Esencia»), con prueba, fecha, versión del texto, medio y formato (digital, impresa o las dos). Los estados salen de `MagazinePreference`: sin decisión, la quiere, no la quiere o retiró su autorización. No cambia puntos, beneficios ni referidos.
+
+En Envíos masivos, el tipo **Revista Esencia Inmobiliaria** exige esa autorización cuando la revisión antes de enviar está activa. «Impresa» no autoriza a enviarla por un mensaje.
 
 ## Historial, premios y fondo
 

@@ -449,6 +449,25 @@
 .cqt-tag.ccr-tag.is-review { background: #fef3d0; color: #7a5200; }
 .cpph-place { margin-top: 16px; }
 .cpph-place > p { margin: 0 0 10px; color: var(--scm-ink); }
+/* Piloto de revisión */
+.cpph-pilot-card { margin: 0 0 18px; padding: 18px 20px; background: #fff; border: 1px solid var(--scm-line); border-radius: 16px; }
+.cpph-pilot-card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--scm-ink); }
+.cpph-pilot-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.55; color: var(--scm-muted); }
+.cpph-pilot-card p strong { color: var(--scm-ink); }
+.cpph-pilot-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.cpph-pilot-inline .cqt-field { flex: 0 1 180px; }
+.cqt-table-wrap + .cpph-pilot-card, .cqt-pager + .cpph-pilot-card, .cqt-empty + .cpph-pilot-card { margin-top: 24px; }
+.cpph-pilot-card .cqt-table-wrap { margin-top: 16px; }
+.cpph-pilot-fields { display: grid; margin-top: 12px; }
+.cpph-pilot-field { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.3fr) auto auto; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--scm-line); font-size: 13px; }
+.cpph-pilot-field > div strong, .cpph-pilot-field > div small { display: block; }
+.cpph-pilot-field small { font-size: 12px; color: var(--scm-muted); }
+.cpph-pilot-field small.is-warn { color: #7a5200; font-weight: 600; }
+.cpph-pilot-field .cqt-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.csg.cpph-form .cpph-pilot-field input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.cpph-pilot-history { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.cpph-pilot-history small { display: block; color: var(--scm-muted); }
+@media (max-width: 760px) { .cpph-pilot-field { grid-template-columns: 1fr 1fr; } .cpph-pilot-field > div, .cpph-pilot-field > input, .cpph-pilot-field > select { grid-column: 1 / -1; } }
 .cpph-placed-title { margin: 28px 0 12px; font-size: 16px; font-weight: 700; color: var(--scm-ink); }
 @media (max-width: 640px) { .cpph-dialog-box { max-height: 100dvh; border-radius: 0; } }
 /* Club PPH: página Registrar aliado (Registrar › Club PPH) y el formulario, también al editar, con el diseño de Añadir aviso

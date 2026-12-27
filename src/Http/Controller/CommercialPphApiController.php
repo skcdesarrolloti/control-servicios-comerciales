@@ -13,6 +13,7 @@ use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Http\Response\JsonResponse;
 use SCM\Views\CommercialClubPphView;
+use SCM\Views\CommercialClubPphPilotView;
 
 /**
  * Club PPH (Registrar › Club PPH, Registros › Club PPH y Mis Club PPH): listados (aliados, historial de puntos, premios y fondo), formulario, registro, edición, teléfono
@@ -68,7 +69,7 @@ final class CommercialPphApiController
         $row = $this->service->find($id);
         if ($row === null) throw new \InvalidArgumentException('El aliado ya no existe.');
         if (!$this->service->canEdit($row)) throw new \RuntimeException('No tienes permiso para editar este aliado.');
-        return ['html' => CommercialClubPphView::form($this->service->options(), $row, $this->service->checksFiles() ? AllyFile::evaluate($row, time()) : null)];
+        return ['html' => CommercialClubPphView::form($this->service->options(), $row, $this->service->checksFiles() ? AllyFile::evaluate($row, time(), $this->service->answersOf($id)) : null)];
       }
       if (!$this->service->canRegister()) throw new \RuntimeException('No tienes permiso para registrar aliados del Club PPH.');
       return ['html' => CommercialClubPphView::form($this->service->options())];
@@ -100,6 +101,24 @@ final class CommercialPphApiController
       $message = $this->service->placeBuildings($input);
       return ['message' => $message, 'html' => CommercialClubPphView::buildings($this->service->buildings())];
     });
+  }
+
+  /** Piloto de revisión: la lista. @param array<string,mixed> $input */
+  public function pilotList(array $input): never
+  {
+    $this->guarded($input, fn(): array => ['html' => CommercialClubPphPilotView::board($this->service->pilot($input))]);
+  }
+
+  /** La ventana para revisar a un aliado. Abrirla no cuenta como revisión. @param array<string,mixed> $input */
+  public function pilotForm(array $input): never
+  {
+    $this->guarded($input, fn(): array => ['html' => CommercialClubPphPilotView::form($this->service->pilotForm((int) ($input['id'] ?? 0)))]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function pilotSave(array $input): never
+  {
+    $this->guarded($input, fn(): array => ['message' => $this->service->pilotSave($input)]);
   }
 
   /** @param array<string,mixed> $input */

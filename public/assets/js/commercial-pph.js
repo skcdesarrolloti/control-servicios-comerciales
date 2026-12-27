@@ -66,10 +66,10 @@
     if (dialog) dialog.remove();
     if (returnFocus && document.contains(returnFocus)) returnFocus.focus();
   }
-  function openForm(id, button) {
+  function openForm(id, button, action) {
     returnFocus = button || document.activeElement;
     if (button) button.disabled = true;
-    request("commercial_pph_form", { id: id || "" }).then(function (result) {
+    request(action || "commercial_pph_form", { id: id || "" }).then(function (result) {
       closeDialog();
       var dialog = document.createElement("div");
       dialog.id = "cpph-dialog";
@@ -208,9 +208,80 @@
       .then(function (answer) { if (answer.isConfirmed) saveBuildings({ decision: "revertir", claves: JSON.stringify([button.getAttribute("data-cpph-building-undo")]), motivo: answer.value }, button); });
   }
 
+  // ── Piloto de revisión ─────────────────────────────
+  var pilotPage = 1;
+  function refreshPilot(page) {
+    var holder = document.querySelector("[data-pilot-board]");
+    if (!holder) return;
+    pilotPage = page || 1;
+    var form = document.querySelector("[data-pilot-filters]");
+    // Al guardar la lista aparecen los filtros: se carga la página completa.
+    if (!form) { window.location.reload(); return; }
+    var values = { pl_pag: String(pilotPage) };
+    ["pl_estado", "pl_q", "pl_grupo", "portafolio"].forEach(function (name) { if (form.elements[name]) values[name] = form.elements[name].value; });
+    holder.setAttribute("aria-busy", "true");
+    request("commercial_pph_pilot_list", values).then(function (result) { holder.innerHTML = result.html || ""; })
+      .catch(function (error) { notify("error", error.message); }).finally(function () { holder.removeAttribute("aria-busy"); });
+  }
+  function savePilot(values, button) {
+    if (button) button.disabled = true;
+    return request("commercial_pph_pilot_save", values).then(function (result) { notify("success", result.message); refreshPilot(pilotPage); })
+      .catch(function (error) { notify("error", error.message); }).finally(function () { if (button) button.disabled = false; });
+  }
+  function askPilot(options, values, button) {
+    if (!window.Swal) return;
+    window.Swal.fire(Object.assign({ showCancelButton: true, cancelButtonText: "Cancelar", confirmButtonColor: "#061d49" }, options)).then(function (answer) {
+      if (!answer.isConfirmed) return;
+      if (options.input) values.motivo = answer.value;
+      savePilot(values, button).then(function () { if (options.input) closeDialog(); });
+    });
+  }
+  function syncPilot(form) {
+    var picked = form.querySelector("[name=resultado]:checked");
+    var result = picked ? picked.value : "", spoke = result === "resuelta" || result === "pendiente";
+    form.querySelectorAll("[data-pilot-spoke]").forEach(function (box) { box.hidden = !spoke; });
+    form.querySelector("[data-pilot-rest]").hidden = !result;
+    form.querySelector("[data-pilot-last]").textContent = spoke ? "4" : "2";
+    form.querySelector("[data-pilot-twin]").hidden = result !== "repetida";
+    var next = picked ? picked.getAttribute("data-next") : "";
+    form.querySelector("[data-pilot-next]").hidden = !next;
+    form.querySelector("[data-pilot-note]").textContent = { resuelta: "Nota", pendiente: "¿Qué quedó faltando? *", no_contactable: "¿Qué se intentó? *" }[result] || "¿Cómo se supo? *";
+    if (picked) form.querySelector("[data-pilot-help]").textContent = picked.getAttribute("data-help");
+  }
+  function submitPilot(form) {
+    var fields = {};
+    form.querySelectorAll("[data-pilot-field]").forEach(function (box) {
+      var state = box.querySelector("input[type=checkbox]:checked");
+      fields[box.getAttribute("data-pilot-field")] = { valor: box.querySelector("[data-pilot-value]").value, estado: state ? state.value : "" };
+    });
+    var values = { op: "revisar", campos: JSON.stringify(fields) }, picked = form.querySelector("[name=resultado]:checked"), button = form.querySelector("[data-cpph-submit]");
+    ["id", "token", "vinculo", "canal", "fuente", "referencia", "tarjeta", "proxima", "nota"].forEach(function (name) { if (form.elements[name]) values[name] = form.elements[name].value; });
+    values.resultado = picked ? picked.value : "";
+    button.disabled = true;
+    showError(form, "");
+    request("commercial_pph_pilot_save", values).then(function (result) { closeDialog(); notify("success", result.message); refreshPilot(pilotPage); })
+      .catch(function (error) { showError(form, error.message); }).finally(function () { button.disabled = false; });
+  }
+  document.addEventListener("scm:contact-changed", function () { if (document.querySelector("[data-pilot-filters]")) refreshPilot(pilotPage); });
+
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!(target instanceof Element)) return;
+    var pilot = target.closest("[data-pilot-review],[data-pilot-state],[data-pilot-page-to],[data-pilot-clear],[data-pilot-freeze],[data-pilot-confirm],[data-pilot-remove]");
+    if (pilot) {
+      var pilotFilters = document.querySelector("[data-pilot-filters]");
+      if (pilot.hasAttribute("data-pilot-review")) openForm(pilot.getAttribute("data-pilot-review"), pilot, "commercial_pph_pilot_form");
+      else if (pilot.hasAttribute("data-pilot-page-to")) refreshPilot(parseInt(pilot.getAttribute("data-pilot-page-to"), 10));
+      else if (pilot.hasAttribute("data-pilot-confirm")) savePilot({ op: "confirmar", id: pilot.getAttribute("data-pilot-confirm") }, pilot);
+      else if (pilot.hasAttribute("data-pilot-freeze")) askPilot({ title: "Guardar la lista inicial", text: "Quedan " + pilot.getAttribute("data-pilot-freeze") + " fichas. La lista ya no se puede cambiar.", icon: "question", confirmButtonText: "Guardar la lista" }, { op: "congelar" }, pilot);
+      else if (pilot.hasAttribute("data-pilot-remove")) askPilot({ title: "Quitar la revisión", text: "La ficha vuelve a como estaba en el piloto. Lo que se corrigió en sus datos no se devuelve.", input: "text", inputLabel: "Motivo", inputAttributes: { maxlength: "300" }, confirmButtonText: "Quitar", inputValidator: function (value) { return String(value || "").trim().length < 5 ? "Escribe el motivo en pocas palabras." : undefined; } }, { op: "quitar", id: pilot.getAttribute("data-pilot-remove") }, pilot);
+      else {
+        if (pilot.hasAttribute("data-pilot-state")) pilotFilters.elements.pl_estado.value = pilot.getAttribute("data-pilot-state");
+        else { pilotFilters.elements.pl_q.value = ""; pilotFilters.elements.pl_grupo.value = ""; }
+        refreshPilot(1);
+      }
+      return;
+    }
     var undo = target.closest("[data-cpph-building-undo]");
     if (undo) { undoBuilding(undo); return; }
     var again = target.closest("[data-cpph-again]");
@@ -248,6 +319,10 @@
     var form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (form.matches("[data-cpph-list-filters]")) { event.preventDefault(); refreshList(1); }
+    else if (form.matches("[data-pilot-filters]")) { event.preventDefault(); refreshPilot(1); }
+    else if (form.matches("[data-pilot-form]")) { event.preventDefault(); submitPilot(form); }
+    else if (form.matches("[data-pilot-start]")) { event.preventDefault(); savePilot({ op: "empezar", dia: form.elements.dia.value }, event.submitter); }
+    else if (form.matches("[data-pilot-hours]")) { event.preventDefault(); savePilot({ op: "horas", dia: form.elements.dia.value, horas: form.elements.horas.value }, event.submitter); }
     else if (form.matches("[data-cpph-form]")) { event.preventDefault(); submitForm(form); }
     else if (form.matches("[data-cpph-buildings-form]")) {
       event.preventDefault();
@@ -256,6 +331,12 @@
   });
   document.addEventListener("input", function (event) {
     if (event.target instanceof Element && event.target.matches("[data-cpph-phone]")) checkPhone(event.target);
+    // Cambiar un dato es corregirlo con lo que dijo el aliado: queda marcado como confirmado.
+    if (event.target instanceof Element && event.target.matches("[data-pilot-value]")) {
+      var box = event.target.closest("[data-pilot-field]"), prefers = box.querySelector("[value=prefiere_no_informar]");
+      if (event.target.value !== box.getAttribute("data-was")) box.querySelector("[value=confirmado]").checked = event.target.value !== "";
+      if (prefers && event.target.value !== "") prefers.checked = false;
+    }
   });
   // Familiar, Amistad, Funcionario… (ClubPphService::CARGOS_SIN_COPROPIEDAD) no trabajan en una propiedad horizontal:
   // se ocultan sus campos y dejan de ser obligatorios; el servidor tampoco los pide ni los guarda.
@@ -269,6 +350,13 @@
   }
   document.addEventListener("change", function (event) {
     var target = event.target;
+    var pilotForm = target instanceof Element && target.closest("[data-pilot-form]");
+    if (pilotForm) {
+      showError(pilotForm, "");
+      if (target.name === "resultado") { syncPilot(pilotForm); if (target.getAttribute("data-next")) pilotForm.elements.proxima.value = target.getAttribute("data-next"); }
+      if (target.type === "checkbox" && target.checked) target.closest("[data-pilot-field]").querySelectorAll("input[type=checkbox]").forEach(function (box) { if (box !== target) box.checked = false; });
+      return;
+    }
     var buildings = target instanceof Element && target.closest("[data-cpph-buildings-form]");
     if (buildings) { syncBuildings(buildings); return; }
     // El aviso de "Completa: …" se va en cuanto la persona corrige algo.

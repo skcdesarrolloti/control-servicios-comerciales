@@ -26,8 +26,10 @@ final class ContactRestrictions
 {
   public const ACTION = 'contacto_gestionar';
   public const CHANNELS = ['whatsapp' => 'WhatsApp', 'email' => 'Correo', 'sms' => 'SMS', 'llamada' => 'Llamadas'];
-  public const PURPOSES = ['ofertas' => 'Ofertas y promociones', 'referidos' => 'Pedirle referidos'];
+  public const PURPOSES = ['ofertas' => 'Ofertas y promociones', 'referidos' => 'Pedirle referidos', self::MAGAZINE => 'Revista Esencia Inmobiliaria'];
   public const ADVERTISING = 'ofertas';
+  /** La revista es una finalidad aparte: aceptar ofertas no es aceptar la revista, ni al revés. */
+  public const MAGAZINE = 'esencia';
   /** Clases: publicidad (con alcance), destino (solo ese celular o correo), pausa (con fecha) y todo (no se le escribe nada). */
   public const REASONS = [
     'no_publicidad' => ['No quiere publicidad', 'publicidad', 'Lo pidió. Puede ser todo o solo un canal.'],
@@ -423,7 +425,7 @@ final class ContactRestrictions
       foreach ($rows as $row) {
         $meta = json_decode((string) $row['meta_json'], true);
         $service = $row['source_module'] === 'commercial_notifications' ? !empty($meta['commercial_notifications']['servicio']) : ($meta['gda']['categoria'] ?? '') === 'notif';
-        $hit = $this->against($row['channel'] === 'email' ? ['correo' => $row['destination']] : ['celular' => $row['destination']], (string) $row['channel']);
+        $hit = $this->against($row['channel'] === 'email' ? ['correo' => $row['destination']] : ['celular' => $row['destination']], (string) $row['channel'], (string) ($meta['gda']['finalidad'] ?? self::ADVERTISING));
         if ($hit === null || ($service && !$hit['todo'])) continue;
         $statement = $this->db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `status` = 'cancelled', `last_error` = ?, `updated_at` = ? WHERE `id` = ? AND `status` IN ('pending', 'paused')");
         $statement->execute([$hit['texto'] . ' (restricción ' . $hit['id'] . ').', gmdate('Y-m-d H:i:s'), (int) $row['id']]);

@@ -115,7 +115,10 @@
   function syncChannel(form) {
     var channel = form.querySelector("[data-camp-channel]").value;
     form.querySelectorAll("[data-camp-only]").forEach(function (node) { node.hidden = node.getAttribute("data-camp-only") !== channel; });
-    form.querySelector("[data-camp-category]").hidden = channel === "whatsapp";
+    // La plantilla de WhatsApp es de Marketing: ahí solo cambia si es la revista, que tiene su propia autorización.
+    var category = form.querySelector('[name="category"]');
+    Array.prototype.forEach.call(category.options, function (option) { option.hidden = option.disabled = channel === "whatsapp" && option.value !== "marketing" && option.value !== "esencia"; });
+    if (channel === "whatsapp" && category.value !== "esencia") category.value = "marketing";
     var message = form.querySelector("[data-camp-message]");
     var template = form.querySelector("[data-camp-template]");
     var designed = channel === "email" && template && template.value !== "0";

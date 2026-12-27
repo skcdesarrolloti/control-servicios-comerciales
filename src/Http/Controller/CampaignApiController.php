@@ -87,7 +87,7 @@ final class CampaignApiController
   /** Firma de lo que se calculó, quién y cuándo (la API cierra la sesión antes de responder). @param array<string,mixed> $spec */
   private static function selection(array $spec, string $employee, int $at): string
   {
-    return $at . '.' . hash_hmac('sha256', 'campaign_selection_v1|' . $at . '|' . $employee . '|' . json_encode([$spec['name'], $spec['channel'], $spec['category'], $spec['subject'], $spec['message'], $spec['template_id'], $spec['segments']]), (string) SCM_APP_SECRET);
+    return $at . '.' . hash_hmac('sha256', 'campaign_selection_v1|' . $at . '|' . $employee . '|' . json_encode([$spec['name'], $spec['channel'], $spec['category'], $spec['purpose'], $spec['subject'], $spec['message'], $spec['template_id'], $spec['segments']]), (string) SCM_APP_SECRET);
   }
 
   /** Los celulares o correos que solo esperan la consulta del Registro de Números Excluidos. @param array<string,mixed> $input */

@@ -19,6 +19,8 @@ final class ContactPermissions
 {
   private const ADD = 'autoriza';
   private const VOID = 'anula';
+  /** Cómo quiere recibir la revista. Solo «Impresa» no autoriza a enviársela por un mensaje. */
+  public const FORMATS = ['digital' => 'Digital, por enlace', 'impresa' => 'Impresa', 'ambas' => 'Digital e impresa'];
 
   private string $table;
   private bool $ready = false;
@@ -39,13 +41,31 @@ final class ContactPermissions
     $email = $channel === 'email';
     $value = $email ? ContactRestrictions::email($destination) : ContactRestrictions::phone($destination);
     foreach ($value === '' ? [] : ($this->index()[$email ? 'correos' : 'celulares'][$value] ?? []) as $row) {
+      if ($purpose === ContactRestrictions::MAGAZINE && ($row['formato'] ?? '') === 'impresa') continue;
       if (in_array($row['prueba'], $proofs, true) && in_array($channel, explode(',', (string) $row['canales']), true) && in_array($purpose, explode(',', (string) $row['finalidades']), true)) return true;
     }
     return false;
   }
 
   /**
-   * @param array<string,mixed> $input registros o dato (como en una baja), canales y finalidades (JSON), prueba, cuando, texto, referencia, detalle, token
+   * Los medios por los que esa persona aceptó ese tipo de mensaje, también si solo lo quiere impreso.
+   * @param array<string,mixed> $person @param list<string> $proofs @return list<string>
+   */
+  public function accepted(array $person, string $purpose, array $proofs): array
+  {
+    $out = [];
+    $phone = ContactRestrictions::phone($person['celular'] ?? ($person['telefono'] ?? ''));
+    $email = ContactRestrictions::email($person['correo'] ?? '');
+    $index = $this->index();
+    foreach (array_merge($phone === '' ? [] : ($index['celulares'][$phone] ?? []), $email === '' ? [] : ($index['correos'][$email] ?? [])) as $row) {
+      if (!in_array($row['prueba'], $proofs, true) || !in_array($purpose, explode(',', (string) $row['finalidades']), true)) continue;
+      foreach (explode(',', (string) $row['canales']) as $channel) if (($channel === 'email' ? $email : $phone) !== '') $out[$channel] = $channel;
+    }
+    return array_values($out);
+  }
+
+  /**
+   * @param array<string,mixed> $input registros o dato (como en una baja), canales y finalidades (JSON), formato (de la revista), prueba, cuando, texto, referencia, detalle, token
    * @throws \InvalidArgumentException Con lo que falta.
    */
   public function add(array $input, string $actor, int $now): string
@@ -65,6 +85,8 @@ final class ContactPermissions
     if ($channels === [] || $purposes === []) throw new \InvalidArgumentException('Marca por qué medio y para qué mensajes autorizó.');
     if (in_array('email', $channels, true) && $data['correos'] === []) throw new \InvalidArgumentException('Autorizó por correo, pero sus registros no tienen un correo válido.');
     if (array_diff($channels, ['email']) !== [] && $data['celulares'] === []) throw new \InvalidArgumentException('Autorizó por celular, pero sus registros no tienen un celular válido.');
+    $format = in_array(ContactRestrictions::MAGAZINE, $purposes, true) ? $text('formato', 10) : '';
+    if ($format !== '' && !isset(self::FORMATS[$format]) || $format === '' && in_array(ContactRestrictions::MAGAZINE, $purposes, true)) throw new \InvalidArgumentException('Elige cómo quiere recibir la revista.');
     $proof = $text('prueba', 20);
     if (!isset(ContactPolicy::PROOFS[$proof])) throw new \InvalidArgumentException('Elige qué prueba quedó.');
     $reference = $text('referencia', 80);
@@ -74,11 +96,12 @@ final class ContactPermissions
     if ($date === false || $date->format('Y-m-d') !== $day || $date->getTimestamp() > $now) throw new \InvalidArgumentException('Escribe qué día autorizó. No puede ser una fecha futura.');
     foreach ($channels as $channel) {
       foreach ($channel === 'email' ? array_map(static fn(string $value): array => ['correo' => $value], $data['correos']) : array_map(static fn(string $value): array => ['celular' => $value], $data['celulares']) as $person) {
-        $hit = $restrictions->against($person, $channel);
+        $hit = null;
+        foreach ($purposes as $purpose) $hit ??= $restrictions->against($person, $channel, $purpose);
         if ($hit !== null) throw new \InvalidArgumentException('Tiene una restricción vigente: ' . mb_strtolower($hit['texto'], 'UTF-8') . '. Primero quítala con su soporte.');
       }
     }
-    $this->insert(['token' => $token, 'accion' => self::ADD, 'canales' => implode(',', $channels), 'finalidades' => implode(',', $purposes), 'prueba' => $proof, 'cuando' => $date->getTimestamp(), 'texto_version' => $text('texto', 40), 'referencia' => $reference, 'detalle' => $text('detalle', 300),
+    $this->insert(['token' => $token, 'accion' => self::ADD, 'canales' => implode(',', $channels), 'finalidades' => implode(',', $purposes), 'formato' => $format, 'prueba' => $proof, 'cuando' => $date->getTimestamp(), 'texto_version' => $text('texto', 40), 'referencia' => $reference, 'detalle' => $text('detalle', 300),
       'nombre' => $name, 'celulares' => implode(',', $data['celulares']), 'correos' => implode(',', $data['correos']), 'registros' => implode(',', $refs), 'id_empleado' => $actor, 'fecha' => $now]);
     return 'Autorización guardada con su prueba.';
   }
@@ -111,7 +134,7 @@ final class ContactPermissions
       $id = (string) $row['id_empleado'];
       $names[$id] ??= trim((string) $this->db->getVar('SELECT `nombre` FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(`id_empleado`) = ? LIMIT 1', [$id])) ?: 'Funcionario';
       return ['id' => (int) $row['id'], 'nombre' => (string) $row['nombre'], 'datos' => implode(' · ', array_filter([str_replace(',', ', ', (string) $row['celulares']), str_replace(',', ', ', (string) $row['correos'])])),
-        'medios' => $list((string) $row['canales'], ContactRestrictions::CHANNELS), 'mensajes' => $list((string) $row['finalidades'], ContactRestrictions::PURPOSES), 'prueba' => ContactPolicy::PROOFS[$row['prueba']] ?? '', 'vale' => in_array($row['prueba'], $proofs, true),
+        'medios' => $list((string) $row['canales'], ContactRestrictions::CHANNELS), 'mensajes' => $list((string) $row['finalidades'], ContactRestrictions::PURPOSES) . (isset(self::FORMATS[$row['formato'] ?? '']) ? ' (' . mb_strtolower(self::FORMATS[$row['formato']], 'UTF-8') . ')' : ''), 'prueba' => ContactPolicy::PROOFS[$row['prueba']] ?? '', 'vale' => in_array($row['prueba'], $proofs, true),
         'referencia' => (string) $row['referencia'], 'texto' => (string) $row['texto_version'], 'cuando' => $day((int) $row['cuando']), 'quien' => $names[$id]];
     }, array_slice($rows, ($page - 1) * $per, $per))];
   }
@@ -143,7 +166,7 @@ final class ContactPermissions
   private function insert(array $row): void
   {
     $this->ensureTable();
-    $this->db->insert($this->table, $row + ['token' => '', 'accion' => '', 'id_autorizacion' => 0, 'canales' => '', 'finalidades' => '', 'prueba' => '', 'cuando' => 0, 'texto_version' => '', 'referencia' => '', 'detalle' => '', 'nombre' => '', 'celulares' => '', 'correos' => '', 'registros' => '', 'id_empleado' => '', 'fecha' => 0]);
+    $this->db->insert($this->table, $row + ['token' => '', 'accion' => '', 'id_autorizacion' => 0, 'canales' => '', 'finalidades' => '', 'formato' => '', 'prueba' => '', 'cuando' => 0, 'texto_version' => '', 'referencia' => '', 'detalle' => '', 'nombre' => '', 'celulares' => '', 'correos' => '', 'registros' => '', 'id_empleado' => '', 'fecha' => 0]);
     $this->index = null;
   }
 
@@ -152,10 +175,12 @@ final class ContactPermissions
     if ($this->ready) return;
     $mysql = $this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql';
     $key = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
-    $this->db->pdo()->exec("CREATE TABLE IF NOT EXISTS `{$this->table}` (`id` {$key}, `token` VARCHAR(40) NOT NULL, `accion` VARCHAR(12) NOT NULL, `id_autorizacion` BIGINT NOT NULL DEFAULT 0, `canales` VARCHAR(60) NOT NULL DEFAULT '', `finalidades` VARCHAR(120) NOT NULL DEFAULT '',"
+    $this->db->pdo()->exec("CREATE TABLE IF NOT EXISTS `{$this->table}` (`id` {$key}, `token` VARCHAR(40) NOT NULL, `accion` VARCHAR(12) NOT NULL, `id_autorizacion` BIGINT NOT NULL DEFAULT 0, `canales` VARCHAR(60) NOT NULL DEFAULT '', `finalidades` VARCHAR(120) NOT NULL DEFAULT '', `formato` VARCHAR(10) NOT NULL DEFAULT '',"
       . " `prueba` VARCHAR(20) NOT NULL DEFAULT '', `cuando` BIGINT NOT NULL DEFAULT 0, `texto_version` VARCHAR(40) NOT NULL DEFAULT '', `referencia` VARCHAR(80) NOT NULL DEFAULT '', `detalle` VARCHAR(300) NOT NULL DEFAULT '', `nombre` VARCHAR(150) NOT NULL DEFAULT '',"
       . " `celulares` TEXT NOT NULL, `correos` TEXT NOT NULL, `registros` TEXT NOT NULL, `id_empleado` VARCHAR(40) NOT NULL DEFAULT '', `fecha` BIGINT NOT NULL DEFAULT 0, UNIQUE (`token`)"
       . ($mysql ? ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : ')'));
+    // La tabla nació sin el formato de la revista (fase 28).
+    if ($mysql && $this->db->getRow("SHOW COLUMNS FROM `{$this->table}` LIKE 'formato'") === null) $this->db->pdo()->exec("ALTER TABLE `{$this->table}` ADD COLUMN `formato` VARCHAR(10) NOT NULL DEFAULT ''");
     $this->ready = true;
   }
 }

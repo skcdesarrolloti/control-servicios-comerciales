@@ -13,7 +13,9 @@ use SCM\Commercial\Tools\PropertyMapService;
  *
  * La alerta anterior («Información incompleta») es la versión 1: una marca guardada que ningún dato cambia. La versión 2 mira
  * los campos que el formulario pide como obligatorios. El correo, el documento y la tarjeta física nunca causan la alerta.
- * Un dato anotado queda «sin confirmar»: que tenga buen formato no prueba que siga vigente.
+ * Un dato anotado queda «sin confirmar»: que tenga buen formato no prueba que siga vigente. Lo que el aliado confirmó o prefirió
+ * no decir sale de las revisiones del piloto (AllyPilot): vale mientras el dato siga igual. Quien prefiere no decir un dato no
+ * queda con la alerta, salvo en lo indispensable.
  */
 final class AllyFile
 {
@@ -44,9 +46,10 @@ final class AllyFile
 
   /**
    * @param array<string,mixed> $row Fila de jet_cct_club_pph
+   * @param array<string,array{0:string,1:string}> $answers lo último que dijo de cada dato: campo => [estado, huella del dato]
    * @return array{campos:array<string,array{nombre:string,clase:string,estado:string}>,faltan:list<string>,alerta:bool,motivo:?string}
    */
-  public static function evaluate(array $row, int $now): array
+  public static function evaluate(array $row, int $now, array $answers = []): array
   {
     $rule = self::current();
     $building = !in_array(trim((string) ($row['cargo'] ?? '')), $rule['sin_copropiedad'], true);
@@ -54,12 +57,21 @@ final class AllyFile
     $reason = null;
     foreach ($rule['campos'] as $key => $field) {
       $state = !$building && !empty($field['copropiedad']) ? 'no_aplica' : self::stateOf($row, (string) $key, (string) ($field['formato'] ?? ''), $rule, $now);
+      $answer = $answers[$key] ?? ['', ''];
+      if ($state === 'sin_verificar' && $answer[0] === 'confirmado' && $answer[1] === self::print($row[$key] ?? '')) $state = 'confirmado';
+      if ($state === 'ausente' && $answer[0] === 'prefiere_no_informar' && $field['clase'] !== 'indispensable') $state = 'prefiere_no_informar';
       $fields[$key] = ['nombre' => (string) $field['nombre'], 'clase' => (string) $field['clase'], 'estado' => $state];
       if ($field['clase'] === 'opcional' || !in_array($state, self::MISSING, true)) continue;
       $missing[] = (string) $key;
       if ($reason !== 'indispensable') $reason = (string) $field['clase'];
     }
     return ['campos' => $fields, 'faltan' => $missing, 'alerta' => $missing !== [], 'motivo' => $reason];
+  }
+
+  /** Para saber si un dato confirmado cambió después, sin guardarlo otra vez. */
+  public static function print(mixed $value): string
+  {
+    return substr(hash('sha256', trim((string) $value)), 0, 16);
   }
 
   /** @param array<string,mixed> $row @param array<string,mixed> $rule */

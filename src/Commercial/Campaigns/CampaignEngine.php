@@ -38,7 +38,7 @@ final class CampaignEngine
   public const LEGACY_PROJECT = 'gestor-actores';
   public const QUEUE = 'skc_notification_queue';
   public const CHANNELS = ['email' => 'Correo', 'sms' => 'SMS', 'whatsapp' => 'WhatsApp'];
-  public const CATEGORIES = ['info' => 'Informativa', 'promo' => 'Promocional', 'marketing' => 'Marketing', 'notif' => 'Notificación'];
+  public const CATEGORIES = ['info' => 'Informativa', 'promo' => 'Promocional', 'marketing' => 'Marketing', 'notif' => 'Notificación', ContactRestrictions::MAGAZINE => 'Revista Esencia Inmobiliaria'];
   public const PACE_DEFAULTS = ['batch_size' => 200, 'batch_interval_minutes' => 15, 'max_per_day' => 1000];
   public const OWN_DOMAIN = 'sucasainmobiliaria.com.co';
   private const TIMEZONE = 'America/Bogota';
@@ -106,6 +106,9 @@ final class CampaignEngine
     if (!isset(self::CATEGORIES[$category])) {
       throw new \InvalidArgumentException('Elige el tipo de mensaje.');
     }
+    // La revista tiene su propia autorización y sus propias bajas; en las listas se guarda como informativa.
+    $purpose = ContactRestrictions::ADVERTISING;
+    if ($category === ContactRestrictions::MAGAZINE) [$purpose, $category] = [$category, 'info'];
     // Meta registra la plantilla de WhatsApp como Marketing: se aplica esa preferencia.
     if ($channel === 'whatsapp') {
       $category = 'marketing';
@@ -167,7 +170,7 @@ final class CampaignEngine
     }
     $utm = self::campaignSlug((string) ($input['utm_campaign'] ?? ''), $label);
     return [
-      'name' => $name, 'channel' => $channel, 'category' => $category, 'subject' => $subject, 'message' => $message,
+      'name' => $name, 'channel' => $channel, 'category' => $category, 'purpose' => $purpose, 'subject' => $subject, 'message' => $message,
       'template' => $template, 'template_id' => $template !== null ? (int) $template['id'] : 0, 'segments' => array_values($clean),
       'pace' => $pace, 'utm_campaign' => $utm, 'campaign_label' => $label,
     ];
@@ -268,7 +271,7 @@ final class CampaignEngine
           'payload_json' => json_encode($message['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
           'meta_json' => json_encode(['gda' => [
             'campaign_tag' => $spec['name'], 'tipo_actor' => $recipient['tipo_actor'], 'id_actor' => (int) $recipient['_ID'], 'id_funcionario' => $employee,
-            'nombre_funcionario' => $employeeName, 'categoria' => $spec['category'], 'categoria_mensaje' => $spec['category'],
+            'nombre_funcionario' => $employeeName, 'categoria' => $spec['category'], 'finalidad' => $spec['purpose'], 'categoria_mensaje' => $spec['category'],
             'template_id' => $spec['template_id'], 'revisada' => $this->gate !== null ? 1 : 0, 'tracking_token' => $spec['channel'] === 'email' ? $token : '', 'source_module' => self::SOURCE_MODULE,
           ], 'sms' => $spec['channel'] === 'sms' ? CommercialSmsMessage::metrics($message['text']) : null], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
           'status' => $paused ? 'paused' : 'pending', 'priority' => 120, 'max_attempts' => 3, 'scheduled_at' => $scheduled,
@@ -340,7 +343,7 @@ final class CampaignEngine
         }
         // De últimas: el permiso con su prueba, el registro de excluidos y cuánto ha recibido.
         if ($reason === '' && $gated && $recipient['tipo_actor'] !== 'funcionarios') {
-          $reason = $this->gate->problem($recipient, $destination, (string) $spec['channel'], (string) $spec['name'], $now);
+          $reason = $this->gate->problem($recipient, $destination, (string) $spec['channel'], (string) $spec['name'], $now, (string) $spec['purpose']);
           if ($reason === 'rne') $consult[] = $destination;
         }
         $message = $reason === '' ? CampaignMessage::build($spec, $recipient) : null;
@@ -372,7 +375,7 @@ final class CampaignEngine
   private function restricted(array $recipient, array $spec): bool
   {
     if (($recipient['tipo_actor'] ?? '') === 'funcionarios') return false;
-    $hit = $this->restrictions->against($recipient, (string) $spec['channel']);
+    $hit = $this->restrictions->against($recipient, (string) $spec['channel'], (string) $spec['purpose']);
     return $hit !== null && ($hit['todo'] || $spec['category'] !== 'notif');
   }
 

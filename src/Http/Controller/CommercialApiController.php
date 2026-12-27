@@ -1381,7 +1381,7 @@ final class CommercialApiController
   public function contactLookup(array $input): never
   {
     $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => $contacts->lookup((string) ($clean['q'] ?? ''), (string) ($clean['ref'] ?? '')) + [
-      'motivos' => \SCM\Commercial\Contact\ContactRestrictions::REASONS + \SCM\Commercial\Contact\ContactBoard::EXTRA, 'pruebas' => \SCM\Commercial\Contact\ContactPolicy::PROOFS, 'hoy' => (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'canales' => \SCM\Commercial\Contact\ContactRestrictions::CHANNELS, 'finalidades' => \SCM\Commercial\Contact\ContactRestrictions::PURPOSES, 'fuentes' => \SCM\Commercial\Contact\ContactRestrictions::SOURCES,
+      'motivos' => \SCM\Commercial\Contact\ContactRestrictions::REASONS + \SCM\Commercial\Contact\ContactBoard::EXTRA, 'pruebas' => \SCM\Commercial\Contact\ContactPolicy::PROOFS, 'hoy' => (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'canales' => \SCM\Commercial\Contact\ContactRestrictions::CHANNELS, 'finalidades' => \SCM\Commercial\Contact\ContactRestrictions::PURPOSES, 'formatos' => \SCM\Commercial\Contact\ContactPermissions::FORMATS, 'fuentes' => \SCM\Commercial\Contact\ContactRestrictions::SOURCES,
       'pausa' => (new \DateTimeImmutable('+' . \SCM\Commercial\Contact\ContactPolicy::from($this->settings)['dias_pausa'] . ' days', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'token' => bin2hex(random_bytes(16)),
     ]);
   }

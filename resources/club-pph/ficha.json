@@ -81,6 +81,20 @@
       "hoy": "2026-12-26",
       "ficha": { "nombre": "Aliado Seis", "cargo": "", "telefono": "4915112345678", "indicativo": "+49", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Sin dato", "sexo": "Masculino", "cumpleanos": "2025-02-18", "barrio_residencia": "Manga", "municipio": "Cartagena" },
       "faltan": ["cargo", "barrio_copropiedad", "cumpleanos"], "motivo": "indispensable", "estados": { "cumpleanos": "formato_invalido", "telefono": "sin_verificar" }
+    },
+    {
+      "caso": "revisada: confirmó el teléfono, prefirió no decir su cumpleaños y el correo cambió después de confirmarlo",
+      "hoy": "2026-12-28",
+      "ficha": { "nombre": "Aliado Siete", "cargo": "Portero", "telefono": "3001112237", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Masculino", "cumpleanos": "", "barrio_residencia": "Manga", "municipio": "Cartagena", "correo": "nuevo@example.test" },
+      "respuestas": { "telefono": ["confirmado", "3001112237"], "cumpleanos": ["prefiere_no_informar", ""], "correo": ["confirmado", "viejo@example.test"] },
+      "faltan": [], "motivo": null, "estados": { "telefono": "confirmado", "cumpleanos": "prefiere_no_informar", "correo": "sin_verificar" }
+    },
+    {
+      "caso": "lo indispensable no se puede dejar sin decir",
+      "hoy": "2026-12-28",
+      "ficha": { "nombre": "Aliado Ocho", "cargo": "Portero", "telefono": "", "nombre_copropiedad": "Conjunto Uno", "barrio_copropiedad": "Manga", "sexo": "Femenino", "cumpleanos": "1990-03-15", "barrio_residencia": "Manga", "municipio": "Cartagena" },
+      "respuestas": { "telefono": ["prefiere_no_informar", ""] },
+      "faltan": ["telefono"], "motivo": "indispensable", "estados": { "telefono": "ausente" }
     }
   ]
 }

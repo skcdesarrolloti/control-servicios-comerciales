@@ -92,6 +92,18 @@ final class SendingGateTest extends TestCase
     $excluded->close($excluded->open($data, '900', self::at($now))['lote'], $listed, 'Trámite 123', '900', self::at($now));
   }
 
+  public function testTheMagazineUsesItsOwnPermission(): void
+  {
+    $this->authorize();
+    $some = $this->totals()['rne'];
+    self::assertGreaterThan(0, $some, 'Aceptó ofertas: solo falta consultar el registro.');
+    self::assertSame(0, $this->totals(['category' => 'esencia'])['rne'], 'Aceptar ofertas no es aceptar la revista.');
+    $this->authorize(['finalidades' => '["esencia"]', 'formato' => 'digital']);
+    self::assertSame($some, $this->totals(['category' => 'esencia'])['rne']);
+    $spec = $this->engine()->spec($this->campaign(['category' => 'esencia', 'channel' => 'whatsapp']));
+    self::assertSame(['esencia', 'marketing'], [$spec['purpose'], $spec['category']]);
+  }
+
   public function testNothingGoesOutWithoutAProvenPermissionAndACheckOfTheRegistry(): void
   {
     $totals = $this->totals();

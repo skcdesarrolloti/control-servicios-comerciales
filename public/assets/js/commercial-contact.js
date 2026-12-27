@@ -56,7 +56,7 @@
       '<p class="text-xs text-secondary" data-contact-help hidden></p>' +
       '<fieldset class="p-3 rounded-2xl border border-surface-container space-y-2" data-contact-scope hidden><legend class="text-xs font-semibold text-secondary px-1" data-contact-scope-title>¿Qué no quiere?</legend><div class="space-y-2" data-contact-all>' +
       '<label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="todo" checked>Ninguna publicidad, por ningún medio</label><label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="algunos">Solo algunos medios o mensajes</label></div>' +
-      '<div class="space-y-2" data-contact-some hidden><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("canales", data.canales) + '</div><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("finalidades", data.finalidades) + '</div><p class="text-xs text-secondary" data-contact-some-help>Sin marcar un medio, vale para todos.</p></div></fieldset>' +
+      '<div class="space-y-2" data-contact-some hidden><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("canales", data.canales) + '</div><div class="flex flex-wrap gap-x-4 gap-y-1" data-contact-purposes>' + checks("finalidades", data.finalidades) + '</div><label class="' + LABEL + '" data-contact-format hidden>¿Cómo quiere la revista? *<select name="formato" class="' + FIELD + '">' + options(data.formatos, "Elige una opción") + '</select></label><p class="text-xs text-secondary" data-contact-some-help>Sin marcar un medio, vale para todos.</p></div></fieldset>' +
       '<div data-contact-proof hidden><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '">¿Qué prueba quedó? *<select name="prueba" class="' + FIELD + '">' + options(data.pruebas, "Elige una opción") + '</select></label><label class="' + LABEL + '">¿Qué día autorizó? *<input type="date" name="cuando" max="' + esc(data.hoy) + '" class="' + FIELD + '" value="' + esc(data.hoy) + '"></label></div>' +
       '<label class="' + LABEL + ' mt-3">Versión del texto que aceptó<input name="texto" maxlength="40" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: política de datos 2026"></label></div>' +
       '<div data-contact-received hidden><label class="' + LABEL + '">¿Qué día recibimos la solicitud? *<input type="date" name="recibida" max="' + esc(data.hoy) + '" class="' + FIELD + '" value="' + esc(data.hoy) + '"></label></div>' +
@@ -72,11 +72,15 @@
     var help = form.querySelector("[data-contact-help]");
     help.hidden = !info;
     help.textContent = info ? info[2] : "";
-    var allows = kind === "permiso", asks = kind === "solicitud" || reason === "supresion";
+    var allows = kind === "permiso", magazine = reason === "esencia_si", asks = kind === "solicitud" || reason === "supresion";
     form.querySelector("[data-contact-scope]").hidden = kind !== "publicidad" && kind !== "pausa" && !allows;
-    form.querySelector("[data-contact-scope-title]").textContent = allows ? "¿Qué autorizó? *" : "¿Qué no quiere?";
+    form.querySelector("[data-contact-scope-title]").textContent = magazine ? "¿Por dónde la quiere? *" : allows ? "¿Qué autorizó? *" : "¿Qué no quiere?";
     form.querySelector("[data-contact-all]").hidden = allows;
-    form.querySelector("[data-contact-some-help]").textContent = allows ? "Marca al menos un medio y un tipo de mensaje." : "Sin marcar un medio, vale para todos.";
+    form.querySelector("[data-contact-purposes]").style.display = magazine ? "none" : "";
+    // La revista llega por WhatsApp o por correo.
+    ["sms", "llamada"].forEach(function (key) { var box = form.querySelector('[name=canales][value=' + key + ']'); box.parentNode.style.display = magazine ? "none" : ""; if (magazine) box.checked = false; });
+    form.querySelector("[data-contact-format]").hidden = !magazine && !(allows && form.querySelector('[name=finalidades][value=esencia]').checked);
+    form.querySelector("[data-contact-some-help]").textContent = magazine ? "Marca por qué medio la quiere." : allows ? "Marca al menos un medio y un tipo de mensaje." : "Sin marcar un medio, vale para todos.";
     form.querySelector("[data-contact-proof]").hidden = !allows;
     form.querySelector("[data-contact-received]").hidden = !asks;
     form.querySelector("[data-contact-source]").style.display = allows ? "none" : "";
@@ -90,7 +94,7 @@
   function values(form) {
     var marked = function (name) { return JSON.stringify(Array.prototype.map.call(form.querySelectorAll('[name="' + name + '"]:checked'), function (box) { return box.value; })); };
     var out = { token: form.getAttribute("data-token"), dato: form.querySelector("[name=registros]") ? "" : form.getAttribute("data-dato"), registros: marked("registros"), canales: marked("canales"), finalidades: marked("finalidades"), alcance: form.querySelector("[name=alcance]:checked").value };
-    ["motivo", "destino", "hasta", "fuente", "referencia", "detalle", "prueba", "cuando", "texto", "recibida"].forEach(function (name) { out[name] = form.querySelector("[name=" + name + "]").value.trim(); });
+    ["motivo", "destino", "hasta", "fuente", "referencia", "detalle", "formato", "prueba", "cuando", "texto", "recibida"].forEach(function (name) { out[name] = form.querySelector("[name=" + name + "]").value.trim(); });
     return out;
   }
   function register(data) {

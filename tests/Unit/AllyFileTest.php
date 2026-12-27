@@ -37,7 +37,9 @@ final class AllyFileTest extends TestCase
     foreach (AllyFile::rules()['casos'] as $case) {
       $row = $case['ficha'];
       $row['cumpleanos'] = $row['cumpleanos'] === '' ? '0' : (string) strtotime($row['cumpleanos'] . ' 00:00:00');
-      $file = AllyFile::evaluate($row, (int) strtotime($case['hoy'] . ' 10:00:00'));
+      // En el archivo, la respuesta lleva el dato que confirmó; guardada va su huella.
+      $answers = array_map(static fn(array $answer): array => [$answer[0], $answer[1] === '' ? '' : AllyFile::print($answer[1])], $case['respuestas'] ?? []);
+      $file = AllyFile::evaluate($row, (int) strtotime($case['hoy'] . ' 10:00:00'), $answers);
       self::assertSame([$case['faltan'], $case['motivo'], $case['faltan'] !== []], [$file['faltan'], $file['motivo'], $file['alerta']], $case['caso']);
       foreach ($case['estados'] as $field => $state) self::assertSame($state, $file['campos'][$field]['estado'], $case['caso'] . ': ' . $field);
     }

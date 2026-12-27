@@ -50,6 +50,7 @@ final class CommercialClubPphView
     'premios' => ['redeem', 'Premios otorgados', 'Los premios que los aliados reclamaron con sus puntos.'],
     'fondo' => ['savings', 'Fondo PPH', 'Los aportes al fondo del Club PPH, de los aliados y del fundador.'],
     'conjuntos' => ['location_city', 'Conjuntos por ubicar', 'Conjuntos que los aliados escribieron con barrios distintos. Di en qué barrio queda cada uno; la ficha del aliado no cambia.'],
+    'piloto' => ['fact_check', 'Piloto de revisión', 'Las fichas que el 26 de diciembre salían incompletas en Parque Heredia, Manga y Castillogrande, y cómo va cada una.'],
   ];
 
   /** @param array<string,mixed> $input */
@@ -76,6 +77,9 @@ final class CommercialClubPphView
     }
     if ($section === 'conjuntos') {
       return self::buildingsPage($service->buildings(), $nav);
+    }
+    if ($section === 'piloto') {
+      return CommercialClubPphPilotView::page($service->pilot($input), $nav);
     }
     if ($section !== 'aliados') {
       return self::recordsPage($input, $section, $service, $nav);

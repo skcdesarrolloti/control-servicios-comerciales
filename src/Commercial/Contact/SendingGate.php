@@ -55,9 +55,9 @@ final class SendingGate
    * Por qué no se le puede escribir (clave de PROBLEMS) o ''.
    * @param array<string,mixed> $person con celular y correo, para saber si ya se le escribió por otro medio
    */
-  public function problem(array $person, string $destination, string $channel, string $campaign, int $now): string
+  public function problem(array $person, string $destination, string $channel, string $campaign, int $now, string $purpose = ContactRestrictions::ADVERTISING): string
   {
-    if (!$this->permissions->allows($destination, $channel, ContactRestrictions::ADVERTISING, $this->policy['pruebas'])) return 'no_permission';
+    if (!$this->permissions->allows($destination, $channel, $purpose, $this->policy['pruebas'])) return 'no_permission';
     $rne = $this->excluded->problem($destination, $now, $this->policy['dias_rne']);
     if ($rne === 'excluido') return 'rne_listed';
     if ($this->tooMuch($person, $destination, $channel, $campaign, $now)) return 'frequency';
@@ -115,7 +115,7 @@ final class SendingGate
     foreach ($this->db->getResults('SELECT `id`, `channel`, `destination`, `meta_json` FROM `' . self::QUEUE . "` WHERE `status` IN ('pending', 'paused') AND `source_module` = 'commercial_campaigns'") as $row) {
       $meta = json_decode((string) $row['meta_json'], true)['gda'] ?? [];
       if (empty($meta['revisada']) || ($meta['categoria'] ?? '') === self::SERVICE) continue;
-      $problem = !$this->permissions->allows((string) $row['destination'], (string) $row['channel'], ContactRestrictions::ADVERTISING, $this->policy['pruebas']) ? 'no_permission'
+      $problem = !$this->permissions->allows((string) $row['destination'], (string) $row['channel'], (string) ($meta['finalidad'] ?? ContactRestrictions::ADVERTISING), $this->policy['pruebas']) ? 'no_permission'
         : ['excluido' => 'rne_listed', 'sin_consulta' => 'rne', '' => ''][$this->excluded->problem((string) $row['destination'], $now, $this->policy['dias_rne'])];
       if ($problem === '') continue;
       $statement = $this->db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `status` = 'cancelled', `last_error` = ?, `updated_at` = ? WHERE `id` = ? AND `status` IN ('pending', 'paused')");

@@ -7,6 +7,8 @@ namespace SCM\Commercial\Pph;
 use SCM\Commercial\Calls\CommercialCallsNotifier;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialInternalNotifications;
+use SCM\Commercial\Contact\ContactRestrictions;
+use SCM\Commercial\Contact\MagazinePreference;
 use SCM\Commercial\ModuleActivation;
 use SCM\Core\Auth;
 use SCM\Core\Database;
@@ -49,6 +51,8 @@ final class ClubPphService
   public const MONTHS = [1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
   private ?bool $checks = null;
+  /** @var array<int,array<string,array{0:string,1:string}>>|null */
+  private ?array $answers = null;
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
   private $enqueue;
   /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
@@ -76,7 +80,95 @@ final class ClubPphService
    */
   public function sections(): array
   {
-    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $key !== 'registrar' && $this->policy->canSubview(self::VIEW, $key) && ($key !== 'conjuntos' || $this->canPlaceBuildings())));
+    return array_values(array_filter(array_keys(CommercialAccessPolicy::SUBVIEWS[self::VIEW]), fn(string $key): bool => $key !== 'registrar' && $this->policy->canSubview(self::VIEW, $key) && ($key !== 'conjuntos' || $this->canPlaceBuildings()) && ($key !== 'piloto' || $this->canPilot())));
+  }
+
+  /** Lo que confirmó o prefirió no decir un aliado en el piloto. @return array<string,array{0:string,1:string}> */
+  public function answersOf(int $ally): array
+  {
+    $this->answers ??= (new AllyPilot($this->db))->answers();
+    return $this->answers[$ally] ?? [];
+  }
+
+  // ── Piloto de revisión ──────────────────────────────
+
+  public function canPilot(): bool
+  {
+    return ModuleActivation::includes(Auth::employeeId(), ModuleActivation::scope($this->settings, ModuleActivation::PILOT)) && $this->policy->canSubview(self::VIEW, 'piloto');
+  }
+
+  /** La lista del piloto. @param array<string,mixed> $input @return array<string,mixed> */
+  public function pilot(array $input): array
+  {
+    if (!$this->canPilot()) throw new \RuntimeException('No tienes permiso para ver el piloto del Club PPH.');
+    $team = $this->seesTeam();
+    $mine = (string) ($input['portafolio'] ?? '') === '1' || !$team;
+    $me = trim(Auth::employeeId());
+    $pilot = new AllyPilot($this->db);
+    $board = $pilot->board($input, $mine ? $me : null, time());
+    $can = $this->policy->canAct(AllyPilot::ACTION);
+    $magazine = new MagazinePreference($this->db, $this->settings);
+    foreach ($board['filas'] ?? [] as $i => $item) $board['filas'][$i]['revista'] = $item['fila'] !== null ? $magazine->of($item['fila']) : null;
+    $hours = $can && $board['guardada'] ? array_values(array_filter($pilot->hours(), static fn(array $row): bool => $team || $row['id_empleado'] === $me)) : [];
+    return $board + ['mine' => $mine, 'portafolio' => (string) ($input['portafolio'] ?? '') === '1', 'puede' => $can, 'equipo' => $team, 'yo' => $me, 'contactos' => $this->policy->canAct(ContactRestrictions::ACTION) && ContactRestrictions::enabled($this->settings, $me),
+      'horas' => array_map(static fn(array $row): array => $row + ['quien' => $pilot->employee($row['id_empleado'])], array_slice($hours, 0, 40))];
+  }
+
+  /** Lo que necesita la ventana de una revisión. @return array<string,mixed> */
+  public function pilotForm(int $id): array
+  {
+    $row = $this->pilotAlly($id);
+    $pilot = new AllyPilot($this->db);
+    $hit = (new ContactRestrictions($this->db))->against($row, 'llamada');
+    return ['fila' => $row, 'ficha' => AllyFile::evaluate($row, time(), $pilot->answers()[$id] ?? []), 'historial' => $pilot->history($id), 'corrige' => $this->canEdit($row), 'freno' => $hit !== null && $hit['todo'] ? $hit['texto'] : '', 'barrios' => $this->options()['barrios'], 'yo' => trim(Auth::employeeId())];
+  }
+
+  /** @param array<string,mixed> $input op y sus datos */
+  public function pilotSave(array $input): string
+  {
+    if (!$this->canPilot() || !$this->policy->canAct(AllyPilot::ACTION)) throw new \RuntimeException('No tienes permiso para el piloto del Club PPH.');
+    $me = trim(Auth::employeeId());
+    if ($me === '') throw new \RuntimeException('No se pudo identificar tu usuario de funcionario.');
+    $pilot = new AllyPilot($this->db);
+    $text = ContactRestrictions::reader($input);
+    $op = $text('op', 12);
+    if (in_array($op, ['congelar', 'empezar', 'confirmar'], true) && !$this->seesTeam()) throw new \RuntimeException('Eso lo hace quien ve los aliados de todo el equipo.');
+    return match ($op) {
+      'congelar' => $pilot->freeze($me, time()),
+      'empezar' => $pilot->start($text('dia', 10), $me, time()),
+      'revisar' => $this->review($pilot, $input, $me),
+      'quitar' => $pilot->remove((int) $this->pilotAlly((int) $text('id', 12))['_ID'], $text('motivo', 300), $me, time()),
+      'horas' => $pilot->addHours($text('dia', 10), $text('horas', 6), $me, time()),
+      'confirmar' => $pilot->confirmHours((int) $text('id', 12), $me, time()),
+      default => throw new \InvalidArgumentException('Operación no válida.'),
+    };
+  }
+
+  /** @param array<string,mixed> $input */
+  private function review(AllyPilot $pilot, array $input, string $me): string
+  {
+    $row = $this->pilotAlly((int) ($input['id'] ?? 0));
+    if ($pilot->saved(ContactRestrictions::reader($input)('token', 40))) return 'Ya estaba guardada.';
+    ['revision' => $review, 'cambios' => $changes] = $pilot->prepare($row, $input, time());
+    if ($changes !== []) {
+      if (!$this->canEdit($row)) throw new \RuntimeException('No tienes permiso para corregir la ficha de este aliado.');
+      if (isset($changes['telefono']) && $this->phoneExists($changes['telefono'], (int) $row['_ID'])) throw new \InvalidArgumentException('Ese teléfono ya está en otra ficha del Club. Si es la misma persona, elige «' . AllyPilot::RESULTS['repetida'][0] . '».');
+    }
+    $pilot->transaction(function () use ($pilot, $review, $changes, $row, $me): void {
+      if ($changes !== []) $this->db->update($this->table(), $changes + ['cct_modified' => date('Y-m-d H:i:s')], ['_ID' => (int) $row['_ID']]);
+      $pilot->add($review, $me, time());
+    });
+    return 'Revisión guardada.' . ($changes !== [] ? ' Se corrigió en la ficha: ' . AllyFile::sentence(array_keys($changes), 12) . '.' : '');
+  }
+
+  /** El aliado, si esta persona lo puede revisar. @return array<string,mixed> */
+  private function pilotAlly(int $id): array
+  {
+    if (!$this->canPilot() || !$this->policy->canAct(AllyPilot::ACTION)) throw new \RuntimeException('No tienes permiso para revisar las fichas del piloto.');
+    $row = $this->find($id);
+    if ($row === null) throw new \InvalidArgumentException('El aliado ya no existe.');
+    if (!$this->seesTeam() && (trim(Auth::employeeId()) === '' || trim((string) $row['id_empleado']) !== trim(Auth::employeeId()))) throw new \RuntimeException('Este aliado lo tiene a cargo otra persona.');
+    return $row;
   }
 
   /**
@@ -172,7 +264,7 @@ final class ClubPphService
     if ($this->checksFiles()) {
       $now = time();
       $missing = [];
-      foreach ($this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE ' . $where, $args) as $row) $missing[(int) $row['_ID']] = AllyFile::evaluate($row, $now)['faltan'];
+      foreach ($this->db->getResults('SELECT * FROM `' . $this->table() . '` WHERE ' . $where, $args) as $row) $missing[(int) $row['_ID']] = AllyFile::evaluate($row, $now, $this->answersOf((int) $row['_ID']))['faltan'];
       if ($filters['falta'] !== '') {
         $missing = array_filter($missing, static fn(array $fields): bool => in_array($filters['falta'], $fields, true));
         $where .= ' AND ' . self::inIds(array_keys($missing));
@@ -261,7 +353,7 @@ final class ClubPphService
       'puntos_fondo' => (int) ($row['puntos_fondo'] ?? 0), 'cumpleanos' => $day('cumpleanos'), 'observaciones' => $text('observaciones'),
       'activo' => $text('activo') === 'Si', 'tiene_tarjeta' => $text('tiene_tarjeta') === 'Si', 'fondo' => $text('pertenece_fondo') === 'Si',
       'interesado' => $text('interesado_fondo') === 'Si', 'completa' => $text('informacion_completa') === 'Si', 'referidos' => (int) ($row['total_referidos'] ?? 0),
-      'can_edit' => $this->canEdit($row), 'correo' => $text('correo'), 'ficha' => $this->checksFiles() ? AllyFile::evaluate($row, time()) : null,
+      'can_edit' => $this->canEdit($row), 'correo' => $text('correo'), 'ficha' => $this->checksFiles() ? AllyFile::evaluate($row, time(), $this->answersOf((int) $row['_ID'])) : null,
     ];
   }
 
