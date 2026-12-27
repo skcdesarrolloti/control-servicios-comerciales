@@ -6,6 +6,7 @@ namespace SCM\Commercial;
 
 use SCM\Core\Auth;
 use SCM\Core\Database;
+use SCM\Support\PropertyIdentity;
 use SCM\Support\SchemaInspector;
 
 /**
@@ -36,14 +37,13 @@ final class CommercialPropertyHistory
   }
 
   /**
-   * Fila del inmueble por _ID, código o id_inmueble, o null si no existe.
+   * Fila del inmueble por su código (o por su número interno, si nadie tiene ese código), o null si no existe.
    *
    * @return array<string,mixed>|null
    */
   public function property(string $code): ?array
   {
-    $found = $this->findProperty([self::cleanCode($code)]);
-    return $found === [] ? null : $found;
+    return $this->schema->tableExists($this->db->table('jet_cct_inmuebles')) ? PropertyIdentity::find($this->db, self::cleanCode($code)) : null;
   }
 
   /** @return array<string,mixed> */
@@ -53,36 +53,19 @@ final class CommercialPropertyHistory
     if ($propertyCode === '') {
       throw new \InvalidArgumentException('Inmueble no válido.');
     }
-    $property = $this->findProperty([$propertyCode]);
-    $tokens = [$propertyCode];
-    if ($property !== []) {
-      $tokens = array_merge($tokens, $this->tokensFromRow($property));
-    } else {
-      // Como en el panel inmobiliario: si no está en el CCT, la última tarea con ese inmueble da sus otros códigos.
-      $ticketTable = $this->db->table('jet_cct_tickets');
-      $where = [];
-      $args = [];
-      foreach (['id_inmueble', 'id_inmueble_data', 'inmueble'] as $column) {
-        if ($this->schema->columnExists($ticketTable, $column)) {
-          $where[] = "CAST(TRIM(COALESCE(`{$column}`, '')) AS CHAR) = ?";
-          $args[] = $propertyCode;
-        }
-      }
-      if ($where !== []) {
-        $row = $this->db->getRow("SELECT * FROM `{$ticketTable}` WHERE " . implode(' OR ', $where) . ' ORDER BY `_ID` DESC LIMIT 1', $args);
-        if (is_array($row)) {
-          $tokens = array_merge($tokens, $this->tokensFromRow($row));
-          $property = $this->findProperty($tokens);
-        }
-      }
-    }
-    $tokens = array_values(array_unique(array_filter(array_map('strval', $tokens), static fn(string $value): bool => trim($value) !== '')));
+    $property = $this->property($propertyCode) ?? [];
+    $code = trim((string) ($property['codigo'] ?? '')) ?: $propertyCode;
+    $internalId = trim((string) ($property['_ID'] ?? ''));
 
     $sections = [];
     $counts = [];
     $contractHistory = [];
+    $toConfirm = [];
     foreach (self::sources() as $key => $source) {
-      $rows = $this->rows($source['table'], $tokens, $source['order']);
+      $rows = $this->rows($source['table'], $source['order'], static fn(callable $has): ?array => PropertyIdentity::ownRows($has, $code, $internalId));
+      foreach ($this->rows($source['table'], $source['order'], static fn(callable $has): ?array => PropertyIdentity::conflictingRows($has, $code, $internalId)) as $row) {
+        $toConfirm[] = $this->summarizeRow($key, $row);
+      }
       if (in_array($key, ['contratos_arrendamiento', 'contratos_mandato'], true)) {
         foreach ($rows as $row) {
           $contractHistory[] = $this->contractSummaryRow($key, $row);
@@ -112,6 +95,9 @@ final class CommercialPropertyHistory
           'reference' => (string) $item['reference'],
         ];
       }
+    }
+    if ($toConfirm !== []) {
+      $sections[] = ['key' => 'por_confirmar', 'label' => 'Registros por confirmar', 'description' => 'Su número interno apunta a este inmueble y su código, a otro. No se cuentan ni salen en la línea de tiempo.', 'count' => count($toConfirm), 'items' => array_slice($toConfirm, 0, 80)];
     }
     usort($timeline, static fn(array $a, array $b): int => $b['date_ts'] <=> $a['date_ts']);
     usort($contractHistory, static fn(array $a, array $b): int => (int) $b['date_ts'] <=> (int) $a['date_ts']);
@@ -187,49 +173,22 @@ final class CommercialPropertyHistory
     ];
   }
 
-  /** @param string[] $tokens @return array<string,mixed> */
-  private function findProperty(array $tokens): array
-  {
-    $table = $this->db->table('jet_cct_inmuebles');
-    $tokens = array_values(array_unique(array_filter(array_map('strval', $tokens), static fn(string $value): bool => trim($value) !== '')));
-    if ($tokens === [] || !$this->schema->tableExists($table)) {
-      return [];
-    }
-    $where = [];
-    $args = [];
-    foreach (['_ID', 'codigo', 'id_inmueble', 'id_inmueble_data'] as $column) {
-      if (!$this->schema->columnExists($table, $column)) {
-        continue;
-      }
-      $where[] = "CAST(TRIM(COALESCE(`{$column}`, '')) AS CHAR) IN (" . implode(',', array_fill(0, count($tokens), '?')) . ')';
-      array_push($args, ...$tokens);
-    }
-    if ($where === []) {
-      return [];
-    }
-    $row = $this->db->getRow("SELECT * FROM `{$table}` WHERE " . implode(' OR ', $where) . ' LIMIT 1', $args);
-    return is_array($row) ? $row : [];
-  }
-
-  /** @param string[] $tokens @param string[] $orderColumns @return array<int,array<string,mixed>> */
-  private function rows(string $suffix, array $tokens, array $orderColumns): array
+  /**
+   * @param string[] $orderColumns
+   * @param callable(callable(string):bool):(array{0:string,1:list<string>}|null) $condition PropertyIdentity::ownRows o conflictingRows
+   * @return array<int,array<string,mixed>>
+   */
+  private function rows(string $suffix, array $orderColumns, callable $condition): array
   {
     $table = $this->db->table($suffix);
-    if ($tokens === [] || !$this->schema->tableExists($table)) {
+    if (!$this->schema->tableExists($table)) {
       return [];
     }
-    $where = [];
-    $args = [];
-    foreach (['id_inmueble', 'id_inmueble_data', 'inmueble', 'codigo', 'codigo_inmueble', 'id_inmueble_web'] as $column) {
-      if (!$this->schema->columnExists($table, $column)) {
-        continue;
-      }
-      $where[] = "CAST(TRIM(COALESCE(`{$column}`, '')) AS CHAR) IN (" . implode(',', array_fill(0, count($tokens), '?')) . ')';
-      array_push($args, ...$tokens);
-    }
-    if ($where === []) {
+    $where = $condition(fn(string $column): bool => $this->schema->columnExists($table, $column));
+    if ($where === null) {
       return [];
     }
+    [$sql, $args] = $where;
     $order = $this->schema->columnExists($table, '_ID') ? 'ORDER BY `_ID` DESC' : '';
     foreach ($orderColumns as $column) {
       if ($this->schema->columnExists($table, $column)) {
@@ -237,20 +196,7 @@ final class CommercialPropertyHistory
         break;
       }
     }
-    return $this->db->getResults("SELECT * FROM `{$table}` WHERE " . implode(' OR ', $where) . " {$order} LIMIT 600", $args);
-  }
-
-  /** @return string[] */
-  private function tokensFromRow(array $row): array
-  {
-    $tokens = [];
-    foreach (['_ID', 'codigo', 'id_inmueble', 'id_inmueble_data', 'inmueble', 'codigo_inmueble', 'id_inmueble_web'] as $field) {
-      $value = trim((string) ($row[$field] ?? ''));
-      if ($value !== '') {
-        $tokens[] = $value;
-      }
-    }
-    return array_values(array_unique($tokens));
+    return $this->db->getResults("SELECT * FROM `{$table}` WHERE {$sql} {$order} LIMIT 600", $args);
   }
 
   /** @param array<string,mixed> $property @return array<string,string> */

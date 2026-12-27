@@ -987,7 +987,7 @@ final class CommercialHighlights
       return null;
     }
     $forUpdate = $lock && $this->db->pdo()->inTransaction() && $this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-    return $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE `codigo` = ? OR `_ID` = ? LIMIT 1' . $forUpdate, [$code, ctype_digit($code) ? (int) $code : 0]);
+    return \SCM\Support\PropertyIdentity::find($this->db, $code, '*', true, $forUpdate);
   }
 
   /** @param array<string,mixed> $property */

@@ -652,7 +652,7 @@ final class CommercialHighlightsAdmin
     if ($code === '') {
       return null;
     }
-    return $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE `codigo` = ? OR `_ID` = ? LIMIT 1', [$code, ctype_digit($code) ? (int) $code : 0]);
+    return \SCM\Support\PropertyIdentity::find($this->db, $code, '*', true);
   }
 
   private function propertyHistory(string $code, string $employeeId, string $employeeName, string $type, string $observation, int $timestamp): void

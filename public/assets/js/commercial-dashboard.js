@@ -77,21 +77,29 @@
   }
 
   // Historial del inmueble desde su tarjeta: el informe consolidado del panel inmobiliario (commercial_property_history).
+  // Solo se muestra la respuesta del último inmueble que se abrió: si se cierra y se abre otro, la que llega tarde se descarta.
+  var propertyDetailTurn = 0;
+  var propertyHistoryTurn = 0;
+
   function openPropertyHistory(code) {
     var modal = document.getElementById("commercial-property-history-modal");
     var content = modal && modal.querySelector("[data-commercial-property-history-content]");
     var pdfBtn = modal && modal.querySelector("[data-commercial-property-history-pdf]");
     if (!code || !modal || !content) return;
     content.innerHTML = '<div class="flex items-center justify-center py-28 text-secondary gap-3"><span class="w-3 h-3 rounded-full bg-primary animate-ping"></span><p class="text-sm font-medium">Cargando el historial del inmueble #' + escapeHtml(code) + "…</p></div>";
+    var turn = ++propertyHistoryTurn;
     if (pdfBtn) { pdfBtn.disabled = true; pdfBtn.setAttribute("data-code", code); }
     setStandaloneModal(modal, true);
     request("commercial_property_history", { codigo: code })
       .then(function (res) {
+        if (turn !== propertyHistoryTurn) return;
+        if (res && res.pedido !== undefined && String(res.pedido) !== String(code)) throw new Error("La respuesta no es del inmueble #" + code + ". Vuelve a abrirlo.");
         content.innerHTML = (res && res.html) || "";
         if (window.scmPropertyHistoryBind) window.scmPropertyHistoryBind(content);
         if (pdfBtn) pdfBtn.disabled = false;
       })
       .catch(function (err) {
+        if (turn !== propertyHistoryTurn) return;
         notify("error", (err && err.message) || "No se pudo cargar el historial del inmueble.");
         setStandaloneModal(modal, false);
       });
@@ -2584,13 +2592,17 @@
     if (propModal && propContainer) {
       propContainer.innerHTML = '<div class="flex items-center justify-center py-28 text-secondary gap-3"><span class="w-3 h-3 rounded-full bg-[#1E3C76] animate-ping"></span><p class="font-body-md text-sm font-medium">Cargando información del inmueble…</p></div>';
       setStandaloneModal(propModal, true);
+      var turn = ++propertyDetailTurn;
       request("commercial_property_detail", { codigo: propCode, ticket_pk: ticketPk || "", study_id: studyId || "", origen: origin || "" })
         .then(function (res) {
+          if (turn !== propertyDetailTurn) return;
+          if (res && res.pedido !== undefined && String(res.pedido) !== String(propCode).trim()) throw new Error("La respuesta no es del inmueble #" + propCode + ". Vuelve a abrirlo.");
           if (res && res.html) {
             propContainer.innerHTML = res.html;
           }
         })
         .catch(function (err) {
+          if (turn !== propertyDetailTurn) return;
           notify("error", (err && err.message) || "Error al cargar la ficha del inmueble.");
           setStandaloneModal(propModal, false);
         });

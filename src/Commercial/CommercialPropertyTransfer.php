@@ -70,7 +70,7 @@ final class CommercialPropertyTransfer
       return ['ok' => false, 'message' => 'Elige a quién transferir el inmueble.'];
     }
     $inmTable = $this->db->table('jet_cct_inmuebles');
-    $property = $this->db->getRow("SELECT `_ID`, `codigo`, `id_funcionario`, `funcionario` FROM `{$inmTable}` WHERE `codigo` = ? OR `_ID` = ? LIMIT 1", [$code, ctype_digit($code) ? (int) $code : 0]);
+    $property = \SCM\Support\PropertyIdentity::find($this->db, $code, '`_ID`, `codigo`, `id_funcionario`, `funcionario`', true);
     if (!is_array($property)) {
       return ['ok' => false, 'message' => 'Inmueble no encontrado.'];
     }

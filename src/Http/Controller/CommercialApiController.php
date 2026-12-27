@@ -3067,7 +3067,9 @@ final class CommercialApiController
     if (!$highlights) {
       unset($property['active_portals'], $property['user_quotas'], $property['pending_requests'], $property['highlight_history']);
     }
+    // `pedido` vuelve para que la ventana compruebe que esta respuesta es la del inmueble que abrió.
     JsonResponse::success([
+      'pedido' => $identifier,
       'property' => $property,
       'html' => $html,
     ]);
@@ -3736,7 +3738,7 @@ final class CommercialApiController
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 404);
     }
-    JsonResponse::ok(['html' => $history->render($payload), 'codigo' => (string) $payload['property']['codigo']]);
+    JsonResponse::ok(['html' => $history->render($payload), 'pedido' => trim((string) ($input['codigo'] ?? '')), 'codigo' => (string) $payload['property']['codigo']]);
   }
 
   /** @param array<string,mixed> $input */

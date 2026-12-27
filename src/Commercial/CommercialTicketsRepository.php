@@ -2826,19 +2826,20 @@ final class CommercialTicketsRepository
            OR CAST(`_ID` AS CHAR) IN ({$placeholders})",
       array_merge($keys, $keys)
     );
-    $propertyByKey = [];
+    // El código de un inmueble puede ser el número interno de otro: se guardan aparte (PropertyIdentity).
+    $byCode = [];
+    $byId = [];
     foreach ($properties as $property) {
-      foreach ([(string) ($property['codigo'] ?? ''), (string) ($property['_ID'] ?? '')] as $key) {
-        $key = trim($key);
-        if ($key !== '' && !isset($propertyByKey[$key])) {
-          $propertyByKey[$key] = $property;
-        }
+      $code = trim((string) ($property['codigo'] ?? ''));
+      if ($code !== '') {
+        $byCode[$code] ??= $property;
       }
+      $byId[trim((string) ($property['_ID'] ?? ''))] = $property;
     }
 
     $propertyBaseUrl = (string) (HistoryLinkMap::idButtons()['id_inmueble']['base'] ?? '');
     foreach ($rows as &$row) {
-      $property = null;
+      $property = self::propertyOfTask($row, $byCode, $byId);
       $rowPropertyKeys = $this->propertyLookupKeys($row);
       $fallbackPropertyId = $rowPropertyKeys[0] ?? '';
       if ($fallbackPropertyId !== '' && trim((string) ($row['inmueble'] ?? '')) === '') {
@@ -2846,12 +2847,6 @@ final class CommercialTicketsRepository
       }
       if ($propertyBaseUrl !== '' && $fallbackPropertyId !== '') {
         $row['_scm_inmueble_url'] = $propertyBaseUrl . rawurlencode($fallbackPropertyId);
-      }
-      foreach ($rowPropertyKeys as $key) {
-        if (isset($propertyByKey[$key])) {
-          $property = $propertyByKey[$key];
-          break;
-        }
       }
       if (!is_array($property)) {
         continue;
@@ -2875,6 +2870,28 @@ final class CommercialTicketsRepository
     unset($row);
 
     return $rows;
+  }
+
+  /**
+   * El inmueble de la tarea: id_inmueble es el código; id_inmueble_data, el número interno. `inmueble` trae números de un
+   * sistema anterior y solo sirve, como código, si la tarea no tiene los otros dos.
+   * @param array<string,mixed> $row
+   * @param array<int|string,array<string,mixed>> $byCode
+   * @param array<int|string,array<string,mixed>> $byId
+   * @return array<string,mixed>|null
+   */
+  private static function propertyOfTask(array $row, array $byCode, array $byId): ?array
+  {
+    $values = static fn(string $column): array => array_filter(array_map('trim', preg_split('/[,;|]+/', (string) ($row[$column] ?? '')) ?: []), static fn(string $value): bool => $value !== '' && $value !== '0');
+    $codes = $values('id_inmueble');
+    $internal = $values('id_inmueble_data');
+    foreach ($codes as $value) if (isset($byCode[$value])) return $byCode[$value];
+    foreach ($internal as $value) if (isset($byId[$value])) return $byId[$value];
+    foreach ($codes as $value) if (isset($byId[$value])) return $byId[$value];
+    if ($codes === [] && $internal === []) {
+      foreach ($values('inmueble') as $value) if (isset($byCode[$value])) return $byCode[$value];
+    }
+    return null;
   }
 
   /**

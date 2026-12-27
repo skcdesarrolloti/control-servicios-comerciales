@@ -557,9 +557,11 @@ final class CommercialPropertiesRepository
     $funcionarios = $this->db->table('jet_cct_funcionarios');
     $propietarios = $this->db->table('jet_cct_propietarios');
 
-    $isNumeric = is_numeric($identifier);
-    $where = $isNumeric ? '(i.`_ID` = ? OR i.`codigo` = ?)' : 'i.`codigo` = ?';
-    $args = $isNumeric ? [(int) $identifier, (string) $identifier] : [(string) $identifier];
+    // Primero cuál es, siempre por su código; después sus datos por la fila.
+    $found = \SCM\Support\PropertyIdentity::find($this->db, $identifier, '`_ID`');
+    if ($found === null) {
+      return null;
+    }
 
     $sql = "SELECT i.*,
                    COALESCE(NULLIF(TRIM(f.`nombre`), ''), i.`funcionario`) AS funcionario_nombre,
@@ -575,10 +577,10 @@ final class CommercialPropertiesRepository
                 ON (TRIM(COALESCE(i.`id_funcionario`, '')) <> '' AND TRIM(f.`id_empleado`) = TRIM(i.`id_funcionario`))
          LEFT JOIN `{$propietarios}` p
                 ON (TRIM(COALESCE(i.`id_propietario`, '')) <> '' AND CAST(p.`_ID` AS CHAR) = TRIM(i.`id_propietario`))
-             WHERE {$where}
+             WHERE i.`_ID` = ?
              LIMIT 1";
 
-    $property = $this->db->getRow($sql, $args);
+    $property = $this->db->getRow($sql, [(int) $found['_ID']]);
     if (is_array($property) && $property !== []) {
       // Muchos inmuebles traen vacío el nombre del propietario pero sí su id_propietario: se toma de su tabla.
       if (trim((string) ($property['propietario'] ?? '')) === '') {
@@ -1286,7 +1288,7 @@ final class CommercialPropertiesRepository
                    i.`foto_portada`,
                    i.`galeria`
               FROM `{$requestsTable}` s
-         LEFT JOIN `{$inmueblesTable}` i ON (i.`codigo` = s.`codigo_inmueble` OR CAST(i.`_ID` AS CHAR) = s.`codigo_inmueble`)
+         LEFT JOIN `{$inmueblesTable}` i ON i.`_ID` = (SELECT MIN(x.`_ID`) FROM `{$inmueblesTable}` x WHERE x.`codigo` = s.`codigo_inmueble`)
              WHERE s.`solicitado_por_id` = ?
                -- Lo liberado que falta quitar del portal no es una solicitud suya (CommercialHighlights::confirmRemoved).
                AND s.`estado` NOT IN (?, ?)
@@ -1375,7 +1377,7 @@ final class CommercialPropertiesRepository
     }
 
     $inmTable = $this->db->table('jet_cct_inmuebles');
-    $prop = $this->db->getRow("SELECT `_ID`, `codigo`, `estado`, `id_funcionario` FROM `{$inmTable}` WHERE `codigo` = ? OR `_ID` = ? LIMIT 1", [$code, ctype_digit($code) ? (int) $code : 0]);
+    $prop = \SCM\Support\PropertyIdentity::find($this->db, $code, '`_ID`, `codigo`, `estado`, `id_funcionario`', true);
     if (!is_array($prop) || $prop === []) {
       return ['ok' => false, 'message' => 'Inmueble no encontrado.'];
     }
