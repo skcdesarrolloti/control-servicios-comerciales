@@ -273,7 +273,7 @@ function daysBetween(from, to) {
     await page.locator('[data-commercial-config-action="promocion"]').click();
     const medios = page.locator('[data-medios-root]');
     await medios.waitFor();
-    assert.deepEqual(await page.locator('[data-config-tab]').allTextContents(), ['Medios', 'Analítica web', 'Material POP']);
+    assert.deepEqual(await page.locator('[data-config-tab]').allTextContents(), ['Medios', 'Analítica web', 'Permisos de publicidad', 'Material POP']);
     assert.equal(await page.locator('.swal2-confirm').isVisible(), false, 'Medios no tiene botón Guardar');
     assert.equal(await medios.locator('[data-medios-not-ready]').count(), 0);
     assert.ok(await medios.locator('[data-medio-row]').count() >= 42);

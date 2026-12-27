@@ -37,7 +37,7 @@ async function toast(page, text) {
     await page.goto(FIXTURE + '?cargo=11&tab=campanas');
     await page.locator('[data-camp-list]').waitFor();
     const menu = page.locator('[data-commercial-dropdown-menu="notificaciones"] a');
-    assert.equal(await menu.count(), 3);
+    assert.equal(await menu.count(), 4);
     assert.match(await menu.nth(1).getAttribute('href'), /[?&]tab=campanas$/);
     assert.equal(await page.locator('[data-camp-row="Revista octubre"]').count(), 1);
 
