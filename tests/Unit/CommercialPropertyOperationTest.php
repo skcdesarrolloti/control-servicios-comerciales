@@ -341,6 +341,8 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertSame(CommercialPriceReview::TEMPLATE_ANSWER, $whatsapp['template']);
     self::assertStringContainsString('Autorizada y publicada', $whatsapp['components'][0]['parameters'][2]['text']);
     self::assertNotSame('', (string) $this->db->getVar('SELECT publicado FROM wp_scm_property_price_reviews WHERE id=?', [$id]), 'La autorización queda usada.');
+    $entry = $this->db->getRow('SELECT * FROM wp_scm_captation_entries WHERE codigo=?', [(string) $this->code]) ?? [];
+    self::assertSame(['arriendo', 'Nueva', 'autorizado', true], [$entry['operaciones'], $entry['tipo_captacion'], json_decode($entry['hallado'], true)['precio']['arriendo']['estado'], json_decode($entry['hallado'], true)['video']], 'Queda cómo entró la captación.');
     self::assertStringContainsString('Lo publicó gerencia', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Publicado' ORDER BY _ID DESC LIMIT 1"));
   }
 

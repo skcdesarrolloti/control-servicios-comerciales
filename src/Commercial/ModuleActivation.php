@@ -47,6 +47,7 @@ final class ModuleActivation
   public const PROPERTY_DATA = 'datos_tipo';
   public const PROPERTY_CHECKS = 'avisos_formulario';
   public const PRICE_EXCEPTIONS = 'excepciones_precio';
+  public const CAPTATION_QUALITY = 'calidad_captacion';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -153,6 +154,11 @@ final class ModuleActivation
       self::OFF => 'La revisión de precio queda como antes: gerencia autoriza con un comentario.',
       self::TRIAL => 'Solo se le pide a esa persona cuando publica o actualiza. Ojo: lo que pida lo debe aprobar otra, aunque tenga el permiso.',
       self::ACTIVE => 'Se le pide a todo el equipo. Lo aprueban los cargos que revisan los precios atípicos, nunca quien lo pidió ni el consultor/a del inmueble.',
+    ]],
+    self::CAPTATION_QUALITY => ['Calidad de la captación', 'En Inmuebles agrega la lista de captaciones nuevas para comprobar cinco cosas de cómo entraron: Captación tres y Mercadeo dos. Con eso se mide el mes. No frena publicar ni cambia comisiones.', [
+      self::OFF => 'La lista no sale. Lo que había al publicar cada captación se sigue guardando.',
+      self::TRIAL => 'La lista le sale solo a esa persona. Ojo: lo que evalúe cuenta en el indicador del mes.',
+      self::ACTIVE => 'Les sale a los cargos con «Calidad de la captación» en Permisos. Cada área evalúa lo suyo.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

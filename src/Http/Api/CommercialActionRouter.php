@@ -446,6 +446,8 @@ final class CommercialActionRouter
       'commercial_sale_review_save' => 'saleReviewSave',
       'commercial_property_data_form' => 'propertyDataForm',
       'commercial_property_data_save' => 'propertyDataSave',
+      'commercial_captation_quality_form' => 'captationQualityForm',
+      'commercial_captation_quality_save' => 'captationQualitySave',
       'commercial_owner_notice_send' => 'ownerNoticeSend',
       'commercial_owner_notice_register' => 'ownerNoticeRegister',
       'commercial_owner_notice_report' => 'ownerNoticeReport',

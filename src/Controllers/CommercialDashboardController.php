@@ -84,6 +84,7 @@ final class CommercialDashboardController
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($policy, $this->db);
     $tabCounts += \SCM\Views\CommercialPropertyDataView::menuCount($policy, $this->db);
+    $tabCounts += \SCM\Views\CaptationQualityView::menuCount($policy, $this->db);
     $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
@@ -92,7 +93,8 @@ final class CommercialDashboardController
     $ownerNotices = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'avisos_propietario';
     $saleReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'ventas_revisar';
     $propertyData = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'datos_tipo';
-    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices && !$saleReviews && !$propertyData
+    $captationQuality = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'calidad_captacion';
+    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices && !$saleReviews && !$propertyData && !$captationQuality
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
@@ -103,6 +105,10 @@ final class CommercialDashboardController
     if ($propertyData) {
       $propertyOptions['property_data'] = (new \SCM\Commercial\PropertyData\PropertyTypeData($this->db))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
       $propertyResult['total'] = $propertyOptions['property_data']['total'];
+    }
+    if ($captationQuality) {
+      $propertyOptions['captation_quality'] = (new \SCM\Commercial\Quality\CaptationQuality($this->db))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
+      $propertyResult['total'] = $propertyOptions['captation_quality']['total'];
     }
     if ($ownerRequests) {
       // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
@@ -208,7 +214,7 @@ final class CommercialDashboardController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'calidad_captacion', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

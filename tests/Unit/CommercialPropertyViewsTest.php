@@ -22,6 +22,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'avisos_propietario' => 'Avisos a propietarios',
     'ventas_revisar' => 'Ventas por revisar',
     'datos_tipo' => 'Lotes y datos por completar',
+    'calidad_captacion' => 'Calidad de la captación',
     'precios_atipicos' => 'Precios atípicos por m²',
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',
@@ -227,7 +228,7 @@ final class CommercialPropertyViewsTest extends TestCase
     [, $policy] = CommercialNotificationsFixture::make(true);
     $html = CommercialDashboardView::renderTabs(['inicio', 'inmuebles'], 'inicio', [], [], 'http://x', [], $policy);
     $mobile = substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"'));
-    foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true, 'datos_tipo' => true]) as $title) {
+    foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true, 'datos_tipo' => true, 'calidad_captacion' => true]) as $title) {
       self::assertStringContainsString('>' . $title . '</span>', $mobile);
     }
     self::assertStringNotContainsString('datos_tipo', $html, 'En prueba no sale en el menú de los demás.');

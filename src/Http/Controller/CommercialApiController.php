@@ -95,6 +95,7 @@ final class CommercialApiController
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($this->policy, $this->db);
     $tabCounts += \SCM\Views\CommercialPropertyDataView::menuCount($this->policy, $this->db);
+    $tabCounts += \SCM\Views\CaptationQualityView::menuCount($this->policy, $this->db);
     $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
@@ -194,6 +195,9 @@ final class CommercialApiController
         $propOptions['sale_reviews'] = (new \SCM\Commercial\Sales\SaleReviews($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
         $propOptions['sale_agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
         $propResult = ['rows' => [], 'total' => $propOptions['sale_reviews']['counts']['por_revisar'], 'pagination' => []];
+      } elseif ($propFilters['property_subtab'] === 'calidad_captacion') {
+        $propOptions['captation_quality'] = (new \SCM\Commercial\Quality\CaptationQuality($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
+        $propResult = ['rows' => [], 'total' => $propOptions['captation_quality']['total'], 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'datos_tipo') {
         $propOptions['property_data'] = (new \SCM\Commercial\PropertyData\PropertyTypeData($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
         $propResult = ['rows' => [], 'total' => $propOptions['property_data']['total'], 'pagination' => []];
@@ -3577,6 +3581,43 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[datos-por-tipo] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
   }
 
+  /** Inmuebles › Calidad de la captación: la ventana de una captación. @param array<string,mixed> $input id, operacion */
+  public function captationQualityForm(array $input): never
+  {
+    $this->captationQuality($input, fn(\SCM\Commercial\Quality\CaptationQuality $quality, int $id, string $line, string $employee, bool $team): array => ['html' => \SCM\Views\CaptationQualityView::form($quality->detail($id, $line, $employee, $team), \SCM\Views\CaptationQualityView::areas($this->policy))]);
+  }
+
+  /** @param array<string,mixed> $input id, operacion, version, resultado_*, evidencia_* y los archivos soporte_* */
+  public function captationQualitySave(array $input): never
+  {
+    $saved = [];
+    $store = static function (string $criterion) use (&$saved): string {
+      $url = (string) (StoredFileService::fromRuntime()->storeFiles('soporte_' . $criterion, \SCM\Commercial\Quality\CaptationQuality::PROOF, 1, 'Soporte')[0]['url'] ?? '');
+      if ($url !== '') $saved[] = $url;
+      return $url;
+    };
+    $this->captationQuality($input, function (\SCM\Commercial\Quality\CaptationQuality $quality, int $id, string $line, string $employee, bool $team) use ($input, $store, &$saved): array {
+      try {
+        return $quality->save($id, $line, $input, \SCM\Views\CaptationQualityView::areas($this->policy), $employee, trim((string) $this->db->getVar('SELECT nombre FROM `' . $this->db->table('jet_cct_funcionarios') . '` WHERE TRIM(id_empleado) = ? LIMIT 1', [$employee])), $team, $store, time());
+      } catch (\Throwable $exception) {
+        if ($saved !== []) StoredFileService::fromRuntime()->removeImages($saved);
+        throw $exception;
+      }
+    });
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\Quality\CaptationQuality,int,string,string,bool):array<string,mixed> $operation */
+  private function captationQuality(array $input, \Closure $operation): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', \SCM\Commercial\Quality\CaptationQuality::SUBVIEW)) JsonResponse::error('No tienes permiso para ver la calidad de la captación.', 403);
+    try {
+      JsonResponse::success($operation(new \SCM\Commercial\Quality\CaptationQuality($this->db), (int) ($input['id'] ?? 0), is_string($input['operacion'] ?? null) ? $input['operacion'] : '', trim(\SCM\Core\Auth::employeeId()), $this->policy->canSeeAll('inmuebles')));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[captacion:calidad] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
+  }
+
   /** Inmuebles › Avisos a propietarios: pedir la aprobación del aviso de un inmueble. @param array<string,mixed> $input */
   public function ownerNoticeSend(array $input): never
   {
@@ -4078,7 +4119,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'calidad_captacion', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 

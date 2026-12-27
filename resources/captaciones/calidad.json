@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "desde": "2027-01-01",
+  "minimo": 85,
+  "criterios": {
+    "disponibilidad": { "nombre": "Disponibilidad", "puntos": 25, "area": "captacion", "comprobar": "El propietario confirmó que está disponible, autorizó promocionarlo y se sabe cómo cotizarlo y visitarlo." },
+    "precio": { "nombre": "Precio sustentado", "puntos": 25, "area": "captacion", "comprobar": "El precio por m² está dentro del rango del sector. Si no hay con qué comparar o se sale, tiene un soporte aprobado." },
+    "ficha": { "nombre": "Ficha completa", "puntos": 20, "area": "captacion", "comprobar": "Tiene barrio, tipo, uso, estrato si aplica, área comprobada, si está amoblado y lo esencial de su tipo." },
+    "demanda": { "nombre": "Demanda o estrategia", "puntos": 15, "area": "mercadeo", "comprobar": "En los 90 días antes de entrar hubo al menos dos clientes distintos buscando algo así, o es un piloto aprobado antes de captarlo." },
+    "material": { "nombre": "Material de promoción", "puntos": 15, "area": "mercadeo", "comprobar": "Las fotos son actuales y muestran el inmueble, y la descripción dice lo mismo que la ficha." }
+  }
+}

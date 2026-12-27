@@ -205,7 +205,7 @@ final class CommercialPropertyOperationService
   {
     $pdo = $this->db->pdo();
     $answer = CommercialOwnerRequests::cleanAnswer($answer); $attended = 0;
-    $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = ''; $fromReceipt = false;
+    $task = null; $taskId = 0; $result = ''; $actor = []; $republish = false; $previous = ''; $fromReceipt = false; $entered = 0;
     // Revisión del valor por m² (fuera de la transacción: la revisión y sus avisos quedan aunque no se publique). Si se sale
     // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
     // $authorized: lo publica gerencia al autorizar el precio (CommercialPriceReview::resolve); solo vale con esa autorización.
@@ -243,6 +243,7 @@ final class CommercialPropertyOperationService
       // republicación aunque su estado sea de borrador: no se cierra otra vez la captación ni se da la bienvenida.
       $fromReceipt = $this->meta($code, 'por-publicar-origen') === 'Recibido';
       $republish = CommercialPropertyEntryService::isRepublishState($previous) || $fromReceipt;
+      $entered = !$republish && $firstPublished <= 0 ? $now : 0;
       if ($fromReceipt) $this->setMeta($code, 'por-publicar-origen', '');
       $taskId = $republish ? 0 : $context['task_id'];
       $task = $taskId > 0 ? $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_tickets') . '` WHERE `_ID`=?', [$taskId]) : null;
@@ -267,6 +268,11 @@ final class CommercialPropertyOperationService
     }
     try { $priceReview->markPublished($code, trim((string) ($actor['nombre'] ?? ''))); }
     catch (\Throwable $exception) { error_log('[inmueble:publicar] Revisión de precio: ' . $exception->getMessage()); }
+    // Cómo entró la captación, para evaluar su calidad después (Quality\CaptationQuality). Se guarda una vez y no frena nada.
+    if ($entered > 0) {
+      $property = $this->db->getRow('SELECT * FROM `' . $this->db->table('jet_cct_inmuebles') . '` WHERE codigo=? LIMIT 1', [(string) $code]) ?? [];
+      if ($property !== []) (new Quality\CaptationQuality($this->db))->recordEntry(['piso'=>$this->meta($code, 'piso')] + $property, $check, ['tipo_captacion'=>$this->meta($code, 'tipo-captacion') ?: (string) ($property['tipo_captacion'] ?? ''), 'ticket'=>$taskId, 'video'=>trim($this->meta($code, 'video_del_inmueble') ?: (string) ($property['video'] ?? '')) !== '', 'editor'=>(string) ($actor['id_empleado'] ?? '')], $entered);
+    }
     $this->notify('publicar', $code, $actor, ($republish ? 'Publicado de nuevo (estaba ' . $previous . ') en la página web y los portales' : 'Publicado en la página web y los portales') . ($task && $result !== '' ? '; la tarea #' . $taskId . ' quedó cerrada como ' . $result : ''), $attended > 0 ? $answer : '');
     return ['id_inmueble'=>$code, 'message'=>'Inmueble #' . $code . ($republish ? ' publicado de nuevo' : ' publicado') . ($task && $result !== '' ? ' y la tarea #' . $taskId . ' cerrada como ' . $result : '') . '. Los portales lo toman en su próxima sincronización.' . ($attended > 0 ? ' La solicitud del propietario quedó atendida.' : '')];
   }

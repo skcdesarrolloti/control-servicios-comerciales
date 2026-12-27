@@ -101,6 +101,8 @@ final class CommercialAccessPolicy
     'propietario_aprobar' => 'Avisos a propietarios: aprobar o devolver los informes antes de que les lleguen y revisar después cómo va cada inmueble (los de todo el equipo)',
     'venta_revisar' => 'Ventas por revisar: decir si la venta fue nuestra o de otros, agregar su soporte, registrar las que faltan y anular (cambia las metas)',
     'terreno_validar' => 'Lotes y datos por completar: validar el terreno que corresponde al precio, con su documento',
+    'calidad_captacion' => 'Calidad de la captación: evaluar por Captación la disponibilidad, el precio y la ficha',
+    'calidad_mercadeo' => 'Calidad de la captación: evaluar por Mercadeo la demanda y el material de promoción',
     'inmueble_despublicar' => 'Inmuebles: despublicar un inmueble público (arrendado, vendido, desistido, ocupado o vetado) con su motivo y evidencia',
     'inmueble_editar' => 'Inmuebles: editar un inmueble en borrador desde el listado',
     'inmueble_eliminar_adelantado' => 'Inmuebles: eliminar códigos adelantados que nunca se publicaron, con su motivo (los suyos, o todos si ve Inmuebles del equipo)',
@@ -142,7 +144,7 @@ final class CommercialAccessPolicy
   ];
 
   /** Acciones que un cargo sin configurar no recibe por defecto: hay que marcarlas. */
-  public const OPT_IN_ACTIONS = ['terreno_validar', 'atribucion_gestionar', 'segmentos_gestionar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'pph_conjuntos', 'pph_revisar', 'contacto_gestionar', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'rutas_editar', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
+  public const OPT_IN_ACTIONS = ['terreno_validar', 'calidad_captacion', 'calidad_mercadeo', 'atribucion_gestionar', 'segmentos_gestionar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'pph_conjuntos', 'pph_revisar', 'contacto_gestionar', 'ofertas_compra', 'captacion_revisar', 'propietario_avisar', 'propietario_aprobar', 'venta_revisar', 'editar_actor', 'tarea_editar_datos', 'mercado_vista_completa', 'aseo_vista_interna', 'rentabilidad_equipo', 'zonas_homologar', 'rutas_editar', 'promocion_ver_ip', 'destacados_administrar', 'plan_estrategico_editar', 'pop_gestionar', 'pop_anular', 'pop_ver_costos', 'redes_ver_inversion', 'redes_sincronizar', 'piezas_gestionar', 'piezas_archivar', 'fichas_gestionar', 'videos_editar', 'videos_publicar_youtube', 'banner_editar', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales', 'respuestas_guia_editar', 'inmueble_cambiar_estado', 'inmueble_ver_historial', 'inmueble_transferir', 'inmueble_despublicar', 'inmueble_actualizar', 'inmueble_publicar', 'calendario_crear_pasado', 'llamadas_eliminar', 'comisionista_verificar', 'cotizacion_autorizar', 'inmueble_precio_atipico', 'inmueble_eliminar'];
 
   /**
    * Vistas que un cargo sin configurar no recibe por defecto: hay que marcarlas en Permisos. Los cargos con acceso total
@@ -154,7 +156,7 @@ final class CommercialAccessPolicy
    * Subpestañas que un cargo sin configurar no recibe con su pestaña: hay que marcarlas en Permisos. Presupuesto y
    * resultado muestra metas y ejecución de todos (gerencia); cada persona ve las suyas en Mis ejecuciones y presupuestos.
    */
-  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario', 'ventas_revisar', 'datos_tipo'], 'promocion' => ['atribucion', 'segmentos'], 'club_pph' => ['conjuntos', 'piloto'], 'notificaciones' => ['bajas']];
+  public const OPT_IN_SUBVIEWS = ['reportes_comerciales' => ['presupuesto_resultado', 'videos_youtube', 'motivos_cierre'], 'inmuebles' => ['avisos_propietario', 'ventas_revisar', 'datos_tipo', 'calidad_captacion'], 'promocion' => ['atribucion', 'segmentos'], 'club_pph' => ['conjuntos', 'piloto'], 'notificaciones' => ['bajas']];
 
   public const SUBVIEWS = [
     'inmuebles' => [
@@ -166,6 +168,7 @@ final class CommercialAccessPolicy
       'avisos_propietario' => 'Avisos a propietarios',
       'ventas_revisar' => 'Ventas por revisar',
       'datos_tipo' => 'Lotes y datos por completar',
+      'calidad_captacion' => 'Calidad de la captación',
       'precios_atipicos' => 'Precios atípicos por m²',
       'no_publicos' => 'Inmuebles no públicos',
       'todos' => 'Todos los inmuebles',
@@ -533,6 +536,7 @@ final class CommercialAccessPolicy
     }
     // En prueba no debe salir en el menú de los demás, tampoco en el de los administradores.
     if ($view === 'promocion' && $subview === 'segmentos' && !ModuleActivation::includes(Auth::employeeId(), ModuleActivation::scope($this->settings, ModuleActivation::SEGMENTS))) return false;
+    if ($view === 'inmuebles' && $subview === 'calidad_captacion' && !ModuleActivation::includes(Auth::employeeId(), ModuleActivation::scope($this->settings, ModuleActivation::CAPTATION_QUALITY))) return false;
     if ($view === 'inmuebles' && $subview === 'datos_tipo' && !ModuleActivation::includes(Auth::employeeId(), ModuleActivation::scope($this->settings, ModuleActivation::PROPERTY_DATA))) return false;
     return $this->canView($view) && in_array($subview, $this->allowedSubviews($view), true);
   }
