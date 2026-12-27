@@ -108,6 +108,12 @@ final class CommercialPropertyOperationService
     $answer = CommercialOwnerRequests::cleanAnswer($input['solicitud_respuesta'] ?? '');
     $attended = 0;
     $receipt = $this->receipts();
+    // Un precio nuevo de un inmueble público también pasa por la revisión del valor por m² (Excepciones de precio).
+    $priceChanged = false;
+    if ($operation === 'actualizar' && !$this->db->getVar('SELECT 1 FROM `' . $receipt . '` WHERE request_id=?', [$request])) {
+      $this->entry->operationProperty($operation, $code, $taskId);
+      $priceChanged = $this->priceReview()->guardUpdate($code, $input, $this->actor());
+    }
     $pdo = $this->db->pdo();
     $files = [];
     $pdo->beginTransaction();
@@ -149,6 +155,10 @@ final class CommercialPropertyOperationService
       $files = array_values(array_filter($files));
       if ($files) \SCM\Support\StoredFileService::fromRuntime()->removeImages($files);
       throw $exception;
+    }
+    if ($priceChanged) {
+      try { $this->priceReview()->markPublished($code, trim((string) ($actor['nombre'] ?? '')), true); }
+      catch (\Throwable $exception) { error_log('[inmueble:actualizar] Revisión de precio: ' . $exception->getMessage()); }
     }
     if ($operation === 'actualizar') $this->notify('actualizar', $code, $actor, $reason . ($notes !== '' ? '. ' . $notes : ''), $attended > 0 ? $answer : '');
     if ($operation === 'editar') $attended = (new CommercialOwnerRequests($this->db, $this->enqueue))->answerAfterEditing((string) $code, $actorId, $answer);

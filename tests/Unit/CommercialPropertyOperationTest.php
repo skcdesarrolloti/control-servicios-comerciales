@@ -344,6 +344,31 @@ final class CommercialPropertyOperationTest extends TestCase
     self::assertStringContainsString('Lo publicó gerencia', (string) $this->db->getVar("SELECT observacion FROM wp_jet_cct_historial_del_inmueble WHERE tipo_reporte='Publicado' ORDER BY _ID DESC LIMIT 1"));
   }
 
+  public function testANewPriceOfAPublicPropertyWaitsForAnotherPersonBeforeItIsSaved(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    $settings = new Settings($this->db, false, 'control_servicios_comerciales_config');
+    $settings->set(\SCM\Commercial\ModuleActivation::SETTING, [\SCM\Commercial\ModuleActivation::PRICE_EXCEPTIONS=>['modo'=>'prueba', 'prueba'=>'101']]);
+    foreach ([1400000, 1500000, 1600000] as $index => $price) $this->db->insert('wp_jet_cct_inmuebles', ['cct_status'=>'publish','codigo'=>(string) (9000 + $index),'barrio'=>'El Poblado','tipo_inmueble'=>'Casa','tipo_negocio'=>'Arriendo','estado'=>'Publico','precio_arriendo'=>(string) $price,'area_construida'=>'100']);
+    $this->makePublic();
+    $price = fn(): string => (string) $this->db->getVar('SELECT precio_arriendo FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]);
+    $save = fn(string $request, string $value): array => $this->operations($this->entry('actualizar'))->save(0, 'actualizar', $this->code, $this->input(['request_id'=>str_repeat($request, 32), 'precio_arriendo'=>$value, 'observacion_actualizacion'=>'Precio']));
+    $id = 0;
+    try { $save('1', '2500000'); self::fail('Guardó un precio fuera del rango.'); } catch (PriceReviewRequired $exception) { $id = $exception->reviewId; }
+    self::assertSame(['1500000', 0], [$price(), (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_actualizaciones')], 'Sigue público con el precio de antes.');
+    $review = new CommercialPriceReview($this->db, $settings, static function (): void {}, static function (): void {});
+    $person = fn(string $employee): array => $this->db->getRow('SELECT * FROM wp_jet_cct_funcionarios WHERE id_empleado=?', [$employee]) ?? [];
+    $review->requestException($id, ['categoria_arriendo'=>'atributo', 'explicacion_arriendo'=>'Se entregó recién remodelada y con piscina propia.'], static fn(): string => 'https://panel.test/file.php?f=1', $person('101'), time());
+    $review->resolve($id, 'autorizar', 'Las fotos lo respaldan.', '', $person('303'), null, date('Y-m-d', time() + 86400 * 30));
+    $save('2', '2500000');
+    self::assertSame('2500000', $price());
+    self::assertNotSame('', (string) $this->db->getVar('SELECT publicado FROM wp_scm_property_price_reviews WHERE id=?', [$id]), 'La autorización queda usada.');
+    $save('2', '2500000'); // El mismo envío repetido no lo vuelve a guardar.
+    self::assertSame(1, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_actualizaciones'));
+    $save('3', '1550000');
+    self::assertSame('1550000', $price(), 'Dentro del rango se guarda como siempre.');
+  }
+
   public function testAuthorizingWithoutWhatIsMissingToPublishKeepsTheAuthorizationAndSaysWhy(): void
   {
     $_SESSION['scm_user_cargo'] = '11';

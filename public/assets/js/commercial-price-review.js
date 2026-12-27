@@ -6,6 +6,8 @@
  *    vuelve a revisar al publicar y, si se sale del rango sin autorización, no publica.
  *  - Inmuebles › Precios atípicos: autorizar, enviar a actualizar o citar al consultor/a abre un popup con el comentario
  *    (y la fecha de la reunión) y lo envía (commercial_price_review_resolve). Delegado: sirve con el listado recargado.
+ *  - Excepciones de precio (PriceExceptions, en prueba): el recuadro dice cómo se calcula y lleva al dato, y «Pedir la revisión»
+ *    abre el popup donde quien publica explica el precio y sube el soporte (commercial_price_exception_request).
  */
 (function () {
   "use strict";
@@ -47,8 +49,8 @@
   function formValues(form) {
     var code = form.querySelector('[name="codigo_operacion"]');
     var operation = form.querySelector("[data-property-operation]"), task = form.querySelector('[name="ticket_pk"]');
-    var editing = operation && operation.value === "editar";
-    var values = { action: "commercial_property_price_check", operacion: editing ? "editar" : "publicar", codigo_operacion: code ? code.value : "", ticket_pk: editing && task ? task.value : "0" };
+    var editing = operation && operation.value === "editar", updating = operation && operation.value === "actualizar";
+    var values = { action: "commercial_property_price_check", operacion: editing ? "editar" : updating ? "actualizar" : "publicar", codigo_operacion: code ? code.value : "", ticket_pk: editing && task ? task.value : "0" };
     FIELDS.concat(EXTRA).forEach(function (name) {
       var field = form.querySelector('[name="' + name + '"]');
       if (field && field.tagName === "SELECT" && field.selectedIndex > 0) values[name] = field.options[field.selectedIndex].text.trim();
@@ -64,6 +66,20 @@
     return values;
   }
 
+  // Cómo sale el número y a dónde ir a corregirlo. Dice con cuántos inmuebles se comparó, nunca cuáles.
+  function explain(check, mode) {
+    var area = Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 }) + " m²";
+    var text = money.format(mode.precio) + " ÷ " + area + " (" + String(check.area_label).toLowerCase() + ") = " + money.format(mode.m2) + " por m².";
+    var base = mode.ruta ? "<b>Sin base suficiente en el barrio.</b> Se comparó con " + esc(mode.parecidos) + " de " + esc(mode.scope) + ": solo orienta."
+      : "Se comparó con el promedio de " + esc(mode.parecidos) + (Number(mode.parecidos) === 1 ? " inmueble parecido" : " inmuebles parecidos") + " en " + esc(mode.scope) + ".";
+    return '<p class="csg-help" data-price-check-how>' + esc(text) + " " + base + "</p>";
+  }
+  function goButtons(check) {
+    var area = check.rph ? "area_privada" : /terreno/i.test(check.area_label) ? "area_terreno" : "area_construida";
+    var list = [[area, "Ir al área"]].concat((check.modes || []).filter(function (mode) { return mode.atypical; }).map(function (mode) { return ["precio_" + mode.modo.toLowerCase(), "Ir al precio de " + mode.modo.toLowerCase()]; }), [["barrio", "Ir a la ubicación"]]);
+    return '<div class="cpe-price-check-go">' + list.map(function (item) { return '<button type="button" class="csg-secondary" data-price-go="' + esc(item[0]) + '">' + esc(item[1]) + "</button>"; }).join("") + "</div>";
+  }
+
   function renderCheck(box, check) {
     var body = box.querySelector("[data-price-check-body]");
     if (!check.checked) {
@@ -71,17 +87,19 @@
       body.innerHTML = '<p class="csg-help">' + esc(check.reason || "No hay con qué comparar todavía.") + "</p>";
       return;
     }
+    var form = box.closest("form"), operation = form && form.querySelector("[data-property-operation]"), updating = operation && operation.value === "actualizar";
     box.dataset.state = check.atypical ? "atypical" : "ok";
     var limit = Number(check.limit) || 0;
     var status = check.atypical
       ? '<p class="cpe-price-check-status"><span class="material-symbols-outlined" aria-hidden="true">error</span><span><b>Fuera del rango (máximo ±' + esc(limit.toLocaleString("es-CO")) + " %).</b> Si publicas así, el inmueble no se publica y pasa a revisión de gerencia (Inmuebles › Precios atípicos). Revisa el precio y el área" + (check.rph ? " privada" : "") + " antes de publicar.</span></p>"
       : '<p class="cpe-price-check-status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span>Dentro del rango del mercado (máximo ±' + esc(limit.toLocaleString("es-CO")) + " %).</span></p>";
+    if (check.explica && check.atypical) status = '<p class="cpe-price-check-status"><span class="material-symbols-outlined" aria-hidden="true">error</span><span><b>Fuera del rango (máximo ±' + esc(limit.toLocaleString("es-CO")) + " %).</b> Revisa el área: si registras 50 m² en vez de 100 m², el valor por m² se duplica. Si el precio es real, " + (updating ? "al guardar" : "al publicar") + " podrás pedir la revisión con su soporte.</span></p>" + goButtons(check);
     var modes = (check.modes || []).map(function (mode) {
       if (!mode.enough) return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + "</strong>Sin muestras suficientes para comparar.</div>";
       return '<div class="cpe-price-check-mode"><strong>' + esc(mode.modo) + ": " + esc(money.format(mode.precio)) + "</strong>" +
         "Valor m² del inmueble: <b>" + esc(money.format(mode.m2)) + "</b><br>" +
         "Valor m² del sector: <b>" + esc(money.format(mode.sector)) + "</b> <small>(" + esc(mode.scope) + ")</small><br>" +
-        'Variación: <span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + "</span></div>";
+        'Variación: <span class="' + (mode.atypical ? "is-out" : "is-in") + '">' + esc(percent(mode.variation)) + "</span>" + (check.explica ? explain(check, mode) : "") + "</div>";
     }).join("");
     var features = (check.features || []).map(function (row) { return "<div><span>" + esc(row.label) + "</span><strong>" + esc(row.value) + "</strong></div>"; }).join("");
     body.innerHTML = status + (features ? '<div class="cpe-price-check-features" aria-label="Características del inmueble">' + features + "</div>" : "") + '<p class="csg-help">' + esc(check.area_label) + ": " + esc(Number(check.area).toLocaleString("es-CO", { maximumFractionDigits: 2 })) + " m²" + (check.rph ? " (propiedad horizontal)" : "") + "</p>" + '<div class="cpe-price-check-modes">' + modes + "</div>";
@@ -143,9 +161,65 @@
     reunion: { title: "Citar al consultor/a", icon: "groups", comment: "¿Qué se va a revisar en la reunión? *", placeholder: "Por ejemplo: revisar con el avalúo y las muestras del barrio antes de hablar con el propietario.", help: "La revisión sigue pendiente: después de la reunión, autoriza o envía a actualizar.", submit: "Citar" },
   };
   var current = { id: 0, decision: "", sample: "" };
+
+  // Excepciones de precio: por cada precio fuera del rango, la razón y cómo cambia el precio; y un soporte.
+  function askException(button) {
+    var modes = [];
+    try { modes = JSON.parse(button.getAttribute("data-price-exception-modes") || "[]"); } catch (_error) {}
+    var id = button.getAttribute("data-price-exception"), input = "w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface text-xs focus:bg-white focus:border-primary transition-all";
+    var dialog = document.createElement("dialog");
+    dialog.className = "rounded-3xl p-0 w-[min(560px,92vw)] border border-surface-container shadow-xl backdrop:bg-inverse-surface/40";
+    dialog.setAttribute("data-price-exception-dialog", ""); dialog.setAttribute("aria-label", "Pedir la revisión del precio");
+    dialog.innerHTML = '<form method="dialog" class="p-6 space-y-4" novalidate><div class="flex items-start gap-3"><div class="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined" aria-hidden="true">fact_check</span></div><div><h2 class="text-base font-bold text-on-surface">Pedir la revisión del precio</h2><p class="text-xs text-secondary">Revisión #' + esc(id) + (button.getAttribute("data-price-exception-label") ? " · " + esc(button.getAttribute("data-price-exception-label")) : "") + '</p></div></div><p class="text-xs text-secondary">Solo si el precio es real. Si hay un error en el precio o en el área, corrígelo. Lo aprueba otra persona, no quien lo pide.</p>' +
+      modes.map(function (mode) {
+        return '<fieldset class="rounded-2xl border border-outline-variant/40 p-4 space-y-3"><legend class="px-1 text-xs font-bold text-on-surface">' + esc(mode.modo) + ": " + esc(mode.variacion) + (mode.sentido === "mas" ? " por encima" : " por debajo") + ' del sector</legend><label class="block text-xs font-bold text-on-surface">¿Por qué? *<select name="categoria_' + esc(mode.clave) + '" class="mt-1.5 ' + input + '"><option value="">Selecciona</option>' +
+          (mode.razones || []).map(function (reason) { return '<option value="' + esc(reason.clave) + '" data-example="' + esc(reason.ejemplo) + '">' + esc(reason.nombre) + "</option>"; }).join("") + '</select></label><label class="block text-xs font-bold text-on-surface">Explica qué tiene y cómo cambia el precio *<textarea name="explicacion_' + esc(mode.clave) + '" rows="3" maxlength="1000" class="mt-1.5 ' + input + '"></textarea></label></fieldset>';
+      }).join("") +
+      '<label class="block text-xs font-bold text-on-surface">Soporte *<input type="file" name="soporte" accept="application/pdf,image/jpeg,image/png" class="mt-1.5 ' + input + '"><span class="block mt-1 font-normal text-secondary">Avalúo, fotos, mensaje del propietario u otro documento que lo demuestre. PDF, JPG o PNG.</span></label><p class="text-xs text-error" role="alert" data-price-exception-error hidden></p><div class="flex justify-end gap-2"><button type="button" data-price-review-cancel class="px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold border border-outline-variant/30 cursor-pointer">Cancelar</button><button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-semibold cursor-pointer"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>Pedir la revisión</button></div></form>';
+    document.body.append(dialog);
+    dialog.addEventListener("close", function () { dialog.remove(); });
+    var form = dialog.querySelector("form"), error = dialog.querySelector("[data-price-exception-error]");
+    form.addEventListener("change", function (event) {
+      error.hidden = true;
+      if (!/^categoria_/.test(event.target.name || "")) return;
+      var option = event.target.selectedOptions[0]; form.elements.namedItem(event.target.name.replace("categoria_", "explicacion_")).placeholder = option && option.dataset.example || "";
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var values = { action: "commercial_price_exception_request", id: id }, file = form.elements.namedItem("soporte").files[0], missing = "";
+      modes.forEach(function (mode) {
+        values["categoria_" + mode.clave] = form.elements.namedItem("categoria_" + mode.clave).value; values["explicacion_" + mode.clave] = form.elements.namedItem("explicacion_" + mode.clave).value.trim();
+        if (!missing && !values["categoria_" + mode.clave]) missing = "Elige la razón del precio de " + mode.clave + ".";
+        if (!missing && values["explicacion_" + mode.clave].length < 20) missing = "Explica con más detalle el precio de " + mode.clave + ": qué tiene y cómo cambia el precio.";
+      });
+      if (!missing && !file) missing = "Sube el soporte.";
+      if (missing) { error.textContent = missing; error.hidden = false; return; }
+      values.soporte = file; error.hidden = true;
+      var submit = form.querySelector('[type="submit"]'); submit.disabled = true;
+      var job = function () { return post(values); };
+      (window.SCMLoader ? window.SCMLoader.run({ title: "Pidiendo la revisión", detail: "Subimos el soporte y le avisamos a gerencia.", icon: "pdf" }, job) : job()).then(function (data) {
+        dialog.close();
+        var blocked = button.closest(".cpe-price-blocked");
+        if (blocked) {
+          var done = document.createElement("p"); done.className = "cpe-price-blocked-note"; done.setAttribute("role", "status"); done.textContent = data.message;
+          blocked.querySelector(".cpe-price-blocked-head").after(done); button.remove();
+          done.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        var root = document.querySelector("[data-commercial-price-reviews]"), pill = root && root.querySelector('[data-price-review-state="pendiente"]');
+        if (pill) pill.click(); else window.location.reload();
+      }).catch(function (problem) { error.textContent = problem.message; error.hidden = false; }).finally(function () { submit.disabled = false; });
+    });
+    dialog.showModal();
+    var first = form.querySelector("select"); if (first) first.focus();
+  }
   var NOTE = "Le llega al consultor/a y a quien intentó publicarlo por correo y WhatsApp, y queda en el historial de la revisión.";
 
   document.addEventListener("click", function (event) {
+    var ask = event.target.closest && event.target.closest("[data-price-exception]");
+    if (ask) { askException(ask); return; }
+    var go = event.target.closest && event.target.closest("[data-price-go]");
+    if (go) { if (window.SCMPropertyGoTo) window.SCMPropertyGoTo(go.closest("[data-commercial-property-entry]"), go.dataset.priceGo); return; }
     var button = event.target.closest && event.target.closest("[data-price-review-decision]");
     if (button) {
       var root = button.closest("[data-commercial-price-reviews]");
@@ -166,6 +240,13 @@
       var meeting = dialog.querySelector("[data-price-review-meeting]");
       // La fecha solo para citar al consultor/a (con style: la clase del campo no deja que hidden lo oculte).
       meeting.style.display = current.decision === "reunion" ? "block" : "none";
+      // Excepciones de precio: lo autorizado vale hasta una fecha.
+      current.until = button.hasAttribute("data-review-until") && current.decision === "autorizar";
+      var until = dialog.querySelector("[data-price-review-until]"); until.style.display = current.until ? "block" : "none";
+      if (current.decision === "autorizar" && button.hasAttribute("data-review-updating")) {
+        dialog.querySelector("[data-price-review-title]").textContent = "Autorizar el precio nuevo"; dialog.querySelector("[data-price-review-submit]").textContent = "Autorizar";
+        dialog.querySelector("[data-price-review-help]").textContent = "El inmueble sigue público con los datos de antes. Al autorizar, el consultor/a puede guardar la actualización con este precio y esta área.";
+      }
       var note = dialog.querySelector("[data-price-review-note]");
       if (note) note.textContent = text.note || NOTE;
       form.elements.namedItem("reunion").required = current.decision === "reunion";
@@ -201,12 +282,14 @@
     var comment = String(form.elements.namedItem("comentario").value || "").trim();
     var meeting = String(form.elements.namedItem("reunion").value || "");
     if (current.decision === "reunion" && !meeting) { error.textContent = "Elige la fecha y la hora de la reunión."; error.hidden = false; return; }
+    var until = String(form.elements.namedItem("vigencia").value || "");
+    if (current.until && !until) { error.textContent = "Elige hasta cuándo vale."; error.hidden = false; return; }
     if (comment.length < 3) { error.textContent = "Escribe el comentario: le llega al consultor/a."; error.hidden = false; return; }
     var submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     var work = current.decision === "muestra"
       ? function () { return post({ action: "commercial_price_review_sample", id: String(current.id), muestra: current.sample, comentario: comment }); }
-      : function () { return post({ action: "commercial_price_review_resolve", id: String(current.id), decision: current.decision, comentario: comment, reunion: meeting }); };
+      : function () { return post({ action: "commercial_price_review_resolve", id: String(current.id), decision: current.decision, comentario: comment, reunion: meeting, vigencia: current.until ? until : "" }); };
     var run = window.SCMLoader ? window.SCMLoader.run({ title: TEXTS[current.decision].title, detail: "Guardamos la decisión y le avisamos al consultor/a.", icon: "pdf" }, work) : work();
     Promise.resolve(run).then(function () {
       dialog.close();

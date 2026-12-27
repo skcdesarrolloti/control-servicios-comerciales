@@ -824,6 +824,8 @@
 .cpe-price-check-features span { display:block; color:var(--scm-muted); font-size:11px; }
 .cpe-price-check-features strong { display:block; color:var(--scm-ink); font-size:13px; }
 .cpe-price-check-mode small { color:var(--scm-muted); }
+.cpe-price-check-go { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.cpe-price-check-mode [data-price-check-how] { margin:6px 0 0; }
 .cpe-price-check { margin-top:0; }
 
 /* No se publicó por el valor por m² (commercial-property-entry.js, priceBlocked): tarjeta en vez del mensaje de error. */

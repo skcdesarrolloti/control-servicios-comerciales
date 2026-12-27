@@ -7,6 +7,7 @@ namespace SCM\Views;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\MarketSamples\SampleRules;
 use SCM\Commercial\PriceReview\CommercialPriceReview;
+use SCM\Commercial\PriceReview\PriceExceptions;
 use SCM\Commercial\PriceReview\PriceReviewRepository;
 
 /**
@@ -85,6 +86,10 @@ final class CommercialPriceReviewView
           <label class="text-xs font-bold text-on-surface" style="display:none" data-price-review-meeting>Fecha y hora de la reunión *
             <input type="datetime-local" name="reunion" class="mt-1.5 <?php echo self::INPUT; ?>">
           </label>
+          <label class="text-xs font-bold text-on-surface" style="display:none" data-price-review-until>¿Hasta cuándo vale? *
+            <input type="date" name="vigencia" value="<?php echo $e(date('Y-m-d', time() + PriceExceptions::DEFAULT_DAYS * 86400)); ?>" min="<?php echo $e(date('Y-m-d')); ?>" max="<?php echo $e(date('Y-m-d', time() + PriceExceptions::MAX_DAYS * 86400)); ?>" class="mt-1.5 <?php echo self::INPUT; ?>">
+            <span class="block mt-1 font-normal text-secondary">Después de ese día, para publicarlo otra vez hay que pedirla de nuevo. Lo que ya esté público sigue igual.</span>
+          </label>
           <label class="block text-xs font-bold text-on-surface"><span data-price-review-comment-label>Comentario *</span>
             <textarea name="comentario" rows="4" maxlength="2000" required class="mt-1.5 <?php echo self::INPUT; ?>"></textarea>
           </label>
@@ -114,11 +119,13 @@ final class CommercialPriceReviewView
     $variation = (float) $row['variacion'];
     $published = trim((string) ($row['publicado'] ?? '')) !== '';
     // Muestras que gerencia ya envió a actualizar (la última fecha de cada una), del historial de la revisión.
+    $exception = is_array($row['excepcion'] ?? null) ? $row['excepcion'] : null;
+    $updating = ($exception['operacion'] ?? '') === 'actualizar';
     $samplesSent = [];
     foreach ($row['events'] ?? [] as $event) if (is_array($event) && trim((string) ($event['muestra'] ?? '')) !== '') $samplesSent[(string) $event['muestra']] = (string) ($event['fecha'] ?? '');
     $label = 'Inmueble #' . $code . ' · ' . trim((string) $row['tipo']) . (trim((string) $row['barrio']) !== '' ? ' en ' . trim((string) $row['barrio']) : '');
     $stateTone = [PriceReviewRepository::PENDING => 'bg-error-container text-on-error-container', PriceReviewRepository::RETURNED => 'bg-secondary-container text-on-surface', PriceReviewRepository::APPROVED => 'bg-primary/10 text-primary', PriceReviewRepository::FIXED => 'bg-surface-container text-on-surface'][$state] ?? 'bg-surface-container text-on-surface';
-    $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? 'Autorizado y publicado' : 'Autorizado, sin publicar', PriceReviewRepository::FIXED => $published ? 'Corregido y publicado' : 'Dentro del rango, por publicar'][$state] ?? $state;
+    $stateLabel = [PriceReviewRepository::PENDING => 'Por revisar', PriceReviewRepository::RETURNED => 'Enviado a actualizar', PriceReviewRepository::APPROVED => $published ? ($updating ? 'Autorizado y guardado' : 'Autorizado y publicado') : ($updating ? 'Autorizado, sin guardar' : 'Autorizado, sin publicar'), PriceReviewRepository::FIXED => $updating ? 'Corregido' : ($published ? 'Corregido y publicado' : 'Dentro del rango, por publicar')][$state] ?? $state;
     $info = static fn(string $title, string $value, string $note = ''): string => '<div class="bg-surface-container-low rounded-xl px-3 py-2"><span class="block text-[11px] text-secondary">' . $e($title) . '</span><strong class="block text-sm text-on-surface">' . $e($value) . '</strong>' . ($note !== '' ? '<span class="block text-[11px] text-secondary">' . $e($note) . '</span>' : '') . '</div>';
     ob_start(); ?>
     <article class="bg-surface-container-lowest p-5 rounded-2xl border <?php echo $open ? 'border-primary shadow-md' : 'border-surface-container shadow-xs'; ?> space-y-4" data-price-review="<?php echo $e($id); ?>"<?php echo $open ? ' data-price-review-selected' : ''; ?> id="precio-atipico-<?php echo $e($id); ?>">
@@ -141,7 +148,7 @@ final class CommercialPriceReviewView
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         <?php echo $info('Consultor/a del inmueble', trim((string) $row['nombre_consultor']) ?: 'Sin asignar'); ?>
-        <?php echo $info('Intentó publicarlo', trim((string) $row['nombre_publicador']) ?: '—'); ?>
+        <?php echo $info($updating ? 'Intentó cambiar el precio' : 'Intentó publicarlo', trim((string) $row['nombre_publicador']) ?: '—'); ?>
         <?php echo $info((string) ($check['area_label'] ?? 'Área'), number_format((float) ($check['area'] ?? 0), 2, ',', '.') . ' m²', !empty($check['rph']) ? 'Propiedad horizontal: se usa el área privada' : ''); ?>
         <?php echo $info('Variación máxima', '±' . CommercialPriceReview::percent((float) ($check['limit'] ?? 0)), 'Configuración › Inmuebles'); ?>
       </div>
@@ -156,6 +163,9 @@ final class CommercialPriceReviewView
               <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-surface-container text-secondary">Sin muestras suficientes</span>
             <?php endif; ?>
           </div>
+          <?php if ($exception !== null && !empty($mode['enough']) && CommercialPriceReview::byRoute($mode)): ?>
+            <p class="flex items-start gap-1.5 text-xs text-on-surface" data-price-route-only><span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">info</span><span><b>Sin base suficiente en el barrio.</b> Se comparó con su ruta, que solo orienta: por sí sola no prueba que el precio esté mal.</span></p>
+          <?php endif; ?>
           <?php if (!empty($mode['enough']) && $canSamples): ?>
           <div class="grid grid-cols-2 lg:grid-cols-5 gap-2">
             <?php echo $info('Valor m² del inmueble', CommercialPriceReview::money((float) $mode['m2'])); ?>
@@ -221,6 +231,8 @@ final class CommercialPriceReviewView
         </section>
       <?php endforeach; ?>
 
+      <?php if ($exception !== null) echo self::exception($exception, $e); ?>
+
       <?php if (trim((string) $row['reunion']) !== ''): ?>
         <div class="flex items-start gap-2 rounded-xl bg-secondary-container px-3 py-2 text-xs text-on-surface"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">event</span><span><b>Reunión con el consultor/a:</b> <?php echo $e(CommercialPriceReview::dateLabel((string) $row['reunion'])); ?><?php echo trim((string) ($row['reunion_nota'] ?? '')) !== '' ? ' · ' . $e($row['reunion_nota']) : ''; ?></span></div>
       <?php endif; ?>
@@ -240,22 +252,56 @@ final class CommercialPriceReviewView
       <?php endif; ?>
 
       <footer class="flex flex-wrap gap-1.5 pt-1 border-t border-surface-container">
+        <?php if (!empty($exception['puede_pedir'])): ?>
+          <button type="button" class="<?php echo self::PRIMARY; ?>" data-price-exception="<?php echo $e($id); ?>" data-price-exception-label="<?php echo $e($label); ?>" data-price-exception-modes="<?php echo $e((string) json_encode($exception['modos'], JSON_UNESCAPED_UNICODE)); ?>" data-scm-tip="Pedir la revisión" data-scm-tip-detail="El precio es real: explica por qué y sube el soporte. Lo aprueba otra persona."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">fact_check</span>Pedir la revisión</button>
+        <?php endif; ?>
         <?php if ($state === PriceReviewRepository::PENDING && $canResolve): ?>
-          <button type="button" class="<?php echo self::PRIMARY; ?>" data-price-review-decision="autorizar" data-review-id="<?php echo $e($id); ?>" data-review-label="<?php echo $e($label); ?>" data-scm-tip="Autorizar la publicación" data-scm-tip-detail="El precio está justificado: el inmueble se publica enseguida con este precio y salen los avisos de publicación."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">verified</span>Autorizar y publicar</button>
+          <?php if (($exception['impide'] ?? '') === ''): ?>
+          <button type="button" class="<?php echo self::PRIMARY; ?>" data-price-review-decision="autorizar"<?php echo $exception !== null ? ' data-review-until' : ''; ?><?php echo $updating ? ' data-review-updating' : ''; ?> data-review-id="<?php echo $e($id); ?>" data-review-label="<?php echo $e($label); ?>" data-scm-tip="Autorizar la publicación" data-scm-tip-detail="<?php echo $updating ? 'El precio está justificado: el consultor/a ya puede guardar la actualización.' : 'El precio está justificado: el inmueble se publica enseguida con este precio y salen los avisos de publicación.'; ?>"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">verified</span><?php echo $updating ? 'Autorizar el precio' : 'Autorizar y publicar'; ?></button>
+          <?php endif; ?>
           <button type="button" class="<?php echo self::BUTTON; ?>" data-price-review-decision="actualizar" data-review-id="<?php echo $e($id); ?>" data-review-label="<?php echo $e($label); ?>" data-scm-tip="Enviar a actualizar" data-scm-tip-detail="El consultor/a debe corregir el precio o el área antes de publicarlo."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit_note</span>Enviar a actualizar</button>
           <button type="button" class="<?php echo self::BUTTON; ?>" data-price-review-decision="reunion" data-review-id="<?php echo $e($id); ?>" data-review-label="<?php echo $e($label); ?>" data-scm-tip="Citar al consultor/a" data-scm-tip-detail="Agenda una reunión para revisar el precio con el consultor/a. La revisión sigue pendiente."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">groups</span>Citar al consultor/a</button>
         <?php endif; ?>
         <?php if (in_array($state, [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED], true) && !$published && $canResolve): ?>
           <button type="button" class="<?php echo self::BUTTON; ?>" data-price-review-recalculate data-review-id="<?php echo $e($id); ?>" data-scm-tip="Recalcular" data-scm-tip-detail="Vuelve a comparar con los datos actuales del inmueble y las muestras de hoy (solo públicos o en cierre). Si ya queda dentro del rango, pasa a Corregidos."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>Recalcular</button>
         <?php endif; ?>
-        <?php if (in_array($state, [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED], true) && !$published && $can('inmueble_editar')): ?>
+        <?php if ($updating && !$published && $state !== PriceReviewRepository::FIXED && $can('inmueble_actualizar')): ?>
+          <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="actualizar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Actualizar inmueble" data-scm-tip-detail="<?php echo $state === PriceReviewRepository::APPROVED ? 'Escribe el mismo precio y la misma área que se autorizaron, y guarda.' : 'Corrige el precio o el área.'; ?>"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>Actualizar inmueble</button>
+        <?php endif; ?>
+        <?php if (!$updating && in_array($state, [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED], true) && !$published && $can('inmueble_editar')): ?>
           <button type="button" class="<?php echo self::BUTTON; ?>" data-commercial-property-operation="editar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Editar inmueble" data-scm-tip-detail="Corrige el precio, el área u otros datos. Luego vuelve a publicarlo: si queda dentro del rango, se publica."><span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>Editar inmueble</button>
         <?php endif; ?>
-        <?php if (in_array($state, [PriceReviewRepository::APPROVED, PriceReviewRepository::FIXED], true) && !$published && $can('inmueble_publicar')): ?>
+        <?php if (!$updating && in_array($state, [PriceReviewRepository::APPROVED, PriceReviewRepository::FIXED], true) && !$published && $can('inmueble_publicar')): ?>
           <button type="button" class="<?php echo self::PRIMARY; ?>" data-commercial-property-operation="publicar" data-property-code="<?php echo $e($code); ?>" data-scm-tip="Publicar inmueble" data-scm-tip-detail="<?php echo $state === PriceReviewRepository::FIXED ? 'Ya está dentro del rango: revísalo y publícalo.' : 'Ya está autorizado con este precio y esta área: revísalo y publícalo.'; ?>"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>Publicar</button>
         <?php endif; ?>
       </footer>
     </article>
+    <?php return (string) ob_get_clean();
+  }
+
+  /** Lo que explicó quien pide la excepción, su soporte y hasta cuándo vale lo autorizado. @param array<string,mixed> $exception */
+  private static function exception(array $exception, \Closure $e): string
+  {
+    $request = $exception['solicitud'];
+    $approval = $exception['autorizacion'];
+    $day = static fn(mixed $time): string => date('d/m/Y', (int) $time);
+    ob_start(); ?>
+      <section class="rounded-2xl border border-outline-variant/40 p-4 space-y-2 text-xs text-on-surface" data-price-exception-info aria-label="Por qué el precio es ese">
+        <h4 class="text-sm font-bold flex items-center gap-1.5"><span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">fact_check</span>Por qué el precio es ese</h4>
+        <?php if ($request === null): ?>
+          <p class="text-secondary">Todavía no lo han explicado. Quien lo publica puede corregir el dato o pedir la revisión con su soporte.</p>
+        <?php else: ?>
+          <?php foreach ($request['motivos'] as $reason): ?>
+            <p><b><?php echo $e($reason['modo']); ?> (<?php echo $e(CommercialPriceReview::signed((float) $reason['variacion'])); ?>):</b> <?php echo $e(PriceExceptions::CATEGORIES[$reason['categoria']][0] ?? $reason['categoria']); ?>. <?php echo $e($reason['explicacion']); ?></p>
+          <?php endforeach; ?>
+          <p class="text-secondary"><?php echo $e(trim((string) $request['nombre'])); ?> · <?php echo $e($day($request['fecha'])); ?><?php if (preg_match('#^https?://#', (string) $request['soporte']) === 1): ?> · <a href="<?php echo $e($request['soporte']); ?>" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Ver el soporte</a><?php endif; ?></p>
+        <?php endif; ?>
+        <?php if ($approval !== null): ?>
+          <p data-price-exception-until><b><?php echo (int) $approval['vigente_hasta'] < time() ? 'Venció el' : 'Autorizado hasta el'; ?> <?php echo $e($day($approval['vigente_hasta'])); ?></b> por <?php echo $e(trim((string) $approval['nombre'])); ?>. Si cambian el precio, el área u otro dato que se compara, hay que pedirla de nuevo.</p>
+        <?php elseif ($exception['impide'] !== '' && $request !== null): ?>
+          <p class="text-secondary" data-price-exception-stop><?php echo $exception['abierta'] ? 'Esperando que la apruebe otra persona.' : 'La devolvieron: se puede corregir el dato o pedirla de nuevo con otro soporte.'; ?></p>
+        <?php endif; ?>
+      </section>
     <?php return (string) ob_get_clean();
   }
 

@@ -33,6 +33,12 @@ final class CommercialPropertyEntryService
     return !empty($this->config['datos_tipo']) ? new PropertyData\PropertyTypeData($this->db) : null;
   }
 
+  /** Excepciones de precio (en prueba): el paso del valor por m² explica el cálculo y también sale al actualizar. */
+  public function priceExceptions(): bool
+  {
+    return !empty($this->config['excepciones_precio']);
+  }
+
   /** Avisos de datos que no cuadran, si a esta persona ya le salen (ModuleActivation::PROPERTY_CHECKS). */
   public function checks(): ?PropertyChecks\PropertyChecksService
   {

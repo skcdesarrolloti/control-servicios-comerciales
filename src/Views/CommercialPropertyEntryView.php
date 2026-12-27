@@ -39,8 +39,8 @@ final class CommercialPropertyEntryView
     $steps = [['Datos','home','Empecemos por lo esencial'],['Detalles','tune','Espacios, valores y condiciones'],['Ubicación','location_on','Dónde queda el inmueble'],['Características','checklist','Lo que hace especial al inmueble'],['Título y descripción','edit_note','Cómo se presentará el inmueble'],['Fotos y video','photo_camera','Las mejores fotos cuentan su historia']];
     // Publicar y editar (borrador): la revisión del valor por m² va en su propio paso, al final (después de las fotos y el
     // video). Al editar solo informa: lo que bloquea es publicar.
-    $priceStep = $isOperation && in_array($operation, ['publicar', 'editar'], true);
-    if ($priceStep) $steps[] = ['Revisión de precio','price_check',$operation === 'publicar' ? 'Revisa el valor por m² antes de publicar' : 'Así quedará el valor por m² al publicarlo'];
+    $priceStep = $isOperation && (in_array($operation, ['publicar', 'editar'], true) || ($operation === 'actualizar' && $service->priceExceptions()));
+    if ($priceStep) $steps[] = ['Revisión de precio','price_check',['publicar'=>'Revisa el valor por m² antes de publicar', 'actualizar'=>'Revisa el valor por m² antes de actualizar'][$operation] ?? 'Así quedará el valor por m² al publicarlo'];
     // El título y la descripción van al final (antes de las fotos): así la IA los escribe con todo lo demás ya lleno.
     $panels = array_fill(0, count($steps), []);
     foreach ($definition['fields'] as $field) {
@@ -122,7 +122,7 @@ final class CommercialPropertyEntryView
             <?php endforeach; ?>
             <?php if ($index === 1 && $service->typeData() !== null) echo CommercialPropertyDataView::entryBlock(...$service->typeDataSaved($draft)); ?>
             <?php if ($index === 1 && $service->checks() !== null): ?><section class="cpe-section cpe-checks-summary" data-checks-summary aria-live="polite" hidden><h3>Así se leería publicado</h3><div class="csg-grid" data-checks-summary-body></div></section><?php endif; ?>
-            <?php if ($index === 6 && $priceStep) echo self::priceCheck($e); ?>
+            <?php if ($index === 6 && $priceStep) echo self::priceCheck($e, $operation === 'actualizar'); ?>
             <?php if ($index === count($steps) - 1 && $service->checks() !== null): ?><section class="cpe-checks" data-checks-list aria-live="polite" hidden><h3>Datos que no cuadran</h3><p class="csg-help" data-checks-help></p><div data-checks-cards></div></section><?php endif; ?>
             <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId, $isOperation && $taskId === 0 ? ['operacion'=>$operation,'codigo_operacion'=>$code] : []); ?>
           </section>
@@ -174,9 +174,9 @@ final class CommercialPropertyEntryView
    * recalcula al cambiar el precio, el área, el tipo, el barrio o la propiedad horizontal; el servidor la vuelve a hacer al
    * publicar y, si se sale del rango sin autorización, no publica.
    */
-  private static function priceCheck(\Closure $e): string
+  private static function priceCheck(\Closure $e, bool $updating = false): string
   {
-    return '<section class="cpe-price-check" data-price-check aria-live="polite"><div class="cpe-price-check-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">price_check</span></span><div><h3>Revisión del valor por m²</h3><p>Comparamos el valor por m² del inmueble con el de su sector (mismo tipo de inmueble en el barrio). En propiedad horizontal se usa el área privada. Si la variación pasa del máximo, el inmueble no se publica y pasa a revisión de gerencia.</p></div></div><div data-price-check-body><p class="csg-help">Escribe el precio y el área para ver la revisión.</p></div></section>';
+    return '<section class="cpe-price-check" data-price-check aria-live="polite"><div class="cpe-price-check-head"><span class="scm-head-icon" aria-hidden="true"><span class="material-symbols-outlined">price_check</span></span><div><h3>Revisión del valor por m²</h3><p>Comparamos el valor por m² del inmueble con el de su sector (mismo tipo de inmueble en el barrio). En propiedad horizontal se usa el área privada. ' . ($updating ? 'Si cambias el precio o el área y la variación pasa del máximo, no se guarda hasta que lo corrijas o lo aprueben.' : 'Si la variación pasa del máximo, el inmueble no se publica y pasa a revisión de gerencia.') . '</p></div></div><div data-price-check-body><p class="csg-help">Escribe el precio y el área para ver la revisión.</p></div></section>';
   }
 
   private static function buildingPicker(CommercialPropertyEntryService $service, int $taskId, int $selectedId, \Closure $e): string

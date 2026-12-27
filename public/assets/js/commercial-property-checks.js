@@ -23,6 +23,8 @@
     box.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
+  window.SCMPropertyGoTo = goTo;
+
   /** Lo que ya se marcó se conserva mientras el dato sea el mismo. */
   function remember(root) {
     var kept = root._checksKept || (root._checksKept = {});

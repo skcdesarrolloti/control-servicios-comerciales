@@ -112,6 +112,8 @@ dice que se publicó de nuevo después de recibirse. Uno vendido, desistido, vet
 
 ### Revisión del valor por m² antes de publicar (gerencia, 2026-12-14)
 
+En prueba, la autorización pide explicación con soporte, otra persona y fecha: ver `excepciones-de-precio.md`.
+
 Pedido de gerencia: quien publica ve la revisión del valor por m² y el inmueble no se publica si su variación pasa del máximo (15 % de entrada, Configuración › Inmuebles › Revisión de precio m²). Se calcula con la Calculadora de mercado (`MarketStatsService`):
 
 - **Área**: en propiedad horizontal (RPH, `pertenece_copropiedad` = Si) se usa el **área privada**, también en casas, locales u oficinas; sin área privada, la regla del tipo. La calculadora de mercado usa la misma regla (copia de `control-servicios-inmobiliarios/src/Modules/Tools/MarketStatsService.php`: cambiarla también allá).

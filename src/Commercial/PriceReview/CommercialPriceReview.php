@@ -52,6 +52,7 @@ final class CommercialPriceReview
   private const MAX_ITEMS = 80;
 
   private PriceReviewRepository $reviews;
+  private PriceExceptions $exceptions;
   /** @var callable(string|list<string>,string,string,array<string,mixed>):void */
   private $mail;
   /** @var callable(string,string,list<array<string,mixed>>,array<string,mixed>):void */
@@ -62,6 +63,7 @@ final class CommercialPriceReview
   public function __construct(private Database $db, private Settings $settings, ?callable $mail = null, ?callable $whatsapp = null)
   {
     $this->reviews = new PriceReviewRepository($db);
+    $this->exceptions = new PriceExceptions($db);
     $this->mail = $mail ?? [new EmailQueue($db), 'enqueue'];
     $this->whatsapp = $whatsapp ?? static function (string $phone, string $template, array $components, array $options) use ($db): void {
       $bridge = new SharedNotificationsBridge($db);
@@ -83,6 +85,11 @@ final class CommercialPriceReview
   public function repository(): PriceReviewRepository
   {
     return $this->reviews;
+  }
+
+  public function exceptions(): PriceExceptions
+  {
+    return $this->exceptions;
   }
 
   /** @return array{variacion:float,muestras:int} */
@@ -151,7 +158,8 @@ final class CommercialPriceReview
       $stats = PricePerMeter::stats(array_column($kept, 'm2'));
       $enough = $stats['n'] >= $config['muestras'];
       $variation = $enough ? PricePerMeter::variation($m2, $stats['mean']) : 0.0;
-      $atypical = $enough && abs($variation) > $config['variacion'];
+      // El máximo se incluye: la resta de decimales da 15,000000000000002 en un 15 % exacto.
+      $atypical = $enough && abs($variation) > $config['variacion'] + 1e-9;
       $out['checked'] = $out['checked'] || $enough;
       $out['atypical'] = $out['atypical'] || $atypical;
       $out['modes'][] = ['modo' => $mode, 'precio' => $price, 'm2' => $m2, 'scope' => $scope, 'enough' => $enough, 'variation' => round($variation, 2), 'atypical' => $atypical,
@@ -167,11 +175,37 @@ final class CommercialPriceReview
    * Revisión en vivo del formulario de publicar: lo que trae el formulario sobre lo guardado del inmueble, sin las muestras
    * (el listado de inmuebles solo lo ve quien revisa o tiene la vista completa de la Calculadora de mercado).
    * @param array<string,mixed> $input
+   * @param bool $explain Excepciones de precio: agrega con cuántos inmuebles se comparó y si son del barrio o de la ruta.
    * @return array<string,mixed>
    */
-  public function evaluateForm(int $code, array $input): array
+  public function evaluateForm(int $code, array $input, bool $explain = false): array
   {
-    $property = $this->property($code) ?? [];
+    $property = $this->withForm($this->property($code) ?? [], $input);
+    $check = $this->evaluate($property, (string) $code);
+    // A quien publica: el valor por m² del inmueble, el de su sector (promedio) y la variación; las muestras, solo gerencia.
+    $check['modes'] = array_map(static fn(array $mode): array => array_intersect_key($mode, array_flip(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical', 'scope'])) + ['sector' => (float) ($mode['stats']['mean'] ?? 0)]
+      + ($explain ? ['parecidos' => (int) $mode['stats']['n'], 'ruta' => self::byRoute($mode)] : []), $check['modes']);
+    $check['features'] = self::features($property, $input);
+    $check['summary'] = $check['checked'] ? self::publicSummary($check) : '';
+    // Sin muestras no se dice cuántas ni dónde se buscaron: eso es de gerencia.
+    if (!$check['checked'] && $check['reason'] !== '' && str_starts_with($check['reason'], 'No hay ')) $check['reason'] = ($explain ? 'Sin base suficiente en el barrio: n' : 'N') . 'o hay suficientes inmuebles parecidos para comparar: se publica sin revisión del valor por m².';
+    if ($explain) $check['explica'] = true;
+    return $check;
+  }
+
+  /** Si se comparó con la ruta porque en el barrio no alcanzan. @param array<string,mixed> $mode */
+  public static function byRoute(array $mode): bool
+  {
+    return str_starts_with((string) ($mode['scope'] ?? ''), 'la ruta ');
+  }
+
+  /**
+   * El inmueble con lo que trae el formulario encima de lo guardado.
+   * @param array<string,mixed> $property @param array<string,mixed> $input
+   * @return array<string,mixed>
+   */
+  private function withForm(array $property, array $input): array
+  {
     $derived = CommercialPropertyEntryService::derived($input);
     if (trim((string) ($derived['tipo_inmueble_1'] ?? '')) !== '') $property['tipo_inmueble'] = $derived['tipo_inmueble_1'];
     if (trim((string) ($derived['tipo_oferta_1'] ?? '')) !== '') $property['tipo_negocio'] = $derived['tipo_oferta_1'];
@@ -190,14 +224,7 @@ final class CommercialPriceReview
       $value = $input['pertenece_regimen'];
       $property['pertenece_copropiedad'] = (is_array($value) ? in_array('Si', array_map('strval', $value), true) : trim((string) $value) === 'Si') ? 'Si' : 'No';
     }
-    $check = $this->evaluate($property, (string) $code);
-    // A quien publica: el valor por m² del inmueble, el de su sector (promedio) y la variación; las muestras, solo gerencia.
-    $check['modes'] = array_map(static fn(array $mode): array => array_intersect_key($mode, array_flip(['modo', 'precio', 'm2', 'enough', 'variation', 'atypical', 'scope'])) + ['sector' => (float) ($mode['stats']['mean'] ?? 0)], $check['modes']);
-    $check['features'] = self::features($property, $input);
-    $check['summary'] = $check['checked'] ? self::publicSummary($check) : '';
-    // Sin muestras no se dice cuántas ni dónde se buscaron: eso es de gerencia.
-    if (!$check['checked'] && $check['reason'] !== '' && str_starts_with($check['reason'], 'No hay ')) $check['reason'] = 'No hay suficientes inmuebles parecidos para comparar: se publica sin revisión del valor por m².';
-    return $check;
+    return $property;
   }
 
   /**
@@ -239,30 +266,81 @@ final class CommercialPriceReview
   {
     $property = $this->property($code);
     if ($property === null) return ['checked' => false, 'atypical' => false];
+    return $this->guard($code, $property, $actor, 'publicar', []);
+  }
+
+  /**
+   * Antes de guardar la actualización de un inmueble público (Excepciones de precio): si cambia algo que mueve el valor por m² y queda
+   * fuera del rango, no se guarda hasta que se corrija o se apruebe. Lo que ya estaba público no se toca, y se deja guardar un precio
+   * que acerca el inmueble al rango. Va fuera de la transacción del guardado.
+   * @param array<string,mixed> $input @param array<string,mixed> $actor
+   * @return bool Si cambió algo que se revisa.
+   * @throws PriceReviewRequired
+   */
+  public function guardUpdate(int $code, array $input, array $actor): bool
+  {
+    if (!PriceExceptions::enabled($this->settings, trim((string) ($actor['id_empleado'] ?? '')))) return false;
+    $before = $this->property($code);
+    if ($before === null) return false;
+    $after = $this->withForm($before, $input);
+    if (PriceExceptions::mark($before) === PriceExceptions::mark($after)) return false;
+    $check = $this->evaluate($after, (string) $code);
+    if (!$check['atypical']) return true;
+    $was = array_column($this->evaluate($before, (string) $code)['modes'], null, 'modo');
+    $closer = true;
+    foreach ($check['modes'] as $mode) {
+      if (!$mode['atypical']) continue;
+      $old = $was[$mode['modo']] ?? null;
+      $closer = $closer && $old !== null && $old['atypical'] && abs($mode['variation']) <= abs($old['variation']);
+    }
+    if ($closer) return true;
+    $this->guard($code, $after, $actor, 'actualizar', array_intersect_key($after, array_flip(self::REVIEWED)));
+    return true;
+  }
+
+  /**
+   * @param array<string,mixed> $property @param array<string,mixed> $actor
+   * @param array<string,mixed> $proposal Al actualizar, lo que se quiso guardar
+   * @return array<string,mixed>
+   */
+  private function guard(int $code, array $property, array $actor, string $operation, array $proposal): array
+  {
     $check = $this->evaluate($property, (string) $code);
     if (!$check['atypical']) return $check;
 
+    $actorId = trim((string) ($actor['id_empleado'] ?? ''));
+    $needs = PriceExceptions::enabled($this->settings, $actorId);
+    $mark = PriceExceptions::mark($property);
+    $not = $operation === 'publicar' ? 'no se publicó' : 'no se actualizó';
+    $expired = '';
     $fingerprint = $check['fingerprint'];
     $latest = $this->reviews->latest((string) $code);
     if ($latest !== null && (string) $latest['huella'] === $fingerprint) {
-      if ($latest['estado'] === PriceReviewRepository::APPROVED) return $check;
+      if ($latest['estado'] === PriceReviewRepository::APPROVED) {
+        // Lo que se autorizó antes de las excepciones no tiene fecha: sigue valiendo.
+        $approval = $needs ? $this->exceptions->status((int) $latest['id'])['autorizacion'] : null;
+        if ($approval === null || ((string) $approval['marca'] === $mark && (int) $approval['vigente_hasta'] >= time())) return $check;
+        $expired = (string) $approval['marca'] === $mark ? 'La autorización anterior venció el ' . date('d/m/Y', (int) $approval['vigente_hasta']) . '.' : 'Cambiaron los datos que se habían autorizado.';
+      }
       if ($latest['estado'] === PriceReviewRepository::RETURNED) {
-        throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: ' . trim((string) $latest['nombre_revisor']) . ' lo envió a actualizar por su valor por m² («' . trim((string) $latest['respuesta']) . '»). Corrige el precio o el área y vuelve a publicarlo.', (int) $latest['id'],
-          self::blockDetails((int) $latest['id'], PriceReviewRepository::RETURNED, $check, trim((string) $latest['nombre_revisor']), trim((string) $latest['respuesta'])));
+        throw new PriceReviewRequired('El inmueble #' . $code . ' ' . $not . ': ' . trim((string) $latest['nombre_revisor']) . ' lo envió a actualizar por su valor por m² («' . trim((string) $latest['respuesta']) . '»). Corrige el precio o el área y vuelve a ' . ($operation === 'publicar' ? 'publicarlo' : 'guardarlo') . '.', (int) $latest['id'],
+          self::blockDetails((int) $latest['id'], PriceReviewRepository::RETURNED, $check, trim((string) $latest['nombre_revisor']), trim((string) $latest['respuesta'])) + ($needs ? $this->exceptionDetails((int) $latest['id'], $check, $mark, $operation) : []));
       }
     }
 
-    $actorId = trim((string) ($actor['id_empleado'] ?? ''));
     $actorName = trim((string) ($actor['nombre'] ?? ''));
     $consultant = $this->employee(trim((string) ($property['id_funcionario'] ?? ''))) ?? ['id_empleado' => trim((string) ($property['id_funcionario'] ?? '')), 'nombre' => trim((string) ($property['funcionario'] ?? '')), 'correo' => '', 'celular' => ''];
     $summary = self::publicSummary($check);
     $variation = self::worst($check);
-    $snapshot = json_encode($this->describeSamples($check), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $snapshot = json_encode($this->describeSamples($check) + ($needs ? ['excepcion' => true, 'marca' => $mark, 'operacion' => $operation, 'propuesta' => $proposal] : []), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    // Dos envíos a la vez no dejan dos revisiones del mismo inmueble.
+    $this->lock($code, true);
     $open = $this->reviews->forCode((string) $code, [PriceReviewRepository::PENDING])[0] ?? null;
-    $event = ['fecha' => date('Y-m-d H:i:s'), 'quien' => $actorName, 'accion' => 'Intentó publicar', 'detalle' => $summary];
+    $event = ['fecha' => date('Y-m-d H:i:s'), 'quien' => $actorName, 'accion' => $operation === 'publicar' ? 'Intentó publicar' : 'Intentó actualizar el precio', 'detalle' => trim($summary . '. ' . $expired, '. ')];
     if ($open !== null) {
       $id = (int) $open['id'];
-      $changed = (string) $open['huella'] !== $fingerprint;
+      // Si quien lo intentó antes debía explicarlo y no lo hizo, gerencia todavía no sabe de esta revisión.
+      $changed = (string) $open['huella'] !== $fingerprint || (!$needs && self::needsException($open) && !$this->exceptions->status($id)['abierta']);
       $this->reviews->update($id, ['datos' => $snapshot, 'huella' => $fingerprint, 'resumen' => mb_substr($summary, 0, 500), 'variacion' => $variation, 'tipo' => $check['tipo'], 'barrio' => $check['barrio'],
         'id_publicador' => $actorId, 'nombre_publicador' => $actorName, 'intentos' => (int) $open['intentos'] + 1, 'historial' => self::appendHistory((string) $open['historial'], $event)]);
     } else {
@@ -271,10 +349,107 @@ final class CommercialPriceReview
         'id_publicador' => $actorId, 'nombre_publicador' => $actorName, 'tipo' => $check['tipo'], 'barrio' => $check['barrio'], 'resumen' => mb_substr($summary, 0, 500), 'variacion' => $variation,
         'huella' => $fingerprint, 'datos' => $snapshot, 'historial' => self::appendHistory('[]', $event)]);
     }
+    $this->lock($code, false);
+    if ($needs) {
+      // A gerencia se le avisa cuando llega la explicación con su soporte (requestException), no por cada intento.
+      $details = $this->exceptionDetails($id, $check, $mark, $operation);
+      throw new PriceReviewRequired('El inmueble #' . $code . ' ' . $not . ': su valor por m² se sale del rango permitido (' . $summary . '; máximo ±' . self::percent($check['limit']) . '). ' . ($expired !== '' ? $expired . ' ' : '')
+        . ($details['excepcion']['pedida'] ? 'Ya se pidió la revisión #' . $id . ' y falta que la aprueben.' : 'Corrige el dato o, si el precio es real, pide la revisión con su soporte.'), $id,
+        ['aviso' => $expired] + self::blockDetails($id, PriceReviewRepository::PENDING, $check) + $details);
+    }
     if ($changed) $this->notifyRequest($id, $code, $check, $consultant, $actor);
     throw new PriceReviewRequired('El inmueble #' . $code . ' no se publicó: su valor por m² se sale del rango permitido (' . $summary . '; máximo ±' . self::percent($check['limit']) . '). Quedó en revisión #' . $id
       . ' (Inmuebles › Precios atípicos) y avisamos a gerencia para que la autorice, la mande a actualizar o cite al consultor/a. También puedes corregir el precio o el área y volver a publicar.', $id,
       self::blockDetails($id, PriceReviewRepository::PENDING, $check));
+  }
+
+  /** En MySQL, un candado por inmueble; se suelta solo si la conexión se cierra. */
+  private function lock(int $code, bool $take): void
+  {
+    if ($this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') return;
+    $this->db->getVar($take ? 'SELECT GET_LOCK(?, 5)' : 'SELECT RELEASE_LOCK(?)', ['scm_precio_' . $code]);
+  }
+
+  /** Lo que define el valor por m² y con qué se compara. */
+  private const REVIEWED = ['tipo_inmueble', 'tipo_negocio', 'barrio', 'precio_venta', 'precio_arriendo', 'area_construida', 'area_privada', 'area_terreno', 'amoblado', 'pertenece_copropiedad'];
+
+  /** @param array<string,mixed> $review Si esta revisión pide explicación con soporte y que la apruebe otra persona. */
+  public static function needsException(array $review): bool
+  {
+    $data = is_array($review['check'] ?? null) ? $review['check'] : json_decode((string) ($review['datos'] ?? ''), true);
+    return is_array($data) && !empty($data['excepcion']);
+  }
+
+  /** @param array<string,mixed> $check @return array{excepcion:array{pedida:bool,operacion:string,modos:list<array<string,mixed>>}} */
+  private function exceptionDetails(int $id, array $check, string $mark, string $operation): array
+  {
+    $status = $this->exceptions->status($id);
+    return ['excepcion' => ['pedida' => $status['abierta'] && (string) ($status['solicitud']['marca'] ?? '') === $mark, 'operacion' => $operation, 'modos' => self::exceptionModes($check)]];
+  }
+
+  /** Para el formulario de la excepción: qué precios hay que explicar y con qué razones. @param array<string,mixed> $check @return list<array<string,mixed>> */
+  public static function exceptionModes(array $check): array
+  {
+    return array_map(static fn(array $mode): array => ['modo' => $mode['modo'], 'clave' => $mode['clave'], 'variacion' => self::signed($mode['variacion']), 'sentido' => $mode['sentido'],
+      'razones' => array_values(array_map(static fn(string $key): array => ['clave' => $key, 'nombre' => PriceExceptions::CATEGORIES[$key][0], 'ejemplo' => PriceExceptions::CATEGORIES[$key][2]],
+        array_filter(array_keys(PriceExceptions::CATEGORIES), static fn(string $key): bool => in_array(PriceExceptions::CATEGORIES[$key][1], ['', $mode['sentido']], true))))], PriceExceptions::modes($check));
+  }
+
+  /** El inmueble de una revisión tal como se quiere dejar: lo guardado y, al actualizar, lo que se propuso. @param array<string,mixed> $data @return array<string,mixed>|null */
+  private function reviewed(int $code, array $data): ?array
+  {
+    $property = $this->property($code);
+    return $property === null ? null : (($data['operacion'] ?? '') === 'actualizar' && is_array($data['propuesta'] ?? null) ? $data['propuesta'] : []) + $property;
+  }
+
+  /**
+   * El precio es real: quien publica (o el consultor/a del inmueble) explica cada precio fuera del rango y sube el soporte. Ahí se le
+   * avisa a gerencia. Si la habían enviado a actualizar, vuelve a quedar pendiente.
+   * @param array<string,mixed> $input categoria_{modo}, explicacion_{modo}
+   * @param callable():string $store Guarda el soporte y devuelve su dirección
+   * @param array<string,mixed> $employee
+   * @return array{message:string}
+   */
+  public function requestException(int $id, array $input, callable $store, array $employee, int $now): array
+  {
+    $review = $this->reviews->find($id);
+    $person = trim((string) ($employee['id_empleado'] ?? ''));
+    if ($review === null || $person === '' || !in_array($person, [trim((string) $review['id_consultor']), trim((string) $review['id_publicador'])], true)) throw new \InvalidArgumentException('Solo puede pedirla el consultor/a del inmueble o quien intentó publicarlo.');
+    if (!in_array($review['estado'], PriceReviewRepository::OPEN, true) || trim((string) $review['publicado']) !== '') throw new \InvalidArgumentException('La revisión #' . $id . ' ya está cerrada.');
+    if (!self::needsException($review)) throw new \InvalidArgumentException('La revisión #' . $id . ' ya la tiene gerencia: no hace falta pedirla.');
+    $data = (array) json_decode((string) $review['datos'], true);
+    $code = (int) $review['codigo'];
+    $property = $this->reviewed($code, $data);
+    $mark = $property === null ? '' : PriceExceptions::mark($property);
+    if ($mark === '' || $mark !== (string) ($data['marca'] ?? '')) throw new \InvalidArgumentException('Los datos del inmueble cambiaron desde esta revisión. Vuelve a publicarlo o actualizarlo y pide la revisión con los datos nuevos.');
+    $reasons = PriceExceptions::reasons($data, $input);
+    $status = $this->exceptions->status($id);
+    if ($status['abierta'] && (string) $status['solicitud']['marca'] === $mark) throw new \InvalidArgumentException('Ya se pidió la revisión #' . $id . ' y falta que la aprueben.');
+    $proof = $store();
+    $name = trim((string) ($employee['nombre'] ?? ''));
+    if (!$this->exceptions->request($id, (string) $code, $mark, $reasons, $proof, $person, $name, $now)) throw new \InvalidArgumentException('Ya se pidió la revisión #' . $id . ' y falta que la aprueben.');
+    $this->reviews->update($id, ['estado' => PriceReviewRepository::PENDING, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => date('Y-m-d H:i:s', $now), 'quien' => $name, 'accion' => 'Pidió la revisión con su soporte', 'detalle' => self::reasonsText($reasons)])]);
+    $consultant = $this->employee(trim((string) $review['id_consultor'])) ?? ['id_empleado' => (string) $review['id_consultor'], 'nombre' => (string) $review['nombre_consultor']];
+    $this->notifyRequest($id, $code, $data, $consultant, $employee, ['motivos' => $reasons, 'soporte' => $proof, 'operacion' => (string) ($data['operacion'] ?? ''), 'fecha' => $now]);
+    return ['message' => 'Listo: pediste la revisión #' . $id . '. Le avisamos a gerencia y te llega la respuesta por correo y WhatsApp.'];
+  }
+
+  /** @param list<array<string,mixed>> $reasons */
+  public static function reasonsText(array $reasons): string
+  {
+    return implode(' · ', array_map(static fn(array $reason): string => $reason['modo'] . ' (' . self::signed((float) $reason['variacion']) . '): ' . (PriceExceptions::CATEGORIES[$reason['categoria']][0] ?? $reason['categoria']) . '. ' . $reason['explicacion'], $reasons));
+  }
+
+  /**
+   * Por qué esa persona no puede autorizar todavía; '' si puede. @param array<string,mixed> $review
+   * @param array{solicitud:?array<string,mixed>,abierta:bool,autorizacion:?array<string,mixed>} $status
+   */
+  public static function cannotApprove(array $review, array $status, string $person): string
+  {
+    if (!self::needsException($review)) return '';
+    if (!$status['abierta']) return 'Falta que quien lo publica explique el precio y suba el soporte.';
+    if (in_array(trim($person), array_filter([trim((string) $review['id_consultor']), trim((string) $review['id_publicador']), trim((string) ($status['solicitud']['id_empleado'] ?? ''))]), true) || trim($person) === '') return 'Lo debe aprobar otra persona: tú lo pediste, lo intentaste publicar o eres su consultor/a.';
+    return '';
   }
 
   /**
@@ -303,16 +478,16 @@ final class CommercialPriceReview
   }
 
   /** Después de publicar: la autorización usada queda con su fecha y lo pendiente o devuelto, como Corregido. */
-  public function markPublished(int $code, string $actorName): void
+  public function markPublished(int $code, string $actorName, bool $updated = false): void
   {
     $now = date('Y-m-d H:i:s');
     foreach ($this->reviews->forCode((string) $code, [PriceReviewRepository::APPROVED]) as $review) {
       if (trim((string) $review['publicado']) !== '') continue;
-      $this->reviews->update((int) $review['id'], ['publicado' => $now, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Publicado con la autorización', 'detalle' => ''])]);
+      $this->reviews->update((int) $review['id'], ['publicado' => $now, 'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => $updated ? 'Se guardó el precio autorizado' : 'Publicado con la autorización', 'detalle' => ''])]);
     }
     foreach ($this->reviews->forCode((string) $code, [PriceReviewRepository::PENDING, PriceReviewRepository::RETURNED]) as $review) {
       $this->reviews->update((int) $review['id'], ['estado' => PriceReviewRepository::FIXED, 'publicado' => $now,
-        'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => 'Publicado dentro del rango', 'detalle' => 'Se corrigió el precio o el área.'])]);
+        'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $actorName, 'accion' => $updated ? 'Se actualizó con otro precio' : 'Publicado dentro del rango', 'detalle' => $updated ? 'Ya no hace falta la revisión.' : 'Se corrigió el precio o el área.'])]);
     }
   }
 
@@ -335,6 +510,17 @@ final class CommercialPriceReview
       $history = json_decode((string) ($row['historial'] ?? ''), true);
       return ['check' => is_array($data) ? $data : [], 'events' => is_array($history) ? $history : []] + $row;
     }, $this->reviews->search($state, $person, trim((string) ($filters['busqueda'] ?? ''))));
+    // Excepciones de precio: qué se explicó, con qué soporte, y si quien mira puede pedirla o aprobarla.
+    $needed = array_values(array_map(static fn(array $row): int => (int) $row['id'], array_filter($rows, self::needsException(...))));
+    $statuses = $needed === [] ? [] : $this->exceptions->statuses($needed);
+    $viewer = trim(Auth::employeeId());
+    foreach ($rows as &$row) {
+      if (!isset($statuses[(int) $row['id']])) continue;
+      $status = $statuses[(int) $row['id']];
+      $row['excepcion'] = $status + ['impide' => self::cannotApprove($row, $status, $viewer), 'operacion' => (string) ($row['check']['operacion'] ?? 'publicar'), 'modos' => self::exceptionModes($row['check']),
+        'puede_pedir' => !$status['abierta'] && trim((string) $row['publicado']) === '' && in_array($row['estado'], PriceReviewRepository::OPEN, true) && $viewer !== '' && in_array($viewer, [trim((string) $row['id_consultor']), trim((string) $row['id_publicador'])], true)];
+    }
+    unset($row);
     // Reglas del 2.4D y muestras externas: en prueba con una persona (Configuración › Seguimiento y calidad › Activación).
     return ['rows' => $rows, 'counts' => $this->reviews->counts($person), 'estado' => $state, 'selected' => $selected, 'reglas' => MarketSamples::enabledFor($this->settings, Auth::employeeId())];
   }
@@ -355,9 +541,10 @@ final class CommercialPriceReview
    * sus avisos de publicación; si no se puede (falta la portada, el video…), la autorización queda y el aviso lo dice.
    * @param array<string,mixed> $reviewer Fila de funcionarios.
    * @param (callable(int):array{message:string})|null $publish
+   * @param string $until Excepciones de precio: hasta qué día vale lo autorizado (AAAA-MM-DD)
    * @return array{message:string,estado:string,publicado?:bool}
    */
-  public function resolve(int $id, string $decision, string $comment, string $meeting, array $reviewer, ?callable $publish = null): array
+  public function resolve(int $id, string $decision, string $comment, string $meeting, array $reviewer, ?callable $publish = null, string $until = ''): array
   {
     if (!isset(self::DECISIONS[$decision])) throw new \InvalidArgumentException('Elige qué hacer con el inmueble.');
     $comment = mb_substr(trim(strip_tags($comment)), 0, 2000);
@@ -369,6 +556,17 @@ final class CommercialPriceReview
     $reviewerName = trim((string) ($reviewer['nombre'] ?? ''));
     $now = date('Y-m-d H:i:s');
     $code = (string) $review['codigo'];
+    $needs = self::needsException($review);
+    $status = $needs ? $this->exceptions->status($id) : ['solicitud' => null, 'abierta' => false, 'autorizacion' => null];
+    $data = $needs ? (array) json_decode((string) $review['datos'], true) : [];
+    $updating = ($data['operacion'] ?? '') === 'actualizar';
+    $expires = 0;
+    if ($needs && $decision === 'autorizar') {
+      if (($reason = self::cannotApprove($review, $status, $reviewerId)) !== '') throw new \InvalidArgumentException($reason);
+      $property = $this->reviewed((int) $code, $data);
+      if ($property === null || PriceExceptions::mark($property) !== (string) $status['solicitud']['marca']) throw new \InvalidArgumentException('Los datos del inmueble cambiaron después de pedir la revisión: deben volver a pedirla.');
+      $expires = PriceExceptions::until($until, time());
+    }
 
     if ($decision === 'reunion') {
       $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', trim($meeting)) ?: \DateTimeImmutable::createFromFormat('!Y-m-d H:i', trim($meeting));
@@ -384,13 +582,30 @@ final class CommercialPriceReview
 
     $state = $decision === 'autorizar' ? PriceReviewRepository::APPROVED : PriceReviewRepository::RETURNED;
     $action = $decision === 'autorizar' ? 'Autorizó la publicación con este precio' : 'Envió a actualizar';
-    if (!$this->reviews->resolve($id, $state, ['revisado_por' => $reviewerId, 'nombre_revisor' => $reviewerName, 'respuesta' => $comment, 'revisado' => $now,
-      'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $reviewerName, 'accion' => $action, 'detalle' => $comment])])) {
-      throw new \InvalidArgumentException('La revisión #' . $id . ' ya fue resuelta por otra persona.');
+    // La decisión y su fecha se guardan juntas: una autorización sin fecha valdría para siempre.
+    $pdo = $this->db->pdo();
+    if ($needs) $this->exceptions->install();
+    $own = $status['solicitud'] !== null && !$pdo->inTransaction();
+    if ($own) $pdo->beginTransaction();
+    try {
+      if (!$this->reviews->resolve($id, $state, ['revisado_por' => $reviewerId, 'nombre_revisor' => $reviewerName, 'respuesta' => $comment, 'revisado' => $now,
+        'historial' => self::appendHistory((string) $review['historial'], ['fecha' => $now, 'quien' => $reviewerName, 'accion' => $action, 'detalle' => $comment])])) {
+        throw new \InvalidArgumentException('La revisión #' . $id . ' ya fue resuelta por otra persona.');
+      }
+      if ($status['solicitud'] !== null) $this->exceptions->decide($id, $code, $decision === 'autorizar' ? PriceExceptions::APPROVED : PriceExceptions::RETURNED, (string) $status['solicitud']['marca'], $expires, $comment, $reviewerId, $reviewerName, time());
+      if ($own) $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($own) $pdo->rollBack();
+      throw $exception;
     }
     if ($decision !== 'autorizar') {
       $this->notifyAnswer($review, 'Enviado a actualizar: corrija el precio o el área antes de publicarlo', $comment, $reviewer);
       return ['message' => 'Inmueble #' . $code . ' enviado a actualizar. Le avisamos al consultor/a y a quien intentó publicarlo.', 'estado' => $state];
+    }
+    if ($updating) {
+      $day = date('d/m/Y', $expires);
+      $this->notifyAnswer($review, 'Autorizado el precio nuevo hasta el ' . $day . '; ya se puede guardar la actualización con esos mismos datos', $comment, $reviewer);
+      return ['message' => 'Precio nuevo del inmueble #' . $code . ' autorizado hasta el ' . $day . '. Le avisamos al consultor/a para que guarde la actualización.', 'estado' => $state, 'publicado' => false];
     }
     $published = false; $failure = '';
     if ($publish !== null) {
@@ -426,16 +641,18 @@ final class CommercialPriceReview
       throw new \InvalidArgumentException('La revisión #' . $id . ' ya está cerrada: solo se recalculan las pendientes o enviadas a actualizar.');
     }
     $code = (int) $review['codigo'];
-    $property = $this->property($code);
+    $old = json_decode((string) $review['datos'], true);
+    $old = is_array($old) ? $old : [];
+    $property = $this->reviewed($code, $old);
     if ($property === null) throw new \InvalidArgumentException('No se encontró el inmueble #' . $code . '.');
     $check = $this->describeSamples($this->evaluate($property, (string) $code));
+    if (!empty($old['excepcion'])) $check += ['marca' => PriceExceptions::mark($property)] + array_intersect_key($old, array_flip(['excepcion', 'operacion', 'propuesta']));
     $actorName = trim((string) ($actor['nombre'] ?? ''));
     $before = trim((string) $review['resumen']);
     $after = $check['checked'] ? self::publicSummary($check) : (string) $check['reason'];
     $now = date('Y-m-d H:i:s');
     // Qué muestras salieron, entraron o cambiaron de valor: sin eso no se sabe si cambió el inmueble o con qué se compara.
-    $old = json_decode((string) $review['datos'], true);
-    $changes = $this->sampleChanges(is_array($old) ? $old : [], $check);
+    $changes = $this->sampleChanges($old, $check);
     $note = self::changesText($changes);
     $data = ['datos' => json_encode($check, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'huella' => $check['fingerprint'], 'tipo' => $check['tipo'], 'barrio' => $check['barrio'], 'variacion' => self::worst($check)];
     if ($check['checked']) $data['resumen'] = mb_substr($after, 0, 500);
@@ -727,8 +944,9 @@ final class CommercialPriceReview
    * Revisión nueva (o con otro precio): un solo correo a los marcados en Notificaciones internas, con el consultor/a y quien
    * intentó publicarlo en copia; WhatsApp a cada marcado con su enlace firmado a la revisión.
    * @param array<string,mixed> $check @param array<string,mixed> $consultant @param array<string,mixed> $actor
+   * @param array{motivos:list<array<string,mixed>>,soporte:string,operacion:string,fecha:int}|null $request Lo que explicó quien pide la excepción.
    */
-  private function notifyRequest(int $id, int $code, array $check, array $consultant, array $actor): void
+  private function notifyRequest(int $id, int $code, array $check, array $consultant, array $actor, ?array $request = null): void
   {
     $internal = new CommercialInternalNotifications($this->db, $this->settings);
     $e = static fn($value): string => EmailTemplate::e((string) $value);
@@ -741,28 +959,32 @@ final class CommercialPriceReview
         ? $e(self::money((float) $mode['precio'])) . ' · ' . $e(self::money((float) $mode['m2'])) . '/m² frente a un promedio de ' . $e(self::money((float) $mode['stats']['mean'])) . '/m² (' . $e((int) $mode['stats']['n']) . ' muestras en ' . $e($mode['scope']) . '): <b>' . $e(self::signed((float) $mode['variation'])) . '</b>'
         : 'sin muestras suficientes para comparar.'));
     }
-    $body = $p('<b>' . $e($actorName) . '</b> intentó publicar el inmueble <b>#' . $code . '</b> (' . $e($check['tipo']) . ($check['barrio'] !== '' ? ' en ' . $e($check['barrio']) : '') . ') y <b>no se publicó</b>: su valor por m² se sale del rango del mercado (máximo ±' . $e(self::percent((float) $check['limit'])) . ').')
+    $key = 'precio-m2:' . $id . ':' . $check['fingerprint'] . ($request !== null ? ':' . $request['fecha'] : '');
+    $updating = $request !== null && $request['operacion'] === 'actualizar';
+    $body = $p('<b>' . $e($actorName) . '</b> ' . ($request !== null ? ($updating ? 'pide aprobar el precio nuevo del' : 'pide aprobar el precio del') : 'intentó publicar el') . ' inmueble <b>#' . $code . '</b> (' . $e($check['tipo']) . ($check['barrio'] !== '' ? ' en ' . $e($check['barrio']) : '') . ')' . ($request !== null ? ', que <b>' . ($updating ? 'no se ha cambiado' : 'no se ha publicado') . '</b>' : ' y <b>no se publicó</b>') . ': su valor por m² se sale del rango del mercado (máximo ±' . $e(self::percent((float) $check['limit'])) . ').')
       . $p('<b>' . $e($check['area_label']) . ':</b> ' . $e(number_format((float) $check['area'], 2, ',', '.')) . ' m²' . ($check['rph'] ? ' (propiedad horizontal)' : '') . '.') . $rows
       . $p('<b>Consultor/a del inmueble:</b> ' . $e($consultantName !== '' ? $consultantName : 'Sin asignar') . '.')
-      . $p('Revisa las muestras y decide: autorizar la publicación con ese precio, enviarlo a actualizar o citar al consultor/a.')
+      . ($request !== null ? $p('<b>Por qué el precio es ese:</b> ' . $e(self::reasonsText($request['motivos']))) : '')
+      . $p($request !== null ? 'Revisa el soporte y las muestras, y decide: autorizarlo hasta una fecha, enviarlo a actualizar o citar al consultor/a.' : 'Revisa las muestras y decide: autorizar la publicación con ese precio, enviarlo a actualizar o citar al consultor/a.')
       . $p('<b>Construimos confianza, protegemos su patrimonio.</b>');
     $managers = $internal->emails(self::EVENT);
     $this->sendMail($managers, 'Inmueble #' . $code . ' con precio por m² atípico por revisar', 'Precio por m² por revisar', $body,
-      [['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Revisar el inmueble']], 'precio-m2:' . $id . ':' . $check['fingerprint'] . ':correo');
+      array_merge([['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Revisar el inmueble']], $request !== null ? [['url' => $request['soporte'], 'label' => 'Ver el soporte']] : []), $key . ':correo');
     $team = array_values(array_filter([trim((string) ($consultant['correo'] ?? '')), trim((string) ($actor['correo'] ?? ''))], static fn(string $email): bool => !in_array(strtolower($email), array_map('strtolower', $managers), true)));
     $this->sendMail($team, 'Inmueble #' . $code . ' en revisión por su precio por m²', 'Inmueble en revisión',
-      $p('El inmueble <b>#' . $code . '</b> no se publicó: su valor por m² se sale del rango permitido (máximo ±' . $e(self::percent((float) $check['limit'])) . ').')
+      $p('El inmueble <b>#' . $code . '</b> ' . ($updating ? 'no cambió de precio' : 'no se publicó') . ': su valor por m² se sale del rango permitido (máximo ±' . $e(self::percent((float) $check['limit'])) . ').')
       . $p('<b>' . $e(self::publicSummary($check)) . '</b>' . ($check['rph'] ? ' (sobre el área privada, por ser propiedad horizontal)' : '') . '.')
+      . ($request !== null ? $p('<b>Lo que se explicó:</b> ' . $e(self::reasonsText($request['motivos']))) : '')
       . $p('Gerencia lo revisará y les avisaremos su decisión. También pueden corregir el precio o el área y volver a publicarlo.')
       . $p('<b>Construimos confianza, protegemos su patrimonio.</b>'),
-      [['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Ver la revisión']], 'precio-m2:' . $id . ':' . $check['fingerprint'] . ':correo-equipo');
+      [['url' => StaffPanelLink::openUrl(StaffPanelLink::PRICE_REVIEWS, $id), 'label' => 'Ver la revisión']], $key . ':correo-equipo');
 
     $line = CommercialCallsNotifier::contactLine(['nombre_empleado' => $consultantName, 'correo_empleado' => (string) ($consultant['correo'] ?? ''), 'celular_empleado' => (string) ($consultant['celular'] ?? '')]);
     $actorId = trim((string) ($actor['id_empleado'] ?? ''));
     foreach ($internal->recipients(self::EVENT, 'whatsapp') as $person) {
       if ($person['id'] === $actorId) continue;
-      $this->sendWhatsApp($person['celular'], self::TEMPLATE_REQUEST, [self::firstName($person['nombre']), (string) $code, self::summary($check), $actorName !== '' ? $actorName : 'el equipo comercial', $line],
-        StaffPanelLink::reference(StaffPanelLink::PRICE_REVIEWS, $person['id'], null, $id), 'precio-m2:' . $id . ':' . $check['fingerprint'] . ':whatsapp:' . $person['id']);
+      $this->sendWhatsApp($person['celular'], self::TEMPLATE_REQUEST, [self::firstName($person['nombre']), (string) $code, ($updating ? 'Precio nuevo de un inmueble que ya está público. ' : '') . self::summary($check), $actorName !== '' ? $actorName : 'el equipo comercial', $line],
+        StaffPanelLink::reference(StaffPanelLink::PRICE_REVIEWS, $person['id'], null, $id), $key . ':whatsapp:' . $person['id']);
     }
   }
 

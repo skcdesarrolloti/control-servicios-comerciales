@@ -457,6 +457,7 @@ final class CommercialActionRouter
       'commercial_property_price_check' => 'propertyPriceCheck',
       'commercial_property_checks' => 'propertyChecks',
       'commercial_price_review_resolve' => 'priceReviewResolve',
+      'commercial_price_exception_request' => 'priceExceptionRequest',
       'commercial_price_review_recalculate' => 'priceReviewRecalculate',
       'commercial_price_review_sample' => 'priceReviewSample',
       'commercial_market_samples' => 'marketSamples',

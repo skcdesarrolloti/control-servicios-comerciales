@@ -2423,7 +2423,7 @@ final class CommercialApiController
   /** Configuración de los servicios del formulario de inmueble con su ámbito (editar, actualizar o publicar desde el listado). */
   private function entryConfig(array $input): array
   {
-    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input) + ['datos_tipo' => \SCM\Commercial\PropertyData\PropertyTypeData::enabled($this->settings, trim(\SCM\Core\Auth::employeeId())), 'avisos_formulario' => \SCM\Commercial\PropertyChecks\PropertyChecksService::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))];
+    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input) + ['datos_tipo' => \SCM\Commercial\PropertyData\PropertyTypeData::enabled($this->settings, trim(\SCM\Core\Auth::employeeId())), 'avisos_formulario' => \SCM\Commercial\PropertyChecks\PropertyChecksService::enabled($this->settings, trim(\SCM\Core\Auth::employeeId())), 'excepciones_precio' => \SCM\Commercial\PriceReview\PriceExceptions::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))];
   }
 
   private function propertyOperations(\SCM\Commercial\CommercialPropertyEntryService $service): \SCM\Commercial\CommercialPropertyOperationService
@@ -2549,6 +2549,8 @@ final class CommercialApiController
       JsonResponse::success($saved);
     } catch (\SCM\Commercial\PropertyChecks\PropertyChecksRequired $exception) {
       JsonResponse::error($exception->getMessage(), 422, ['checks'=>$exception->checks]);
+    } catch (\SCM\Commercial\PriceReview\PriceReviewRequired $exception) {
+      JsonResponse::error($exception->getMessage(), 422, ['price_review'=>$exception->details]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
     } catch (\InvalidArgumentException $exception) {
@@ -3652,11 +3654,11 @@ final class CommercialApiController
   {
     $this->verify($input);
     // Publicar o editar (borrador, desde el listado o la tarea): operationProperty valida el permiso de la operación.
-    $operation = ($input['operacion'] ?? '') === 'editar' ? 'editar' : 'publicar';
+    $operation = in_array($input['operacion'] ?? '', ['editar', 'actualizar'], true) ? (string) $input['operacion'] : 'publicar';
     try {
       $code = (int) ($input['codigo_operacion'] ?? 0);
       (new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig(['operacion'=>$operation] + $input)))->operationProperty($operation, $code, $operation === 'editar' ? (int) ($input['ticket_pk'] ?? 0) : 0);
-      JsonResponse::success((new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->evaluateForm($code, $input));
+      JsonResponse::success((new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->evaluateForm($code, $input, \SCM\Commercial\PriceReview\PriceExceptions::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))));
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo revisar el valor por m². Intenta de nuevo.', 500); }
@@ -3701,9 +3703,37 @@ final class CommercialApiController
         $entry = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig(['operacion'=>'publicar', 'codigo_operacion'=>(string) $code] + $input));
         return $this->propertyOperations($entry)->publish($code, true);
       };
-      JsonResponse::success($service->resolve((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), (string) ($input['comentario'] ?? ''), (string) ($input['reunion'] ?? ''), $service->currentEmployee(), $publish));
+      JsonResponse::success($service->resolve((int) ($input['id'] ?? 0), (string) ($input['decision'] ?? ''), (string) ($input['comentario'] ?? ''), (string) ($input['reunion'] ?? ''), $service->currentEmployee(), $publish, is_string($input['vigencia'] ?? null) ? $input['vigencia'] : ''));
     } catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar la decisión. Intenta de nuevo.', 500); }
+  }
+
+  /**
+   * Excepciones de precio (en prueba: ModuleActivation::PRICE_EXCEPTIONS): quien publica explica por qué el precio es real y sube el
+   * soporte. Solo sobre una revisión suya; la aprueba otra persona en Precios atípicos.
+   * @param array<string,mixed> $input
+   */
+  public function priceExceptionRequest(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canView('inmuebles')) JsonResponse::error('No tienes permiso para esta revisión.', 403);
+    $saved = [];
+    try {
+      $service = new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings);
+      $store = static function () use (&$saved): string {
+        $saved = array_column(StoredFileService::fromRuntime()->storeFiles('soporte', \SCM\Commercial\PriceReview\PriceExceptions::PROOF, 1, 'Soporte'), 'url');
+        if ($saved === []) throw new \InvalidArgumentException('Sube el soporte: el avalúo, una foto, el mensaje del propietario o el documento que lo demuestra.');
+        return (string) $saved[0];
+      };
+      JsonResponse::success($service->requestException((int) ($input['id'] ?? 0), $input, $store, $service->currentEmployee(), time()));
+    } catch (\InvalidArgumentException $exception) {
+      if ($saved !== []) StoredFileService::fromRuntime()->removeImages($saved);
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\Throwable $exception) {
+      if ($saved !== []) StoredFileService::fromRuntime()->removeImages($saved);
+      error_log('[precio-m2:excepcion] ' . $exception->getMessage());
+      JsonResponse::error('No se pudo pedir la revisión. Intenta de nuevo.', 500);
+    }
   }
 
   /** Precios atípicos › una muestra a actualizar: avisa al consultor/a de ese inmueble (gerencia). */

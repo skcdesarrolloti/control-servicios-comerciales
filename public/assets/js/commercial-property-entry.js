@@ -817,13 +817,15 @@
   function priceBlocked(root, form, review) {
     var el = function (tag, className, text) { var node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
     var returned = review.estado === "devuelta";
+    // Excepciones de precio: aquí mismo se corrige o se pide la revisión con su soporte. Al actualizar, todavía no se ha guardado nada.
+    var ask = review.excepcion || null, updating = !!ask && ask.operacion === "actualizar", waiting = !!ask && ask.pedida;
     var card = el("section", "cpe-price-blocked" + (returned ? " is-returned" : ""));
     card.setAttribute("role", "alert");
     var head = el("div", "cpe-price-blocked-head");
     var icon = el("span", "material-symbols-outlined cpe-price-blocked-icon", returned ? "edit_note" : "hourglass_top"); icon.setAttribute("aria-hidden", "true");
     var titles = el("div");
-    titles.append(el("h3", "", returned ? "Gerencia lo envió a actualizar" : "El inmueble quedó en revisión de gerencia"),
-      el("p", "", returned ? "No se publicó: corrige el precio o el área con Editar inmueble y vuelve a publicarlo." : "No se publicó porque su valor por m² se sale del rango permitido (" + review.limite + "). Ya avisamos a gerencia: si lo autoriza, se publica sola y te llega el aviso."));
+    titles.append(el("h3", "", returned ? "Gerencia lo envió a actualizar" : ask && !waiting ? "El precio se sale del rango" : "El inmueble quedó en revisión de gerencia"),
+      el("p", "", ask ? (updating ? "El cambio no se guardó" : "No se publicó") + ": su valor por m² se sale del rango permitido (" + review.limite + "). " + (review.aviso ? review.aviso + " " : "") + (waiting ? "Ya pediste la revisión: te avisamos cuando respondan." : "Corrige el dato o, si el precio es real, pide la revisión con su soporte. La aprueba otra persona.") : returned ? "No se publicó: corrige el precio o el área con Editar inmueble y vuelve a publicarlo." : "No se publicó porque su valor por m² se sale del rango permitido (" + review.limite + "). Ya avisamos a gerencia: si lo autoriza, se publica sola y te llega el aviso."));
     head.append(icon, titles, el("span", "cpe-price-blocked-pill", "Revisión #" + review.id));
     card.append(head);
     if (returned && review.respuesta) {
@@ -840,10 +842,21 @@
       });
       row.append(grid); card.append(row);
     });
-    card.append(el("p", "cpe-price-blocked-area", review.area + ". Los datos y las fotos ya quedaron guardados."));
+    card.append(el("p", "cpe-price-blocked-area", review.area + (updating ? ". El inmueble sigue publicado con los datos de antes." : ". Los datos y las fotos ya quedaron guardados.")));
     var actions = el("div", "cpe-price-blocked-actions");
+    if (ask && !waiting) {
+      var request = el("button", "csg-primary", "Pedir la revisión"); request.type = "button";
+      request.dataset.priceException = review.id; request.dataset.priceExceptionModes = JSON.stringify(ask.modos || []); actions.append(request);
+    }
+    if (updating) {
+      var fix = el("button", "csg-secondary", "Volver al formulario"); fix.type = "button";
+      fix.addEventListener("click", function () { root.querySelector("[data-property-result]").hidden = true; form.hidden = false; root._dirty = true; if (window.SCMPropertyGoTo) window.SCMPropertyGoTo(root, "precio_" + ((ask.modos[0] || {}).clave || "venta")); });
+      actions.append(fix);
+    } else if (ask && !(Number(control(form, "ticket_pk").value) > 0)) {
+      var edit = el("button", "csg-secondary", "Corregir el dato"); edit.type = "button"; edit.dataset.commercialPropertyOperation = "editar"; edit.dataset.propertyCode = form.elements.namedItem("codigo_operacion").value; actions.append(edit);
+    }
     if (review.url) { var link = el("a", "csg-secondary", "Ver la revisión"); link.href = review.url; actions.append(link); }
-    var pk = control(form, "ticket_pk").value, back = el("button", "csg-primary"); back.type = "button";
+    var pk = control(form, "ticket_pk").value, back = el("button", ask && !waiting ? "csg-secondary" : "csg-primary"); back.type = "button";
     if (Number(pk) > 0) { back.textContent = "Volver a la tarea"; back.setAttribute("data-commercial-return-case", pk); }
     else { back.textContent = "Cerrar"; back.setAttribute("data-commercial-close-property-form", ""); }
     actions.append(back); card.append(actions);
