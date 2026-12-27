@@ -33,12 +33,12 @@ Qué se pide a cada tipo: `resources/inmuebles/datos-por-tipo.json`. Los casos q
 
 ## Los 22 lotes de venta de la solicitud
 
-Datos del panel del 9 de diciembre de 2026. **21 de los 22 ya tenían el área**: la ficha la leía sin mostrarla y Reportes no la entregaba. Las dos cosas quedaron corregidas, para todos. Ninguno se validó: hay que comprobarlos con su documento.
+Revisado en producción el 27 de diciembre de 2026. **Los 22 tienen el área en su ficha**; el 9 de diciembre solo faltaba el 93013. No se veía porque la ficha la leía sin mostrarla y Reportes no la entregaba. Las dos cosas quedaron corregidas, para todos. Ninguno se validó: hay que comprobarlos con su documento.
 
 | Código | Ficha (m²) | Lo que halló Gerencia | Comparación |
 |---|---:|---|---|
 | 53042 | 492,14 | 492,14 | Igual |
-| 93013 | Sin dato | 420,8 | **Falta en la ficha** |
+| 93013 | 420,8 | 420,8 | Igual. Se completó después del 9 de diciembre |
 | 84367 | 864 | 864 | Igual |
 | 68379 | 200 | 200 | Igual |
 | 63058 | 495 | 495 | Igual |
@@ -58,7 +58,9 @@ Datos del panel del 9 de diciembre de 2026. **21 de los 22 ya tenían el área**
 | 63217 | 2.902 | Sin superficie | Comprobar |
 | 49299 | 98 | Sin superficie | Comprobar |
 
-Además, dos fincas sin área (47656 y 50051) y un lote por revisar: el 83528 dice 13,8 m² por $ 13.800 millones; parece que el área está en hectáreas.
+Conciliación del corte, igual a la de la solicitud: 43 lotes en venta, 8 en arriendo y 49 distintos; sin área genérica, 22 en venta y 1 en arriendo.
+
+Otros por revisar: la finca 50051 no tiene área y la finca 47656 dice 13,42 m² por $ 7.879 millones; parece que está en hectáreas.
 
 ## Lo que no se puede reconstruir
 
