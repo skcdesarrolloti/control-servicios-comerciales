@@ -876,6 +876,7 @@ final class CommercialDashboardView
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-client-requirements.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-client-requirements.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-task-origin.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-task-origin.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-task-recovery.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-task-recovery.js')); ?>"></script>
+  <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-contact.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-contact.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-purchase-offers.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-purchase-offers.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-follow-up.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-follow-up.js')); ?>"></script>
   <script src="<?php echo esc_url($baseUrl . '/assets/js/commercial-captation.js?v=' . hash_file('sha256', SCM_PUBLIC_PATH . '/assets/js/commercial-captation.js')); ?>"></script>
@@ -6313,6 +6314,7 @@ final class CommercialDashboardView
     'enviar_notificaciones' => ['send', 'WhatsApp, correo o SMS a contactos puntuales'],
     'campanas' => ['campaign', 'A listas completas, por lotes y con informe por campaña'],
     'plantillas_correo' => ['draft', 'Correos diseñados para las campañas'],
+    'bajas' => ['do_not_disturb_on', 'Quién no quiere publicidad y hasta cuándo'],
   ];
 
   /**
@@ -6353,7 +6355,7 @@ final class CommercialDashboardView
     'Reportes comerciales' => ['reportes_pagar', 'reportes_editar_valor', 'reportes_crear_manual', 'avisos_pagar', 'avisos_eliminar', 'reportes_gerenciales'],
     'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'ofertas_compra', 'captacion_revisar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
-    'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'],
+    'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'contacto_gestionar'],
     'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar', 'comisionista_verificar'],
     'Cotizaciones' => ['cotizacion_crear', 'cotizacion_autorizar'],
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],

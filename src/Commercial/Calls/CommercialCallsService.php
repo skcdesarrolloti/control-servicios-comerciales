@@ -57,6 +57,20 @@ final class CommercialCallsService
     $this->notifier = $notifier;
   }
 
+  private ?\SCM\Commercial\Contact\ContactRestrictions $contacts = null;
+
+  /** ¿Le sale «Gestionar contacto» y quién tiene una baja o una pausa? */
+  public function managesContacts(): bool
+  {
+    return $this->policy->canAct(\SCM\Commercial\Contact\ContactRestrictions::ACTION) && \SCM\Commercial\Contact\ContactRestrictions::enabled($this->settings, $this->me());
+  }
+
+  /** «No quiere publicidad · solo WhatsApp», o vacío. @param array<string,mixed> $row celular y email */
+  public function contactLabel(array $row): string
+  {
+    return ($this->contacts ??= new \SCM\Commercial\Contact\ContactRestrictions($this->db))->label($row);
+  }
+
   /** El `id_empleado` real de la sesión; vacío si no se sabe quién es. */
   public function me(): string
   {

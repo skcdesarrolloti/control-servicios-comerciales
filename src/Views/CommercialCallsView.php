@@ -83,6 +83,7 @@ final class CommercialCallsView
     $canTask = $policy->canAct('llamadas_tarea');
     $canCreate = $policy->canAct('llamadas_crear');
     $canOpenTask = $policy->canAct('ver_ticket');
+    $contacts = $service->managesContacts();
     $html .= '<div class="ccl-table-wrap"><table class="ccl-table"><thead><tr><th>Fecha</th><th>Contacto</th><th>Motivo</th><th>Medio</th><th>Responsable</th><th>Tarea</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody>';
     foreach ($listing['rows'] as $row) {
       $id = (int) $row['id'];
@@ -104,13 +105,17 @@ final class CommercialCallsView
       if ($row['editable']) {
         $actions .= '<button type="button" class="ccl-icon" data-ccl-edit="' . $id . '" aria-label="Editar llamada de ' . self::e($row['cliente']) . '" title="Editar llamada"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>';
       }
+      if ($contacts) {
+        $actions .= '<button type="button" class="ccl-icon" data-contact-manage="llamadas:' . $id . '" aria-label="Gestionar contacto de ' . self::e($row['cliente']) . '" data-scm-tip="Gestionar contacto" data-scm-tip-detail="Registra si no quiere publicidad, pide una pausa o el número está equivocado."><span class="material-symbols-outlined" aria-hidden="true">do_not_disturb_on</span></button>';
+      }
       if (!empty($row['borrable'])) {
         $actions .= self::deleteButton($id, (string) $row['cliente']);
       }
       if ($canCreate) {
         $actions .= '<button type="button" class="ccl-icon" data-ccl-repeat="' . $id . '" aria-label="Nueva solicitud de ' . self::e($row['cliente']) . '" title="Nueva solicitud de este contacto"><span class="material-symbols-outlined" aria-hidden="true">add_call</span></button>';
       }
-      $tags = ($row['comisionista'] ? '<span class="ccl-tag">Comisionista' . (($row['comisionista_fuente'] ?? '') === BrokerMarks::VERIFIED ? ' · comprobado' : '') . '</span>' : '')
+      $quiet = $service->contactLabel($row);
+      $tags = ($quiet !== '' ? '<span class="ccl-tag is-quiet">' . self::e($quiet) . '</span>' : '') . ($row['comisionista'] ? '<span class="ccl-tag">Comisionista' . (($row['comisionista_fuente'] ?? '') === BrokerMarks::VERIFIED ? ' · comprobado' : '') . '</span>' : '')
         . ($row['mas_adelante'] ? '<span class="ccl-tag is-later">' . self::e($row['mes'] !== '' ? 'Para ' . $row['mes'] : 'Para más adelante') . '</span>' : '');
       $sign = is_array($row['aviso'] ?? null) ? '<small data-ccl-row-sign="' . self::e($row['aviso']['estado'] ?: 'falta') . '">' . self::e($row['aviso']['texto']) . '</small>' : '';
       $html .= '<tr data-ccl-row="' . $id . '">'

@@ -445,6 +445,8 @@
 .cpph-file-grid li.is-warn .material-symbols-outlined { color: #7a5200; }
 .cpph-file-grid li.is-off .material-symbols-outlined { color: var(--scm-muted); }
 [data-cpph-list-filters] .cqt-filter-actions { flex-wrap: nowrap; }
+.cqt-tag.ccr-tag { background: #ffdad6; color: #93000a; border-radius: 10px; white-space: normal; line-height: 1.4; }
+.cqt-tag.ccr-tag.is-review { background: #fef3d0; color: #7a5200; }
 .cpph-place { margin-top: 16px; }
 .cpph-place > p { margin: 0 0 10px; color: var(--scm-ink); }
 .cpph-placed-title { margin: 28px 0 12px; font-size: 16px; font-weight: 700; color: var(--scm-ink); }

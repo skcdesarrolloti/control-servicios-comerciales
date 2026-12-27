@@ -34,6 +34,10 @@ final class CampaignsView
     if ($sub === 'plantillas_correo' && $policy->canSubview('notificaciones', 'plantillas_correo')) {
       return self::wrap('plantillas_correo', EmailTemplatesView::render(new CampaignTemplates($db), $policy, $baseUrl, !empty($input['tpl_archivadas'])), $baseUrl);
     }
+    if ($sub === 'bajas' && $policy->canSubview('notificaciones', 'bajas')) {
+      $can = $policy->canAct(\SCM\Commercial\Contact\ContactRestrictions::ACTION) && \SCM\Commercial\Contact\ContactRestrictions::enabled($settings, \SCM\Core\Auth::employeeId());
+      return \SCM\Views\ContactRestrictionsView::page((new \SCM\Commercial\Contact\ContactRestrictions($db))->listing($input, time()), $can);
+    }
     return '';
   }
 

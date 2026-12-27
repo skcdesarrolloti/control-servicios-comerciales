@@ -12,7 +12,7 @@
   try { runtime = JSON.parse((app && app.getAttribute("data-scm-runtime")) || "{}") || {}; } catch (_error) { runtime = {}; }
   var CHANNELS = { email: "Correo", sms: "SMS", whatsapp: "WhatsApp" };
   var STATUS = { sent: "Enviados", failed: "Fallidos", pending: "Pendientes", processing: "Enviando", paused: "En pausa", cancelled: "Cancelados" };
-  var SKIPPED = { already: "Ya la recibieron", blocked: "No aceptan este tipo de mensaje", no_destination: "Sin correo o celular válido", excluded: "Excluidos", invalid: "Mensaje vacío o SMS muy largo", repeated: "Repetidos en otra lista" };
+  var SKIPPED = { already: "Ya la recibieron", blocked: "No aceptan este tipo de mensaje", restricted: "Con baja o en pausa", no_destination: "Sin correo o celular válido", excluded: "Excluidos", invalid: "Mensaje vacío o SMS muy largo", repeated: "Repetidos en otra lista" };
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {

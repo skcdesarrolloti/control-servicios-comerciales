@@ -51,14 +51,14 @@ final class CommercialCampaignsTest extends TestCase
 
   public function testNotificationsBecomeAGroupWithCampaignsAndTemplatesBehindOptInActions(): void
   {
-    self::assertSame(['enviar_notificaciones' => 'Enviar notificaciones', 'campanas' => 'Envíos masivos', 'plantillas_correo' => 'Plantillas de correo'], CommercialAccessPolicy::SUBVIEWS['notificaciones']);
+    self::assertSame(['enviar_notificaciones' => 'Enviar notificaciones', 'campanas' => 'Envíos masivos', 'plantillas_correo' => 'Plantillas de correo', 'bajas' => 'Bajas y pausas'], CommercialAccessPolicy::SUBVIEWS['notificaciones']);
     self::assertSame('notif_sub', CommercialAccessPolicy::TAB_GROUPS['notificaciones']);
     self::assertSame(['tab' => 'notificaciones', 'notif_sub' => 'campanas'], CommercialAccessPolicy::normalizeTabGroup(['tab' => 'campanas']));
     foreach (['campanas_enviar', 'campanas_eliminar', 'plantillas_editar'] as $action) {
       self::assertContains($action, CommercialAccessPolicy::OPT_IN_ACTIONS);
     }
     $groups = (new \ReflectionClassConstant(\SCM\Views\CommercialDashboardView::class, 'PERMISSION_ACTION_GROUPS'))->getValue();
-    self::assertSame(['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar'], $groups['Notificaciones']);
+    self::assertSame(['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'contacto_gestionar'], $groups['Notificaciones']);
     foreach (['commercial_campaign_preview', 'commercial_campaign_send', 'commercial_campaign_test', 'commercial_campaign_detail', 'commercial_campaign_control', 'commercial_template_get', 'commercial_template_save'] as $action) {
       self::assertArrayHasKey($action, CommercialActionRouter::CAMPAIGN_ACTIONS);
     }
@@ -97,7 +97,7 @@ final class CommercialCampaignsTest extends TestCase
   {
     [, , $engine] = CampaignFixture::make();
     $preview = $engine->preview($engine->spec(self::input()));
-    self::assertSame(['total' => 8, 'send' => 4, 'already' => 0, 'blocked' => 2, 'no_destination' => 1, 'excluded' => 0, 'invalid' => 0, 'repeated' => 1], $preview['totals']);
+    self::assertSame(['total' => 8, 'send' => 4, 'already' => 0, 'blocked' => 2, 'restricted' => 0, 'no_destination' => 1, 'excluded' => 0, 'invalid' => 0, 'repeated' => 1], $preview['totals']);
     self::assertSame(['clientes', 'suscriptores'], array_column($preview['segments'], 'type'));
     self::assertSame('Laura Gómez', $preview['sample']['nombre']);
     self::assertSame('Hola Laura Gómez', $preview['sample']['subject']);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SCM\Commercial;
 
+use SCM\Commercial\Contact\ContactRestrictions;
 use SCM\Core\Auth;
 use SCM\Core\Database;
 use SCM\Modules\AdministrativeNotifications\AdministrativeNotificationsService;
@@ -21,6 +22,9 @@ class CommercialNotificationsService extends AdministrativeNotificationsService
   private array $media = [];
   private string $requestId = '';
   private bool $locked = false;
+  private bool $service = false;
+  private bool $contacts = false;
+  private ?ContactRestrictions $restrictions = null;
   private ?string $employeeId = null;
   private string $messageText = '';
 
@@ -35,9 +39,39 @@ class CommercialNotificationsService extends AdministrativeNotificationsService
     return $this->employeeId;
   }
 
+  /** Un aviso que la persona espera (su contrato, su inmueble, una respuesta) no es publicidad. */
+  public function asService(bool $service): self
+  {
+    $this->service = $service;
+    return $this;
+  }
+
+  /** Si a esta persona le sale «Gestionar contacto». */
+  public function withContacts(bool $can): self
+  {
+    $this->contacts = $can;
+    return $this;
+  }
+
+  /** @return array{gestionar:bool,hay:bool} */
+  public function contactState(): array
+  {
+    return ['gestionar' => $this->contacts, 'hay' => $this->restrictions()->any()];
+  }
+
+  private function restrictions(): ContactRestrictions
+  {
+    return $this->restrictions ??= new ContactRestrictions($this->db);
+  }
+
   protected function isBlockedByPreference(array $recipient, string $channel, string $type): bool
   {
     if (parent::isBlockedByPreference($recipient, $channel, $type)) {
+      return true;
+    }
+    // Bajas y pausas. La plantilla de WhatsApp de este módulo es de Marketing: ahí no vale decir que es un aviso de servicio.
+    $hit = $this->restrictions()->against($recipient, $channel);
+    if ($hit !== null && ($hit['todo'] || !$this->service || $channel === 'whatsapp')) {
       return true;
     }
     $config = $this->types()[$type];
@@ -131,6 +165,7 @@ class CommercialNotificationsService extends AdministrativeNotificationsService
     $result = parent::search($type, $query, $page, $perPage, $contractStatus, $inmuebleSimi, $contractNumber);
     foreach ($result['rows'] as &$row) {
       // La interfaz y el envío usan la misma validación; no requiere consultas adicionales.
+      $row['restriccion'] = $this->restrictions()->label($row);
       $row['available_channels'] = array_values(array_filter(['whatsapp', 'email', 'sms'], fn(string $channel): bool => $this->destination($row, $channel) !== ''));
     }
     unset($row);
@@ -288,7 +323,7 @@ class CommercialNotificationsService extends AdministrativeNotificationsService
       'meta_json' => json_encode(['commercial_notifications' => [
         'batch_id' => $this->requestId, 'id_actor' => (int) $recipient['_ID'], 'tipo_actor' => $recipient['tipo_actor'],
         'employee_id' => $this->currentEmployeeId(), 'nombre_funcionario' => $sender['name'], 'cargo' => $sender['cargo'], 'celular' => $sender['phone'],
-        'user_id' => Auth::userId(), 'media' => $this->media,
+        'user_id' => Auth::userId(), 'media' => $this->media, 'servicio' => $this->service,
       ], 'sms' => $channel === 'sms' ? CommercialSmsMessage::metrics($text) : null], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
       'status' => 'pending', 'priority' => 100, 'max_attempts' => 3, 'scheduled_at' => $now,
       'created_at' => $now, 'updated_at' => $now, 'created_by' => self::PROJECT_CODE, 'dedupe_key' => $dedupe,

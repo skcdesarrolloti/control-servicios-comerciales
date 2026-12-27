@@ -40,6 +40,7 @@ final class ModuleActivation
   public const SIGN_ORIGIN = 'aviso_origen';
   public const RECOVERY = 'recuperacion';
   public const PPH = 'club_pph';
+  public const CONTACT = 'bajas';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -111,6 +112,11 @@ final class ModuleActivation
       self::OFF => 'El listado se ve como antes, con la marca «Información incompleta».',
       self::TRIAL => 'Solo le sale a esa persona. Ojo: si ubica un conjunto en un barrio, vale para todo el equipo.',
       self::ACTIVE => 'Les sale a todos los cargos con el Club PPH. Los conjuntos, solo a los que tienen «Conjuntos por ubicar».',
+    ]],
+    self::CONTACT => ['Bajas de publicidad', 'Deja registrar una sola vez a quien no quiere publicidad, pide una pausa o tiene un número equivocado. Vale en los envíos masivos y en Notificaciones, en todas las listas. No le escribe a nadie.', [
+      self::OFF => 'No se registran bajas nuevas. Las que ya están se siguen respetando.',
+      self::TRIAL => 'Solo las registra esa persona. Ojo: lo que registre se respeta en los envíos de todo el equipo.',
+      self::ACTIVE => 'Las registran los cargos con «Gestionar contacto».',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

@@ -1193,7 +1193,7 @@
     // Destacados en portales es de Promoción (permiso), pero se abre desde Inmuebles › Destacados si el cargo tiene ese menú.
     if (tab === "destacados_portales") return root.querySelector('[data-commercial-dropdown-trigger="inmuebles"]') ? "inmuebles" : "promocion";
     if (["atribucion", "analitica_web", "actividad_portales", "destacados_portales", "dashboard_portales", "material_pop", "redes_sociales", "banco_piezas", "fichas_funcionarios", "videos_inmuebles", "banner_revista"].indexOf(tab) >= 0) return "promocion";
-    if (["enviar_notificaciones", "campanas", "plantillas_correo"].indexOf(tab) >= 0) return "notificaciones";
+    if (["enviar_notificaciones", "campanas", "plantillas_correo", "bajas"].indexOf(tab) >= 0) return "notificaciones";
     if (["mis_reportes", "reportes_consolidado", "cuentas_cobro", "mis_reportes_avisos", "reportes_avisos", "comisiones_arriendo", "presupuesto_resultado", "videos_youtube", "motivos_cierre"].indexOf(tab) >= 0) return "reportes_comerciales";
     // Tareas, llamadas, precaptación, avisos y actualizaciones van dentro del menú Actividades comerciales.
     return ["abiertos", "postergados", "cerrados", "mis_tickets", "todas", "llamadas", "precaptacion", "cotizaciones", "estudios", "mandatos", "cierres", "club_pph", "anadir_aviso", "actualizaciones", "avisos", "seguimiento", "captaciones_revisar", "por_calificar", "calidad"].indexOf(tab) >= 0 ? "comerciales" : tab;

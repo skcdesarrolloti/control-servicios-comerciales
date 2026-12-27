@@ -171,7 +171,7 @@ final class CommercialApiController
     } elseif ($bucket === 'notificaciones') {
       $html = \SCM\Views\Campaigns\CampaignsView::page((string) ($input['notif_sub'] ?? ''), $input, $this->policy, $this->db, $this->settings, $this->baseUrl);
       if ($html === '') {
-        $html = CommercialNotificationsView::render(new CommercialNotificationsService($this->db, $this->policy), $this->policy);
+        $html = CommercialNotificationsView::render((new CommercialNotificationsService($this->db, $this->policy))->withContacts($this->managesContacts()), $this->policy);
       }
     } elseif ($bucket === 'inmuebles') {
       $propertiesRepo = new CommercialPropertiesRepository($this->db);
@@ -1375,6 +1375,56 @@ final class CommercialApiController
   }
 
   /**
+   * Gestionar contacto: buscar a la persona por un registro («llamadas:55») o por su celular, correo o documento completo.
+   * @param array<string,mixed> $input
+   */
+  public function contactLookup(array $input): never
+  {
+    $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => $contacts->lookup((string) ($clean['q'] ?? ''), (string) ($clean['ref'] ?? '')) + [
+      'motivos' => \SCM\Commercial\Contact\ContactRestrictions::REASONS, 'canales' => \SCM\Commercial\Contact\ContactRestrictions::CHANNELS, 'finalidades' => \SCM\Commercial\Contact\ContactRestrictions::PURPOSES, 'fuentes' => \SCM\Commercial\Contact\ContactRestrictions::SOURCES,
+      'pausa' => (new \DateTimeImmutable('+' . \SCM\Commercial\Contact\ContactRestrictions::PAUSE_DAYS . ' days', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'token' => bin2hex(random_bytes(16)),
+    ]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function contactSave(array $input): never
+  {
+    $this->contactAnswer($input, static fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => $contacts->add($clean, trim(\SCM\Core\Auth::employeeId()), time()));
+  }
+
+  /** @param array<string,mixed> $input */
+  public function contactLift(array $input): never
+  {
+    $this->contactAnswer($input, static fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => ['message' => $contacts->lift($clean, trim(\SCM\Core\Auth::employeeId()), time())]);
+  }
+
+  /** Bajas y pausas: la lista se ve con su subpestaña, aunque el módulo esté en prueba. @param array<string,mixed> $input */
+  public function contactList(array $input): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('notificaciones', 'bajas')) JsonResponse::error('No tienes permiso para ver las bajas y pausas.', 403);
+    JsonResponse::success(['html' => \SCM\Views\ContactRestrictionsView::results((new \SCM\Commercial\Contact\ContactRestrictions($this->db))->listing($input, time()), $this->managesContacts())]);
+  }
+
+  private function managesContacts(): bool
+  {
+    return $this->policy->canAct(\SCM\Commercial\Contact\ContactRestrictions::ACTION) && \SCM\Commercial\Contact\ContactRestrictions::enabled($this->settings, \SCM\Core\Auth::employeeId());
+  }
+
+  /** @param array<string,mixed> $input @param callable(\SCM\Commercial\Contact\ContactRestrictions,array<string,mixed>):array<string,mixed> $work */
+  private function contactAnswer(array $input, callable $work): never
+  {
+    $this->verify($input);
+    if (!$this->managesContacts()) JsonResponse::error('No tienes permiso para gestionar bajas y pausas.', 403);
+    $clean = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    try {
+      JsonResponse::success($work(new \SCM\Commercial\Contact\ContactRestrictions($this->db), $clean));
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+  }
+
+  /**
    * Ficha del cliente: lo que busca y qué tan importante es cada dato (ClientRequirements).
    * @param array<string,mixed> $input
    */
@@ -1777,6 +1827,14 @@ final class CommercialApiController
     $this->tickets->setTaskReason($ticketPk, \SCM\Commercial\CommercialTaskReasons::closureList($status), $plan['motivo'], $plan['inmobiliaria']);
     $this->reasonNote($ticketPk, 'Cierre', rtrim($plan['nota'], '.'));
     $this->recordClosure($closures, $task, $plan['fila'], $plan['inmobiliaria']);
+    if ($plan['silencio'] && \SCM\Commercial\Contact\ContactRestrictions::enabled($this->settings, \SCM\Core\Auth::employeeId())) {
+      // «No quiere que lo contacten más» vale en todas las listas, no solo en esta tarea.
+      try {
+        (new \SCM\Commercial\Contact\ContactRestrictions($this->db))->fromTask($task, trim(\SCM\Core\Auth::employeeId()), time());
+      } catch (\Throwable $exception) {
+        error_log('[bajas:cierre] ' . $exception->getMessage());
+      }
+    }
     $notice = $plan['silencio'] || in_array($status, \SCM\Commercial\Calls\CommercialCallsNotifier::SILENT_CLOSURES, true)
       ? ''
       : $this->clientNotice($ticketPk, static fn(\SCM\Commercial\Calls\CommercialCallsNotifier $notifier, array $row) => $notifier->taskClosed($ticketPk, $row, $status, wp_strip_all_tags($message, true), \SCM\Core\Auth::user(), \SCM\Core\Auth::employeeId()));
@@ -2078,7 +2136,7 @@ final class CommercialApiController
       if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         $media = StoredFileService::fromRuntime()->storeNotificationMedia($file, (string) ($input['media_type'] ?? ''));
       }
-      $service->prepareDelivery((string) ($input['request_id'] ?? ''), $media);
+      $service->asService(($input['servicio'] ?? '') === '1')->prepareDelivery((string) ($input['request_id'] ?? ''), $media);
       $result = $service->enqueue($type, $ids, (array) ($input['channels'] ?? []), trim((string) ($input['subject'] ?? '')), trim((string) ($input['message'] ?? '')), (string) ($input['whatsapp_template'] ?? ''));
       JsonResponse::success($result + ['message' => sprintf('%d notificaciones en cola; %d sin contacto válido, %d bloqueadas por preferencias y %d con error.', $result['queued'], $result['invalid'], $result['filtered'], $result['failed'])]);
     } catch (\InvalidArgumentException | \RuntimeException $exception) {

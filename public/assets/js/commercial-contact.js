@@ -1,0 +1,155 @@
+(function () {
+  "use strict";
+  // Gestionar contacto (SCM\Commercial\Contact\ContactRestrictions): registrar o quitar una baja o una pausa de publicidad. Se abre
+  // desde Llamadas, Notificaciones y Bajas y pausas con data-contact-manage="lista:id", o vacío para buscar a la persona.
+  var app = document.getElementById("scm-app");
+  if (!app) return;
+  var runtime = {};
+  try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
+  var FIELD = "mt-1 w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface font-normal";
+  var LABEL = "block text-xs font-semibold text-secondary";
+
+  function esc(text) { var node = document.createElement("span"); node.textContent = String(text == null ? "" : text); return node.innerHTML.replace(/"/g, "&quot;"); }
+  function send(action, values) {
+    var body = new FormData();
+    body.set("action", action);
+    body.set("nonce", runtime.nonce || "");
+    Object.keys(values || {}).forEach(function (key) { body.set(key, values[key]); });
+    return fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: body, credentials: "same-origin" }).then(function (response) {
+      return response.json().catch(function () { throw new Error("No se pudo procesar la respuesta del servidor."); }).then(function (payload) {
+        if (!response.ok || !payload.success) throw new Error((payload.data && payload.data.message) || "No se pudo completar la operación.");
+        return payload.data || {};
+      });
+    });
+  }
+  function popup() { return window.Swal.getPopup(); }
+  function invalid(error) { window.Swal.showValidationMessage(error.message); return false; }
+  function options(items, empty) {
+    return '<option value="">' + empty + "</option>" + Object.keys(items).map(function (key) { return '<option value="' + esc(key) + '">' + esc(items[key]) + "</option>"; }).join("");
+  }
+  function checks(name, items) {
+    return Object.keys(items).map(function (key) { return '<label class="inline-flex items-center gap-2 text-sm text-on-surface"><input type="checkbox" name="' + name + '" value="' + esc(key) + '">' + esc(items[key]) + "</label>"; }).join("");
+  }
+  function done(message) {
+    window.Swal.fire({ toast: true, position: "top-end", icon: "success", title: message, showConfirmButton: false, timer: 4500 });
+    if (document.querySelector("[data-contact-list]")) refresh(1);
+    document.dispatchEvent(new CustomEvent("scm:contact-changed"));
+  }
+
+  // ── Registrar ──────────────────────────────────────
+  function current(data) {
+    if (!data.restricciones.length) return "";
+    return '<div class="p-3 rounded-2xl border border-surface-container"><p class="text-sm font-bold text-on-surface">Ya tiene</p>' + data.restricciones.map(function (item) {
+      return '<div class="py-2 border-t border-surface-container flex items-start justify-between gap-3 text-xs text-secondary"><span><strong class="text-on-surface text-sm">' + esc(item.texto) + '</strong><span class="block">Desde el ' + esc(item.desde) + (item.hasta ? " hasta el " + esc(item.hasta) : "") + " · " + esc(item.quien) + '</span><span class="block">' + esc(item.detalle) + "</span></span>" +
+        '<button type="button" class="shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-semibold cursor-pointer" data-contact-lift="' + esc(item.id) + '" data-contact-consent="' + (item.pide_autorizacion ? "1" : "") + '" data-contact-name="' + esc(item.nombre) + '">Quitar</button></div>';
+    }).join("") + "</div>";
+  }
+  function people(data) {
+    if (!data.registros.length) return '<p class="p-3 rounded-2xl bg-surface-container-low text-sm text-secondary">No está en ninguna lista. Se guarda igual con el dato <strong class="text-on-surface">' + esc(data.dato) + "</strong>, por si aparece después.</p>";
+    return '<fieldset class="p-3 rounded-2xl border border-surface-container"><legend class="text-xs font-semibold text-secondary px-1">¿Cuáles son de esta persona? *</legend>' + data.registros.map(function (item) {
+      return '<label class="flex items-start gap-2 py-1.5 text-sm text-on-surface cursor-pointer"><input type="checkbox" name="registros" value="' + esc(item.ref) + '" class="mt-1" checked><span><strong>' + esc(item.nombre) + '</strong><span class="block text-xs text-secondary">' + esc(item.lista) + (item.veces > 1 ? " (" + item.veces + ")" : "") + " · " + esc(item.datos) + "</span></span></label>";
+    }).join("") + '<p class="text-xs text-secondary mt-1">Si un celular lo usan dos personas, desmarca lo que no sea de quien lo pidió.</p></fieldset>';
+  }
+  function markup(data) {
+    return '<div class="space-y-3 text-left" data-contact-form data-token="' + esc(data.token) + '" data-dato="' + esc(data.dato) + '">' + current(data) + people(data) +
+      '<label class="' + LABEL + '">¿Qué pasó? *<select name="motivo" class="' + FIELD + '">' + options(Object.keys(data.motivos).reduce(function (out, key) { out[key] = data.motivos[key][0]; return out; }, {}), "Elige una opción") + "</select></label>" +
+      '<p class="text-xs text-secondary" data-contact-help hidden></p>' +
+      '<fieldset class="p-3 rounded-2xl border border-surface-container space-y-2" data-contact-scope hidden><legend class="text-xs font-semibold text-secondary px-1">¿Qué no quiere?</legend>' +
+      '<label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="todo" checked>Ninguna publicidad, por ningún medio</label><label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="algunos">Solo algunos medios o mensajes</label>' +
+      '<div class="space-y-2 pl-6" data-contact-some hidden><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("canales", data.canales) + '</div><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("finalidades", data.finalidades) + '</div><p class="text-xs text-secondary">Sin marcar un medio, vale para todos.</p></div></fieldset>' +
+      '<div data-contact-target hidden><label class="' + LABEL + '">Escribe el celular o el correo equivocado *<input name="destino" maxlength="120" autocomplete="off" class="' + FIELD + '" value="' + esc(data.dato) + '"></label></div>' +
+      '<div data-contact-until hidden><label class="' + LABEL + '">¿Hasta cuándo? *<input type="date" name="hasta" class="' + FIELD + '" value="' + esc(data.pausa) + '"></label></div>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '">¿Cómo se supo? *<select name="fuente" class="' + FIELD + '">' + options(data.fuentes, "Elige una opción") + "</select></label>" +
+      '<label class="' + LABEL + '">Dónde quedó<input name="referencia" maxlength="80" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: tarea 11640"></label></div>' +
+      '<label class="' + LABEL + '">¿Qué dijo o qué pasó? *<textarea name="detalle" rows="2" maxlength="300" class="' + FIELD + '" placeholder="Ej.: dijo que no le escriban más por WhatsApp"></textarea></label>' +
+      '<p class="text-xs text-secondary">Vale desde ya en los envíos de todo el equipo. No le llega ningún mensaje a la persona.</p></div>';
+  }
+  function sync(form, data) {
+    var reason = form.querySelector("[name=motivo]").value, info = data.motivos[reason], kind = info ? info[1] : "";
+    var help = form.querySelector("[data-contact-help]");
+    help.hidden = !info;
+    help.textContent = info ? info[2] : "";
+    form.querySelector("[data-contact-scope]").hidden = kind !== "publicidad" && kind !== "pausa";
+    form.querySelector("[data-contact-target]").hidden = kind !== "destino";
+    form.querySelector("[data-contact-until]").hidden = kind !== "pausa";
+    form.querySelector("[data-contact-some]").hidden = form.querySelector("[name=alcance]:checked").value !== "algunos";
+  }
+  function values(form) {
+    var marked = function (name) { return JSON.stringify(Array.prototype.map.call(form.querySelectorAll('[name="' + name + '"]:checked'), function (box) { return box.value; })); };
+    var out = { token: form.getAttribute("data-token"), dato: form.querySelector("[name=registros]") ? "" : form.getAttribute("data-dato"), registros: marked("registros"), canales: marked("canales"), finalidades: marked("finalidades"), alcance: form.querySelector("[name=alcance]:checked").value };
+    ["motivo", "destino", "hasta", "fuente", "referencia", "detalle"].forEach(function (name) { out[name] = form.querySelector("[name=" + name + "]").value.trim(); });
+    return out;
+  }
+  function register(data) {
+    return window.Swal.fire({
+      title: "Gestionar contacto", html: markup(data), width: 640, focusConfirm: false, showCancelButton: true, confirmButtonText: "Guardar", cancelButtonText: "Cerrar", confirmButtonColor: "#735c00", showLoaderOnConfirm: true,
+      didOpen: function (box) {
+        var form = box.querySelector("[data-contact-form]");
+        box.addEventListener("input", function () { window.Swal.resetValidationMessage(); sync(form, data); });
+        sync(form, data);
+      },
+      preConfirm: function () { return send("commercial_contact_save", values(popup().querySelector("[data-contact-form]"))).catch(invalid); },
+    }).then(function (answer) { if (answer.isConfirmed) done(answer.value.message); });
+  }
+  function search() {
+    return window.Swal.fire({
+      title: "¿De quién se trata?", input: "text", inputLabel: "Celular, correo o documento completo", inputAttributes: { maxlength: "120", autocomplete: "off" }, showCancelButton: true, confirmButtonText: "Buscar", cancelButtonText: "Cancelar", confirmButtonColor: "#735c00", showLoaderOnConfirm: true,
+      preConfirm: function (value) { return send("commercial_contact_lookup", { q: value }).catch(invalid); },
+    }).then(function (answer) { if (answer.isConfirmed) return register(answer.value); });
+  }
+  function open(button) {
+    if (!window.Swal) return;
+    var ref = button.getAttribute("data-contact-manage");
+    if (!ref) { search(); return; }
+    button.disabled = true;
+    send("commercial_contact_lookup", { ref: ref }).then(register).catch(function (error) {
+      window.Swal.fire({ icon: "error", title: "No se pudo abrir", text: error.message });
+    }).finally(function () { button.disabled = false; });
+  }
+
+  // ── Quitar ─────────────────────────────────────────
+  function lift(button) {
+    var consent = button.getAttribute("data-contact-consent") === "1";
+    var sources = { llamada: "En una llamada", whatsapp: "Por WhatsApp", correo: "Por correo", oficina: "En persona", tarea: "En una tarea", escrito: "En un escrito firmado" };
+    window.Swal.fire({
+      title: "Quitar la restricción", width: 560, focusConfirm: false, showCancelButton: true, confirmButtonText: "Quitar", cancelButtonText: "Cancelar", confirmButtonColor: "#735c00", showLoaderOnConfirm: true,
+      html: '<div class="space-y-3 text-left" data-contact-lift-form><p class="text-sm text-secondary">' + esc(button.getAttribute("data-contact-name") || "Esta persona") + (consent ? " dijo que no. Solo se quita si después volvió a autorizarlo." : " vuelve a quedar disponible si no tiene otra restricción.") + "</p>" +
+        '<label class="' + LABEL + '">¿Cómo se supo? *<select name="fuente" class="' + FIELD + '">' + options(sources, "Elige una opción") + "</select></label>" +
+        '<label class="' + LABEL + '">Dónde quedó la prueba' + (consent ? " *" : "") + '<input name="referencia" maxlength="80" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: tarea 11640"></label>' +
+        '<label class="' + LABEL + '">¿Por qué se quita? *<textarea name="detalle" rows="2" maxlength="300" class="' + FIELD + '"></textarea></label>' +
+        (consent ? '<label class="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" name="autoriza" value="1" class="mt-1">La persona volvió a autorizar que le escribamos.</label>' : "") + "</div>",
+      didOpen: function (box) { box.addEventListener("input", function () { window.Swal.resetValidationMessage(); }); },
+      preConfirm: function () {
+        var form = popup().querySelector("[data-contact-lift-form]"), yes = form.querySelector("[name=autoriza]");
+        return send("commercial_contact_lift", { id: button.getAttribute("data-contact-lift"), fuente: form.querySelector("[name=fuente]").value, referencia: form.querySelector("[name=referencia]").value, detalle: form.querySelector("[name=detalle]").value, autoriza: yes && yes.checked ? "1" : "" }).catch(invalid);
+      },
+    }).then(function (answer) { if (answer.isConfirmed) done(answer.value.message); });
+  }
+
+  // ── Lista ──────────────────────────────────────────
+  function refresh(page) {
+    var holder = document.querySelector("[data-contact-list]"), form = document.querySelector("[data-contact-filters]");
+    if (!holder || !form) return;
+    var filters = { bj_pag: String(page || 1) };
+    ["bj_estado", "bj_q", "bj_motivo"].forEach(function (name) { filters[name] = form.elements[name].value; });
+    holder.setAttribute("aria-busy", "true");
+    send("commercial_contact_list", filters).then(function (result) { holder.innerHTML = result.html || ""; }).catch(function (error) {
+      window.Swal.fire({ toast: true, position: "top-end", icon: "error", title: error.message, showConfirmButton: false, timer: 4500 });
+    }).finally(function () { holder.removeAttribute("aria-busy"); });
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-contact-manage],[data-contact-lift],[data-contact-state],[data-contact-page-to],[data-contact-clear]");
+    if (!target) return;
+    if (target.hasAttribute("data-contact-manage")) return open(target);
+    if (target.hasAttribute("data-contact-lift")) return lift(target);
+    var form = document.querySelector("[data-contact-filters]");
+    if (target.hasAttribute("data-contact-page-to")) return refresh(parseInt(target.getAttribute("data-contact-page-to"), 10));
+    if (target.hasAttribute("data-contact-state")) form.elements.bj_estado.value = target.getAttribute("data-contact-state");
+    else { form.elements.bj_q.value = ""; form.elements.bj_motivo.value = ""; }
+    refresh(1);
+  });
+  document.addEventListener("submit", function (event) {
+    if (event.target instanceof HTMLFormElement && event.target.matches("[data-contact-filters]")) { event.preventDefault(); refresh(1); }
+  });
+})();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SCM\Commercial\Campaigns;
 
 use SCM\Commercial\CommercialSmsMessage;
+use SCM\Commercial\Contact\ContactRestrictions;
 use SCM\Commercial\Promotion\Analytics\TrackerSchema;
 use SCM\Commercial\Tools\UtmLinkBuilder;
 use SCM\Core\Database;
@@ -43,6 +44,7 @@ final class CampaignEngine
   private CampaignRecipients $recipients;
   private SchemaInspector $schema;
   private string $baseUrl;
+  private ContactRestrictions $restrictions;
   /** @var \Closure():\DateTimeImmutable */
   private \Closure $clock;
   private string $config;
@@ -56,6 +58,7 @@ final class CampaignEngine
     $this->db = $db;
     $this->recipients = $recipients;
     $this->schema = new SchemaInspector($db);
+    $this->restrictions = new ContactRestrictions($db);
     $this->baseUrl = rtrim($baseUrl, '/');
     $this->clock = $clock ?? static fn(): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone(self::TIMEZONE));
     $this->config = $db->table('jet_cct_campaign_config');
@@ -265,6 +268,8 @@ final class CampaignEngine
         $last = $scheduled;
         $queued++;
       }
+      // Si alguien pidió la baja mientras se encolaba, su mensaje tampoco sale.
+      if ($queued > 0) (new ContactRestrictions($this->db))->sweepQueue();
       foreach ($actorIds as $type => $ids) {
         $this->recordBatch($spec['name'], $spec['channel'], $type, $ids, $employee);
       }
@@ -286,9 +291,9 @@ final class CampaignEngine
     $seen = [];
     $send = [];
     $segments = [];
-    $totals = ['total' => 0, 'send' => 0, 'already' => 0, 'blocked' => 0, 'no_destination' => 0, 'excluded' => 0, 'invalid' => 0, 'repeated' => 0];
+    $totals = ['total' => 0, 'send' => 0, 'already' => 0, 'blocked' => 0, 'restricted' => 0, 'no_destination' => 0, 'excluded' => 0, 'invalid' => 0, 'repeated' => 0];
     foreach ($spec['segments'] as $segment) {
-      $counts = ['total' => 0, 'send' => 0, 'already' => 0, 'blocked' => 0, 'no_destination' => 0, 'excluded' => 0, 'invalid' => 0, 'repeated' => 0];
+      $counts = array_fill_keys(array_keys($totals), 0);
       $ids = $this->recipients->segmentIds($segment['type'], $segment['q']);
       foreach ($this->recipients->rows($segment['type'], $ids) as $recipient) {
         $counts['total']++;
@@ -298,6 +303,7 @@ final class CampaignEngine
           isset($seen[$key]) => 'repeated',
           isset($already[$key]) => 'already',
           isset($excluded[$key]) => 'excluded',
+          $this->restricted($recipient, $spec) => 'restricted',
           !CampaignRecipients::allows($recipient, $spec['category'], $spec['channel']) => 'blocked',
           $destination === '' => 'no_destination',
           default => '',
@@ -327,6 +333,18 @@ final class CampaignEngine
       $segments[] = ['type' => $segment['type'], 'q' => $segment['q'], 'label' => $segment['label'], 'counts' => $counts];
     }
     return ['segments' => $segments, 'totals' => $totals, 'send' => $send];
+  }
+
+  /**
+   * Bajas y pausas: valen en cualquier lista. A un aviso de servicio (Notificación) solo lo frena lo que lo frena todo, como un
+   * número equivocado; a los funcionarios no se les aplica.
+   * @param array<string,mixed> $recipient @param array<string,mixed> $spec
+   */
+  private function restricted(array $recipient, array $spec): bool
+  {
+    if (($recipient['tipo_actor'] ?? '') === 'funcionarios') return false;
+    $hit = $this->restrictions->against($recipient, (string) $spec['channel']);
+    return $hit !== null && ($hit['todo'] || $spec['category'] !== 'notif');
   }
 
   /**
@@ -437,7 +455,9 @@ final class CampaignEngine
   {
     $this->requireCampaign($tag);
     $paused = (string) $this->db->getVar("SELECT status FROM `{$this->config}` WHERE campaign_tag = ? LIMIT 1", [$tag]) === 'paused';
-    return $this->updateQueue($tag, "`status` = 'failed'", ['status' => $paused ? 'paused' : 'pending', 'attempts' => 0, 'next_attempt_at' => null, 'locked_at' => null, 'locked_by' => null, 'last_error' => null]);
+    $retried = $this->updateQueue($tag, "`status` = 'failed'", ['status' => $paused ? 'paused' : 'pending', 'attempts' => 0, 'next_attempt_at' => null, 'locked_at' => null, 'locked_by' => null, 'last_error' => null]);
+    // Quien pidió la baja después del intento fallido no vuelve a la cola.
+    return max(0, $retried - ($retried > 0 ? $this->restrictions->sweepQueue() : 0));
   }
 
   /** Cancela lo que falta por enviar (los mensajes quedan como cancelados en la cola, con su historial). @return int */
