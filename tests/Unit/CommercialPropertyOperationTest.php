@@ -9,6 +9,7 @@ use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\CommercialInternalNotifications;
 use SCM\Commercial\CommercialPropertyEntryService;
 use SCM\Commercial\CommercialPropertyOperationService;
+use SCM\Commercial\PropertyChecks\PropertyChecksRequired;
 use SCM\Commercial\CommercialSignAccessDenied;
 use SCM\Commercial\PromotionTermsPdf;
 use SCM\Commercial\PriceReview\CommercialPriceReview;
@@ -378,6 +379,32 @@ final class CommercialPropertyOperationTest extends TestCase
     $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>'video_del_inmueble','meta_value'=>'https://youtu.be/abcdefghijk']);
     self::assertStringContainsString('publicado', $operations->publish($this->code)['message']);
   }
+  public function testWhatWasConfirmedInTheFormIsNotAskedAgainWhenPublishing(): void
+  {
+    $_SESSION['scm_user_cargo'] = '11';
+    foreach (['_thumbnail_id'=>'55', 'video_del_inmueble'=>'https://youtu.be/abcdefghijk'] as $key => $value) $this->db->insert('wp_postmeta', ['post_id'=>$this->code,'meta_key'=>$key,'meta_value'=>$value]);
+    $entry = new CommercialPropertyEntryService($this->db, $this->policy(), ['avisos_formulario'=>true, 'operacion'=>'publicar']);
+    $operations = $this->operations($entry);
+    $input = $this->input(['precio_arriendo'=>'150.000.000', 'descripcion'=>'Casa con cinco habitaciones']);
+    $checks = $entry->checks();
+    self::assertNotNull($checks);
+    try { $checks->beforeSave('publicar', $this->code, $input, '101', time()); self::fail('Debía pedir que se confirme.'); }
+    catch (PropertyChecksRequired $exception) { $found = $exception->checks; }
+    self::assertContains('texto_habitaciones', array_column($found, 'codigo'));
+    foreach ($found as $check) $input += ['rv_ok_' . $check['codigo']=>'1', 'rv_valor_' . $check['codigo']=>$check['valor'], 'rv_por_' . $check['codigo']=>'Así lo pidió el propietario'];
+    $checks->beforeSave('publicar', $this->code, $input, '101', time());
+    $operations->save(0, 'publicar', $this->code, $input);
+    self::assertStringContainsString('publicado', mb_strtolower($operations->publish($this->code)['message']));
+    self::assertSame('Publico', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=?', [(string) $this->code]));
+    // Sin pasar por el formulario, un dato que cambió en la base sí se revisa.
+    $this->db->update('wp_posts', ['post_status'=>'draft'], ['ID'=>$this->code]);
+    foreach (['wp_jet_cct_inmuebles'=>['estado'=>'En borrador', 'precio_arriendo'=>'1500']] as $table => $row) $this->db->update($table, $row, ['codigo'=>(string) $this->code]);
+    $this->db->update('wp_postmeta', ['meta_value'=>'En borrador'], ['post_id'=>$this->code, 'meta_key'=>'estado']);
+    $this->db->update('wp_postmeta', ['meta_value'=>'1500'], ['post_id'=>$this->code, 'meta_key'=>'valor-arriendo']);
+    $this->expectException(PropertyChecksRequired::class);
+    $operations->publish($this->code);
+  }
+
   public function testEachListingOperationNeedsItsPermissionOnAnyPropertyAndKeepsItsConsultant(): void
   {
     // Cargo sin permisos guardados: editar sí (sale del permiso de ingresar), publicar y actualizar no (opcionales).

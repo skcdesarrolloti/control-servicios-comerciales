@@ -139,15 +139,19 @@
         if (!cover && state.galeria.length + files.length > state.max_gallery) { input.value = ""; message(root, "Puedes guardar hasta " + state.max_gallery + " fotos en la galería.", true); return; }
         busy(root, true);
         try {
+          // La misma foto dos veces en la galería: se deja una sola y se dice.
+          var repeated = 0;
           for (var index = 0; index < files.length; index++) {
+            var key = files[index].name + ":" + files[index].size + ":" + files[index].lastModified;
+            if (!cover && state.galeria.some(function (item) { return item.origin === key; })) { repeated++; continue; }
             message(root, "Preparando imagen " + (index + 1) + " de " + files.length + "…", false);
             var file = await prepare(files[index]);
-            var image = {id:0, file:file, url:URL.createObjectURL(file)};
+            var image = {id:0, file:file, url:URL.createObjectURL(file), origin:key};
             if (cover && state.portada && state.portada.url.indexOf("blob:") === 0) URL.revokeObjectURL(state.portada.url);
             if (cover) state.portada = image; else state.galeria.push(image);
             render(root); busy(root, true);
           }
-          message(root, root.hasAttribute("data-media-embedded") ? "Fotos listas. Se guardarán al pulsar «Guardar inmueble»." : "Fotos listas. Pulsa «Guardar multimedia» para aplicar los cambios.", false);
+          message(root, (repeated ? (repeated === 1 ? "Una foto ya estaba en la galería y no se repitió. " : repeated + " fotos ya estaban en la galería y no se repitieron. ") : "") + (root.hasAttribute("data-media-embedded") ? "Fotos listas. Se guardarán al pulsar «Guardar inmueble»." : "Fotos listas. Pulsa «Guardar multimedia» para aplicar los cambios."), false);
         } catch (error) { message(root, error.message, true); }
         finally { input.value = ""; busy(root, false); }
       });

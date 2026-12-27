@@ -2423,7 +2423,7 @@ final class CommercialApiController
   /** Configuración de los servicios del formulario de inmueble con su ámbito (editar, actualizar o publicar desde el listado). */
   private function entryConfig(array $input): array
   {
-    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input) + ['datos_tipo' => \SCM\Commercial\PropertyData\PropertyTypeData::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))];
+    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input) + ['datos_tipo' => \SCM\Commercial\PropertyData\PropertyTypeData::enabled($this->settings, trim(\SCM\Core\Auth::employeeId())), 'avisos_formulario' => \SCM\Commercial\PropertyChecks\PropertyChecksService::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))];
   }
 
   private function propertyOperations(\SCM\Commercial\CommercialPropertyEntryService $service): \SCM\Commercial\CommercialPropertyOperationService
@@ -2456,7 +2456,8 @@ final class CommercialApiController
     try {
       $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input + ['operacion'=>'publicar']));
       JsonResponse::success($this->propertyOperations($service)->publish((int) ($input['codigo_operacion'] ?? 0), false, $this->ownerRequestAnswer($input, (string) (int) ($input['codigo_operacion'] ?? 0), 'publicar')));
-    } catch (\SCM\Commercial\PriceReview\PriceReviewRequired $exception) { JsonResponse::error($exception->getMessage(), 422, ['price_review'=>$exception->details]); }
+    } catch (\SCM\Commercial\PropertyChecks\PropertyChecksRequired $exception) { JsonResponse::error($exception->getMessage(), 422, ['checks'=>$exception->checks]); }
+    catch (\SCM\Commercial\PriceReview\PriceReviewRequired $exception) { JsonResponse::error($exception->getMessage(), 422, ['price_review'=>$exception->details]); }
     catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[inmueble:publicar] ' . $exception->getMessage()); JsonResponse::error('No se pudo publicar el inmueble. Intenta de nuevo.', 500); }
@@ -2536,9 +2537,18 @@ final class CommercialApiController
         $taskId = (int) ($input['ticket_pk'] ?? 0);
         $code = $taskId > 0 ? (int) ($input['codigo_adelantado'] ?? 0) : (int) ($service->scope()['code'] ?? 0);
         $input['solicitud_respuesta'] = $taskId > 0 ? '' : $this->ownerRequestAnswer($input, (string) $code, $operation);
+        if (($checks = $service->checks()) !== null) {
+          $service->operationProperty($operation, $code, $taskId);
+          $checks->beforeSave($operation, $code, $input, trim(\SCM\Core\Auth::employeeId()), time());
+        }
         JsonResponse::success($this->propertyOperations($service)->save($taskId, $operation, $code, $input, $store, $storeEvidence));
       }
-      JsonResponse::success($service->save((int) ($input['ticket_pk'] ?? 0), $input, $store));
+      $service->checks()?->install();
+      $saved = $service->save((int) ($input['ticket_pk'] ?? 0), $input, $store);
+      $service->checks()?->afterEntry((int) $saved['id_inmueble'], $input, trim(\SCM\Core\Auth::employeeId()), time());
+      JsonResponse::success($saved);
+    } catch (\SCM\Commercial\PropertyChecks\PropertyChecksRequired $exception) {
+      JsonResponse::error($exception->getMessage(), 422, ['checks'=>$exception->checks]);
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) {
       JsonResponse::error($exception->getMessage(), 403);
     } catch (\InvalidArgumentException $exception) {
@@ -3650,6 +3660,33 @@ final class CommercialApiController
     } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
     catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
     catch (\Throwable $exception) { error_log('[precio-m2] ' . $exception->getMessage()); JsonResponse::error('No se pudo revisar el valor por m². Intenta de nuevo.', 500); }
+  }
+
+  /**
+   * Formulario del inmueble: qué no cuadra con lo que se ha escrito hasta ahora y cómo quedaría publicado. No guarda nada.
+   * @param array<string,mixed> $input
+   */
+  public function propertyChecks(array $input): never
+  {
+    $this->verify($input);
+    try {
+      $service = new \SCM\Commercial\CommercialPropertyEntryService($this->db, $this->policy, $this->entryConfig($input));
+      $checks = $service->checks();
+      if ($checks === null) JsonResponse::error('Estos avisos no están activos.', 403);
+      $taskId = (int) ($input['ticket_pk'] ?? 0);
+      $operation = is_string($input['operacion'] ?? null) ? $input['operacion'] : '';
+      if (isset(\SCM\Commercial\CommercialPropertyEntryService::OPERATIONS[$operation])) {
+        $code = $taskId > 0 ? (int) ($input['codigo_adelantado'] ?? 0) : (int) ($service->scope()['code'] ?? 0);
+        $service->operationProperty($operation, $code, $taskId);
+      } else {
+        $this->authorizeTaskTool(\SCM\Commercial\CommercialTaskTools::PROPERTY, $taskId);
+        $operation = 'ingresar';
+        $code = $service->linkedDraftCode($service->task($taskId));
+      }
+      JsonResponse::success($checks->live($operation, $code, $input));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[inmueble:revision] ' . $exception->getMessage()); JsonResponse::error('No se pudieron revisar los datos. Puedes seguir llenando el formulario.', 500); }
   }
 
   /** Inmuebles › Precios atípicos: autorizar, enviar a actualizar o citar al consultor/a (gerencia). @param array<string,mixed> $input */

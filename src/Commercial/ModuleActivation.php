@@ -45,6 +45,7 @@ final class ModuleActivation
   public const PILOT = 'piloto_pph';
   public const SEGMENTS = 'segmentos';
   public const PROPERTY_DATA = 'datos_tipo';
+  public const PROPERTY_CHECKS = 'avisos_formulario';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -141,6 +142,11 @@ final class ModuleActivation
       self::OFF => 'El formulario y la lista quedan como antes. Lo guardado se conserva y le sigue llegando a Gestión Financiera.',
       self::TRIAL => 'Las preguntas y la lista le salen solo a esa persona.',
       self::ACTIVE => 'Las preguntas le salen a todo el equipo. La lista, a los cargos con «Lotes y datos por completar» en Permisos; validar el terreno pide además su permiso.',
+    ]],
+    self::PROPERTY_CHECKS => ['Avisos al llenar el inmueble', 'En el formulario del inmueble avisa si un dato no cuadra: un área o un precio raros, el punto del mapa lejos del barrio o un texto que dice otra cosa. Los borradores se guardan siempre.', [
+      self::OFF => 'El formulario queda como antes, sin avisos.',
+      self::TRIAL => 'Los avisos le salen solo a esa persona. Para publicar o actualizar debe corregirlos o decir por qué están bien.',
+      self::ACTIVE => 'Los avisos le salen a todo el equipo. Para publicar o actualizar hay que corregirlos o decir por qué están bien.',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

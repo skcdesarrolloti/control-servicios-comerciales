@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "desde": "2026-12-27",
+  "nota": "Lo que se sale de aquí se pregunta, no se rechaza (SKC 3.1.6 v3). Los límites son amplios: salen de los inmuebles públicos del 9 de diciembre de 2026. area = la que se usa para el valor por m² (terreno en lotes, casas lote y fincas).",
+  "rangos": {
+    "Apartamento": { "area": [25, 700], "arriendo": [600000, 40000000], "venta": [60000000, 9000000000] },
+    "Apartaestudio": { "area": [12, 120], "arriendo": [500000, 12000000], "venta": [50000000, 2000000000] },
+    "Casa": { "area": [30, 2500], "arriendo": [600000, 90000000], "venta": [60000000, 15000000000] },
+    "Oficina": { "area": [8, 2500], "arriendo": [500000, 80000000], "venta": [50000000, 12000000000] },
+    "Consultorio": { "area": [8, 500], "arriendo": [500000, 30000000], "venta": [50000000, 5000000000] },
+    "Local": { "area": [4, 5000], "arriendo": [500000, 150000000], "venta": [40000000, 20000000000] },
+    "Bodega": { "area": [30, 30000], "arriendo": [1000000, 400000000], "venta": [60000000, 60000000000] },
+    "Edificio": { "area": [80, 30000], "arriendo": [2000000, 500000000], "venta": [300000000, 80000000000] },
+    "Hotel": { "area": [80, 30000], "arriendo": [3000000, 500000000], "venta": [300000000, 80000000000] },
+    "Lote": { "area": [50, 20000000], "arriendo": [500000, 500000000], "venta": [15000000, 100000000000] },
+    "Casa lote": { "area": [50, 200000], "arriendo": [600000, 200000000], "venta": [50000000, 30000000000] },
+    "Finca": { "area": [500, 20000000], "arriendo": [500000, 200000000], "venta": [100000000, 60000000000] }
+  },
+  "venta_entre_canon": [40, 1200],
+  "cambio_precio": 2,
+  "cambio_area": 2,
+  "lejos_km": 1.0,
+  "caracteristicas": {
+    "parqueadero": ["Garaje(s)", "Garaje Cubierto", "Parqueadero interno", "Parqueadero inteligente"],
+    "vigilancia": ["Vigilancia", "Porteria / Vigilancia"],
+    "deposito": ["Deposito / Bodega"],
+    "ascensor": ["Ascensor", "Ascensores Comunales", "Ascensor Privado", "Ascensor(es) inteligente(s)"],
+    "acceso_carga": ["Acceso para camiones", "Acceso para tractomulas"]
+  }
+}

@@ -135,7 +135,7 @@ final class PropertyTypeData
     foreach (self::fields($type, isset($prices['arriendo']), self::money($property['precio_admin'] ?? '') > 0) as $field => $rule) {
       $row = $values[$field] ?? null;
       $value = $row === null ? '' : (string) $row['valor'];
-      if ($value === '' && $field === 'ascensor' && self::mentionsLift($property)) $value = 'Si';
+      if ($value === '' && self::marked($property, $field)) $value = 'Si';
       if ($value === '') $missing[$field] = (string) $rule['nombre'];
       else $data[$field] = self::label($rule, $value, (string) ($row['motivo'] ?? ''));
     }
@@ -145,10 +145,11 @@ final class PropertyTypeData
     return ['terreno' => $state, 'falta' => $missing, 'datos' => $data];
   }
 
-  /** El ascensor marcado en las características es una respuesta; no marcarlo no quiere decir que no haya. @param array<string,mixed> $property */
-  private static function mentionsLift(array $property): bool
+  /** El ascensor o la entrada de camiones marcados en las características son una respuesta; no marcarlos no quiere decir que no haya. @param array<string,mixed> $property */
+  private static function marked(array $property, string $field): bool
   {
-    return preg_match('/ascensor/i', ($property['interiores'] ?? '') . ' ' . ($property['exteriores'] ?? '') . ' ' . ($property['zonas_sociales'] ?? '')) === 1;
+    $pattern = ['ascensor' => '/ascensor/i', 'acceso_carga' => '/acceso para (camiones|tractomulas)/i'][$field] ?? null;
+    return $pattern !== null && preg_match($pattern, ($property['interiores'] ?? '') . ' ' . ($property['exteriores'] ?? '') . ' ' . ($property['zonas_sociales'] ?? '')) === 1;
   }
 
   /** @param array<string,mixed> $rule */

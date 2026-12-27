@@ -620,3 +620,25 @@ input[type=file]:disabled::file-selector-button { cursor: not-allowed; filter: g
 .cqt-auth tr.is-target td:first-child { box-shadow: inset 4px 0 0 var(--scm-gold); }
 .cqt-auth-notice { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--scm-soft); color: var(--scm-ink); font-size: 13px; font-weight: 600; }
 .cqt-auth-notice .material-symbols-outlined { color: var(--scm-primary); font-size: 20px; }
+
+/* Avisos al llenar el inmueble (commercial-property-checks.js) */
+.cpe-check-note { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; padding: 8px 10px; border-radius: 12px; background: #fff6d6; color: #4d3f00; font-size: 12px; line-height: 1.45; }
+.cpe-check-note .material-symbols-outlined { font-size: 16px; flex: none; }
+.cpe-check-note.is-fix { background: #ffe4e0; color: #7a1410; }
+.cpe-checks-summary { padding: 18px 22px; }
+.cpe-checks-summary h3, .cpe-checks h3 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--scm-ink); }
+.cpe-checks-summary p { margin: 2px 0 0; }
+.cpe-checks { margin: 18px 0; padding: 18px 22px; border-radius: 18px; border: 1px solid #ecd98a; background: #fffdf3; }
+.cpe-check-card { margin-top: 12px; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid #eee5c0; }
+.cpe-check-card.is-fix { border-color: #f3b8b0; }
+.cpe-check-head { display: flex; gap: 10px; align-items: flex-start; }
+.cpe-check-head > div { flex: 1; min-width: 0; }
+.cpe-check-head strong { font-size: 13px; color: var(--scm-ink); }
+.cpe-check-head p { margin: 2px 0 0; }
+.cpe-check-card.is-fix .material-symbols-outlined { color: #ba1a1a; }
+.cpe-check-answer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.cpe-check-answer .cpe-check-ok { display: flex; gap: 6px; align-items: center; margin: 0; font-size: 12px; }
+.cpe-check-answer .cpe-check-ok input { width: auto; min-height: 0; margin: 0; }
+.cpe-check-answer input[type="text"] { flex: 1; min-width: 200px; }
+.cpe-check-answer [hidden] { display: none; }
+@media (max-width: 640px) { .cpe-check-head { flex-wrap: wrap; } .cpe-check-head > div { flex-basis: calc(100% - 40px); } }

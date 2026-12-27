@@ -200,6 +200,8 @@ final class CommercialPropertyOperationService
     // del rango y no hay autorización para ese precio y área, lanza PriceReviewRequired y el inmueble sigue sin publicar.
     // $authorized: lo publica gerencia al autorizar el precio (CommercialPriceReview::resolve); solo vale con esa autorización.
     $this->entry->operationProperty('publicar', $code, 0, $authorized);
+    // Datos que no cuadran: se revisan aquí también, por si se publica sin pasar por el formulario.
+    $this->entry->checks()?->beforePublish($code, (string) ($this->actor()['id_empleado'] ?? ''), time(), $authorized);
     $priceReview = $this->priceReview();
     $check = $priceReview->guardPublish($code, $this->actor());
     if ($authorized && empty($check['atypical'])) throw new \InvalidArgumentException('El precio del inmueble #' . $code . ' ya está dentro del rango: publícalo desde Inmuebles.');

@@ -154,6 +154,8 @@ final class PropertyTypeDataTest extends TestCase
     $this->db->update('wp_jet_cct_inmuebles', ['interiores' => '["Ascensor Privado"]', 'banos' => ''], ['codigo' => '70001']);
     self::assertSame(['Baños'], array_values($this->data->detail('70001', '5', true)['falta']));
 
+    $this->db->update('wp_jet_cct_inmuebles', ['interiores' => '["Acceso para camiones"]'], ['codigo' => '70002']);
+    self::assertSame('Entrada para camiones: Sí', $this->data->detail('70002', '5', true)['datos']['acceso_carga'], 'Ya está en las características: no se pregunta otra vez.');
     $this->save('70002', ['dt_frente_m' => '12,5', 'dt_altura_m' => '8', 'dt_na_acceso_carga' => '1', 'dt_motivo_acceso_carga' => 'Queda en una calle peatonal']);
     self::assertSame(['Frente: 12,5 m', 'Altura libre: 8 m', 'Entrada para camiones: no aplica (Queda en una calle peatonal)'], array_values($this->data->detail('70002', '5', true)['datos']));
     self::assertStringContainsString('por qué no aplica', $this->rejected(fn() => $this->save('70002', ['dt_na_frente_m' => '1'])));

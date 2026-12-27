@@ -33,6 +33,12 @@ final class CommercialPropertyEntryService
     return !empty($this->config['datos_tipo']) ? new PropertyData\PropertyTypeData($this->db) : null;
   }
 
+  /** Avisos de datos que no cuadran, si a esta persona ya le salen (ModuleActivation::PROPERTY_CHECKS). */
+  public function checks(): ?PropertyChecks\PropertyChecksService
+  {
+    return !empty($this->config['avisos_formulario']) ? new PropertyChecks\PropertyChecksService($this->db, $this) : null;
+  }
+
   /** Lo que ya se sabe del terreno y de los datos del tipo, para el formulario. @return array{0:array<string,mixed>,1:array<string,array<string,mixed>>} */
   public function typeDataSaved(int $code): array
   {

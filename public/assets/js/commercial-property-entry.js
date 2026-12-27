@@ -229,7 +229,7 @@
     tabLocks(root);
     // Los datos según el tipo (commercial-property-data.js) se muestran con el tipo, el negocio y el área ya leídos.
     root.dispatchEvent(new CustomEvent("cpe:refresh", { bubbles: true, detail: data }));
-    root.querySelectorAll(".cpe-section:not([data-pd-entry])").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
+    root.querySelectorAll(".cpe-section:not([data-pd-entry]):not([data-checks-summary])").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
     syncChoices(root);
     var media = root.querySelector("[data-media-embedded]");
     if (media && media._media) {
@@ -1005,7 +1005,7 @@
       if (!form._propertySaved) {
         var response = await fetch(runtime.ajaxUrl || "api.php", { method: "POST", body: data, credentials: "same-origin" });
         payload = await response.json();
-        if (!response.ok || !payload.success) throw new Error(payload.data && payload.data.message || "No se pudo guardar el inmueble.");
+        if (!response.ok || !payload.success) { var refused = new Error(payload.data && payload.data.message || "No se pudo guardar el inmueble."); refused.data = payload.data; throw refused; }
         form._propertySaved = payload.data;
         // Los datos ya quedaron en el servidor: el autoguardado de este equipo ya no hace falta.
         forgetDraft(root);
@@ -1034,6 +1034,7 @@
       root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));
     } catch (exception) {
       if (form._propertySaved) root._operationSaved = true;
+      if (exception.data && exception.data.checks) root.dispatchEvent(new CustomEvent("cpe:checks", { bubbles: true, detail: exception.data.checks }));
       if (exception.data && exception.data.price_review && exception.data.price_review.id) {
         error(root, ""); priceBlocked(root, form, exception.data.price_review);
         root.dispatchEvent(new CustomEvent("scm:task-updated", { bubbles: true, detail: { ticketPk: data.get("ticket_pk") } }));

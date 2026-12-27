@@ -22,6 +22,7 @@ Las dos solo agregan filas y vale la última. Se crean solas la primera vez.
 - Si arriendo y venta ofrecen partes distintas, cada una lleva la suya y la medida común queda sin validar.
 - «1.875» son mil ochocientos setenta y cinco; «1.875,5» y «492,14» también se leen bien.
 - «No» y cero son respuestas. Lo vacío es lo que falta.
+- El ascensor y la entrada para camiones marcados en las características cuentan como «Sí». No marcarlos no es un «No».
 
 Qué se pide a cada tipo: `resources/inmuebles/datos-por-tipo.json`. Los casos que cumplen igual el panel y Reportes: `resources/inmuebles/terreno-casos.json` (copia en `reportes/backend/terreno_casos.json`).
 

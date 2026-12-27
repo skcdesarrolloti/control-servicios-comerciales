@@ -121,7 +121,9 @@ final class CommercialPropertyEntryView
               </div><?php if ($name === 'pertenece_regimen') echo self::buildingPicker($service, $taskId, $service->draftBuilding($draft), $e); ?><?php if ($name === 'referencia_catastral'): ?><div class="csg-full cpe-cadastral" data-cadastral-warning hidden role="status"></div><?php endif; ?><?php endforeach; ?></div></details>
             <?php endforeach; ?>
             <?php if ($index === 1 && $service->typeData() !== null) echo CommercialPropertyDataView::entryBlock(...$service->typeDataSaved($draft)); ?>
+            <?php if ($index === 1 && $service->checks() !== null): ?><section class="cpe-section cpe-checks-summary" data-checks-summary aria-live="polite" hidden><h3>Así se leería publicado</h3><div class="csg-grid" data-checks-summary-body></div></section><?php endif; ?>
             <?php if ($index === 6 && $priceStep) echo self::priceCheck($e); ?>
+            <?php if ($index === count($steps) - 1 && $service->checks() !== null): ?><section class="cpe-checks" data-checks-list aria-live="polite" hidden><h3>Datos que no cuadran</h3><p class="csg-help" data-checks-help></p><div data-checks-cards></div></section><?php endif; ?>
             <?php if ($index === 5) echo CommercialPropertyMediaView::embedded($taskId, $isOperation && $taskId === 0 ? ['operacion'=>$operation,'codigo_operacion'=>$code] : []); ?>
           </section>
         <?php endforeach; ?>
