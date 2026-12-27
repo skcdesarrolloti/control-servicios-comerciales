@@ -9,6 +9,7 @@ use SCM\Commercial\Campaigns\CampaignMessage;
 use SCM\Commercial\Campaigns\CampaignRecipients;
 use SCM\Commercial\Campaigns\CampaignTemplates;
 use SCM\Commercial\CommercialAccessPolicy;
+use SCM\Commercial\Contact\SendingGate;
 use SCM\Commercial\Tools\UtmCatalog;
 use SCM\Core\Auth;
 use SCM\Core\Csrf;
@@ -52,7 +53,9 @@ final class CampaignApiController
     $this->guard($input, 'campanas', 'campanas_enviar');
     $this->respond(function () use ($input): array {
       $engine = $this->engine();
-      return $engine->preview($engine->spec($input));
+      $spec = $engine->spec($input);
+      $preview = $engine->preview($spec);
+      return $preview['revision'] ? $preview + ['seleccion' => self::selection($spec, $this->employee(), time())] : $preview;
     });
   }
 
@@ -64,6 +67,14 @@ final class CampaignApiController
     $this->respond(function () use ($input): array {
       $engine = $this->engine();
       $spec = $engine->spec($input);
+      // Con la revisión, solo sale lo que se calculó para este mismo envío en las últimas 24 horas.
+      if ($this->gate() !== null && $spec['category'] !== SendingGate::SERVICE) {
+        $sent = is_string($input['seleccion'] ?? null) ? $input['seleccion'] : '';
+        $at = (int) strtok($sent, '.');
+        if ($at < time() - SendingGate::SELECTION_HOURS * 3600 || !hash_equals(self::selection($spec, $this->employee(), $at), $sent)) {
+          throw new \InvalidArgumentException('Los destinatarios se calcularon para otro envío o hace más de ' . SendingGate::SELECTION_HOURS . ' horas. Dale a Recalcular y revisa de nuevo.');
+        }
+      }
       $result = $engine->send($spec, $this->employee(), trim(Auth::user()));
       $this->rememberCampaign((string) $spec['utm_campaign'], (string) $spec['campaign_label']);
       if ($result['queued'] === 0) {
@@ -71,6 +82,39 @@ final class CampaignApiController
       }
       return $result + ['message' => 'Envío programado: ' . number_format($result['queued'], 0, ',', '.') . ' mensajes por lotes.'];
     });
+  }
+
+  /** Firma de lo que se calculó, quién y cuándo (la API cierra la sesión antes de responder). @param array<string,mixed> $spec */
+  private static function selection(array $spec, string $employee, int $at): string
+  {
+    return $at . '.' . hash_hmac('sha256', 'campaign_selection_v1|' . $at . '|' . $employee . '|' . json_encode([$spec['name'], $spec['channel'], $spec['category'], $spec['subject'], $spec['message'], $spec['template_id'], $spec['segments']]), (string) SCM_APP_SECRET);
+  }
+
+  /** Los celulares o correos que solo esperan la consulta del Registro de Números Excluidos. @param array<string,mixed> $input */
+  public function rneOpen(array $input): never
+  {
+    $this->guard($input, 'campanas', 'campanas_enviar');
+    $this->respond(function () use ($input): array {
+      $gate = $this->gate() ?? throw new \InvalidArgumentException('La revisión antes de enviar no está activa para ti.');
+      $engine = $this->engine();
+      return $gate->excluded()->open($engine->toConsult($engine->spec($input)), $this->employee(), time());
+    });
+  }
+
+  /** Los que aparecieron en el registro; los demás de ese grupo quedan libres. @param array<string,mixed> $input */
+  public function rneClose(array $input): never
+  {
+    $this->guard($input, 'campanas', 'campanas_enviar');
+    $this->respond(function () use ($input): array {
+      $gate = $this->gate() ?? throw new \InvalidArgumentException('La revisión antes de enviar no está activa para ti.');
+      if (($input['completa'] ?? '') !== '1') throw new \InvalidArgumentException('Confirma que consultaste todos los datos de ese grupo en la CRC.');
+      return $gate->excluded()->close((int) ($input['lote'] ?? 0), is_string($input['excluidos'] ?? null) ? $input['excluidos'] : '', is_string($input['referencia'] ?? null) ? $input['referencia'] : '', $this->employee(), time());
+    });
+  }
+
+  private function gate(): ?SendingGate
+  {
+    return SendingGate::enabled($this->settings, Auth::employeeId()) ? new SendingGate($this->db, $this->settings) : null;
   }
 
   /** Una campaña nueva queda también en el Generador UTM, para que los enlaces de todo el equipo usen el mismo nombre. */
@@ -209,7 +253,7 @@ final class CampaignApiController
 
   private function engine(): CampaignEngine
   {
-    return new CampaignEngine($this->db, new CampaignRecipients($this->db, $this->policy), $this->baseUrl, $this->clock);
+    return (new CampaignEngine($this->db, new CampaignRecipients($this->db, $this->policy), $this->baseUrl, $this->clock))->withGate($this->gate());
   }
 
   /** @param callable():array<string,mixed> $operation */

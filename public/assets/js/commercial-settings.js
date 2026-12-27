@@ -544,6 +544,33 @@
         return { modo: mode.value, prueba: form.querySelector('[name="prueba"]').value, minimo: Number(form.querySelector('[name="minimo"]').value), momentos: moments };
       },
     },
+    // Qué vale como autorización para recibir publicidad, los límites y el responsable de datos (ContactPolicy).
+    permisos_publicidad: {
+      title: "Permisos de publicidad",
+      html: function (settings) {
+        var field = "px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-sm text-on-surface";
+        var numbers = { campanas_mes: ["Campañas al mes por persona", "Máximo que recibe en 30 días."], dias_entre: ["Días entre una campaña y otra", "Antes de eso no recibe otra."], dias_pausa: ["Días de pausa si no responde", "Lo que se propone al anotar «No responde», y cuando dos mensajes no le llegan."], dias_rne: ["Días que dura una consulta del RNE", "Después hay que volver a consultar el Registro de Números Excluidos."] };
+        return '<form data-config-form class="text-left space-y-4">' +
+          intro("Decide gerencia. Se usa en los <strong>Envíos masivos</strong> con la revisión antes de enviar (Seguimiento y calidad › Activación).") +
+          '<section class="p-4 rounded-2xl border border-surface-container bg-surface-container-lowest space-y-2"><h4 class="text-sm font-bold text-on-surface">Qué vale como prueba de que la persona aceptó</h4>' + Object.keys(settings.catalogo || {}).map(function (key) {
+            var none = key === "verbal";
+            return '<label class="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" name="pruebas" value="' + esc(key) + '" class="mt-1"' + ((settings.pruebas || []).indexOf(key) >= 0 ? " checked" : "") + (none ? " disabled" : "") + "><span>" + esc(settings.catalogo[key]) + (none ? '<span class="block text-[11px] text-secondary">Se puede anotar, pero nunca vale: no se podría demostrar.</span>' : "") + "</span></label>";
+          }).join("") + "</section>" +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + Object.keys(numbers).map(function (key) {
+            var limit = (settings.limites || {})[key] || [1, 999];
+            return '<label class="block text-xs font-semibold text-secondary">' + numbers[key][0] + '<input type="number" name="' + key + '" required min="' + limit[0] + '" max="' + limit[1] + '" value="' + esc(settings[key]) + '" class="mt-1 w-full font-normal ' + field + '"><span class="block mt-1 font-normal text-[11px]">' + numbers[key][1] + "</span></label>";
+          }).join("") + "</div>" +
+          '<label class="block text-xs font-semibold text-secondary">Responsable de protección de datos<select name="responsable" class="mt-1 w-full font-normal ' + field + '"><option value="">Sin definir</option>' + (settings.funcionarios || []).map(function (person) {
+            var id = String(person.id_empleado || person.id || "");
+            return '<option value="' + esc(id) + '"' + (id === settings.responsable ? " selected" : "") + ">" + esc(person.nombre || person.name || "Funcionario " + id) + "</option>";
+          }).join("") + '</select><span class="block mt-1 font-normal text-[11px]">Recibe cada solicitud de datos personales y sus recordatorios.</span></label></form>';
+      },
+      collect: function (form) {
+        var out = { pruebas: Array.prototype.map.call(form.querySelectorAll('[name="pruebas"]:checked'), function (box) { return box.value; }), responsable: form.querySelector('[name="responsable"]').value };
+        ["campanas_mes", "dias_entre", "dias_pausa", "dias_rne"].forEach(function (name) { out[name] = form.querySelector('[name="' + name + '"]').value; });
+        return out;
+      },
+    },
     // Alertas de seguimiento, avisos a propietarios y controles de captación (ModuleActivation): apagada, en prueba con una
     // persona o activa para todos, como las encuestas.
     activacion: {
@@ -1971,7 +1998,7 @@
     atencion: { title: "Seguimiento y calidad", tabs: [["tiempos", "Tiempos de atención"], ["seguimiento", "Alertas de seguimiento"], ["motivos", "Motivos y listas"], ["encuestas", "Encuestas de atención"], ["activacion", "Activación"]] },
     inmuebles: { title: "Inmuebles", tabs: [["avisos", "Avisos en fachada"], ["actualizaciones", "Actualizaciones"], ["precio_m2", "Revisión de precio m²"], ["destacados", "Cupos de destacados"], ["ubicaciones", "Ubicaciones"]] },
     herramientas: { title: "Herramientas", tabs: [["aseo", "Calculadora de aseo"], ["rentabilidad", "Inteligencia inmobiliaria"], ["utm", "Generador UTM"], ["plan", "Plan estratégico"]] },
-    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["material_pop", "Material POP"]] },
+    promocion: { title: "Promoción", tabs: [["medios", "Medios"], ["analitica", "Analítica web"], ["permisos_publicidad", "Permisos de publicidad"], ["material_pop", "Material POP"]] },
   };
 
   function loadSection(key) {

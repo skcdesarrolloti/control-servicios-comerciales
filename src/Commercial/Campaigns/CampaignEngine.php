@@ -6,9 +6,11 @@ namespace SCM\Commercial\Campaigns;
 
 use SCM\Commercial\CommercialSmsMessage;
 use SCM\Commercial\Contact\ContactRestrictions;
+use SCM\Commercial\Contact\SendingGate;
 use SCM\Commercial\Promotion\Analytics\TrackerSchema;
 use SCM\Commercial\Tools\UtmLinkBuilder;
 use SCM\Core\Database;
+use SCM\Support\ColombiaBusinessCalendar;
 use SCM\Support\SchemaInspector;
 
 /**
@@ -20,7 +22,8 @@ use SCM\Support\SchemaInspector;
  *
  * Reglas que se conservan: una persona recibe una sola vez cada campaña por canal (también si ya la recibió desde el
  * panel anterior), los excluidos y quienes no aceptan esa categoría se saltan, y los mensajes se programan por lotes
- * (por defecto 200 cada 15 minutos, máximo 1.000 al día) solo de lunes a sábado entre 7:00 y 19:00 (hora de Colombia).
+ * (por defecto 200 cada 15 minutos, máximo 1.000 al día) solo en el horario de la Ley 2300 de 2023 (artículos 3 y 5): de lunes a
+ * viernes de 7:00 a 19:00 y los sábados de 8:00 a 15:00, nunca domingos ni festivos (hora de Colombia).
  * Cambios: un envío puede juntar varias listas, se calcula cuántos recibirán antes de enviar, los enlaces del correo a
  * sucasainmobiliaria.com.co llevan la campaña UTM para contar las visitas, y cancelar deja los mensajes pendientes como
  * cancelados en lugar de borrarlos.
@@ -45,6 +48,7 @@ final class CampaignEngine
   private SchemaInspector $schema;
   private string $baseUrl;
   private ContactRestrictions $restrictions;
+  private ?SendingGate $gate = null;
   /** @var \Closure():\DateTimeImmutable */
   private \Closure $clock;
   private string $config;
@@ -65,6 +69,13 @@ final class CampaignEngine
     $this->batches = $db->table('jet_cct_campaign_batches');
     $this->exclusions = $db->table('jet_cct_campaign_exclusions');
     $this->tracking = $db->table('jet_cct_email_tracking');
+  }
+
+  /** Con la revisión antes de enviar (permiso con prueba, registro de excluidos y frecuencia). */
+  public function withGate(?SendingGate $gate): self
+  {
+    $this->gate = $gate;
+    return $this;
   }
 
   // ── Datos de entrada ────────────────────────────────────────────────────
@@ -202,7 +213,17 @@ final class CampaignEngine
     }
     $send = (int) $plan['totals']['send'];
     $schedule = $send > 0 ? ['first_at' => $this->scheduledAt($spec['pace'], 0), 'last_at' => $this->scheduledAt($spec['pace'], $send - 1)] : null;
-    return ['segments' => $plan['segments'], 'totals' => $plan['totals'], 'sample' => $sample, 'unknown_variables' => $unknown, 'schedule' => $schedule];
+    return ['segments' => $plan['segments'], 'totals' => $plan['totals'], 'sample' => $sample, 'unknown_variables' => $unknown, 'schedule' => $schedule,
+      'revision' => $this->gate !== null && $spec['category'] !== SendingGate::SERVICE];
+  }
+
+  /**
+   * Celulares o correos de esa campaña que solo esperan la consulta del Registro de Números Excluidos.
+   * @param array<string,mixed> $spec @return list<string>
+   */
+  public function toConsult(array $spec): array
+  {
+    return $this->plan($spec)['consult'];
   }
 
   /**
@@ -248,7 +269,7 @@ final class CampaignEngine
           'meta_json' => json_encode(['gda' => [
             'campaign_tag' => $spec['name'], 'tipo_actor' => $recipient['tipo_actor'], 'id_actor' => (int) $recipient['_ID'], 'id_funcionario' => $employee,
             'nombre_funcionario' => $employeeName, 'categoria' => $spec['category'], 'categoria_mensaje' => $spec['category'],
-            'template_id' => $spec['template_id'], 'tracking_token' => $spec['channel'] === 'email' ? $token : '', 'source_module' => self::SOURCE_MODULE,
+            'template_id' => $spec['template_id'], 'revisada' => $this->gate !== null ? 1 : 0, 'tracking_token' => $spec['channel'] === 'email' ? $token : '', 'source_module' => self::SOURCE_MODULE,
           ], 'sms' => $spec['channel'] === 'sms' ? CommercialSmsMessage::metrics($message['text']) : null], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
           'status' => $paused ? 'paused' : 'pending', 'priority' => 120, 'max_attempts' => 3, 'scheduled_at' => $scheduled,
           'created_at' => $now, 'updated_at' => $now, 'created_by' => self::PROJECT_CODE,
@@ -282,7 +303,7 @@ final class CampaignEngine
   /**
    * Destinatarios que reciben y los que se saltan, con la razón.
    * @param array<string,mixed> $spec
-   * @return array{segments:list<array<string,mixed>>,totals:array<string,int>,send:list<array{recipient:array<string,mixed>,destination:string,message:array<string,mixed>}>}
+   * @return array{segments:list<array<string,mixed>>,totals:array<string,int>,consult:list<string>,send:list<array{recipient:array<string,mixed>,destination:string,message:array<string,mixed>}>}
    */
   private function plan(array $spec): array
   {
@@ -290,8 +311,11 @@ final class CampaignEngine
     $excluded = $this->excluded($spec['name']);
     $seen = [];
     $send = [];
+    $consult = [];
+    $gated = $this->gate !== null && $spec['category'] !== SendingGate::SERVICE;
+    $now = ($this->clock)()->getTimestamp();
     $segments = [];
-    $totals = ['total' => 0, 'send' => 0, 'already' => 0, 'blocked' => 0, 'restricted' => 0, 'no_destination' => 0, 'excluded' => 0, 'invalid' => 0, 'repeated' => 0];
+    $totals = ['total' => 0, 'send' => 0, 'already' => 0, 'blocked' => 0, 'restricted' => 0, 'no_destination' => 0, 'excluded' => 0, 'invalid' => 0, 'repeated' => 0] + ($gated ? array_fill_keys(array_keys(SendingGate::PROBLEMS), 0) : []);
     foreach ($spec['segments'] as $segment) {
       $counts = array_fill_keys(array_keys($totals), 0);
       $ids = $this->recipients->segmentIds($segment['type'], $segment['q']);
@@ -314,6 +338,11 @@ final class CampaignEngine
         } elseif ($reason === '' && isset($seen['to:' . strtolower($destination)])) {
           $reason = 'repeated';
         }
+        // De últimas: el permiso con su prueba, el registro de excluidos y cuánto ha recibido.
+        if ($reason === '' && $gated && $recipient['tipo_actor'] !== 'funcionarios') {
+          $reason = $this->gate->problem($recipient, $destination, (string) $spec['channel'], (string) $spec['name'], $now);
+          if ($reason === 'rne') $consult[] = $destination;
+        }
         $message = $reason === '' ? CampaignMessage::build($spec, $recipient) : null;
         if ($reason === '' && $message === null) {
           $reason = 'invalid';
@@ -332,7 +361,7 @@ final class CampaignEngine
       }
       $segments[] = ['type' => $segment['type'], 'q' => $segment['q'], 'label' => $segment['label'], 'counts' => $counts];
     }
-    return ['segments' => $segments, 'totals' => $totals, 'send' => $send];
+    return ['segments' => $segments, 'totals' => $totals, 'consult' => array_values(array_unique(array_map('mb_strtolower', $consult))), 'send' => $send];
   }
 
   /**
@@ -386,7 +415,7 @@ final class CampaignEngine
 
   /**
    * Hora (UTC) de la posición $position en la cola de la campaña: lotes de batch_size cada batch_interval_minutes, hasta
-   * max_per_day al día, de lunes a sábado entre 7:00 y 19:00 de Colombia (como dashboard-marketing).
+   * max_per_day al día, dentro del horario permitido (workingTime).
    * @param array<string,int> $pace
    */
   public function scheduledAt(array $pace, int $position): string
@@ -397,25 +426,42 @@ final class CampaignEngine
     $withinDay = $position % $pace['max_per_day'];
     $at = $start;
     for ($i = 0; $i < $day; $i++) {
-      $at = self::workingTime($at->modify('+1 day')->setTime(7, 0));
+      $at = self::workingTime($at->modify('+1 day')->setTime(0, 0));
     }
     $at = $at->modify('+' . (intdiv($withinDay, $pace['batch_size']) * $pace['batch_interval_minutes']) . ' minutes');
     $at = self::workingTime($at);
     return $at->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
   }
 
-  /** La misma hora si cae en horario de envío; si no, las 7:00 del siguiente día hábil (domingo no). */
-  private static function workingTime(\DateTimeImmutable $at): \DateTimeImmutable
+  /**
+   * La misma hora si se puede escribir a esa hora; si no, la primera que se pueda: de lunes a viernes de 7:00 a 19:00 y los sábados
+   * de 8:00 a 15:00, nunca domingos ni festivos (Ley 2300 de 2023, artículos 3 y 5).
+   */
+  public static function workingTime(\DateTimeImmutable $at): \DateTimeImmutable
   {
-    if ((int) $at->format('H') >= 19) {
-      $at = $at->modify('+1 day')->setTime(7, 0);
-    } elseif ((int) $at->format('H') < 7) {
-      $at = $at->setTime(7, 0);
+    while (true) {
+      [$from, $to] = (int) $at->format('N') === 6 ? [8, 15] : [7, 19];
+      if (ColombiaBusinessCalendar::isBusinessDay($at) && (int) $at->format('H') < $to) {
+        return (int) $at->format('H') < $from ? $at->setTime($from, 0) : $at;
+      }
+      $at = $at->modify('+1 day')->setTime(0, 0);
     }
-    if ((int) $at->format('N') === 7) {
-      $at = $at->modify('+1 day')->setTime(7, 0);
-    }
-    return $at;
+  }
+
+  /**
+   * Los mensajes de campañas que ya tocaría enviar fuera del horario (por una pausa que se reanuda, un reintento o una cola
+   * atrasada) pasan a la primera hora permitida. Lo corre también el proceso de cada cinco minutos, por eso mira diez minutos
+   * adelante. @return int mensajes movidos
+   */
+  public static function holdOutsideHours(Database $db, \DateTimeImmutable $now): int
+  {
+    $now = $now->setTimezone(new \DateTimeZone(self::TIMEZONE));
+    $soon = $now->modify('+10 minutes');
+    if (self::workingTime($now) == $now && self::workingTime($soon) == $soon) return 0;
+    $next = self::workingTime(self::workingTime($now) == $now ? $soon : $now)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    $statement = $db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `scheduled_at` = ?, `next_attempt_at` = NULL WHERE `status` = 'pending' AND `source_module` = ? AND `scheduled_at` < ?");
+    $statement->execute([$next, self::SOURCE_MODULE, $next]);
+    return $statement->rowCount();
   }
 
   /** Enlaces del correo al sitio propio con utm_source=correo, utm_medium=correo y la campaña, para la Analítica web. */
@@ -447,7 +493,13 @@ final class CampaignEngine
     $this->requireCampaign($tag);
     $this->db->update($this->config, ['status' => $paused ? 'paused' : 'active', 'cct_modified' => $this->localNow(), 'updated_at' => gmdate('Y-m-d H:i:s')], ['campaign_tag' => $tag]);
     [$from, $to] = $paused ? ['pending', 'paused'] : ['paused', 'pending'];
-    return $this->updateQueue($tag, "`status` = '{$from}'", ['status' => $to]);
+    $changed = $this->updateQueue($tag, "`status` = '{$from}'", ['status' => $to]);
+    // Lo que estuvo en pausa se revisa de nuevo: pudo cambiar el permiso, y no sale de noche por haberse quedado atrás.
+    if (!$paused && $changed > 0) {
+      $changed = max(0, $changed - $this->restrictions->sweepQueue() - ($this->gate?->sweep(($this->clock)()->getTimestamp()) ?? 0));
+      self::holdOutsideHours($this->db, ($this->clock)());
+    }
+    return $changed;
   }
 
   /** Vuelve a intentar los fallidos. @return int */
@@ -457,7 +509,9 @@ final class CampaignEngine
     $paused = (string) $this->db->getVar("SELECT status FROM `{$this->config}` WHERE campaign_tag = ? LIMIT 1", [$tag]) === 'paused';
     $retried = $this->updateQueue($tag, "`status` = 'failed'", ['status' => $paused ? 'paused' : 'pending', 'attempts' => 0, 'next_attempt_at' => null, 'locked_at' => null, 'locked_by' => null, 'last_error' => null]);
     // Quien pidió la baja después del intento fallido no vuelve a la cola.
-    return max(0, $retried - ($retried > 0 ? $this->restrictions->sweepQueue() : 0));
+    if ($retried > 0) $retried = max(0, $retried - $this->restrictions->sweepQueue() - ($this->gate?->sweep(($this->clock)()->getTimestamp()) ?? 0));
+    if ($retried > 0) self::holdOutsideHours($this->db, ($this->clock)());
+    return $retried;
   }
 
   /** Cancela lo que falta por enviar (los mensajes quedan como cancelados en la cola, con su historial). @return int */

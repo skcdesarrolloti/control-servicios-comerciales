@@ -12,7 +12,7 @@
   try { runtime = JSON.parse((app && app.getAttribute("data-scm-runtime")) || "{}") || {}; } catch (_error) { runtime = {}; }
   var CHANNELS = { email: "Correo", sms: "SMS", whatsapp: "WhatsApp" };
   var STATUS = { sent: "Enviados", failed: "Fallidos", pending: "Pendientes", processing: "Enviando", paused: "En pausa", cancelled: "Cancelados" };
-  var SKIPPED = { already: "Ya la recibieron", blocked: "No aceptan este tipo de mensaje", restricted: "Con baja o en pausa", no_destination: "Sin correo o celular válido", excluded: "Excluidos", invalid: "Mensaje vacío o SMS muy largo", repeated: "Repetidos en otra lista" };
+  var SKIPPED = { already: "Ya la recibieron", blocked: "No aceptan este tipo de mensaje", restricted: "Con baja o en pausa", no_permission: "Sin autorización comprobada", rne_listed: "En el Registro de Números Excluidos", rne: "Falta consultarlos en el Registro de Números Excluidos", frequency: "Ya recibieron publicidad hace poco", no_destination: "Sin correo o celular válido", excluded: "Excluidos", invalid: "Mensaje vacío o SMS muy largo", repeated: "Repetidos en otra lista" };
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -160,6 +160,53 @@
     return data;
   }
 
+  // Revisión antes de enviar (SendingGate): por qué no sale y la consulta del Registro de Números Excluidos, que se hace en la CRC.
+  function gateNote(result, totals) {
+    if (!result.revision) return "";
+    var html = '<p class="cpr-note"><span class="material-symbols-outlined" aria-hidden="true">verified_user</span><span>Solo sale a quien autorizó y dejó prueba. Las autorizaciones se registran con <strong>Gestionar contacto</strong>.</span></p>';
+    if (!totals.rne) return html;
+    return html + '<div class="cpr-camp-rne" data-camp-rne><h4>Registro de Números Excluidos</h4><ol><li><button type="button" class="cpr-ghost is-small" data-camp-rne-open>Descargar ' + number(totals.rne) + ' por consultar</button></li><li>Consúltalos en el portal de trámites de la CRC (consulta masiva).</li><li>Escribe aquí <strong>solo los que aparecieron</strong> en el registro, o elige el archivo con ellos.</li></ol>' +
+      '<div data-camp-rne-result hidden><label class="cpr-field is-wide"><span class="cpr-label">Los que aparecieron (si no fue ninguno, déjalo vacío)</span><textarea rows="3" data-camp-rne-text></textarea></label><input type="file" accept=".csv,.txt" data-camp-rne-file aria-label="Archivo con los que aparecieron">' +
+      '<label class="cpr-field is-wide"><span class="cpr-label">Número del trámite o dónde quedó el soporte *</span><input maxlength="80" data-camp-rne-ref></label><label class="cpr-check is-wide"><input type="checkbox" data-camp-rne-all><span>Consulté todos los del archivo que descargué.</span></label>' +
+      '<button type="button" class="cpr-primary is-small" data-camp-rne-close>Guardar la consulta</button></div></div>';
+  }
+  async function rneOpen(button) {
+    var form = button.closest("[data-camp-form]"), box = button.closest("[data-camp-rne]");
+    button.disabled = true;
+    try {
+      var result = await post("commercial_campaign_rne_open", payload(form));
+      var link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([result.datos.join("\r\n") + "\r\n"], { type: "text/csv" }));
+      link.download = "consulta-rne-" + result.lote + ".csv";
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
+      box.setAttribute("data-camp-rne", result.lote);
+      box.querySelector("[data-camp-rne-result]").hidden = false;
+    } catch (error) { fail(form.closest("dialog"), error.message); } finally { button.disabled = false; }
+  }
+  async function rneClose(button) {
+    var form = button.closest("[data-camp-form]"), box = button.closest("[data-camp-rne]"), data = new FormData();
+    data.set("lote", box.getAttribute("data-camp-rne"));
+    data.set("excluidos", box.querySelector("[data-camp-rne-text]").value);
+    data.set("referencia", box.querySelector("[data-camp-rne-ref]").value);
+    data.set("completa", box.querySelector("[data-camp-rne-all]").checked ? "1" : "");
+    button.disabled = true;
+    try {
+      var result = await post("commercial_campaign_rne_close", data);
+      notify("success", result.message);
+      campaignAction(form, "preview", form.querySelector('[data-camp-action="preview"]'));
+    } catch (error) { fail(form.closest("dialog"), error.message); button.disabled = false; }
+  }
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-camp-rne-open],[data-camp-rne-close]");
+    if (target) (target.hasAttribute("data-camp-rne-open") ? rneOpen : rneClose)(target);
+  });
+  document.addEventListener("change", function (event) {
+    if (!event.target.matches || !event.target.matches("[data-camp-rne-file]") || !event.target.files[0]) return;
+    var box = event.target.closest("[data-camp-rne]");
+    event.target.files[0].text().then(function (text) { box.querySelector("[data-camp-rne-text]").value = text; });
+  });
+
   function renderPreview(form, result) {
     var box = form.querySelector("[data-camp-preview]");
     var totals = result.totals || {};
@@ -181,7 +228,7 @@
       ? '<p class="cpr-alert">Estas variables no existen en la lista y quedarán tal cual: ' + esc(result.unknown_variables.map(function (name) { return "{{" + name + "}}"; }).join(", ")) + ".</p>" : "";
     box.innerHTML = '<h3>Destinatarios</h3><div class="cpr-table-wrap"><table class="cpr-table"><thead><tr><th>Lista</th><th class="is-num">En la lista</th><th class="is-num">Reciben</th><th>Se saltan</th></tr></thead><tbody>' + rows +
       '</tbody><tfoot><tr><td><strong>Total</strong></td><td class="is-num">' + number(totals.total) + '</td><td class="is-num"><strong>' + number(totals.send) + "</strong></td><td></td></tr></tfoot></table></div>" +
-      (result.schedule ? '<p class="cpr-note" data-camp-schedule><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span>Empezaría el <strong>' + esc(utcStamp(result.schedule.first_at)) + "</strong> y terminaría cerca del <strong>" + esc(utcStamp(result.schedule.last_at)) + "</strong>.</span></p>" : "") + unknown + sampleHtml;
+      (result.schedule ? '<p class="cpr-note" data-camp-schedule><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span>Empezaría el <strong>' + esc(utcStamp(result.schedule.first_at)) + "</strong> y terminaría cerca del <strong>" + esc(utcStamp(result.schedule.last_at)) + "</strong>.</span></p>" : "") + gateNote(result, totals) + unknown + sampleHtml;
     box.hidden = false;
     var frame = box.querySelector("[data-camp-sample-frame]");
     if (frame && sample) frame.srcdoc = sample.html;
@@ -203,7 +250,7 @@
     if (action === "send" && !form.querySelector('[name="confirm"]').checked) { fail(dialog, "Marca la casilla para confirmar el envío."); return; }
     var data = payload(form);
     var calculation = form.__calculation;
-    if (action === "send") data.set("confirm", "1");
+    if (action === "send") { data.set("confirm", "1"); data.set("seleccion", form.__selection || ""); }
     button.disabled = true;
     dialog.setAttribute("aria-busy", "true");
     try {
@@ -213,7 +260,7 @@
         send: { title: "Programando la campaña", detail: "Preparamos los lotes de envío de la campaña. No cierres esta ventana.", icon: "pdf" } }[action];
       var result = await (loader && window.SCMLoader ? window.SCMLoader.run(loader, request) : request());
       dialog.querySelector("[data-camp-error]").hidden = true;
-      if (action === "preview") { if (calculation === form.__calculation) renderPreview(form, result); }
+      if (action === "preview") { if (calculation === form.__calculation) { form.__selection = result.seleccion || ""; renderPreview(form, result); } }
       else if (action === "test") notify("success", result.message);
       else {
         close(dialog);
@@ -487,15 +534,15 @@
       search.disabled = !event.target.checked;
     }
     if (event.target.matches("[data-camp-channel], [data-camp-template]")) syncChannel(form);
-    if (event.target.name !== "confirm") invalidate(form);
+    if (event.target.name !== "confirm" && !event.target.closest("[data-camp-rne]")) invalidate(form);
   });
 
   document.addEventListener("input", function (event) {
     var form = event.target.closest && event.target.closest("[data-camp-form]");
     if (form) {
       if (event.target.matches("[data-camp-message]")) counter(form);
-      // Marcar la confirmación no es un cambio de la campaña.
-      if (event.target.name !== "confirm") invalidate(form);
+      // Ni marcar la confirmación ni anotar la consulta del registro cambian la campaña.
+      if (event.target.name !== "confirm" && !event.target.closest("[data-camp-rne]")) invalidate(form);
       return;
     }
     if (event.target.matches && event.target.matches("[data-tpl-html]")) {

@@ -88,6 +88,17 @@ try {
       error_log('[avisos-control] ' . $error->getMessage());
     }
   }
+  // Publicidad en espera: a quien se dio de baja, retiró su permiso o quedó excluido ya no le sale, y nada sale fuera del horario
+  // de ley. Va siempre, también de noche. Y las solicitudes de datos que se vencen pronto (DataRequests).
+  $held = 0;
+  try {
+    $database = \SCM\Core\App::db();
+    $held = (new \SCM\Commercial\Contact\ContactRestrictions($database))->sweepQueue() + (new \SCM\Commercial\Contact\SendingGate($database, \SCM\Core\App::settings()))->sweep($now);
+    \SCM\Commercial\Campaigns\CampaignEngine::holdOutsideHours($database, new DateTimeImmutable('@' . $now));
+    if ($result['abierto']) (new \SCM\Commercial\Contact\DataRequests($database, \SCM\Core\App::settings()))->remind($now);
+  } catch (Throwable $error) {
+    error_log('[publicidad] ' . $error->getMessage());
+  }
   // Una vez por hora: desde cuándo está calificada cada búsqueda y qué contactos traen la referencia de una campaña.
   $qualified = $campaigns = 0;
   if ((int) date('i', $now) < 5) {
@@ -111,7 +122,7 @@ try {
     $assistant->prepare(\SCM\Commercial\FollowUp\FollowUpPolicy::from(\SCM\Core\App::settings()), $now);
   }
   $modes = implode(' · ', array_map(static fn(string $module): string => ModuleActivation::MODULES[$module][0] . ' ' . ModuleActivation::describe(\SCM\Core\App::settings(), $module), array_keys(ModuleActivation::MODULES)));
-  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($qualified + $campaigns > 0 ? "Búsquedas calificadas: {$qualified} · contactos de campañas: {$campaigns}. " : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · informes a propietarios por aprobar: {$owners['por_aprobar']}, enviados: {$owners['mensajes']}, recordatorios: {$owners['recordatorios']}, por revisar después: {$owners['revisiones']} · avisos de captación: {$captations['avisos']} · avisos en fachada por resolver: {$signs['nuevas']} nuevos, {$signs['cerradas']} resueltos, {$signs['correos']} correos · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
+  echo '[' . date('Y-m-d H:i') . '] ' . $modes . '. ' . ($held > 0 ? "Mensajes de publicidad detenidos: {$held}. " : '') . ($qualified + $campaigns > 0 ? "Búsquedas calificadas: {$qualified} · contactos de campañas: {$campaigns}. " : '') . ($result['abierto'] ? "Tareas revisadas: {$result['tareas']} · avisos: {$result['avisos']} · alertas cerradas: {$result['cerradas']} · encuestas enviadas: {$surveys} · informes a propietarios por aprobar: {$owners['por_aprobar']}, enviados: {$owners['mensajes']}, recordatorios: {$owners['recordatorios']}, por revisar después: {$owners['revisiones']} · avisos de captación: {$captations['avisos']} · avisos en fachada por resolver: {$signs['nuevas']} nuevos, {$signs['cerradas']} resueltos, {$signs['correos']} correos · intervenciones enviadas a Reportes: {$recovered['enviadas']}" : 'Fuera del horario laboral.') . PHP_EOL;
 } catch (Throwable $error) {
   fwrite(STDERR, $error->getMessage() . "\n");
   exit(1);

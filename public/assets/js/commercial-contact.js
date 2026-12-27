@@ -54,30 +54,43 @@
     return '<div class="space-y-3 text-left" data-contact-form data-token="' + esc(data.token) + '" data-dato="' + esc(data.dato) + '">' + current(data) + people(data) +
       '<label class="' + LABEL + '">¿Qué pasó? *<select name="motivo" class="' + FIELD + '">' + options(Object.keys(data.motivos).reduce(function (out, key) { out[key] = data.motivos[key][0]; return out; }, {}), "Elige una opción") + "</select></label>" +
       '<p class="text-xs text-secondary" data-contact-help hidden></p>' +
-      '<fieldset class="p-3 rounded-2xl border border-surface-container space-y-2" data-contact-scope hidden><legend class="text-xs font-semibold text-secondary px-1">¿Qué no quiere?</legend>' +
-      '<label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="todo" checked>Ninguna publicidad, por ningún medio</label><label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="algunos">Solo algunos medios o mensajes</label>' +
-      '<div class="space-y-2 pl-6" data-contact-some hidden><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("canales", data.canales) + '</div><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("finalidades", data.finalidades) + '</div><p class="text-xs text-secondary">Sin marcar un medio, vale para todos.</p></div></fieldset>' +
+      '<fieldset class="p-3 rounded-2xl border border-surface-container space-y-2" data-contact-scope hidden><legend class="text-xs font-semibold text-secondary px-1" data-contact-scope-title>¿Qué no quiere?</legend><div class="space-y-2" data-contact-all>' +
+      '<label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="todo" checked>Ninguna publicidad, por ningún medio</label><label class="flex items-center gap-2 text-sm text-on-surface"><input type="radio" name="alcance" value="algunos">Solo algunos medios o mensajes</label></div>' +
+      '<div class="space-y-2" data-contact-some hidden><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("canales", data.canales) + '</div><div class="flex flex-wrap gap-x-4 gap-y-1">' + checks("finalidades", data.finalidades) + '</div><p class="text-xs text-secondary" data-contact-some-help>Sin marcar un medio, vale para todos.</p></div></fieldset>' +
+      '<div data-contact-proof hidden><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '">¿Qué prueba quedó? *<select name="prueba" class="' + FIELD + '">' + options(data.pruebas, "Elige una opción") + '</select></label><label class="' + LABEL + '">¿Qué día autorizó? *<input type="date" name="cuando" max="' + esc(data.hoy) + '" class="' + FIELD + '" value="' + esc(data.hoy) + '"></label></div>' +
+      '<label class="' + LABEL + ' mt-3">Versión del texto que aceptó<input name="texto" maxlength="40" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: política de datos 2026"></label></div>' +
+      '<div data-contact-received hidden><label class="' + LABEL + '">¿Qué día recibimos la solicitud? *<input type="date" name="recibida" max="' + esc(data.hoy) + '" class="' + FIELD + '" value="' + esc(data.hoy) + '"></label></div>' +
       '<div data-contact-target hidden><label class="' + LABEL + '">Escribe el celular o el correo equivocado *<input name="destino" maxlength="120" autocomplete="off" class="' + FIELD + '" value="' + esc(data.dato) + '"></label></div>' +
       '<div data-contact-until hidden><label class="' + LABEL + '">¿Hasta cuándo? *<input type="date" name="hasta" class="' + FIELD + '" value="' + esc(data.pausa) + '"></label></div>' +
-      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '">¿Cómo se supo? *<select name="fuente" class="' + FIELD + '">' + options(data.fuentes, "Elige una opción") + "</select></label>" +
-      '<label class="' + LABEL + '">Dónde quedó<input name="referencia" maxlength="80" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: tarea 11640"></label></div>' +
-      '<label class="' + LABEL + '">¿Qué dijo o qué pasó? *<textarea name="detalle" rows="2" maxlength="300" class="' + FIELD + '" placeholder="Ej.: dijo que no le escriban más por WhatsApp"></textarea></label>' +
-      '<p class="text-xs text-secondary">Vale desde ya en los envíos de todo el equipo. No le llega ningún mensaje a la persona.</p></div>';
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '" data-contact-source>¿Cómo se supo? *<select name="fuente" class="' + FIELD + '">' + options(data.fuentes, "Elige una opción") + "</select></label>" +
+      '<label class="' + LABEL + '"><span data-contact-where>Dónde quedó</span><input name="referencia" maxlength="80" autocomplete="off" class="' + FIELD + '" placeholder="Ej.: tarea 11640"></label></div>' +
+      '<label class="' + LABEL + '"><span data-contact-detail>¿Qué dijo o qué pasó? *</span><textarea name="detalle" rows="2" maxlength="300" class="' + FIELD + '" placeholder="Ej.: dijo que no le escriban más por WhatsApp"></textarea></label>' +
+      '<p class="text-xs text-secondary" data-contact-note>Vale desde ya en los envíos de todo el equipo. No le llega ningún mensaje a la persona.</p></div>';
   }
   function sync(form, data) {
     var reason = form.querySelector("[name=motivo]").value, info = data.motivos[reason], kind = info ? info[1] : "";
     var help = form.querySelector("[data-contact-help]");
     help.hidden = !info;
     help.textContent = info ? info[2] : "";
-    form.querySelector("[data-contact-scope]").hidden = kind !== "publicidad" && kind !== "pausa";
+    var allows = kind === "permiso", asks = kind === "solicitud" || reason === "supresion";
+    form.querySelector("[data-contact-scope]").hidden = kind !== "publicidad" && kind !== "pausa" && !allows;
+    form.querySelector("[data-contact-scope-title]").textContent = allows ? "¿Qué autorizó? *" : "¿Qué no quiere?";
+    form.querySelector("[data-contact-all]").hidden = allows;
+    form.querySelector("[data-contact-some-help]").textContent = allows ? "Marca al menos un medio y un tipo de mensaje." : "Sin marcar un medio, vale para todos.";
+    form.querySelector("[data-contact-proof]").hidden = !allows;
+    form.querySelector("[data-contact-received]").hidden = !asks;
+    form.querySelector("[data-contact-source]").style.display = allows ? "none" : "";
+    form.querySelector("[data-contact-where]").textContent = allows ? "Dónde quedó la prueba *" : "Dónde quedó";
+    form.querySelector("[data-contact-detail]").textContent = allows ? "Nota" : asks ? "¿Qué pidió, con sus palabras? *" : "¿Qué dijo o qué pasó? *";
+    form.querySelector("[data-contact-note]").textContent = allows ? "Una baja o una pausa manda siempre sobre esta autorización. No le llega ningún mensaje a la persona." : kind === "solicitud" ? "Queda con su radicado en Solicitudes de datos. No le llega ningún mensaje a la persona." : "Vale desde ya en los envíos de todo el equipo. No le llega ningún mensaje a la persona.";
     form.querySelector("[data-contact-target]").hidden = kind !== "destino";
     form.querySelector("[data-contact-until]").hidden = kind !== "pausa";
-    form.querySelector("[data-contact-some]").hidden = form.querySelector("[name=alcance]:checked").value !== "algunos";
+    form.querySelector("[data-contact-some]").hidden = !allows && form.querySelector("[name=alcance]:checked").value !== "algunos";
   }
   function values(form) {
     var marked = function (name) { return JSON.stringify(Array.prototype.map.call(form.querySelectorAll('[name="' + name + '"]:checked'), function (box) { return box.value; })); };
     var out = { token: form.getAttribute("data-token"), dato: form.querySelector("[name=registros]") ? "" : form.getAttribute("data-dato"), registros: marked("registros"), canales: marked("canales"), finalidades: marked("finalidades"), alcance: form.querySelector("[name=alcance]:checked").value };
-    ["motivo", "destino", "hasta", "fuente", "referencia", "detalle"].forEach(function (name) { out[name] = form.querySelector("[name=" + name + "]").value.trim(); });
+    ["motivo", "destino", "hasta", "fuente", "referencia", "detalle", "prueba", "cuando", "texto", "recibida"].forEach(function (name) { out[name] = form.querySelector("[name=" + name + "]").value.trim(); });
     return out;
   }
   function register(data) {
@@ -126,6 +139,29 @@
     }).then(function (answer) { if (answer.isConfirmed) done(answer.value.message); });
   }
 
+  // ── Autorizaciones y solicitudes de datos ──────────
+  function ask(title, html, action, fixed, confirm) {
+    window.Swal.fire({
+      title: title, html: '<div class="space-y-3 text-left" data-contact-ask>' + html + "</div>", width: 560, focusConfirm: false, showCancelButton: true, confirmButtonText: confirm, cancelButtonText: "Cancelar", confirmButtonColor: "#735c00", showLoaderOnConfirm: true,
+      didOpen: function (box) { box.addEventListener("input", function () { window.Swal.resetValidationMessage(); }); },
+      preConfirm: function () {
+        var out = Object.assign({}, fixed);
+        popup().querySelectorAll("[data-contact-ask] [name]").forEach(function (field) { out[field.name] = field.type === "checkbox" ? (field.checked ? "1" : "") : field.value.trim(); });
+        return send(action, out).catch(invalid);
+      },
+    }).then(function (answer) { if (answer.isConfirmed) done(answer.value.message); });
+  }
+  function voidPermission(button) {
+    ask("Anular la autorización", '<p class="text-sm text-secondary">Solo si se registró mal. Si la persona se arrepintió, registra que retira su autorización.</p><label class="' + LABEL + '">¿Por qué se anula? *<textarea name="detalle" rows="2" maxlength="300" class="' + FIELD + '"></textarea></label>', "commercial_contact_void", { id: button.getAttribute("data-contact-void") }, "Anular");
+  }
+  function answerRequest(button) {
+    ask("Responder " + button.getAttribute("data-contact-name"), '<label class="' + LABEL + '">¿Qué se decidió? *<select name="decision" class="' + FIELD + '">' + options({ procede: "Se hizo lo que pidió", parcial: "Se hizo una parte", no_procede: "No procede" }, "Elige una opción") + '</select></label><label class="' + LABEL + '">¿Qué se le respondió? *<textarea name="respuesta" rows="3" maxlength="300" class="' + FIELD + '" placeholder="Si no se hizo todo, explica por qué"></textarea></label>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="' + LABEL + '">¿Por dónde? *<select name="medio" class="' + FIELD + '">' + options({ correo: "Por correo", whatsapp: "Por WhatsApp", escrito: "En un escrito firmado", oficina: "En persona", llamada: "En una llamada" }, "Elige una opción") + '</select></label><label class="' + LABEL + '">Dónde quedó la prueba *<input name="referencia" maxlength="80" autocomplete="off" class="' + FIELD + '"></label></div><p class="text-xs text-secondary">El panel no le escribe a la persona ni borra sus datos: aquí queda lo que ya se hizo.</p>', "commercial_data_request_save", { op: "responder", id: button.getAttribute("data-request-answer") }, "Guardar respuesta");
+  }
+  function extendRequest(button) {
+    ask("Prórroga de " + button.getAttribute("data-contact-name"), '<label class="' + LABEL + '">Motivo de la demora *<textarea name="motivo" rows="2" maxlength="300" class="' + FIELD + '"></textarea></label><label class="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" name="informada" value="1" class="mt-1">Ya le informamos a la persona el motivo y la nueva fecha.</label><p class="text-xs text-secondary">La ley permite una sola prórroga.</p>', "commercial_data_request_save", { op: "prorroga", id: button.getAttribute("data-request-extend") }, "Guardar prórroga");
+  }
+
   // ── Lista ──────────────────────────────────────────
   function refresh(page) {
     var holder = document.querySelector("[data-contact-list]"), form = document.querySelector("[data-contact-filters]");
@@ -139,10 +175,13 @@
   }
 
   document.addEventListener("click", function (event) {
-    var target = event.target.closest && event.target.closest("[data-contact-manage],[data-contact-lift],[data-contact-state],[data-contact-page-to],[data-contact-clear]");
+    var target = event.target.closest && event.target.closest("[data-contact-manage],[data-contact-lift],[data-contact-void],[data-request-answer],[data-request-extend],[data-contact-state],[data-contact-page-to],[data-contact-clear]");
     if (!target) return;
     if (target.hasAttribute("data-contact-manage")) return open(target);
     if (target.hasAttribute("data-contact-lift")) return lift(target);
+    if (target.hasAttribute("data-contact-void")) return voidPermission(target);
+    if (target.hasAttribute("data-request-answer")) return answerRequest(target);
+    if (target.hasAttribute("data-request-extend")) return extendRequest(target);
     var form = document.querySelector("[data-contact-filters]");
     if (target.hasAttribute("data-contact-page-to")) return refresh(parseInt(target.getAttribute("data-contact-page-to"), 10));
     if (target.hasAttribute("data-contact-state")) form.elements.bj_estado.value = target.getAttribute("data-contact-state");

@@ -95,6 +95,12 @@ final class CommercialInternalNotifications
         'propietario_solicitud' => ['label' => 'Solicitud de un propietario', 'description' => 'Lo que pide el propietario desde su menú: actualización, cambio de precio, publicar de nuevo o retirar el inmueble. El consultor/a del inmueble la recibe siempre por correo y WhatsApp.', 'channel' => 'Correo y WhatsApp', 'off' => ['whatsapp']],
       ],
     ],
+    'privacidad' => [
+      'label' => 'Protección de datos',
+      'items' => [
+        'datos_solicitud' => ['label' => 'Solicitud de datos personales', 'description' => 'Alguien pidió eliminar, corregir o conocer sus datos: llega el radicado y hasta cuándo se responde, y se recuerda cada día cuando falta poco. El responsable de datos lo recibe siempre (Configuración › Promoción › Permisos de publicidad).', 'channel' => 'Correo'],
+      ],
+    ],
     'club_pph' => [
       'label' => 'Club PPH',
       'items' => [

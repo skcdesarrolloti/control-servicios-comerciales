@@ -36,7 +36,7 @@ final class CampaignsView
     }
     if ($sub === 'bajas' && $policy->canSubview('notificaciones', 'bajas')) {
       $can = $policy->canAct(\SCM\Commercial\Contact\ContactRestrictions::ACTION) && \SCM\Commercial\Contact\ContactRestrictions::enabled($settings, \SCM\Core\Auth::employeeId());
-      return \SCM\Views\ContactRestrictionsView::page((new \SCM\Commercial\Contact\ContactRestrictions($db))->listing($input, time()), $can);
+      return \SCM\Views\ContactRestrictionsView::page((new \SCM\Commercial\Contact\ContactBoard($db, $settings))->listing($input, time()), $can);
     }
     return '';
   }
@@ -184,7 +184,7 @@ final class CampaignsView
       . '<div data-camp-step="3" data-off><div class="cpr-dialog__grid">'
       . '<label class="cpr-field"><span class="cpr-label">Mensajes por lote</span><input type="number" name="batch_size" min="1" max="1000" value="' . $pace['batch_size'] . '"></label>'
       . '<label class="cpr-field"><span class="cpr-label">Minutos entre lotes</span><input type="number" name="batch_interval_minutes" min="1" max="1440" value="' . $pace['batch_interval_minutes'] . '"></label>'
-      . '<label class="cpr-field"><span class="cpr-label">Máximo por día</span><input type="number" name="max_per_day" min="1" max="20000" value="' . $pace['max_per_day'] . '"><span class="cpr-help">Solo de lunes a sábado, de 7:00 a 19:00.</span></label>'
+      . '<label class="cpr-field"><span class="cpr-label">Máximo por día</span><input type="number" name="max_per_day" min="1" max="20000" value="' . $pace['max_per_day'] . '"><span class="cpr-help">De lunes a viernes de 7:00 a 19:00 y los sábados de 8:00 a 15:00. Domingos y festivos no.</span></label>'
       . '</div><div class="cpr-camp-preview" data-camp-preview hidden></div>'
       . '<label class="cpr-check is-wide" data-camp-confirm hidden><input type="checkbox" name="confirm" value="1"><span data-camp-confirm-label></span></label></div>'
       . '<p class="cpr-alert is-error" data-camp-error hidden></p>'

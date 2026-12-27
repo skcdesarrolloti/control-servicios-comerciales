@@ -125,7 +125,7 @@
 .cqt-table small { display:block; color:var(--cqt-muted); font-size:12px; overflow-wrap:anywhere; }
 .cqt-tag { display:inline-block; margin-top:4px; padding:1px 8px; border-radius:999px; background:#e7ecf7; color:var(--cqt-blue); font-size:12px; font-weight:600; }
 .cqt-count { display:inline-flex; align-items:center; justify-content:center; min-width:24px; height:24px; padding:0 6px; border-radius:999px; background:var(--cqt-gold); color:var(--cqt-navy); font-size:12px; font-weight:800; }
-.cqt-row-actions { display:flex; justify-content:flex-end; }
+.cqt-row-actions { display:flex; justify-content:flex-end; gap:6px; }
 
 /* Visor */
 .cqt-viewer { position:fixed; inset:0; z-index:90; display:flex; align-items:center; justify-content:center; padding:12px; background:rgba(6,29,73,.55); backdrop-filter:blur(4px); }

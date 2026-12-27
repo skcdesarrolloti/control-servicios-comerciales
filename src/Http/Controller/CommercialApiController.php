@@ -1381,15 +1381,15 @@ final class CommercialApiController
   public function contactLookup(array $input): never
   {
     $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => $contacts->lookup((string) ($clean['q'] ?? ''), (string) ($clean['ref'] ?? '')) + [
-      'motivos' => \SCM\Commercial\Contact\ContactRestrictions::REASONS, 'canales' => \SCM\Commercial\Contact\ContactRestrictions::CHANNELS, 'finalidades' => \SCM\Commercial\Contact\ContactRestrictions::PURPOSES, 'fuentes' => \SCM\Commercial\Contact\ContactRestrictions::SOURCES,
-      'pausa' => (new \DateTimeImmutable('+' . \SCM\Commercial\Contact\ContactRestrictions::PAUSE_DAYS . ' days', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'token' => bin2hex(random_bytes(16)),
+      'motivos' => \SCM\Commercial\Contact\ContactRestrictions::REASONS + \SCM\Commercial\Contact\ContactBoard::EXTRA, 'pruebas' => \SCM\Commercial\Contact\ContactPolicy::PROOFS, 'hoy' => (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'canales' => \SCM\Commercial\Contact\ContactRestrictions::CHANNELS, 'finalidades' => \SCM\Commercial\Contact\ContactRestrictions::PURPOSES, 'fuentes' => \SCM\Commercial\Contact\ContactRestrictions::SOURCES,
+      'pausa' => (new \DateTimeImmutable('+' . \SCM\Commercial\Contact\ContactPolicy::from($this->settings)['dias_pausa'] . ' days', new \DateTimeZone('America/Bogota')))->format('Y-m-d'), 'token' => bin2hex(random_bytes(16)),
     ]);
   }
 
   /** @param array<string,mixed> $input */
   public function contactSave(array $input): never
   {
-    $this->contactAnswer($input, static fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => $contacts->add($clean, trim(\SCM\Core\Auth::employeeId()), time()));
+    $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => (new \SCM\Commercial\Contact\ContactBoard($this->db, $this->settings))->save($clean, trim(\SCM\Core\Auth::employeeId()), time()));
   }
 
   /** @param array<string,mixed> $input */
@@ -1398,12 +1398,24 @@ final class CommercialApiController
     $this->contactAnswer($input, static fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => ['message' => $contacts->lift($clean, trim(\SCM\Core\Auth::employeeId()), time())]);
   }
 
+  /** Anular una autorización mal registrada. @param array<string,mixed> $input */
+  public function contactVoid(array $input): never
+  {
+    $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => ['message' => (new \SCM\Commercial\Contact\ContactPermissions($this->db))->void((int) ($clean['id'] ?? 0), (string) ($clean['detalle'] ?? ''), trim(\SCM\Core\Auth::employeeId()), time())]);
+  }
+
+  /** Prorrogar o responder una solicitud de datos personales. @param array<string,mixed> $input */
+  public function dataRequestSave(array $input): never
+  {
+    $this->contactAnswer($input, fn(\SCM\Commercial\Contact\ContactRestrictions $contacts, array $clean): array => ['message' => (new \SCM\Commercial\Contact\ContactBoard($this->db, $this->settings))->handle($clean, trim(\SCM\Core\Auth::employeeId()), time())]);
+  }
+
   /** Bajas y pausas: la lista se ve con su subpestaña, aunque el módulo esté en prueba. @param array<string,mixed> $input */
   public function contactList(array $input): never
   {
     $this->verify($input);
     if (!$this->policy->canSubview('notificaciones', 'bajas')) JsonResponse::error('No tienes permiso para ver las bajas y pausas.', 403);
-    JsonResponse::success(['html' => \SCM\Views\ContactRestrictionsView::results((new \SCM\Commercial\Contact\ContactRestrictions($this->db))->listing($input, time()), $this->managesContacts())]);
+    JsonResponse::success(['html' => \SCM\Views\ContactRestrictionsView::results((new \SCM\Commercial\Contact\ContactBoard($this->db, $this->settings))->listing($input, time()), $this->managesContacts())]);
   }
 
   private function managesContacts(): bool

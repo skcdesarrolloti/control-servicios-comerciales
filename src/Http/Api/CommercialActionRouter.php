@@ -59,6 +59,8 @@ final class CommercialActionRouter
   /** Endpoints de Notificaciones › Campañas y Plantillas de correo: los atiende CampaignApiController. */
   public const CAMPAIGN_ACTIONS = [
     'commercial_campaign_preview' => 'preview',
+    'commercial_campaign_rne_open' => 'rneOpen',
+    'commercial_campaign_rne_close' => 'rneClose',
     'commercial_campaign_send' => 'send',
     'commercial_campaign_test' => 'test',
     'commercial_campaign_report' => 'report',
@@ -367,6 +369,8 @@ final class CommercialActionRouter
       'commercial_contact_save' => 'contactSave',
       'commercial_contact_lift' => 'contactLift',
       'commercial_contact_list' => 'contactList',
+      'commercial_contact_void' => 'contactVoid',
+      'commercial_data_request_save' => 'dataRequestSave',
       'commercial_actor_detail' => 'actorDetail',
       'commercial_actor_preview' => 'actorPreview',
       'commercial_actor_save' => 'actorSave',

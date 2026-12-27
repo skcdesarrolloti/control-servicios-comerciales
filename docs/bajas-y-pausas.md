@@ -30,8 +30,8 @@ Respuesta a «SKC Red de referidos 03», punto 3. En prueba: Configuración › 
 
 ## Límites
 
-- Los mensajes automáticos de servicio (cotizaciones, contratos, avisos a propietarios, respuestas de una tarea) no se frenan, tampoco a un número marcado como equivocado. Usan las columnas `bloqueo_*` de siempre.
+- Los mensajes automáticos de servicio (cotizaciones, contratos, avisos a propietarios, respuestas de una tarea) no se frenan, salvo a un número equivocado o a quien falleció (fase 28).
 - El panel inmobiliario no hace envíos de publicidad y no lee esta tabla.
 - Para «Llamadas» solo se avisa: nada impide marcar.
-- El trámite de eliminar los datos, la prueba de autorización, el Registro de Números Excluidos y la frecuencia son de la fase 28.
+- El trámite de eliminar los datos, la prueba de autorización, el Registro de Números Excluidos y la frecuencia: [revisión antes de enviar](revision-antes-de-enviar.md).
 - Los permisos `permite_*` de las listas nacen en «sí» y no prueban una autorización.

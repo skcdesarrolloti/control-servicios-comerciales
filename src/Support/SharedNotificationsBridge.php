@@ -144,9 +144,21 @@ final class SharedNotificationsBridge
     );
 
     $this->storage = new \SharedNotifications\Storage\PdoStorageAdapter($this->db->pdo());
-    $this->queue = new \SharedNotifications\NotificationQueue($this->storage, $this->queueConfig);
+    // Lo que se encola pasa por las bajas (número equivocado o fallecido); el procesador sigue con la cola tal cual.
+    $this->queue = new \SharedNotifications\NotificationQueue($this->safeStorage($this->storage), $this->queueConfig);
 
     return true;
+  }
+
+  /**
+   * shared-notifications se sube aparte y puede ir en otra versión: si su cola pide algo que ContactSafeStorage no tiene, se usa la
+   * de siempre, para no dejar al panel sin avisos.
+   */
+  private function safeStorage(\SharedNotifications\Contracts\StorageAdapterInterface $storage): \SharedNotifications\Contracts\StorageAdapterInterface
+  {
+    $known = ['ensureSchema', 'insert', 'fetchPending', 'fetchPendingFair', 'claim', 'releaseStaleProcessing', 'cancelByDedupeKey', 'updateById'];
+    if (array_diff(get_class_methods(\SharedNotifications\Contracts\StorageAdapterInterface::class), $known) !== []) return $storage;
+    return new ContactSafeStorage($storage, new \SCM\Commercial\Contact\ContactRestrictions($this->db));
   }
 
   private function bootWorker(): bool

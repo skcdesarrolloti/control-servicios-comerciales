@@ -342,6 +342,11 @@
 .cpr-camp-preview { margin-top:16px; padding-top:4px; border-top:1px solid var(--cpr-line) }
 .cpr-camp-preview tfoot td { border-top:1px solid var(--cpr-line); border-bottom:0 }
 .cpr-camp-frame { display:block; width:100%; height:460px; border:1px solid var(--cpr-line); border-radius:12px; background:#fff }
+.cpr-camp-rne { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--scm-line, #e9edff); border-radius: 16px; display: grid; gap: 10px; }
+.cpr-camp-rne h4 { margin: 0; font-size: 14px; font-weight: 700; }
+.cpr-camp-rne ol { margin: 0; padding-left: 20px; list-style: decimal; display: grid; gap: 6px; font-size: 13px; }
+.cpr-camp-rne [data-camp-rne-result]:not([hidden]) { display: grid; gap: 10px; justify-items: start; }
+.cpr-camp-rne .cpr-field { width: 100%; }
 .cpr-camp-sample { margin-top:12px }
 .cpr-camp-text { margin:6px 0 0; padding:12px; border-radius:12px; background:var(--cpr-sky); font:inherit; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere }
 .cpr-camp-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:0 0 12px }

@@ -41,7 +41,6 @@ final class ContactRestrictions
     'especial' => ['Restricción especial', 'todo', 'Por ejemplo, lo pidió Jurídica.'],
   ];
   public const SOURCES = ['llamada' => 'En una llamada', 'whatsapp' => 'Por WhatsApp', 'correo' => 'Por correo', 'oficina' => 'En persona', 'tarea' => 'En una tarea', 'rebote' => 'El mensaje no llegó', 'escrito' => 'En un escrito firmado'];
-  public const PAUSE_DAYS = 90;
   private const ADD = 'restriccion';
   private const LIFT = 'levantar';
   private const QUEUE = 'skc_notification_queue';
@@ -124,6 +123,15 @@ final class ContactRestrictions
       if ($found === null || ($total && !$found['todo'])) $found = ['id' => (int) $row['id'], 'motivo' => (string) $row['motivo'], 'texto' => self::REASONS[$row['motivo']][0] ?? 'Restricción', 'todo' => $total];
     }
     return $found;
+  }
+
+  /** Por qué a ese destino no se le escribe nada, ni un aviso de servicio: no es de la persona, o falleció. '' si se puede. */
+  public function unreachable(string $destination, string $channel): string
+  {
+    foreach ($this->matching($channel === 'email' ? ['correo' => $destination] : ['celular' => $destination]) as [$row]) {
+      if (in_array($row['motivo'], ['equivocado', 'fallecio'], true)) return self::REASONS[$row['motivo']][0] . ' (restricción ' . (int) $row['id'] . ')';
+    }
+    return '';
   }
 
   /** Si hay alguna vigente. */
@@ -340,7 +348,7 @@ final class ContactRestrictions
    * @param array<string,mixed> $input
    * @return array{0:string,1:array{celulares:list<string>,correos:list<string>,documentos:list<string>},2:list<string>}
    */
-  private function person(array $input, string $typed): array
+  public function person(array $input, string $typed): array
   {
     $sent = json_decode(is_string($input['registros'] ?? null) ? $input['registros'] : '', true);
     $refs = array_slice(array_values(array_unique(array_filter(is_array($sent) ? $sent : [], 'is_string'))), 0, 40);
@@ -507,7 +515,7 @@ final class ContactRestrictions
   // ── Tabla ───────────────────────────────────────────────────────────
 
   /** @param array<string,mixed> $input @return callable(string,int):string */
-  private static function reader(array $input): callable
+  public static function reader(array $input): callable
   {
     return static fn(string $key, int $max): string => is_scalar($input[$key] ?? null) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) $input[$key]))), 0, $max, 'UTF-8') : '';
   }
@@ -515,9 +523,15 @@ final class ContactRestrictions
   /** Lo elegido de un catálogo y si se marcó algo. Todo marcado es lo mismo que sin límite: ''. @param array<string,string> $catalog @return array{0:string,1:bool} */
   private static function chosen(mixed $sent, array $catalog): array
   {
-    $keys = is_string($sent) ? json_decode($sent, true) : $sent;
-    $keys = array_values(array_intersect(array_keys($catalog), is_array($keys) ? $keys : []));
+    $keys = self::keys($sent, $catalog);
     return [count($keys) === count($catalog) ? '' : implode(',', $keys), $keys !== []];
+  }
+
+  /** Lo marcado que está en el catálogo, en su orden. @param array<string,string> $catalog @return list<string> */
+  public static function keys(mixed $sent, array $catalog): array
+  {
+    $keys = is_string($sent) ? json_decode($sent, true) : $sent;
+    return array_values(array_intersect(array_keys($catalog), is_array($keys) ? $keys : []));
   }
 
   /** @param array<string,mixed> $row */

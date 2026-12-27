@@ -132,9 +132,9 @@ final class CommercialCampaignsTest extends TestCase
     self::assertSame(['pending'], array_values(array_unique(array_column($rows, 'status'))));
     self::assertSame(CampaignEngine::PROJECT_CODE, $rows[0]['project_code']);
     self::assertSame(999, (int) $rows[0]['gda_id_funcionario']);
-    // Sábado 18:40 (Bogotá): lote 1 a las 18:40 y lote 2 a las 18:55; después del máximo diario (4) seguiría el lunes.
-    self::assertSame(['2026-11-07 23:40:00', '2026-11-07 23:40:00', '2026-11-07 23:55:00', '2026-11-07 23:55:00'], array_column($rows, 'scheduled_at'));
-    self::assertSame('2026-11-09 12:00:00', $engine->scheduledAt(['batch_size' => 2, 'batch_interval_minutes' => 15, 'max_per_day' => 4], 4), 'El quinto pasa al lunes a las 7:00.');
+    // Sábado 18:40 (Bogotá): los sábados solo hasta las 15:00, así que empieza el lunes a las 7:00; después del máximo diario (4), el martes.
+    self::assertSame(['2026-11-09 12:00:00', '2026-11-09 12:00:00', '2026-11-09 12:15:00', '2026-11-09 12:15:00'], array_column($rows, 'scheduled_at'));
+    self::assertSame('2026-11-10 12:00:00', $engine->scheduledAt(['batch_size' => 2, 'batch_interval_minutes' => 15, 'max_per_day' => 4], 4), 'El quinto pasa al martes a las 7:00.');
     self::assertSame('2026-11-09 12:00:00', CampaignFixture::engine($db, self::policy($db), '2026-11-07 19:30:00')->scheduledAt(CampaignEngine::PACE_DEFAULTS, 0), 'Después de las 19:00 del sábado, el lunes.');
 
     $tracking = $db->getResults('SELECT * FROM wp_jet_cct_email_tracking ORDER BY _ID');
@@ -222,7 +222,7 @@ final class CommercialCampaignsTest extends TestCase
     self::assertSame(['email'], $detail['channels']);
     self::assertFalse($detail['legacy']);
     self::assertSame(1, $detail['exclusions']);
-    self::assertSame('2026-11-07 23:40:00', $detail['next_at']);
+    self::assertSame('2026-11-09 12:00:00', $detail['next_at']);
 
     self::assertSame(2, $engine->cancel($tag));
     self::assertSame(['sent', 'cancelled'], array_values(array_unique(array_column(self::queue($db, $tag), 'status'))));
