@@ -153,7 +153,7 @@
         "<td><strong>" + escapeHtml(item.barrio || "-") + "</strong><small>" + escapeHtml(item.tipo) + " · " + escapeHtml(item.estado) + "</small></td>" +
         '<td><span class="ctl-tag" data-tone="' + (item.modo === "Venta" ? "sale" : "rent") + '">' + item.modo + "</span></td>" +
         '<td class="is-num">' + money.format(item.precio) + '</td><td class="is-num">' + number.format(item.area) + ' m²</td><td class="is-num"><strong>' + money.format(item.m2) + "</strong></td>" +
-        '<td><button type="button" class="ctl-link" data-commercial-property-detail="' + item.id + '">Ver ficha</button></td></tr>';
+        '<td><button type="button" class="ctl-link" data-commercial-property-detail="' + escapeHtml(item.codigo || item.id) + '">Ver ficha</button></td></tr>';
     }).join("");
     box.innerHTML = '<section class="ctl-card ctl-stack"><div class="ctl-card__head ctl-card__head--split"><div><h2>Tabla de control · Exclusión de atípicos</h2><p>' + state.items.length + " registro(s) · " + excludedCount + " excluido(s) · Desmarca un inmueble para sacarlo del cálculo" + (state.without_area ? " · " + state.without_area + " sin área no entran" : "") + "</p></div>" +
       '<div class="ctl-actions"><button type="button" class="ctl-secondary" data-market-outliers title="Excluye los valores fuera de 1,5 rangos intercuartiles, por venta y por arriendo"><span class="material-symbols-outlined" aria-hidden="true">filter_alt_off</span>Excluir atípicos</button>' +

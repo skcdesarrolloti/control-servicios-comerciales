@@ -135,6 +135,16 @@ final class CommercialCampaignsTest extends TestCase
     // Sábado 18:40 (Bogotá): los sábados solo hasta las 15:00, así que empieza el lunes a las 7:00; después del máximo diario (4), el martes.
     self::assertSame(['2026-11-09 12:00:00', '2026-11-09 12:00:00', '2026-11-09 12:15:00', '2026-11-09 12:15:00'], array_column($rows, 'scheduled_at'));
     self::assertSame('2026-11-10 12:00:00', $engine->scheduledAt(['batch_size' => 2, 'batch_interval_minutes' => 15, 'max_per_day' => 4], 4), 'El quinto pasa al martes a las 7:00.');
+    // Empieza a las 6:30 p. m.: ese día caben dos lotes y los demás siguen al otro día con su ritmo, sin juntarse a las 7:00.
+    $late = CampaignFixture::engine($db, self::policy($db), '2026-11-10 18:30:00');
+    $hours = array_count_values(array_map(static fn(int $position): string => $late->scheduledAt(CampaignEngine::PACE_DEFAULTS, $position), range(0, 1999)));
+    self::assertSame(200, max($hours));
+    self::assertSame(['2026-11-10 23:30:00', '2026-11-10 23:45:00', '2026-11-11 12:00:00', '2026-11-11 12:15:00'], array_slice(array_keys($hours), 0, 4));
+    self::assertSame([400, 1000, 600], array_values(array_reduce(array_keys($hours), static function (array $days, string $at) use ($hours): array {
+      $day = substr($at, 0, 10);
+      $days[$day] = ($days[$day] ?? 0) + $hours[$at];
+      return $days;
+    }, [])));
     self::assertSame('2026-11-09 12:00:00', CampaignFixture::engine($db, self::policy($db), '2026-11-07 19:30:00')->scheduledAt(CampaignEngine::PACE_DEFAULTS, 0), 'Después de las 19:00 del sábado, el lunes.');
 
     $tracking = $db->getResults('SELECT * FROM wp_jet_cct_email_tracking ORDER BY _ID');

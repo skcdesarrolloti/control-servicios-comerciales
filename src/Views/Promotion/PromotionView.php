@@ -58,7 +58,7 @@ final class PromotionView
       $service = new \SCM\Commercial\CommercialSettingsService($db, $settings, $policy, []);
       $section = self::SETTINGS_SUBVIEWS[$sub];
       $data = $service->promotionSection($section);
-      $body = $section === 'video' ? PromotionSettingsView::video($data, $service->canEditPromotion($section)) : PromotionSettingsView::banner(['banner' => (string) $data['banner'], 'link_revista' => (string) $data['link_revista']], $service->canEditPromotion($section));
+      $body = $section === 'video' ? PromotionSettingsView::video($data, $service->canEditPromotion($section)) : PromotionSettingsView::banner(['banner' => (string) $data['banner'], 'link_revista' => (string) $data['link_revista'], 'acta_hasta_pronto' => (string) $data['acta_hasta_pronto']], $service->canEditPromotion($section));
     } else {
       $sub = '';
       $body = '<p class="cpr-empty">Esta sección de Promoción no está disponible.</p>';

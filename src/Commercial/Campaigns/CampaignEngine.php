@@ -425,14 +425,17 @@ final class CampaignEngine
   {
     $start = ($this->clock)()->setTimezone(new \DateTimeZone(self::TIMEZONE));
     $start = self::workingTime($start);
-    $day = intdiv($position, $pace['max_per_day']);
-    $withinDay = $position % $pace['max_per_day'];
+    // Cada día caben los lotes que alcanzan antes del cierre, sin pasar del máximo: lo que no cabe sigue al otro día con su ritmo.
     $at = $start;
-    for ($i = 0; $i < $day; $i++) {
+    while (true) {
+      $close = $at->setTime((int) $at->format('N') === 6 ? 15 : 19, 0);
+      $batches = max(1, (int) ceil(($close->getTimestamp() - $at->getTimestamp()) / 60 / $pace['batch_interval_minutes']));
+      $fits = min($pace['max_per_day'], $batches * $pace['batch_size']);
+      if ($position < $fits) break;
+      $position -= $fits;
       $at = self::workingTime($at->modify('+1 day')->setTime(0, 0));
     }
-    $at = $at->modify('+' . (intdiv($withinDay, $pace['batch_size']) * $pace['batch_interval_minutes']) . ' minutes');
-    $at = self::workingTime($at);
+    $at = $at->modify('+' . (intdiv($position, $pace['batch_size']) * $pace['batch_interval_minutes']) . ' minutes');
     return $at->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
   }
 

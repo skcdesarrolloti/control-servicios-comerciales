@@ -90,8 +90,10 @@ final class CommercialPromotionSettingsTest extends TestCase
     self::assertStringContainsString('data-promo-slot="marco"', $video);
     self::assertStringContainsString('data-promo-slot="106"', $video, 'Un cierre por cada tipo de inmueble.');
     self::assertStringContainsString('type="submit"', $video);
+    $this->db->insert('wp_jet_cct_confi_sistema', ['funcion' => 'acta_hasta_pronto', 'valor' => 'https://ejemplo.test/acta.png']);
     $banner = PromotionView::page(['promocion_sub' => 'banner_revista'], $policy, $this->db, new Settings($this->db), 'https://panel.test/public', false);
     self::assertStringContainsString('data-promo-settings="banner_revista"', $banner);
+    self::assertMatchesRegularExpression('/data-promo-slot="acta_hasta_pronto"[\\s\\S]*?value="https:\\/\\/ejemplo\\.test\\/acta\\.png"/', $banner, 'La imagen del acta guardada llega a la pantalla: si no, guardar la borra.');
     self::assertStringNotContainsString('type="submit"', $banner, 'Sin banner_editar solo se ve.');
     self::assertStringContainsString('Solo puedes ver', PromotionSettingsView::banner(['banner' => '', 'link_revista' => ''], false));
   }
