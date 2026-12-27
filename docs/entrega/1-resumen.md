@@ -72,6 +72,7 @@ La lista completa está en el [anexo](anexo-archivos.md). Las cuentas van desde 
 | Guardar Banner y revista borraba la imagen del acta | Los correos de recibo quedaban sin ella | 42 |
 | Un envío masivo iniciado tarde juntaba lotes a las 7:00 | Podía pasar del máximo diario | 42 |
 | «Ver ficha» de la Calculadora de mercado mandaba el número interno | Podía abrir otro inmueble | 42 |
+| Los documentos y las pruebas de Reportes se podían abrir desde internet | Cualquiera con la dirección podía leerlos | 42 |
 
 ## Optimizaciones
 

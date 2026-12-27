@@ -5,7 +5,7 @@ Al 27 de diciembre de 2026.
 ## Terminado
 
 - Las fases 1 a 42 están en el servidor, en el panel y en Reportes (API 1.51.0).
-- Los 23 módulos de Activación estaban en prueba con una sola persona en la última revisión de cada fase. Nadie más los ve todavía.
+- Los 23 módulos de Activación están en prueba con una sola persona: comprobado en producción ese día. Nadie más los ve todavía.
 
 ## Probado y no probado
 

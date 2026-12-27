@@ -84,6 +84,10 @@ En **Configuración › Notificaciones internas**, marca quién recibe cada una:
 - Solicitud de datos personales.
 - Inmueble con precio por m² atípico por revisar.
 
+## Imagen del acta
+
+En **Promoción › Banner y revista**, vuelve a subir la imagen del **Acta de hasta pronto**: hoy está vacía en producción. El error que la borraba ya se corrigió.
+
 ## En el servidor
 
 Falta un solo comando. Pone la fecha a los avisos que no la tienen. El primero solo muestra; el segundo guarda:

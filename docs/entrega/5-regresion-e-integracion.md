@@ -48,6 +48,7 @@ Unos 15 minutos. Hazla en producción, solo mirando.
 | Datos personales en la API sin sesión | Club, fondo y cotizaciones | Solo totales | Aprobada, copia local |
 | Enlace del propietario alterado | Cambiar una letra | Responde 403 y no abre | Aprobada, copia local |
 | Rutas nuevas de gerencia sin token | Abrirlas en el navegador | Responden 401 | Aprobada, producción |
+| Documentos y pruebas de los dos proyectos | Abrirlos en el navegador | Responden 403 | Aprobada, producción. Los de Reportes se podían abrir: se cerraron el 27 de diciembre |
 | Resto de rutas antiguas de la API | Abrirlas sin token | Muchas todavía responden | **Requiere corrección**: ver el [estado real](7-estado-real.md) |
 
 ## Velocidad
