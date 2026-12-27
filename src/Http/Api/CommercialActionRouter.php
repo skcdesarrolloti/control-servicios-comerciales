@@ -40,6 +40,11 @@ final class CommercialActionRouter
     'commercial_attribution_cost_void' => 'attributionCostVoid',
     'commercial_attribution_import' => 'attributionImport',
     'commercial_attribution_results' => 'attributionResults',
+    'commercial_segment_form' => 'segmentForm',
+    'commercial_segment_preview' => 'segmentPreview',
+    'commercial_segment_save' => 'segmentSave',
+    'commercial_segment_state' => 'segmentState',
+    'commercial_segment_query' => 'segmentQuery',
   ];
 
   /** Endpoints de Herramientas › Plan estratégico: los atiende StrategicPlanApiController, creado solo cuando se piden. */

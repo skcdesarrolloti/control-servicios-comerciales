@@ -480,3 +480,13 @@
 .cpr-staff-form { display:flex; flex-direction:column; gap:8px }
 .cpr-staff-form input[type=file] { max-width:100%; font-size:13px }
 .cpr-staff-actions { display:flex; flex-wrap:wrap; gap:8px }
+
+/* Segmentos */
+.cpr-seg-list { display:grid; gap:14px; margin-top:16px }
+.cpr-seg-list .cpr-card { margin-top:0 }
+.cpr-seg-groups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.cpr-seg-groups .cpr-check { margin:0; padding:8px 10px; align-items:center }
+.cpr-seg-groups .cpr-check input { margin:0 }
+.cpr-seg-title { margin:6px 0 0; font-size:14px; font-weight:700; color:var(--cpr-navy) }
+.cpr-seg-title small, .cpr-pop-lines legend small { font-size:12px; font-weight:400; color:var(--cpr-muted) }
+@media (max-width:760px) { .cpr-seg-groups { grid-template-columns:minmax(0,1fr) } }

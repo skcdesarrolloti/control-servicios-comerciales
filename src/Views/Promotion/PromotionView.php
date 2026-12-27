@@ -45,6 +45,8 @@ final class PromotionView
       $body = SocialView::render(SocialView::context($input, $policy, $db, $today), $baseUrl);
     } elseif ($sub === 'atribucion' && $policy->canSubview('promocion', 'atribucion')) {
       $body = AttributionView::render(AttributionView::context($input, $policy, $db, $settings, $today), $baseUrl);
+    } elseif ($sub === 'segmentos' && $policy->canSubview('promocion', 'segmentos')) {
+      $body = SegmentsView::render(SegmentsView::context($policy, $db));
     } elseif ($sub === 'material_pop' && $policy->canSubview('promocion', 'material_pop')) {
       $body = MaterialPopView::render(MaterialPopView::context($input, $policy, $db, $settings), $baseUrl);
     } elseif ($sub === 'banco_piezas' && $policy->canSubview('promocion', 'banco_piezas')) {

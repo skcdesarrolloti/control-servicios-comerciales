@@ -806,6 +806,80 @@
   new MutationObserver(loadAttribution).observe(app || document.body, { childList: true, subtree: true });
   loadAttribution();
 
+  // ── Segmentos ─────────────────────────────────────────────────────────────
+  // La regla se arma en su ventana; cuántas personas la cumplen lo cuenta Reportes cada vez (SegmentsView).
+  function segmentLoader(promise, title) {
+    if (window.SCMLoader) window.SCMLoader.show({ title: title, detail: "Se calcula con los datos de este momento. Puede tardar unos segundos." });
+    return promise.finally(function () { if (window.SCMLoader) window.SCMLoader.hide(); });
+  }
+  function segmentFields(form) {
+    var out = {};
+    Array.prototype.forEach.call(form.elements, function (field) {
+      if (!field.name || field.disabled) return;
+      if (field.type === "checkbox") { if (field.checked) out[field.name] = (out[field.name] ? out[field.name] + "," : "") + field.value; return; }
+      out[field.name] = field.multiple ? Array.prototype.map.call(field.selectedOptions, function (option) { return option.value; }).join(",") : field.value.trim();
+    });
+    return out;
+  }
+  function segmentError(form, message) {
+    var box = form.querySelector("[data-seg-error]");
+    box.textContent = message || "";
+    box.hidden = !message;
+    if (message) box.scrollIntoView({ block: "nearest" });
+  }
+  function segmentState(button, state, title, text) {
+    if (!window.Swal) return;
+    window.Swal.fire({ title: title, text: text, input: state === "borrador" ? undefined : "text", inputLabel: "Motivo", inputAttributes: { maxlength: "300" }, showCancelButton: true, confirmButtonText: "Sí, continuar", cancelButtonText: "Cancelar", confirmButtonColor: "#061d49",
+      inputValidator: function (value) { return state !== "borrador" && String(value || "").trim().length < 5 ? "Escribe el motivo en pocas palabras." : undefined; } })
+      .then(function (answer) {
+        if (!answer.isConfirmed) return;
+        request("commercial_segment_state", { id: button.getAttribute("data-seg-id"), version: button.getAttribute("data-seg-version"), estado: state, motivo: typeof answer.value === "string" ? answer.value : "" })
+          .then(function (data) { notify("success", data.message); navigate(""); }).catch(function (problem) { notify("error", problem.message); });
+      });
+  }
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest && event.target.closest("[data-seg-open],[data-seg-close],[data-seg-preview],[data-seg-query],[data-seg-pause],[data-seg-resume],[data-seg-archive]");
+    if (!target) return;
+    var name = "«" + (target.getAttribute("data-seg-name") || "") + "»", form = target.closest("[data-seg-form]");
+    if (target.hasAttribute("data-seg-close")) { target.closest("dialog").close(); return; }
+    if (target.hasAttribute("data-seg-pause")) return segmentState(target, "pausado", "Pausar " + name, "Nadie lo podrá consultar hasta reactivarlo.");
+    if (target.hasAttribute("data-seg-resume")) return segmentState(target, "borrador", "Reactivar " + name, "Se podrá consultar otra vez.");
+    if (target.hasAttribute("data-seg-archive")) return segmentState(target, "archivado", "Archivar " + name, "Sale de la lista. Su historial se conserva.");
+    target.disabled = true;
+    if (target.hasAttribute("data-seg-open")) {
+      segmentLoader(request("commercial_segment_form", { id: target.getAttribute("data-seg-open"), copia: target.getAttribute("data-seg-copy") || "" }), "Abriendo el segmento").then(function (data) {
+        var dialog = document.querySelector("[data-seg-dialog]");
+        dialog.innerHTML = data.html;
+        dialog.showModal();
+      }).catch(function (problem) { notify("error", problem.message); }).finally(function () { target.disabled = false; });
+      return;
+    }
+    if (form) segmentError(form, "");
+    var box = (form || target.closest("[data-seg-card]")).querySelector("[data-seg-result]");
+    segmentLoader(form ? request("commercial_segment_preview", segmentFields(form)) : request("commercial_segment_query", { id: target.getAttribute("data-seg-id"), version: target.getAttribute("data-seg-version") }), "Contando las personas").then(function (data) {
+      box.innerHTML = data.html;
+      box.scrollIntoView({ block: "nearest" });
+    }).catch(function (problem) { box.innerHTML = ""; if (form) segmentError(form, problem.message); else box.innerHTML = '<p class="cpr-alert is-error">' + esc(problem.message) + "</p>"; }).finally(function () { target.disabled = false; });
+  });
+  document.addEventListener("submit", function (event) {
+    var form = event.target.closest && event.target.closest("[data-seg-form]");
+    if (!form) return;
+    event.preventDefault();
+    var submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    segmentError(form, "");
+    segmentLoader(request("commercial_segment_save", segmentFields(form)), "Revisando y guardando la regla").then(function (data) {
+      form.closest("dialog").close();
+      notify("success", data.message);
+      navigate("");
+    }).catch(function (problem) { segmentError(form, problem.message); }).finally(function () { submit.disabled = false; });
+  });
+  // Al cambiar la regla, la cuenta de antes ya no es la suya.
+  document.addEventListener("change", function (event) {
+    var form = event.target.closest && event.target.closest("[data-seg-form]");
+    if (form && event.target.name !== "nombre") form.querySelector("[data-seg-result]").innerHTML = "";
+  });
+
   // Promoción › Videos de inmuebles y Banner y revista (PromotionSettingsView): la imagen se sube al elegirla y todo
   // queda en uso al pulsar Guardar (commercial_settings_save, que valida el permiso videos_editar o banner_editar).
   function promoSlotShow(slot, url, text) {

@@ -43,6 +43,7 @@ final class ModuleActivation
   public const CONTACT = 'bajas';
   public const GATE = 'revision_envios';
   public const PILOT = 'piloto_pph';
+  public const SEGMENTS = 'segmentos';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -129,6 +130,11 @@ final class ModuleActivation
       self::OFF => 'Los envíos salen como antes: solo se respetan las bajas y los permisos de cada lista, que nacen en «sí».',
       self::TRIAL => 'Solo se revisan los envíos que prepare esa persona. Los de los demás salen como antes.',
       self::ACTIVE => 'Se revisan los envíos de todos. Mientras no haya autorizaciones registradas, ninguna publicidad sale.',
+    ]],
+    self::SEGMENTS => ['Segmentos', 'En Promoción, Mercadeo guarda reglas para encontrar grupos de personas (qué son de nosotros, en qué barrio, con qué inmueble) y ve cuántas hay hoy y a cuántas se les puede escribir. Solo totales: no muestra quiénes son ni envía nada.', [
+      self::OFF => 'La pestaña no sale. Las reglas guardadas se conservan.',
+      self::TRIAL => 'La pestaña le sale solo a esa persona.',
+      self::ACTIVE => 'Les sale a los cargos con «Segmentos» en Permisos. Las guardan solo los que tienen «Segmentos: crear y cambiar».',
     ]],
     self::MARKET => ['Muestras del valor por m²', 'En Precios atípicos dice qué muestras se pueden comparar y por qué, y trae avisos de otras inmobiliarias. No cambia el límite ni lo que se publica.', [
       self::OFF => 'Precios atípicos y la Calculadora de mercado se ven como antes.',

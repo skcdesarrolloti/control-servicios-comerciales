@@ -13,6 +13,8 @@ use SCM\Commercial\Promotion\Pieces\BrandAssetService;
 use SCM\Commercial\Promotion\Pop\PopInventoryService;
 use SCM\Commercial\Promotion\Social\SocialStatsRepository;
 use SCM\Commercial\Promotion\Social\SocialSyncRunner;
+use SCM\Commercial\Segments\SegmentRules;
+use SCM\Commercial\Segments\SegmentSource;
 use SCM\Core\Auth;
 use SCM\Core\Csrf;
 use SCM\Core\Database;
@@ -235,6 +237,67 @@ final class PromotionApiController
     } catch (\RuntimeException $exception) {
       error_log('[campanas] ' . $exception->getMessage());
       JsonResponse::error($write || $exception instanceof \PDOException ? 'No se pudo guardar. Intenta de nuevo.' : $exception->getMessage(), $write ? 500 : 502);
+    }
+    JsonResponse::success($data);
+  }
+
+  /** Segmentos: la ventana para armar la regla, con lo que hoy se puede pedir. @param array<string,mixed> $input */
+  public function segmentForm(array $input): never
+  {
+    $this->segments($input, true, function (SegmentRules $rules, SegmentSource $source) use ($input): array {
+      $id = (int) ($input['id'] ?? 0);
+      $segment = $id > 0 ? ($rules->all()[$id] ?? throw new \InvalidArgumentException('Ese segmento ya no existe.')) : null;
+      return ['html' => \SCM\Views\Promotion\SegmentsView::form($source->catalog(), $segment, ($input['copia'] ?? '') === '1')];
+    });
+  }
+
+  /** Cuántos cumplen una regla sin guardarla. @param array<string,mixed> $input */
+  public function segmentPreview(array $input): never
+  {
+    $this->segments($input, true, static fn(SegmentRules $rules, SegmentSource $source): array => ['html' => \SCM\Views\Promotion\SegmentsView::results($source->query(SegmentRules::rule($input), $source->catalog()['version']))]);
+  }
+
+  /** Reportes revisa la regla antes de guardarla. @param array<string,mixed> $input */
+  public function segmentSave(array $input): never
+  {
+    $this->segments($input, true, function (SegmentRules $rules, SegmentSource $source) use ($input): array {
+      $rule = SegmentRules::rule($input);
+      $catalog = $source->catalog();
+      $source->query($rule, $catalog['version']);
+      return ['message' => $rules->save($input, $rule, $catalog, $this->author(), $this->policy->canManage(), time())];
+    });
+  }
+
+  /** Pausar, reactivar o archivar. @param array<string,mixed> $input */
+  public function segmentState(array $input): never
+  {
+    $this->segments($input, true, fn(SegmentRules $rules): array => ['message' => $rules->state((int) ($input['id'] ?? 0), (int) ($input['version'] ?? 0), (string) ($input['estado'] ?? ''), (string) ($input['motivo'] ?? ''), $this->author(), $this->policy->canManage(), time())]);
+  }
+
+  /** Cuántos son hoy los de un segmento guardado. @param array<string,mixed> $input */
+  public function segmentQuery(array $input): never
+  {
+    $this->segments($input, false, static function (SegmentRules $rules, SegmentSource $source) use ($input): array {
+      [$rule, $catalog] = $rules->runnable((int) ($input['id'] ?? 0), (int) ($input['version'] ?? 0));
+      return ['html' => \SCM\Views\Promotion\SegmentsView::results($source->query($rule, $catalog))];
+    });
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(SegmentRules,SegmentSource):array<string,mixed> $operation */
+  private function segments(array $input, bool $write, \Closure $operation): never
+  {
+    $this->guard($input, 'segmentos', 'Segmentos');
+    if ($write && !$this->policy->canAct(SegmentRules::ACTION)) JsonResponse::error('No tienes permiso para crear ni cambiar segmentos.', 403);
+    try {
+      $data = $operation(new SegmentRules($this->db), SegmentSource::remote());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    } catch (\PDOException $exception) {
+      error_log('[segmentos] ' . $exception->getMessage());
+      JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500);
+    } catch (\RuntimeException $exception) {
+      error_log('[segmentos] ' . $exception->getMessage());
+      JsonResponse::error($exception->getMessage(), 502);
     }
     JsonResponse::success($data);
   }
