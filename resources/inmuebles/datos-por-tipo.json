@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "desde": "2026-12-27",
+  "nota": "Qué dato se espera de cada tipo de inmueble (SKC 3.1.9.5). Solo avisa: no frena publicar ni retira nada. terreno se comprueba aparte.",
+  "campos": {
+    "frente_m": { "nombre": "Frente", "tipo": "medida", "max": 5000, "ayuda": "Metros de frente sobre la vía" },
+    "altura_m": { "nombre": "Altura libre", "tipo": "medida", "max": 100, "ayuda": "Metros del piso a la parte más baja del techo" },
+    "acceso_carga": { "nombre": "Entrada para camiones", "tipo": "si_no", "ayuda": "Si un camión puede entrar o acercarse a cargar" },
+    "ascensor": { "nombre": "Ascensor", "tipo": "si_no", "ayuda": "Si el edificio tiene ascensor" },
+    "administracion_incluida": { "nombre": "Administración incluida", "tipo": "si_no", "ayuda": "Si el canon ya incluye la administración" }
+  },
+  "tipos": {
+    "Lote": ["terreno", "frente_m"],
+    "Casa lote": ["terreno", "banos", "parqueadero", "habitaciones", "amoblado"],
+    "Finca": ["terreno", "banos", "parqueadero", "habitaciones", "amoblado"],
+    "Casa": ["banos", "parqueadero", "habitaciones", "amoblado"],
+    "Apartamento": ["piso", "ascensor", "banos", "parqueadero", "habitaciones", "amoblado"],
+    "Apartaestudio": ["piso", "ascensor", "banos", "parqueadero", "habitaciones", "amoblado"],
+    "Oficina": ["piso", "ascensor", "banos", "parqueadero"],
+    "Consultorio": ["piso", "ascensor", "banos", "parqueadero"],
+    "Local": ["frente_m", "banos", "parqueadero"],
+    "Bodega": ["frente_m", "altura_m", "acceso_carga", "banos", "parqueadero"],
+    "Hotel": ["habitaciones", "banos", "parqueadero"],
+    "Edificio": ["banos", "parqueadero"]
+  },
+  "solo_vivienda": ["habitaciones", "amoblado"],
+  "ficha": { "piso": "Piso", "banos": "Baños", "parqueadero": "Parqueadero", "habitaciones": "Habitaciones", "amoblado": "Amoblado" }
+}

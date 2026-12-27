@@ -434,6 +434,7 @@ final class CommercialPropertyOperationService
   private function receipts(): string
   {
     (new PropertyChangeLog($this->db))->install();
+    $this->entry->typeData()?->install();
     $receipt = $this->db->table('scm_property_entry_requests');
     $mysql = $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
     if (!$mysql || !$this->db->getVar('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$receipt])) $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS `' . $receipt . '` (request_id VARCHAR(32) PRIMARY KEY,user_id BIGINT NOT NULL,ticket_id BIGINT NOT NULL,property_id BIGINT NOT NULL DEFAULT 0,created_at VARCHAR(19) NOT NULL)' . ($mysql ? ' ENGINE=InnoDB' : ''));

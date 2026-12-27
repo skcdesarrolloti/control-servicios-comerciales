@@ -83,6 +83,7 @@ final class CommercialDashboardController
     $tabCounts += $policy->canView('inmuebles') ? $propertiesRepository->menuCounts($canSeeAll) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($policy, $this->db);
+    $tabCounts += \SCM\Views\CommercialPropertyDataView::menuCount($policy, $this->db);
     $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $propertyFilters = $this->propertyFilters($input, !$canSeeAll);
@@ -90,13 +91,18 @@ final class CommercialDashboardController
     $priceReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'precios_atipicos';
     $ownerNotices = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'avisos_propietario';
     $saleReviews = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'ventas_revisar';
-    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices && !$saleReviews
+    $propertyData = $bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'datos_tipo';
+    $propertyResult = $bucket === 'inmuebles' && !$ownerRequests && !$priceReviews && !$ownerNotices && !$saleReviews && !$propertyData
       ? $propertiesRepository->search($propertyFilters, $canSeeAll, (int) ($propertyFilters['page'] ?? 1), 24)
       : ['rows' => [], 'total' => 0, 'pagination' => []];
     $propertyOptions = $propertiesRepository->filterOptions();
     if ($bucket === 'inmuebles' && $propertyFilters['property_subtab'] === 'mis_solicitudes') {
       // Conteos de la barra de destacados para quien ve la administración del equipo.
       $propertyOptions['highlight_counts'] = \SCM\Commercial\CommercialHighlightsAdmin::teamCounts($this->db, $policy);
+    }
+    if ($propertyData) {
+      $propertyOptions['property_data'] = (new \SCM\Commercial\PropertyData\PropertyTypeData($this->db))->listing($propertyFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
+      $propertyResult['total'] = $propertyOptions['property_data']['total'];
     }
     if ($ownerRequests) {
       // Solicitudes del propietario: su propio listado, no la búsqueda de inmuebles.
@@ -202,7 +208,7 @@ final class CommercialDashboardController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -224,6 +230,9 @@ final class CommercialDashboardController
       'estado_revision' => $clean('estado_revision'),
       'grupo_aviso' => $clean('grupo_aviso'),
       'grupo_venta' => $clean('grupo_venta'),
+      'grupo_dato' => $clean('grupo_dato'),
+      'tipo_dato' => $clean('tipo_dato'),
+      'campo_dato' => $clean('campo_dato'),
       'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',

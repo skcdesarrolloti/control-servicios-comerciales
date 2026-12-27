@@ -94,6 +94,7 @@ final class CommercialApiController
     $tabCounts += $this->policy->canView('inmuebles') ? (new CommercialPropertiesRepository($this->db))->menuCounts($this->policy->canSeeAll('inmuebles')) : [];
     $tabCounts += \SCM\Views\CommercialOwnerNoticesView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\CommercialSaleReviewsView::menuCount($this->policy, $this->db);
+    $tabCounts += \SCM\Views\CommercialPropertyDataView::menuCount($this->policy, $this->db);
     $tabCounts += \SCM\Views\CommercialSignControlView::menuCount($this->policy, $this->db, $this->settings);
     $tabCounts += \SCM\Views\Promotion\HighlightsAdminView::seesTeam($this->policy) ? (new \SCM\Commercial\CommercialHighlightsAdmin($this->db))->menuCounts() : [];
     $html = '';
@@ -193,6 +194,9 @@ final class CommercialApiController
         $propOptions['sale_reviews'] = (new \SCM\Commercial\Sales\SaleReviews($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll, time());
         $propOptions['sale_agencies'] = \SCM\Commercial\CompetitorAgencies::names($this->db);
         $propResult = ['rows' => [], 'total' => $propOptions['sale_reviews']['counts']['por_revisar'], 'pagination' => []];
+      } elseif ($propFilters['property_subtab'] === 'datos_tipo') {
+        $propOptions['property_data'] = (new \SCM\Commercial\PropertyData\PropertyTypeData($this->db))->listing($propFilters, \SCM\Core\Auth::employeeId(), $canSeeAll);
+        $propResult = ['rows' => [], 'total' => $propOptions['property_data']['total'], 'pagination' => []];
       } elseif ($propFilters['property_subtab'] === 'precios_atipicos') {
         $propOptions['price_reviews'] = (new \SCM\Commercial\PriceReview\CommercialPriceReview($this->db, $this->settings))->listing($propFilters, \SCM\Commercial\PriceReview\CommercialPriceReview::scopeFor($this->policy));
         $propResult = ['rows' => [], 'total' => (int) ($propOptions['price_reviews']['counts']['pendiente'] ?? 0), 'pagination' => []];
@@ -2419,7 +2423,7 @@ final class CommercialApiController
   /** Configuración de los servicios del formulario de inmueble con su ámbito (editar, actualizar o publicar desde el listado). */
   private function entryConfig(array $input): array
   {
-    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input);
+    return $this->config + \SCM\Commercial\CommercialPropertyEntryService::scopeFromInput($input) + ['datos_tipo' => \SCM\Commercial\PropertyData\PropertyTypeData::enabled($this->settings, trim(\SCM\Core\Auth::employeeId()))];
   }
 
   private function propertyOperations(\SCM\Commercial\CommercialPropertyEntryService $service): \SCM\Commercial\CommercialPropertyOperationService
@@ -3537,6 +3541,30 @@ final class CommercialApiController
     catch (\Throwable $exception) { error_log('[ventas:revisar] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
   }
 
+  /** Inmuebles › Lotes y datos por completar: la ventana de un inmueble. @param array<string,mixed> $input codigo */
+  public function propertyDataForm(array $input): never
+  {
+    $this->propertyData($input, fn(\SCM\Commercial\PropertyData\PropertyTypeData $data, string $employee, bool $team): array => ['html' => \SCM\Views\CommercialPropertyDataView::form($data->detail(trim((string) ($input['codigo'] ?? '')), $employee, $team), $this->policy->canAct(\SCM\Commercial\PropertyData\PropertyTypeData::ACTION))]);
+  }
+
+  /** @param array<string,mixed> $input codigo, version, validar y los datos dt_* */
+  public function propertyDataSave(array $input): never
+  {
+    $this->propertyData($input, fn(\SCM\Commercial\PropertyData\PropertyTypeData $data, string $employee, bool $team): array => $data->save(trim((string) ($input['codigo'] ?? '')), $input, $employee, $team, $this->policy->canAct(\SCM\Commercial\PropertyData\PropertyTypeData::ACTION), time()));
+  }
+
+  /** @param array<string,mixed> $input @param \Closure(\SCM\Commercial\PropertyData\PropertyTypeData,string,bool):array<string,mixed> $operation */
+  private function propertyData(array $input, \Closure $operation): never
+  {
+    $this->verify($input);
+    if (!$this->policy->canSubview('inmuebles', \SCM\Commercial\PropertyData\PropertyTypeData::SUBVIEW)) JsonResponse::error('No tienes permiso para completar estos datos.', 403);
+    try {
+      JsonResponse::success($operation(new \SCM\Commercial\PropertyData\PropertyTypeData($this->db), trim(\SCM\Core\Auth::employeeId()), $this->policy->canSeeAll('inmuebles')));
+    } catch (\SCM\Commercial\CommercialSignAccessDenied $exception) { JsonResponse::error($exception->getMessage(), 403); }
+    catch (\InvalidArgumentException $exception) { JsonResponse::error($exception->getMessage(), 422); }
+    catch (\Throwable $exception) { error_log('[datos-por-tipo] ' . $exception->getMessage()); JsonResponse::error('No se pudo guardar. Intenta de nuevo.', 500); }
+  }
+
   /** Inmuebles › Avisos a propietarios: pedir la aprobación del aviso de un inmueble. @param array<string,mixed> $input */
   public function ownerNoticeSend(array $input): never
   {
@@ -3983,7 +4011,7 @@ final class CommercialApiController
     if ($subtab === '' && isset($input['subtab'])) {
       $subtab = $clean('subtab');
     }
-    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
+    if (!in_array($subtab, ['publicos', 'pendientes', 'negocio_desistido', 'adelantados', 'solicitudes_propietario', 'avisos_propietario', 'ventas_revisar', 'datos_tipo', 'precios_atipicos', 'no_publicos', 'todos', 'destacados', 'mis_solicitudes', 'mis_inmuebles'], true)) {
       $subtab = $isNonAdmin ? 'mis_inmuebles' : 'publicos';
     }
 
@@ -4005,6 +4033,9 @@ final class CommercialApiController
       'estado_revision' => $clean('estado_revision'),
       'grupo_aviso' => $clean('grupo_aviso'),
       'grupo_venta' => $clean('grupo_venta'),
+      'grupo_dato' => $clean('grupo_dato'),
+      'tipo_dato' => $clean('tipo_dato'),
+      'campo_dato' => $clean('campo_dato'),
       'pa_id' => max(0, (int) ($input['pa_id'] ?? 0)),
       'portal' => array_key_exists($clean('portal'), \SCM\Commercial\CommercialPropertiesRepository::PORTALS) ? $clean('portal') : '',
       'orden' => array_key_exists($clean('orden'), \SCM\Commercial\CommercialPropertiesRepository::SORTS) ? $clean('orden') : '',

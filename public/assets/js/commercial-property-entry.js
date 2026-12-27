@@ -227,7 +227,9 @@
     });
     scheduleDefaults(root);
     tabLocks(root);
-    root.querySelectorAll(".cpe-section").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
+    // Los datos según el tipo (commercial-property-data.js) se muestran con el tipo, el negocio y el área ya leídos.
+    root.dispatchEvent(new CustomEvent("cpe:refresh", { bubbles: true, detail: data }));
+    root.querySelectorAll(".cpe-section:not([data-pd-entry])").forEach(function (section) { section.hidden = !Array.from(section.querySelectorAll("[data-property-field]")).some(function (field) { return !field.hidden; }); });
     syncChoices(root);
     var media = root.querySelector("[data-media-embedded]");
     if (media && media._media) {

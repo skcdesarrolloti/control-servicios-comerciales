@@ -27,6 +27,22 @@ final class CommercialPropertyEntryService
     return $this->lastChanges;
   }
 
+  /** Terreno ofrecido y datos por tipo, si a esta persona ya le salen (ModuleActivation::PROPERTY_DATA). */
+  public function typeData(): ?PropertyData\PropertyTypeData
+  {
+    return !empty($this->config['datos_tipo']) ? new PropertyData\PropertyTypeData($this->db) : null;
+  }
+
+  /** Lo que ya se sabe del terreno y de los datos del tipo, para el formulario. @return array{0:array<string,mixed>,1:array<string,array<string,mixed>>} */
+  public function typeDataSaved(int $code): array
+  {
+    $data = $this->typeData();
+    $property = $data === null || $code <= 0 ? null : \SCM\Support\PropertyIdentity::find($this->db, $code);
+    if ($data === null || $property === null) return [[], []];
+    $land = $data->landRows([(string) $code])[(string) $code] ?? [];
+    return [PropertyData\LandState::resolve(\SCM\Commercial\Tools\MarketStatsService::number($property['area_terreno'] ?? '') ?: null, PropertyData\PropertyTypeData::prices($property), $land), $data->values([(string) $code])[(string) $code] ?? []];
+  }
+
   /**
    * Nombres visibles de los campos: los del export de JetFormBuilder vienen sin tildes, con "Ticket" y etiquetas
    * repetidas ("Inicio"/"Final"). Se corrigen aquí (no en el JSON, que regenera tools/import-property-entry-form.cjs).
@@ -699,7 +715,9 @@ final class CommercialPropertyEntryService
     $data['codigo_adelantado'] = $mode === 'adelantado' ? filter_var($input['codigo_adelantado'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]) : 0;
     if ($mode === 'adelantado' && !$data['codigo_adelantado']) throw new \InvalidArgumentException('Escribe el código adelantado existente.');
     if ($mode !== 'adelantado') $data['presenta-aviso'] = 'No';
-    return self::derived($data);
+    $data = self::derived($data);
+    $data['datos_tipo'] = $this->typeData()?->fromForm($input, $data, (string) $data['codigo_adelantado']);
+    return $data;
   }
 
   private function lock(): string
@@ -740,6 +758,7 @@ final class CommercialPropertyEntryService
     $mysql = $this->db->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
     if (!$mysql || !$this->db->getVar('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$receipt])) $this->db->pdo()->exec('CREATE TABLE IF NOT EXISTS `' . $receipt . '` (request_id VARCHAR(32) PRIMARY KEY,user_id BIGINT NOT NULL,ticket_id BIGINT NOT NULL,property_id BIGINT NOT NULL DEFAULT 0,created_at VARCHAR(19) NOT NULL)' . ($mysql ? ' ENGINE=InnoDB' : ''));
     (new PropertyChangeLog($this->db))->install();
+    $this->typeData()?->install();
     $pdo = $this->db->pdo();
     $document = [];
     $pdo->beginTransaction();
@@ -848,6 +867,7 @@ final class CommercialPropertyEntryService
     else $propertyId = $this->insert('jet_cct_inmuebles', $cct);
     // El aviso que se puso con el código adelantado deja aquí su fecha: sin ella el control lo daría siempre por al día.
     if ($data['presenta-aviso'] === 'Si') (new Signs\SignDates($this->db))->complete([(string) $code]);
+    if (is_array($data['datos_tipo'] ?? null)) $this->typeData()?->recordForm((string) $code, $data['datos_tipo'], $authorId, time());
     $this->setMeta($code, 'id_inmueble_data', $propertyId);
     $this->taxonomies($code, $data);
     foreach ([941=>$employee['id_empleado'],658=>$owner['_ID']] as $relation => $parent) {

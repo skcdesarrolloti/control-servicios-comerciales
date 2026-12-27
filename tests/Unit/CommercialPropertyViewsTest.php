@@ -21,6 +21,7 @@ final class CommercialPropertyViewsTest extends TestCase
     'solicitudes_propietario' => 'Solicitudes del propietario',
     'avisos_propietario' => 'Avisos a propietarios',
     'ventas_revisar' => 'Ventas por revisar',
+    'datos_tipo' => 'Lotes y datos por completar',
     'precios_atipicos' => 'Precios atípicos por m²',
     'no_publicos' => 'Inmuebles no públicos',
     'todos' => 'Todos los inmuebles',
@@ -226,9 +227,10 @@ final class CommercialPropertyViewsTest extends TestCase
     [, $policy] = CommercialNotificationsFixture::make(true);
     $html = CommercialDashboardView::renderTabs(['inicio', 'inmuebles'], 'inicio', [], [], 'http://x', [], $policy);
     $mobile = substr($html, (int) strpos($html, 'data-commercial-dropdown-menu="mobile"'));
-    foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true]) as $title) {
+    foreach (array_diff_key(self::TITLES, ['mis_inmuebles' => true, 'datos_tipo' => true]) as $title) {
       self::assertStringContainsString('>' . $title . '</span>', $mobile);
     }
+    self::assertStringNotContainsString('datos_tipo', $html, 'En prueba no sale en el menú de los demás.');
     self::assertSame(1, substr_count($mobile, 'property_subtab=mis_inmuebles"'), 'Mis inmuebles sale una vez, en Mi portafolio.');
     self::assertMatchesRegularExpression('#property_subtab=mis_inmuebles&amp;destacado=destacados">\s*<span[^>]*>star</span>\s*<span[^>]*>Mis destacados</span>#', $mobile, 'Mi portafolio lleva a Mis inmuebles con el filtro de destacados.');
 
