@@ -937,4 +937,25 @@ final class CommercialTaskWorkflowTest extends TestCase
     self::assertStringContainsString('<option value="57" selected>Colombia (57)</option>', $form[0]);
     self::assertStringContainsString('la llamada #70', $form[0]);
   }
+
+  public function testReplyingOnlyOffersTheStateToWhoCanChangeIt(): void
+  {
+    $form = function (): string {
+      $html = CommercialTicketModalView::render(['ticket' => $this->task(), 'timeline' => [], 'reply_guides' => []], CommercialCallsDatabase::policy($this->db), []);
+      preg_match('/data-commercial-workflow-form="reply".*?<\/form>/s', $html, $reply);
+      return $reply[0] ?? '';
+    };
+    self::assertStringContainsString('name="estado"', $form(), 'El administrador lo cambia.');
+
+    $settings = new Settings($this->db);
+    $policy = new \SCM\Commercial\CommercialAccessPolicy($settings, $this->db, ['13']);
+    $policy->save(['9' => ['views' => ['abiertos'], 'actions' => ['ver_ticket', 'responder']]], ['13']);
+    $_SESSION['scm_user_cargo'] = '9';
+    self::assertNotSame('', $form(), 'Puede responder.');
+    self::assertStringNotContainsString('name="estado"', $form());
+
+    // El servidor lo valida antes de guardar la respuesta y de escribirle al cliente.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controller/CommercialApiController.php');
+    self::assertMatchesRegularExpression("/function reply\\(.*?canAct\\('cambiar_estado'\\).*?saveTicketResponse/s", $source);
+  }
 }

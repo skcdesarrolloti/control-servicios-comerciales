@@ -341,7 +341,7 @@ Es la misma pantalla en las cinco pestañas; cambian la etapa y el alcance.
 | Tabla | Número y prioridad, tarea y cliente, responsable, inmueble y zona, estado comercial, plazo y acciones | `jet_cct_tickets`, `jet_cct_inmuebles` | Barrio, dirección y tipo se completan con el inmueble si la tarea no los tiene | El de la pestaña |
 | Columna «¿Va a tiempo?» en abiertas | Días usados de los que tiene | Plazos por tema | Vencido si los días superan el plazo; Por vencer desde el 80 % del plazo; si no, OK | El de la pestaña |
 | Columna «¿Va a tiempo?» en postergadas | Hasta cuándo y cuántos días faltan | `fecha_retomar` | Sin fecha dice «Sin fecha para retomar» | El de la pestaña |
-| Columna «¿Va a tiempo?» en Todas | Cerrado o Postergado; en las que siguen abiertas dice «0 / 30 días · OK» | — | En Todas y en Mis tareas › Todas **no se calcula el plazo**: ese dato no sirve para saber si una abierta está atrasada. Para eso, usar Abiertas | El de la pestaña |
+| Columna «¿Va a tiempo?» en Todas | Los días y el plazo de las abiertas; las demás dicen Cerrado o Postergado | — | El mismo plazo que en Abiertas. El filtro «¿Va a tiempo?» solo trae abiertas | El de la pestaña |
 | Acciones | WhatsApp al cliente y abrir la tarea | — | — | Abrir: «Ver detalle de la tarea» |
 | Páginas | 24 tareas por página | — | — | El de la pestaña |
 
@@ -370,7 +370,7 @@ La ventana no usa pestañas: a la izquierda van los datos y los botones, y a la 
 ### 6.4 Ventana de la tarea: atender al cliente
 | Componente | Qué muestra o hace | De dónde salen los datos | Cómo se calcula o qué regla aplica | Permiso |
 |---|---|---|---|---|
-| Responder | Mensaje al cliente con archivos y enlaces de inmuebles | `jet_cct_historial_del_ticket` | Le llega por correo y WhatsApp. Puede cambiar el estado, solo entre estados abiertos; para cerrar abre el formulario de cierre | «Responder al cliente» |
+| Responder | Mensaje al cliente con archivos y enlaces de inmuebles | `jet_cct_historial_del_ticket` | Le llega por correo y WhatsApp. Con el permiso «Cambiar el estado comercial de la tarea» también cambia el estado, solo entre estados abiertos; para cerrar abre el formulario de cierre | «Responder al cliente» |
 | Registrar gestión | Lo que se hizo por fuera del panel: canal (llamada, WhatsApp, correo, presencial) y resultado, o que no hay oferta compatible | `jet_cct_notas_ticket` | Si el cliente respondió, el detalle es obligatorio. «Sin oferta» exige haberle avisado. Detiene las alertas y marca actividad. El cliente no lo ve | «Responder al cliente» |
 | Seguimiento | Revisión interna entre coordinación y consultor/a, con archivos | `jet_cct_seguimiento_ticket` | Le llega al responsable y a los marcados en Notificaciones internas, no al cliente | «Registrar seguimientos» |
 | Nota interna | Texto privado | `jet_cct_notas_ticket` | — | «Agregar notas internas» |

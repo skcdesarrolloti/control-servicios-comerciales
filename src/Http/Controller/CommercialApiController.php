@@ -1106,6 +1106,10 @@ final class CommercialApiController
     if ($newStatus !== '__keep__' && $newStatus !== '' && !in_array($newStatus, CommercialStatusCatalog::OPEN, true)) {
       JsonResponse::error('Desde Responder solo se elige un estado activo. Para postergar o cerrar usa su botón.', 422);
     }
+    // Se revisa antes de guardar: sin el permiso no se guarda la respuesta a medias ni se le escribe al cliente.
+    if ($newStatus !== '__keep__' && $newStatus !== '' && !$this->policy->canAct('cambiar_estado')) {
+      JsonResponse::error('No tienes permiso para cambiar el estado de la tarea. Elige «Mantener estado actual» y envía la respuesta.', 403);
+    }
     $result = $this->workflow->saveTicketResponse(
       $ticketPk,
       $message,

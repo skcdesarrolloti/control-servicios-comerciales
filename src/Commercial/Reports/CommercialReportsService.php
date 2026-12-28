@@ -231,17 +231,61 @@ final class CommercialReportsService
     ];
   }
 
-  /** Marca pagados reportes que ya están en una cuenta de cobro. @param array<int,int> $ids */
+  /** Cuentas de cobro que quedaron pagadas en el último pago de reportes, porque se pagaron todos los suyos. */
+  private int $closedAccounts = 0;
+
+  public function closedAccounts(): int
+  {
+    return $this->closedAccounts;
+  }
+
+  /** Marca pagados reportes que ya están en una cuenta de cobro, y la cuenta si con eso quedaron pagados todos. @param array<int,int> $ids */
   public function markReportsPaid(array $ids): int
   {
+    $this->closedAccounts = 0;
     $ids = self::cleanIds($ids);
     if ($ids === []) {
       return 0;
     }
     $marks = implode(',', array_fill(0, count($ids), '?'));
-    $statement = $this->db->pdo()->prepare('UPDATE `' . $this->reports() . "` SET `fue_pagado` = 'Si' WHERE `_ID` IN ({$marks}) AND `exportado` = 'Si' AND COALESCE(`fue_pagado`, '') <> 'Si'");
-    $statement->execute($ids);
-    return $statement->rowCount();
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $statement = $pdo->prepare('UPDATE `' . $this->reports() . "` SET `fue_pagado` = 'Si' WHERE `_ID` IN ({$marks}) AND `exportado` = 'Si' AND COALESCE(`fue_pagado`, '') <> 'Si'");
+      $statement->execute($ids);
+      $updated = $statement->rowCount();
+      $closed = $this->closePaidAccounts($ids);
+      $pdo->commit();
+    } catch (\Throwable $error) {
+      if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+      }
+      throw $error;
+    }
+    $this->closedAccounts = $closed;
+    return $updated;
+  }
+
+  /**
+   * Una cuenta comercial con alguno de estos reportes queda pagada cuando están pagados todos los suyos; si falta uno (o
+   * ya no existe) sigue pendiente. @param array<int,int> $reportIds
+   */
+  private function closePaidAccounts(array $reportIds): int
+  {
+    $closed = 0;
+    foreach ($this->db->getResults('SELECT `_ID`, `numero_cuenta`, `reportes_incluidos` FROM `' . $this->accountsTable() . "` WHERE `numero_cuenta` LIKE ? AND COALESCE(`fue_pagada`, '') <> 'Pagada'", [self::ACCOUNT_PREFIX . '%']) as $row) {
+      $included = self::parseIds($row['reportes_incluidos'] ?? '');
+      if (!self::isCommercialNumber(trim((string) ($row['numero_cuenta'] ?? ''))) || array_intersect($included, $reportIds) === []) {
+        continue;
+      }
+      $marks = implode(',', array_fill(0, count($included), '?'));
+      $paid = (int) $this->db->getVar('SELECT COUNT(*) FROM `' . $this->reports() . "` WHERE `_ID` IN ({$marks}) AND `fue_pagado` = 'Si'", $included);
+      if ($paid === count($included)) {
+        $this->db->update($this->accountsTable(), ['fue_pagada' => 'Pagada', 'cct_modified' => date('Y-m-d H:i:s')], ['_ID' => (int) $row['_ID']]);
+        $closed++;
+      }
+    }
+    return $closed;
   }
 
   /**

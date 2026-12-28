@@ -198,7 +198,7 @@ final class AllyPilotTest extends TestCase
     $board = new ContactBoard($this->db, $this->settings);
     $person = ['telefono' => '3001112230', 'correo' => ''];
     $state = fn(): string => (new MagazinePreference($this->db, $this->settings))->of($person)['estado'];
-    $yes = fn(array $changes = []): array => $changes + ['motivo' => 'esencia_si', 'token' => bin2hex(random_bytes(16)), 'registros' => '["club_pph:100"]', 'canales' => '["whatsapp"]', 'finalidades' => '["ofertas"]', 'formato' => 'digital', 'prueba' => 'mensaje', 'cuando' => date('Y-m-d'), 'texto' => 'Política 2026', 'referencia' => 'Chat del lunes'];
+    $yes = fn(array $changes = []): array => $changes + ['motivo' => 'esencia_si', 'token' => bin2hex(random_bytes(16)), 'registros' => '["club_pph:100"]', 'canales' => '["whatsapp"]', 'finalidades' => '["ofertas"]', 'formato' => 'digital', 'prueba' => 'mensaje', 'cuando' => (new \DateTimeImmutable('now', new \DateTimeZone(\SCM\Support\ColombiaBusinessCalendar::TIMEZONE)))->format('Y-m-d'), 'texto' => 'Política 2026', 'referencia' => 'Chat del lunes'];
     $no = fn(): array => ['motivo' => 'esencia_no', 'token' => bin2hex(random_bytes(16)), 'registros' => '["club_pph:100"]', 'fuente' => 'whatsapp', 'detalle' => 'No la quiere'];
     self::assertSame('sin_decision', $state());
     try { $board->save($yes(['formato' => '']), '900', time()); self::fail('Falta el formato.'); } catch (\InvalidArgumentException $exception) { self::assertStringContainsString('recibir la revista', $exception->getMessage()); }

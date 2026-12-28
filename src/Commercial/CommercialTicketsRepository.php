@@ -67,6 +67,15 @@ final class CommercialTicketsRepository
     [$filterWhere, $filterArgs] = $this->ticketFilterClauses($filters);
     $where = array_merge($where, $filterWhere);
     $args = array_merge($args, $filterArgs);
+    // «¿Va a tiempo?» en Todas y Mis tareas › Todas: solo las abiertas tienen plazo, y se calcula en PHP como en Abiertas.
+    $slaFilter = trim((string) ($filters['sla_filter'] ?? ''));
+    $slaFilter = in_array($slaFilter, ['atrasado', 'al_dia'], true) ? $slaFilter : '';
+    $filtersSla = $slaFilter !== '' && in_array($effectiveBucket, ['todas', 'mis_tickets'], true);
+    if ($filtersSla) {
+      [$openWhere, $openArgs] = $this->bucketWhere('abiertos');
+      $where = array_merge($where, $openWhere);
+      $args = array_merge($args, $openArgs);
+    }
 
     $page = max(1, (int) ($filters['page'] ?? 1));
     $perPage = min(60, max(12, (int) ($filters['per_page'] ?? 24)));
@@ -75,6 +84,11 @@ final class CommercialTicketsRepository
     // Fecha para retomar: el semáforo de las postergadas muestra hasta cuándo lo están.
     $hasResume = $this->schema->columnExists($table, self::RESUME_COLUMN);
     $resumeSql = $hasResume ? ', t.`' . self::RESUME_COLUMN . '`' : '';
+    // El estado general también cierra o posterga: sin él, una cerrada con estado comercial abierto saldría vencida.
+    $generalClosed = $this->generalStatusExpression(['cerrado']);
+    $adminPostponed = $this->adminPostponedExpression();
+    $generalSql = $generalClosed === '' ? '' : ($adminPostponed === '' ? ', t.`estado`'
+      : ", CASE WHEN NOT ({$generalClosed}) AND {$adminPostponed} THEN 'Postergado' ELSE t.`estado` END AS `estado`");
     $order = self::sortKey($filters);
     $orderSql = self::sortSql($order === 'retomar' && !$hasResume ? '' : $order);
     $selectSql = "SELECT t.`_ID`, t.`id_ticket`, t.`estado_comercial`, t.`asunto`, t.`descripcion`,
@@ -82,26 +96,27 @@ final class CommercialTicketsRepository
               t.`id_empleado`, t.`nombre_empleado`, t.`correo_empleado`, t.`celular_empleado`,
               t.`inmueble`, t.`id_inmueble`, t.`direccion`, t.`barrio`, t.`tipo_inmueble`,
               t.`medio`, t.`prioridad`, t.`tema_ayuda`, t.`tuvo_seguimiento`, t.`fecha_seguimiento`,
-              t.`fecha`, t.`fecha_actualizacion`, t.`cct_created`, t.`cct_modified`{$resumeSql}
+              t.`fecha`, t.`fecha_actualizacion`, t.`cct_created`, t.`cct_modified`{$resumeSql}{$generalSql}
          FROM `{$table}` t
         WHERE {$whereSql}
         ORDER BY {$orderSql}";
     $summary = null;
     $overdueAdvisors = [];
 
-    if ($effectiveBucket === 'abiertos') {
+    if ($effectiveBucket === 'abiertos' || $filtersSla) {
       $allRows = $this->decorateCommercialSla($this->enrichPropertyData($this->db->getResults($selectSql, $args)));
-      $summary = $this->sla->summary($allRows);
-      // La auditoría de atrasadas reparte las mismas tareas que cuenta el resumen, con los mismos filtros.
-      $overdueAdvisors = self::overdueAdvisors($allRows);
-      $slaFilter = trim((string) ($filters['sla_filter'] ?? ''));
-      if (in_array($slaFilter, ['atrasado', 'al_dia'], true)) {
+      if (!$filtersSla) {
+        $summary = $this->sla->summary($allRows);
+        // La auditoría de atrasadas reparte las mismas tareas que cuenta el resumen, con los mismos filtros.
+        $overdueAdvisors = self::overdueAdvisors($allRows);
+      }
+      if ($slaFilter !== '') {
         $allRows = array_values(array_filter($allRows, static function (array $row) use ($slaFilter): bool {
           return (string) ($row['scm_sla_status'] ?? '') === $slaFilter;
         }));
       }
       // Sin orden elegido, las abiertas van por semáforo; con uno, queda el de la consulta.
-      if ($order === '') {
+      if ($order === '' && !$filtersSla) {
         usort($allRows, static function (array $a, array $b): int {
           $priority = (int) ($b['scm_sla_priority'] ?? 0) <=> (int) ($a['scm_sla_priority'] ?? 0);
           if ($priority !== 0) {
@@ -119,13 +134,15 @@ final class CommercialTicketsRepository
       $page = min($page, $totalPages);
       $offset = ($page - 1) * $perPage;
       $rows = array_slice($allRows, $offset, $perPage);
-      $summary['visible_total'] = $total;
+      if ($summary !== null) {
+        $summary['visible_total'] = $total;
+      }
     } else {
       $total = (int) $this->db->getVar("SELECT COUNT(*) FROM `{$table}` t WHERE {$whereSql}", $args);
       $totalPages = max(1, (int) ceil($total / $perPage));
       $page = min($page, $totalPages);
       $offset = ($page - 1) * $perPage;
-      $rows = $this->enrichPropertyData($this->db->getResults($selectSql . " LIMIT {$perPage} OFFSET {$offset}", $args));
+      $rows = $this->decorateCommercialSla($this->enrichPropertyData($this->db->getResults($selectSql . " LIMIT {$perPage} OFFSET {$offset}", $args)));
     }
 
     $payload = [

@@ -17,7 +17,7 @@ Listo para copiar y enviar.
 > - Casi todo está en prueba conmigo. Falta que el equipo lo use con casos reales para activarlo.
 > - Antes del 1 de enero voy a activar el cierre de ventas y las recuperaciones de Mercadeo. Sin eso, los datos de 2027 empiezan incompletos.
 > - Gestión Financiera debe conectar las consultas nuevas para que las veas allá.
-> - Al revisar encontré errores que venían de antes. Están anotados con su prioridad.
+> - Al revisar encontré errores que venían de antes. Ya corregí los cuatro de prioridad alta. Los demás están anotados.
 >
 > **Lo que necesito que decidas**
 >

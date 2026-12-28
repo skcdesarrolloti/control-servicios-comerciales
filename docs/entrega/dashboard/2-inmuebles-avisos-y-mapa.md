@@ -304,7 +304,7 @@ Es la única forma de cambiar el consultor/a: Editar, Actualizar y Publicar no l
 | Componente | Qué muestra o hace | De dónde salen los datos | Cómo se calcula o qué regla aplica | Permiso |
 |---|---|---|---|---|
 | Nuevo estado y observación | Público, En borrador, En cierre, En proceso de cierre, Ocupado, Arrendado, Vendido, Desistido, Vetado o No publicar | Lista fija | No deja elegir el actual. La observación es opcional | `inmueble_cambiar_estado` |
-| Guardar estado | Cambia el inmueble y la ficha web | `jet_cct_inmuebles` y `postmeta` (`estado`) | Queda «Cambio de estado» en el historial. **Solo cambia el estado**: al pasarlo a Público no revisa precio, portada ni video, y al pasarlo a Arrendado o Vendido no pide motivo ni avisa al propietario. Para eso están Publicar y Despublicar | `inmueble_cambiar_estado` |
+| Guardar estado | Cambia el inmueble y la ficha web | `jet_cct_inmuebles` y `postmeta` (`estado`) | Queda «Cambio de estado» en el historial. Al elegir Público no guarda: abre Publicar inmueble, con sus revisiones y su permiso. Al pasarlo a Arrendado o Vendido **solo cambia el estado**: no pide motivo ni avisa al propietario. Para eso está Despublicar | `inmueble_cambiar_estado` |
 
 Código: `CommercialPropertiesRepository::changeStatus`.
 ## 2.6 Despublicar

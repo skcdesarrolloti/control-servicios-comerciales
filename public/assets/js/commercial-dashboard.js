@@ -199,6 +199,8 @@
   function openPropertyStatusPopup(button) {
     var code = button.getAttribute("data-commercial-property-status") || "";
     var current = button.getAttribute("data-current") || "";
+    // Dejarlo Público es publicarlo: abre el mismo formulario de Publicar inmueble, con sus revisiones.
+    var canPublish = button.getAttribute("data-can-publish") === "1";
     var states = [];
     try { states = JSON.parse(button.getAttribute("data-states") || "[]"); } catch (e) { states = []; }
     if (!code || !states.length || !window.Swal) return;
@@ -230,6 +232,11 @@
           window.Swal.showValidationMessage("Elige el nuevo estado.");
           return false;
         }
+        if (state === "Publico") {
+          if (canPublish) return { publish: true };
+          window.Swal.showValidationMessage("No se puede dejar Público desde aquí: se hace con «Publicar inmueble», que pide su permiso y la información completa.");
+          return false;
+        }
         return request("commercial_property_change_status", { codigo: code, estado: state, observacion: note })
           .catch(function (err) {
             window.Swal.showValidationMessage((err && err.message) || "No se pudo cambiar el estado.");
@@ -238,6 +245,11 @@
       },
     }).then(function (result) {
       if (!result.isConfirmed || !result.value) return;
+      if (result.value.publish) {
+        notify("info", "Revisa la información y publícalo desde este formulario.");
+        openPropertyOperation("publicar", code, button);
+        return;
+      }
       notify("success", (result.value && result.value.message) || "Estado actualizado.");
       window.setTimeout(function () { window.location.reload(); }, 900);
     });

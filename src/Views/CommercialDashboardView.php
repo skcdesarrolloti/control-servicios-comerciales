@@ -5459,7 +5459,7 @@ final class CommercialDashboardView
               </button>
             <?php endif; ?>
             <?php if ($canChangeStatus): ?>
-              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-status="<?php echo esc_attr($codigo); ?>" data-current="<?php echo esc_attr($estado); ?>" data-states="<?php echo esc_attr($statusOptions); ?>" data-scm-tip="Cambiar estado" data-scm-tip-detail="Marcarlo como arrendado, vendido, en cierre u otro estado." aria-label="Cambiar el estado del inmueble #<?php echo esc_attr($codigo); ?>">
+              <button type="button" class="<?php echo esc_attr($secondaryButton); ?>" data-commercial-property-status="<?php echo esc_attr($codigo); ?>" data-current="<?php echo esc_attr($estado); ?>" data-states="<?php echo esc_attr($statusOptions); ?>" data-can-publish="<?php echo $operationButtons['publicar'][0] && !$isAdvance && \SCM\Commercial\CommercialPropertyEntryService::canPublishState($estado) ? '1' : '0'; ?>" data-scm-tip="Cambiar estado" data-scm-tip-detail="Marcarlo como arrendado, vendido, en cierre u otro estado." aria-label="Cambiar el estado del inmueble #<?php echo esc_attr($codigo); ?>">
                 <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
               </button>
             <?php endif; ?>

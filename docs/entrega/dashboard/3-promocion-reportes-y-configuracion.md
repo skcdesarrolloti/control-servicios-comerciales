@@ -238,8 +238,8 @@ Código: `public/assets/js/commercial-reports.js`, `src/Commercial/Reports/Comme
 | Píldoras Sin exportar, Pendientes de pago y Pagados | Conteos del equipo | `wp_jet_cct_reportes_comerciales` | Misma regla de estados | — |
 | Reportes y Total · Filtros | Suma de lo filtrado, de todas las páginas<br>Los de Mis reportes y Funcionario | Misma tabla | `SUM(valor)`; la tabla muestra 40 por página<br>El funcionario es exacto | — |
 | Valor editable | Corrige el valor en la tabla | Misma tabla | Solo si está sin exportar | `reportes_editar_valor` |
-| Marcar como pagados | Paga los marcados | Misma tabla | Deben estar exportados y sin pagar | `reportes_pagar` |
-| Marcar todos pagados | Paga todos los que cumplen los filtros, no solo la página | Misma tabla | Pide confirmación; no se puede deshacer | `reportes_pagar` |
+| Marcar como pagados | Paga los marcados | Misma tabla y `wp_jet_cct_cuentas_cobro` | Deben estar exportados y sin pagar. La cuenta de cobro queda pagada cuando están pagados todos sus reportes | `reportes_pagar` |
+| Marcar todos pagados | Paga todos los que cumplen los filtros, no solo la página | Las mismas tablas | Pide confirmación; no se puede deshacer. También cierra las cuentas de cobro completas | `reportes_pagar` |
 | Crear reporte manual | Funcionario, tipo, fecha, tarea, inmueble, valor y qué se hizo | Misma tabla e historial del inmueble | Valor de $1 a $1.000.000; fecha no futura; en Visita, Llaves y Aviso pide el inmueble; mínimo 15 caracteres y no solo «Realizado». Sugiere un trayecto, ida y vuelta y las zonas lejanas | `reportes_crear_manual` |
 
 Código: los de 2.1 y `src/Commercial/Reports/CommercialManualReport.php`

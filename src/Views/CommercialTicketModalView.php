@@ -566,7 +566,7 @@ final class CommercialTicketModalView
       <!-- Contenedor de Formularios de Workflow -->
       <div class="commercial-workflow-stack space-y-4" data-commercial-workflow-stack hidden>
         <?php if ($policy->canAct('responder')): ?>
-          <?php echo self::replyForm($pk, $requester, $status, $propertyCode, $guides, $policy->canAct('cerrar') && !$isClosed); ?>
+          <?php echo self::replyForm($pk, $requester, $status, $propertyCode, $guides, $policy->canAct('cerrar') && !$isClosed, $policy->canAct('cambiar_estado')); ?>
           <?php echo self::contactForm($pk); ?>
         <?php endif; ?>
         <?php if ($policy->canAct('agregar_nota')): ?>
@@ -927,7 +927,7 @@ final class CommercialTicketModalView
   }
 
   /** @param array<int,array<string,mixed>> $guides */
-  private static function replyForm(int $pk, string $requester, string $currentStatus, string $propertyCode, array $guides = [], bool $canClose = false): string
+  private static function replyForm(int $pk, string $requester, string $currentStatus, string $propertyCode, array $guides = [], bool $canClose = false, bool $canChangeStatus = true): string
   {
     ob_start();
 ?>
@@ -938,7 +938,7 @@ final class CommercialTicketModalView
             <span class="material-symbols-outlined text-[18px] text-[#1E3C76]">reply</span>
             <span>Responder al solicitante</span>
           </h3>
-          <p class="text-xs text-secondary mt-0.5">Escribe la respuesta oficial para <?php echo esc_html($requester); ?>. Le llega por correo y WhatsApp. Puedes actualizar el estado comercial y adjuntar enlaces o archivos.</p>
+          <p class="text-xs text-secondary mt-0.5">Escribe la respuesta oficial para <?php echo esc_html($requester); ?>. Le llega por correo y WhatsApp. Puedes <?php echo $canChangeStatus ? 'actualizar el estado comercial y ' : ''; ?>adjuntar enlaces o archivos.</p>
         </div>
         <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors" data-commercial-close-workflow aria-label="Cerrar formulario">
           <span class="material-symbols-outlined text-[16px]">close</span>
@@ -946,7 +946,8 @@ final class CommercialTicketModalView
       </div>
       <input type="hidden" name="ticket_pk" value="<?php echo esc_attr((string) $pk); ?>">
 
-      <!-- Selector de Nuevo Estado Comercial -->
+      <?php if ($canChangeStatus): ?>
+      <!-- Selector de Nuevo Estado Comercial: solo con el permiso cambiar_estado (el servidor lo valida igual) -->
       <div class="space-y-1.5 bg-surface-container-low/70 p-3 rounded-xl border border-surface-container/80">
         <div class="flex items-center justify-between">
           <label class="block text-xs font-bold text-on-surface flex items-center gap-1.5">
@@ -976,6 +977,7 @@ final class CommercialTicketModalView
         <?php echo self::statusGuide($currentStatus, $descriptions[$currentStatus] ?? ''); ?>
         <p class="text-[11px] text-secondary"><?php echo $canClose ? 'Desistido, Vendido u otro cierre: al elegirlo se abre Cerrar tarea con ese resultado y lo que hayas escrito. Para postergar usa su botón: pide la fecha para retomar.' : 'Para postergar o cerrar la tarea usa su botón: piden la fecha o el resultado y le avisan al cliente.'; ?></p>
       </div>
+      <?php endif; ?>
 
       <?php echo self::guidesLauncher($guides); ?>
 

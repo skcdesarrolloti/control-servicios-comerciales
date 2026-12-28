@@ -1360,7 +1360,8 @@ final class CommercialPropertiesRepository
   /**
    * Cambia el estado del inmueble en el CCT (jet_cct_inmuebles.estado) y en el post type (meta "estado" del post cuyo
    * ID es el código), y deja el cambio en el historial del inmueble. Con $ownerEmployeeId solo cambia los inmuebles de
-   * esa persona.
+   * esa persona. A Público no se llega por aquí: publicar revisa la portada, el video, los datos y el precio por m²
+   * (CommercialPropertyOperationService::publish), también cuando se cae un cierre y vuelve a estar disponible.
    *
    * @return array{ok:bool,message:string,estado?:string,anterior?:string}
    */
@@ -1388,6 +1389,9 @@ final class CommercialPropertiesRepository
     $previous = trim((string) ($prop['estado'] ?? ''));
     if ($previous === $state) {
       return ['ok' => false, 'message' => 'El inmueble ya está en estado "' . $state . '".'];
+    }
+    if (in_array($state, self::STATUSES_PUBLIC, true)) {
+      return ['ok' => false, 'message' => 'Para dejarlo Público usa «Publicar inmueble»: revisa la portada, el video, los datos y el precio antes de que salga en la web.'];
     }
 
     $propId = (int) $prop['_ID'];

@@ -28,15 +28,11 @@ Al 27 de diciembre de 2026.
 
 ## Requiere corrección
 
-Salieron al documentar. Tres ya se corrigieron en la fase 42 ([resumen](1-resumen.md)). Estos siguen igual:
+Salieron al documentar. Tres se corrigieron en la fase 42 ([resumen](1-resumen.md)) y los cuatro de prioridad alta, del 2 al 5, el 27 de diciembre (abajo). Quedan 14:
 
 | # | Qué pasa | Dónde | Prioridad |
 |---|---|---|---|
 | 1 | Muchas rutas antiguas de la API de Reportes responden sin clave. Antes de cerrarlas hay que identificar quién las usa | `reportes/backend/index.php` | Crítica |
-| 2 | Todas las tareas y Mis tareas › Todas no calculan el plazo: una vencida sale «0 / 30 días · OK» | `CommercialTicketsRepository.php:92` | Alta |
-| 3 | Un funcionario puede cambiar el estado al responder aunque no tenga el permiso de cambiarlo | `CommercialApiController.php:1105` | Alta |
-| 4 | Cambiar el estado de un inmueble a Público no pasa por las revisiones de publicar | `CommercialPropertiesRepository::changeStatus` | Alta |
-| 5 | Pagar reportes desde el Consolidado no cierra su cuenta de cobro, que sigue pendiente | `CommercialReportsService.php:236` | Alta |
 | 6 | Los plazos propios de Recaptación y de «Arriendo o venta» no se usan: toma los de Captación y Arriendo | `CommercialSlaService.php:166` | Media |
 | 7 | Un retoque «Arrendado» o «Vendido» despublica sin el permiso de despublicar y sin avisar al propietario | `CommercialSignService.php:357` | Media |
 | 8 | Si no se pudo pegar un aviso, el inmueble queda como si el propietario no quisiera aviso | `CommercialSignService.php:341` | Media |
@@ -51,7 +47,18 @@ Salieron al documentar. Tres ya se corrigieron en la fase 42 ([resumen](1-resume
 | 17 | En celular, Mis tareas, el registro de Avisos en fachada y Mis solicitudes de destacado se corren hacia los lados | Comprobado en la copia local | Baja |
 | 18 | 17 revisiones de navegador están desactualizadas desde antes de estas fases | `tools/check-*.cjs` | Media |
 
-Los números 2 a 15 salen de leer el código: falta comprobarlos en pantalla antes de corregirlos.
+Los números 6 a 15 salen de leer el código: falta comprobarlos en pantalla antes de corregirlos.
+
+### Corregidos el 27 de diciembre
+
+Tienen prueba automática y se recorrieron en la copia local.
+
+| # | Qué pasaba | Cómo quedó |
+|---|---|---|
+| 2 | En Todas las tareas y en Mis tareas › Todas una vencida salía «0 / 30 días · OK» | Muestran el mismo plazo que Abiertas, y el filtro «¿Va a tiempo?» también funciona ahí. Lo cerrado y lo postergado no sale vencido |
+| 3 | Al responder se podía cambiar el estado sin el permiso | Sin el permiso «Cambiar el estado comercial de la tarea» no sale la lista. Si se pide por fuera, se rechaza antes de guardar la respuesta o escribirle al cliente |
+| 4 | Un inmueble podía pasar a Público sin las revisiones | Al elegir Público en Cambiar estado se abre Publicar inmueble, con sus revisiones. También si se cae un cierre. Pide el permiso de publicar |
+| 5 | Pagar los reportes en el Consolidado no cerraba su cuenta de cobro | La cuenta queda pagada cuando están pagados todos sus reportes. Las cuentas que ya habían quedado así antes no cambian solas: se marcan en Reportes › Cuentas de cobro |
 
 **Por confirmar con el negocio:** en el simulador de ingreso neto, con algunas pólizas la prima del canon podría descontarse dos veces (`CommercialNetIncomeSimulator.php:107`). Hay que compararlo con un caso real antes de cambiarlo.
 

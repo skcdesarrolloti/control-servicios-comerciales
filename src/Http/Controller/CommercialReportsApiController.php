@@ -330,7 +330,14 @@ final class CommercialReportsApiController
     }
     $result = $this->service->markFilteredPaid(self::filters($input, ['consecutivo', 'tipo', 'ticket', 'inmueble', 'funcionario', 'desde', 'hasta']));
     $message = $result['updated'] === 0 ? 'No había reportes pendientes de pago con esos filtros.' : ($result['updated'] === 1 ? 'Reporte marcado como pagado.' : $result['updated'] . ' reportes marcados como pagados.');
-    JsonResponse::success($result + ['message' => $message . ($result['total'] > 0 ? ' Total: $' . number_format($result['total'], 0, ',', '.') . '.' : '')]);
+    JsonResponse::success($result + ['message' => $message . ($result['total'] > 0 ? ' Total: $' . number_format($result['total'], 0, ',', '.') . '.' : '') . $this->closedAccountsText()]);
+  }
+
+  /** Lo que se agrega al mensaje cuando el pago dejó cuentas de cobro pagadas del todo. */
+  private function closedAccountsText(): string
+  {
+    $closed = $this->service->closedAccounts();
+    return $closed === 0 ? '' : ($closed === 1 ? ' Su cuenta de cobro quedó pagada.' : ' ' . $closed . ' cuentas de cobro quedaron pagadas.');
   }
 
   /** @param array<string,mixed> $input */
@@ -338,7 +345,7 @@ final class CommercialReportsApiController
   {
     $this->require($input, 'reportes_consolidado', 'reportes_pagar');
     $updated = $this->service->markReportsPaid(CommercialReportsService::parseIds($input['ids'] ?? ''));
-    JsonResponse::success(['updated' => $updated, 'message' => $updated === 1 ? 'Reporte marcado como pagado.' : $updated . ' reportes marcados como pagados.']);
+    JsonResponse::success(['updated' => $updated, 'message' => ($updated === 1 ? 'Reporte marcado como pagado.' : $updated . ' reportes marcados como pagados.') . $this->closedAccountsText()]);
   }
 
   /** @param array<string,mixed> $input */

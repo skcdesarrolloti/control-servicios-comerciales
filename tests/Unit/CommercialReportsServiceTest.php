@@ -190,4 +190,29 @@ final class CommercialReportsServiceTest extends TestCase
     self::assertTrue($policy->canAct('reportes_pagar') && $policy->canSubview('reportes_comerciales', 'cuentas_cobro'));
     self::assertSame('reportes_comerciales', CommercialAccessPolicy::normalizeToolTab(['tab' => 'cuentas_cobro'])['tab']);
   }
+
+  public function testPayingEveryReportOfAnAccountClosesIt(): void
+  {
+    $account = $this->service->createAccount('100', [1, 2])['id'];
+    $other = $this->service->createAccount('200', [3])['id'];
+    $state = fn(int $id): string => (string) $this->db->getVar('SELECT fue_pagada FROM wp_jet_cct_cuentas_cobro WHERE _ID = ?', [$id]);
+
+    self::assertSame(1, $this->service->markReportsPaid([1]));
+    self::assertSame(['No pagada', 0], [$state($account), $this->service->closedAccounts()], 'Falta un reporte: sigue pendiente.');
+    self::assertSame(1, $this->service->markReportsPaid([2]));
+    self::assertSame(['Pagada', 1], [$state($account), $this->service->closedAccounts()]);
+    self::assertSame('No pagada', $state($other), 'La de otra persona no cambia.');
+    self::assertSame('No pagada', $state(1), 'La administrativa con los mismos números de reporte no se toca.');
+
+    self::assertSame(1, $this->service->markFilteredPaid(['funcionario' => '200'])['updated']);
+    self::assertSame('Pagada', $state($other), 'Pagar todos también cierra la cuenta.');
+  }
+
+  public function testAnAccountWithAMissingReportStaysPending(): void
+  {
+    $account = $this->service->createAccount('100', [1, 2])['id'];
+    $this->db->delete('wp_jet_cct_reportes_comerciales', ['_ID' => 2]);
+    $this->service->markReportsPaid([1]);
+    self::assertSame('No pagada', $this->db->getVar('SELECT fue_pagada FROM wp_jet_cct_cuentas_cobro WHERE _ID = ?', [$account]));
+  }
 }

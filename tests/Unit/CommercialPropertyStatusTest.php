@@ -108,4 +108,22 @@ final class CommercialPropertyStatusTest extends TestCase
     [, $consultant] = CommercialNotificationsFixture::make(false);
     self::assertStringNotContainsString('data-commercial-property-status', CommercialDashboardView::renderPropertyCards($rows, $consultant), 'Sin el permiso no hay botón.');
   }
+
+  public function testAPropertyOnlyBecomesPublicByPublishingIt(): void
+  {
+    $result = $this->repository()->changeStatus('84016', 'Publico', '', '900', 'Ana');
+    self::assertFalse($result['ok']);
+    self::assertStringContainsString('Publicar inmueble', $result['message']);
+    self::assertSame('En cierre', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE _ID = 2'));
+    self::assertSame('0', (string) $this->db->getVar('SELECT COUNT(*) FROM wp_postmeta WHERE post_id = 84016'));
+
+    // La ventana de estado abre Publicar solo si la tarjeta también lo ofrece (permiso y estado).
+    [, $admin] = CommercialNotificationsFixture::make(true);
+    $html = CommercialDashboardView::renderPropertyCards([
+      ['_ID' => 1, 'codigo' => '96957', 'estado' => 'Publico', 'id_funcionario' => '900', 'tipo_inmueble' => 'Casa'],
+      ['_ID' => 2, 'codigo' => '84016', 'estado' => 'En cierre', 'id_funcionario' => '901', 'tipo_inmueble' => 'Casa'],
+    ], $admin);
+    self::assertMatchesRegularExpression('/data-commercial-property-status="96957"[^>]*data-can-publish="0"/', $html);
+    self::assertMatchesRegularExpression('/data-commercial-property-status="84016"[^>]*data-can-publish="1"/', $html);
+  }
 }

@@ -415,4 +415,33 @@ final class CommercialPortfolioScopeTest extends TestCase
     self::assertStringContainsString('portafolio=1', CommercialDashboardView::renderPrecaptacion('http://x', ['portafolio' => '1']));
     self::assertStringNotContainsString('portafolio', CommercialDashboardView::renderPrecaptacion('http://x', []));
   }
+
+  /** Antes, una tarea vencida salía «0 / 30 días · OK» en Todas las tareas y en Mis tareas › Todas. */
+  public function testAllTasksShowTheSameTermAsOpenTasksAndCanBeFilteredByIt(): void
+  {
+    [$db] = $this->adminWithTasks();
+    $old = strtotime('-400 days');
+    $late = ['fecha' => $old, 'fecha_actualizacion' => $old, 'cct_created' => date('Y-m-d H:i:s', $old), 'cct_modified' => date('Y-m-d H:i:s', $old)];
+    $db->update('wp_jet_cct_tickets', $late, ['_ID' => 1]);
+    $db->update('wp_jet_cct_tickets', $late + ['estado' => 'Cerrado'], ['_ID' => 2]);
+    $db->update('wp_jet_cct_tickets', $late + ['estado_administrativo' => 'Postergado'], ['_ID' => 5]);
+    $repository = new CommercialTicketsRepository($db);
+    $status = static fn(array $result): array => array_column($result['rows'], 'scm_sla_status', '_ID');
+
+    $open = $repository->search('abiertos')['rows'];
+    $all = $repository->search('todas');
+    $term = static fn(array $rows): array => array_intersect_key(array_column($rows, null, '_ID')[1], array_flip(['scm_sla_status', 'scm_attention_days', 'scm_sla_due_days']));
+    self::assertSame('atrasado', $status($all)[1]);
+    self::assertSame($term($open), $term($all['rows']), 'El mismo plazo que en Abiertas.');
+    self::assertSame(['cerrado', 'cerrado', 'postergado'], [$status($all)[2], $status($all)[4], $status($all)[5]], 'Lo que cerró o postergó el estado general o el administrativo no sale vencido.');
+    self::assertArrayNotHasKey('sla_summary', $all);
+
+    $mine = ['id_empleado' => '999', 'mis_bucket' => 'todas'];
+    self::assertSame('atrasado', $status($repository->search('mis_tickets', $mine))[1]);
+    self::assertSame([1 => 'atrasado'], $status($repository->search('mis_tickets', $mine + ['sla_filter' => 'atrasado'])));
+    self::assertSame([1 => 'atrasado'], $status($repository->search('todas', ['sla_filter' => 'atrasado'])));
+    $onTime = $repository->search('todas', ['sla_filter' => 'al_dia']);
+    self::assertSame(['al_dia'], array_values(array_unique($status($onTime))));
+    self::assertSame(count($onTime['rows']), $onTime['pagination']['total']);
+  }
 }
