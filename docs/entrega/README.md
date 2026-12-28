@@ -15,7 +15,7 @@ Documentación técnica y funcional del **Dashboard Comercial** y de lo que camb
 | [9. Mensaje para gerencia](9-mensaje-para-gerencia.md) | Qué se hizo, qué falta y qué hay que decidir |
 | [Anexo: archivos](anexo-archivos.md) | Archivos creados, modificados y eliminados |
 
-La misma guía de pruebas está en PDF: [Guia-de-pruebas.pdf](Guia-de-pruebas.pdf).
+La misma guía de pruebas está en PDF: [Guia-de-pruebas.pdf](Guia-de-pruebas.pdf). Para gerencia, todo lo implementado y las decisiones: [Informe-para-gerencia.pdf](Informe-para-gerencia.pdf).
 
 Cada módulo tiene además su documento propio en `docs/`. Las reglas para quien programe están en `AGENTS.md`. Si algo de aquí no coincide con el código, manda el código.
 

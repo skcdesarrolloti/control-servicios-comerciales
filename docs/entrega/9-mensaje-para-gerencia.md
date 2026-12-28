@@ -1,6 +1,16 @@
 # 9. Mensaje para gerencia
 
-Listo para copiar y enviar.
+Envíale el PDF [Informe-para-gerencia.pdf](Informe-para-gerencia.pdf), que trae todo lo implementado y las 10 decisiones, con este mensaje corto:
+
+> Hola. Ya están hechas e instaladas las 42 fases que pediste para Comercial y Reportes.
+>
+> En el PDF está todo: qué hace cada cosa, dónde se ve, en qué estado quedó, qué falta y qué se probó. Casi todo lo que cambia el trabajo del equipo está en prueba conmigo hasta que lo activemos.
+>
+> **Necesito que respondas las 10 preguntas de la última hoja.** Sin eso no puedo activar varias partes. Me sirve que contestes con el número y tu decisión.
+>
+> También necesito de Gestión Financiera los cobros por contrato y la lista de los 14 apartamentos vendidos y los 223 casos retirados.
+
+## Versión larga, si prefiere leerlo en el mensaje
 
 > Hola. Terminé lo que pediste en los documentos: las 42 fases están instaladas en Comercial y en Reportes.
 >

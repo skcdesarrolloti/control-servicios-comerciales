@@ -54,7 +54,7 @@ Aprobada: 33 · Pendiente: 8 · Requiere corrección: 0 · Fallida: 0
 
 ## Lo que ya existía
 
-Aprobada: 9 · Pendiente: 9 · Requiere corrección: 5 · Fallida: 0
+Aprobada: 13 · Pendiente: 9 · Requiere corrección: 1 · Fallida: 0
 
 | Módulo | Funcionalidad | Prioridad | Estado | Quién y fecha |
 |---|---|---|---|---|
@@ -63,10 +63,10 @@ Aprobada: 9 · Pendiente: 9 · Requiere corrección: 5 · Fallida: 0
 | Todas las vistas | Abren sin error como gerente y como consultor/a | Crítica | Aprobada | |
 | Tareas | Eventos desde la tarea | Alta | Aprobada | |
 | Tareas | Responder y trasladar | Crítica | Pendiente | |
-| Tareas | Plazo en Todas las tareas | Alta | Requiere corrección | |
-| Tareas | Cambiar el estado al responder sin permiso | Alta | Requiere corrección | |
+| Tareas | Plazo en Todas las tareas | Alta | Aprobada | |
+| Tareas | Cambiar el estado al responder sin permiso | Alta | Aprobada | |
 | Inmuebles | Listas, ficha e historial | Crítica | Aprobada | |
-| Inmuebles | Cambiar a Público sin revisiones | Alta | Requiere corrección | |
+| Inmuebles | Cambiar a Público sin revisiones | Alta | Aprobada | |
 | Cotizaciones | Crear, enviar y vista pública | Alta | Pendiente | |
 | Estudios de aseguradora | Enviar, aprobar y desistir | Alta | Pendiente | |
 | Mandatos | Crear, enviar a firma | Alta | Pendiente | |
@@ -77,7 +77,7 @@ Aprobada: 9 · Pendiente: 9 · Requiere corrección: 5 · Fallida: 0
 | Envíos masivos | Horario y máximo diario | Alta | Aprobada | |
 | Envíos masivos | Un envío real pequeño | Alta | Pendiente | |
 | Banner y revista | Guardar sin borrar la imagen del acta | Media | Aprobada | |
-| Reportes de pago | Cerrar la cuenta al pagar los reportes | Alta | Requiere corrección | |
+| Reportes de pago | Cerrar la cuenta al pagar los reportes | Alta | Aprobada | |
 | Configuración | Cada pestaña guarda y conserva | Alta | Pendiente | |
 | API de Reportes | Rutas nuevas de gerencia piden acceso | Crítica | Aprobada | |
 | API de Reportes | Rutas antiguas sin clave | Crítica | Requiere corrección | |
