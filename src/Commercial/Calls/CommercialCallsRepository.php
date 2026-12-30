@@ -15,7 +15,7 @@ use SCM\Precaptacion\Repository as ColumnsReader;
  */
 final class CommercialCallsRepository
 {
-  private const HAS_TASK = "TRIM(COALESCE(`id_ticket`, '')) NOT IN ('', '0')";
+  public const HAS_TASK = "TRIM(COALESCE(`id_ticket`, '')) NOT IN ('', '0')";
 
   private Database $db;
   private ColumnsReader $columns;
@@ -170,6 +170,10 @@ final class CommercialCallsRepository
     if (is_array($f['aviso_sql'] ?? null)) {
       $clauses[] = '(' . $f['aviso_sql'][0] . ')';
       array_push($args, ...$f['aviso_sql'][1]);
+    }
+    if (is_array($f['descarte_sql'] ?? null)) {
+      $clauses[] = '(' . $f['descarte_sql'][0] . ')';
+      array_push($args, ...$f['descarte_sql'][1]);
     }
     if ($withState) {
       $state = [

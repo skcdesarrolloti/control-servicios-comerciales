@@ -6390,7 +6390,7 @@ final class CommercialDashboardView
     'Tareas' => ['ver_ticket', 'responder', 'agregar_nota', 'seguimiento', 'postergar', 'activar', 'cerrar', 'cambiar_estado', 'reasignar', 'seguimiento_supervisar', 'ficha_cliente', 'calificacion_exceptuar', 'origen_corregir', 'recuperacion_registrar', 'ofertas_compra', 'captacion_revisar', 'tarea_editar_datos', 'tarea_agendar', 'tarea_analisis', 'tarea_exportar', 'respuestas_guia_editar', 'historial_editar'],
     'Calendario' => ['calendario_crear_pasado'],
     'Notificaciones' => ['enviar_notificacion', 'eliminar_notificacion', 'campanas_enviar', 'campanas_eliminar', 'plantillas_editar', 'contacto_gestionar'],
-    'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar', 'comisionista_verificar'],
+    'Llamadas' => ['llamadas_crear', 'llamadas_editar', 'llamadas_tarea', 'llamadas_eliminar', 'comisionista_verificar', 'descarte_aprobar'],
     'Cotizaciones' => ['cotizacion_crear', 'cotizacion_autorizar'],
     'Estudios de aseguradora' => ['estudio_crear', 'estudio_responder', 'estudio_desistir'],
     'Contratos de mandato' => ['mandato_crear', 'mandato_inmueble_arrendado', 'mandato_enviar_revision', 'mandato_responder_observaciones', 'mandato_enviar_firma', 'mandato_hoja_cierre'],

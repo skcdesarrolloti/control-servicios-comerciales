@@ -1,0 +1,32 @@
+{
+  "version": "1",
+  "vigente_desde": "2026-12-30",
+  "origenes": {
+    "portal": "Portal",
+    "integracion": "Integración",
+    "gestion": "Gestión comercial",
+    "oferta": "Oferta",
+    "cliente": "Decisión del cliente",
+    "sin_determinar": "Sin determinar"
+  },
+  "causas": {
+    "C01": {"nombre": "Duplicado comprobado", "cierra": true, "aprueba": false, "dias": 0, "area": "consultor", "guia": "Escribe el número de la llamada original. Debe ser la misma persona, la misma operación y la misma necesidad.", "accion": "Consolidar las dos solicitudes y conservar los dos medios."},
+    "C02": {"nombre": "Datos inválidos", "cierra": true, "aprueba": false, "dias": 1, "area": "Mercadeo", "guia": "Di qué comprobaste: el número no existe, el correo rebotó o contestó otra persona. No debe quedar otro canal válido.", "accion": "Revisar la fuente que envió el dato."},
+    "C03": {"nombre": "Prueba o mensaje ajeno", "cierra": true, "aprueba": false, "dias": 1, "area": "Sistemas", "guia": "Escribe el identificador del mensaje y si fue una prueba, un robot o publicidad.", "accion": "Validar el evento y corregir la integración."},
+    "C04": {"nombre": "Otra gestión", "cierra": true, "aprueba": false, "dias": 0, "area": "consultor", "guia": "Di a qué área se pasó y el número con que la recibieron.", "accion": "Confirmar que el área recibió la solicitud."},
+    "C05": {"nombre": "Retiro expreso", "cierra": true, "aprueba": false, "dias": 0, "area": "consultor", "guia": "El cliente confirmó que ya resolvió o que desistió. Escribe cuándo, por dónde y qué dijo.", "accion": "Verificar si hay que cerrar una tarea existente."},
+    "C06": {"nombre": "Solicita no ser contactado", "cierra": true, "aprueba": false, "dias": 0, "area": "Responsable de datos", "guia": "Escribe cuándo, por dónde y qué pidió. El bloqueo queda puesto al guardar. Si solo rechaza la publicidad, su búsqueda sigue abierta.", "accion": "Verificar que el bloqueo quedó con el alcance que pidió."},
+    "C07": {"nombre": "Sin respuesta", "cierra": true, "aprueba": true, "dias": 1, "area": "Coordinación comercial", "guia": "Anota tres intentos, en dos días hábiles o más y en horarios distintos.", "accion": "Revisar los intentos y aprobar o devolver."},
+    "C08": {"nombre": "Excepción documentada", "cierra": true, "aprueba": true, "dias": 1, "area": "Coordinación comercial", "guia": "Explica el caso concreto. «Otro» o «no aplica» no sirven.", "accion": "Revisar la explicación y aprobar o devolver."},
+    "A01": {"nombre": "Inmueble ocupado o vencido", "operacion": "Arriendo", "dias": 1, "area": "Oferta", "guia": "Código, estado, fecha y dónde se verificó.", "accion": "Actualizar la ficha y el aviso. El consultor/a ofrece alternativas hoy."},
+    "A02": {"nombre": "Canon fuera del presupuesto", "operacion": "Arriendo", "dias": 0, "area": "consultor", "guia": "Canon máximo, si incluye administración y cuánto costaba el inmueble.", "accion": "Confirmar el rango y los sectores alternativos."},
+    "A03": {"nombre": "Condiciones incompatibles", "operacion": "Arriendo", "dias": 1, "area": "Oferta", "guia": "Qué pidió y qué condición lo impide: uso, plazo, mascotas o amoblado.", "accion": "Corregir la ficha si la condición no estaba publicada. El consultor/a busca opciones compatibles."},
+    "A04": {"nombre": "Fecha o visita incompatible", "operacion": "Arriendo", "dias": 0, "area": "consultor", "guia": "Fecha de mudanza, disponibilidad y horario que pidió.", "accion": "Proponer otra fecha u otro inmueble."},
+    "A05": {"nombre": "Documentación o garantía", "operacion": "Arriendo", "dias": 1, "area": "Estudios", "guia": "En qué etapa va y qué requisito falta. No escribas datos financieros.", "accion": "Orientar al cliente sobre el requisito."},
+    "V01": {"nombre": "Vendido o retirado", "operacion": "Venta", "dias": 1, "area": "Oferta", "guia": "Código, estado, fecha y quién lo vendió: nosotros, un tercero o sin confirmar.", "accion": "Validar el estado y retirar o corregir el aviso."},
+    "V02": {"nombre": "Precio fuera del presupuesto", "operacion": "Venta", "dias": 0, "area": "consultor", "guia": "Presupuesto total, precio publicado y margen de negociación confirmado.", "accion": "Ofrecer inmuebles comparables."},
+    "V03": {"nombre": "Financiación en trámite", "operacion": "Venta", "dias": 1, "area": "consultor", "guia": "En qué etapa va y qué día quedaron de revisarlo.", "accion": "Agendar el seguimiento."},
+    "V04": {"nombre": "Compra futura", "operacion": "Venta", "dias": 1, "area": "consultor", "guia": "Para cuándo quiere comprar y la próxima fecha acordada.", "accion": "Programar el seguimiento."},
+    "V05": {"nombre": "Inmueble no cumple", "operacion": "Venta", "dias": 1, "area": "Oferta", "guia": "Qué lo impide: uso, área, ubicación o condición.", "accion": "Validar la ficha y registrar lo que no se pudo ofrecer."}
+  }
+}

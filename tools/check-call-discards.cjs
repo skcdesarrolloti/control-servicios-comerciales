@@ -1,0 +1,83 @@
+// Llamadas › por qué no lleva tarea, con la base de prueba. Servir el repositorio en 127.0.0.1:8774 y ejecutar:
+//   node tools/check-call-discards.cjs RUTA_A_NODE_MODULES
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playwright') : 'playwright');
+const endpoint = 'http://127.0.0.1:8774/tests/Fixtures/commercial-calls.php?descartes=1';
+const out = process.argv[3] || 'output';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, channel: process.env.SCM_BROWSER_CHANNEL || 'msedge' });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(endpoint);
+    const modal = page.locator('#commercial-call-modal');
+    const field = name => modal.locator(`[name="${name}"]`);
+    await page.locator('[data-ccl-new]').click();
+    await modal.locator('[data-ccl-form]').waitFor();
+    const box = modal.locator('[data-ccl-discard-box]');
+    assert.ok(await box.isHidden(), 'Sin decir que no merece tarea no se pregunta');
+    await field('medio').selectOption('Referido');
+    await field('tema_ayuda').selectOption('Arriendo');
+    await field('tiene_codigo').selectOption('No');
+    await field('celular').fill('3001112233');
+    await field('cliente').fill('Laura Prueba');
+    await field('email').fill('laura@example.test');
+    await field('indicativo').selectOption('57');
+    await field('tipo_inmueble').selectOption('Apartamento');
+    await field('destinacion').selectOption('Vivienda');
+    await field('uso').selectOption({ index: 1 });
+    await field('barrio').fill('Laureles');
+    await field('tiene_presupuesto').selectOption('No');
+    await modal.locator('[name="factores_importantes[]"]').first().check({ force: true });
+    await field('proposito').selectOption({ index: 1 });
+    await field('comisionista').selectOption('No');
+    await field('cliente_inmediato').selectOption('Si');
+    await field('merece_ticket').selectOption('No');
+    await field('id_empleado').selectOption('101');
+    assert.ok(await box.isVisible(), 'Sale al marcar que no merece tarea');
+    const codes = await field('descarte_causa').locator('option:not([disabled])').evaluateAll(list => list.map(item => item.value).filter(Boolean));
+    assert.deepEqual(codes, ['C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'A01', 'A02', 'A03', 'A04', 'A05'], 'Solo los comunes y los de arriendo');
+    await field('descarte_causa').selectOption('C07');
+    assert.equal(await modal.locator('[data-ccl-discard-for="C07"] input[type="datetime-local"]').count(), 3);
+    assert.ok(await modal.locator('[data-ccl-discard-for="C07"]').isVisible() && await modal.locator('[data-ccl-discard-for="C05"]').isHidden());
+    assert.match(await modal.locator('[data-ccl-discard-guide] [data-plan]').innerText(), /otra persona.*Coordinación comercial, hasta el/s, 'Dice quién sigue y para cuándo');
+    await field('descarte_visita').selectOption('Si');
+    assert.ok(await modal.locator('[data-ccl-discard-visit]').isVisible());
+    await box.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(out, 'descarte-formulario.png') });
+    await modal.locator('.ccl-modal-foot [type="submit"]').click();
+    await modal.waitFor({ state: 'hidden' });
+    const row = page.locator('[data-ccl-row]').first();
+    await row.getByText('C07').waitFor();
+    await row.locator('[data-ccl-discard]').click();
+    await modal.locator('[data-ccl-discard-form]').waitFor();
+    assert.match(await modal.innerText(), /3 intentos completos/);
+    await page.screenshot({ path: path.join(out, 'descarte-detalle.png') });
+    await modal.locator('[data-ccl-edit]').click();
+    await modal.locator('[data-ccl-form]').waitFor();
+    assert.equal(await field('descarte_causa').inputValue(), 'C07', 'Al completar vuelve lo guardado');
+    await field('descarte_causa').selectOption('C08');
+    await field('descarte_visita').selectOption('No');
+    await field('descarte_soporte').fill('Pidió datos para un trabajo de la universidad.');
+    await modal.locator('.ccl-modal-foot [type="submit"]').click();
+    await modal.waitFor({ state: 'hidden' });
+    await row.getByText('Por aprobar').waitFor();
+    await row.locator('[data-ccl-discard]').click();
+    await modal.locator('button[value="reabrir"]').click();
+    await modal.locator('[data-ccl-error]:visible, .swal2-popup').first().waitFor();
+    await field('razon').fill('Volvió a llamar y sigue buscando');
+    await modal.locator('button[value="reabrir"]').click();
+    await modal.getByText('Se reabrió').waitFor();
+    await page.locator('[data-ccl-row]').first().getByText('Crear tarea').waitFor({ state: 'attached' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await modal.locator('.ccl-modal').evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'En el celular no se sale');
+    await page.screenshot({ path: path.join(out, 'descarte-celular.png') });
+    assert.deepEqual(errors, []);
+    console.log('OK descartes de llamadas');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

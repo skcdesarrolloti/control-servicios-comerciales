@@ -6,7 +6,7 @@
   var runtime = {};
   try { runtime = JSON.parse(app.getAttribute("data-scm-runtime") || "{}"); } catch (_error) {}
   var lastFocus = null;
-  var FILTERS = ["ll_q", "ll_medio", "ll_tema", "ll_estado", "ll_comisionista", "ll_aviso", "ll_inmediato", "ll_mes", "ll_empleado", "ll_desde", "ll_hasta", "ll_tarjeta"];
+  var FILTERS = ["ll_q", "ll_medio", "ll_tema", "ll_estado", "ll_comisionista", "ll_aviso", "ll_descarte", "ll_inmediato", "ll_mes", "ll_empleado", "ll_desde", "ll_hasta", "ll_tarjeta"];
 
   function notify(type, message) {
     if (window.Swal) window.Swal.fire({ toast: true, position: "top-end", timer: 3200, showConfirmButton: false, icon: type, title: message });
@@ -643,12 +643,48 @@
     }).catch(function (error) { result.textContent = error.message; result.dataset.state = "error"; });
   }
 
+  // Por qué no lleva tarea: sale con «No merece tarea» en arriendo y venta, con los motivos de esa operación y lo que pide cada uno.
+  function syncDiscard(form) {
+    var box = form.querySelector("[data-ccl-discard-box]");
+    if (!box) return;
+    var topic = lower(box.getAttribute("data-topic") || value(form, "tema_ayuda"));
+    var client = ["arriendo", "venta", "arriendo o venta"].indexOf(topic) >= 0;
+    box.hidden = !client || value(form, "merece_ticket") !== "No" || !!linkedTask(form);
+    var select = form.elements.descarte_causa;
+    if (!select) return;
+    Array.prototype.forEach.call(select.options, function (option) {
+      var operation = lower(option.getAttribute("data-op") || "");
+      option.hidden = option.disabled = !!operation && topic.indexOf(operation) < 0;
+    });
+    if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = "";
+    var others = form.elements["descarte_secundarias[]"];
+    var changed = false;
+    if (others) Array.prototype.forEach.call(others.options, function (option) {
+      var operation = lower(option.getAttribute("data-op") || "");
+      var off = option.value === select.value || (!!operation && topic.indexOf(operation) < 0);
+      if (option.disabled !== off) { option.disabled = off; changed = true; }
+      if (off && option.selected) { option.selected = false; changed = true; }
+    });
+    if (changed && window.SCMMultiSelect) window.SCMMultiSelect.refresh(others);
+    var chosen = select.value ? select.selectedOptions[0] : null;
+    box.querySelectorAll("[data-ccl-discard-for]").forEach(function (part) { part.hidden = part.getAttribute("data-ccl-discard-for") !== select.value; });
+    var guide = box.querySelector("[data-ccl-discard-guide]");
+    guide.hidden = !chosen;
+    if (chosen) {
+      guide.querySelector("[data-guide]").textContent = chosen.getAttribute("data-guide");
+      guide.querySelector("[data-plan]").textContent = chosen.getAttribute("data-plan");
+    }
+    box.querySelector("[data-ccl-discard-when]").hidden = ["C05", "C06"].indexOf(select.value) < 0;
+    var visit = box.querySelector("[data-ccl-discard-visit]");
+    visit.hidden = value(form, "descarte_visita") !== "Si";
+  }
   function syncForm() {
     var form = content() && content().querySelector("[data-ccl-form]");
     if (form) {
       syncTopic(form);
       syncLinked(form);
       syncSign(form);
+      syncDiscard(form);
       autoDescription(form, false);
       var box = form.querySelector("[data-ccl-pph]");
       if (box && form.elements.medio) box.hidden = form.elements.medio.value !== form.getAttribute("data-pph-medio");
@@ -850,6 +886,8 @@
       else smartFill(smartButton);
       return;
     }
+    var discard = event.target.closest("[data-ccl-discard]");
+    if (discard) return void open("commercial_calls_discard", { id: discard.getAttribute("data-ccl-discard") });
     var target = event.target.closest("[data-ccl-new],[data-ccl-delete],[data-ccl-edit],[data-ccl-repeat],[data-ccl-history],[data-ccl-task],[data-ccl-close],[data-ccl-state],[data-ccl-toggle],[data-ccl-page-to],[data-ccl-clear]");
     if (!target) {
       // Abrir una tarea desde el historial la muestra en su propio modal.
@@ -860,7 +898,7 @@
     if (target.hasAttribute("data-ccl-new")) return void open("commercial_calls_form", {});
     if (target.hasAttribute("data-ccl-delete")) return void removeCall(target);
     // Editar desde el historial vuelve al historial al guardar.
-    if (target.hasAttribute("data-ccl-edit")) { historyReturn = target.closest("#commercial-call-modal") ? target.getAttribute("data-ccl-edit") : ""; return void open("commercial_calls_form", { id: target.getAttribute("data-ccl-edit") }); }
+    if (target.hasAttribute("data-ccl-edit")) { historyReturn = target.closest("#commercial-call-modal") && !target.closest("[data-ccl-discard-form]") ? target.getAttribute("data-ccl-edit") : ""; return void open("commercial_calls_form", { id: target.getAttribute("data-ccl-edit") }); }
     if (target.hasAttribute("data-ccl-repeat")) return void open("commercial_calls_form", { desde_llamada: target.getAttribute("data-ccl-repeat") });
     if (target.hasAttribute("data-ccl-history")) return void open("commercial_calls_history", { id: target.getAttribute("data-ccl-history") });
     // Desde la tabla (data-ccl-pick) el servidor pregunta de qué solicitud si hay varias sin tarea.
@@ -898,6 +936,17 @@
         if (result.next === "task") open("commercial_calls_task_form", { id: result.id, barrio: value(saved, "barrio"), otros_barrios: otherPlaces(saved).join(", ") });
         else if (back) open("commercial_calls_history", { id: back });
         else closeModal();
+      });
+      return;
+    }
+    if (event.target.matches("[data-ccl-discard-form]")) {
+      event.preventDefault();
+      var decision = event.target;
+      if (event.submitter) decision.elements.operacion.value = event.submitter.value;
+      submit(decision, "commercial_calls_discard_act", function (result) {
+        notify("success", result.message);
+        refresh(1);
+        open("commercial_calls_discard", { id: value(decision, "id") });
       });
       return;
     }

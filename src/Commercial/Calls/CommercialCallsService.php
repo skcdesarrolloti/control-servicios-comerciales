@@ -108,7 +108,11 @@ final class CommercialCallsService
     $signs = CallSigns::enabled($this->settings, $this->me()) ? new CallSigns($this->db, $this->settings) : null;
     $wanted = is_scalar($input['ll_aviso'] ?? null) ? (string) $input['ll_aviso'] : '';
     $filters['aviso'] = $signs !== null && in_array($wanted, ['con', 'falta'], true) ? $wanted : '';
-    $result = $this->repository->search($filters + ($signs !== null && $filters['aviso'] !== '' ? ['aviso_sql' => $signs->filter($filters['aviso'])] : []), $team ? null : $this->me(), $page, self::PER_PAGE, $this->pphMedio());
+    // Por qué no lleva tarea, solo para quien ya lo registra (CallDiscards).
+    $discards = $this->asksDiscard() ? new CallDiscards($this->db) : null;
+    $wanted = is_scalar($input['ll_descarte'] ?? null) ? (string) $input['ll_descarte'] : '';
+    $filters['descarte'] = $discards !== null && in_array($wanted, ['pendientes', 'aprobar', 'visitas', 'vencidos', 'validados', 'historicos'], true) ? $wanted : '';
+    $result = $this->repository->search($filters + ($discards !== null && $filters['descarte'] !== '' ? ['descarte_sql' => $discards->filter($filters['descarte'], time())] : []) + ($signs !== null && $filters['aviso'] !== '' ? ['aviso_sql' => $signs->filter($filters['aviso'])] : []), $team ? null : $this->me(), $page, self::PER_PAGE, $this->pphMedio());
     $taskIds = array_map(static fn(array $row): string => trim((string) ($row['id_ticket'] ?? '')), $result['rows']);
     $tasks = $this->repository->taskStatuses($taskIds);
     $origins = $this->repository->taskOrigins($taskIds);
@@ -117,9 +121,11 @@ final class CommercialCallsService
     $marks = $this->marks(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows']));
     $signMedios = $signs !== null ? $signs->medios() : [];
     $seen = $signs !== null ? $signs->last(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows'])) : [];
-    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team, $marks, $signMedios, $seen): array {
+    $reasons = $discards !== null ? $discards->last(array_map(static fn(array $row): int => (int) $row['_ID'], $result['rows'])) : [];
+    $rows = array_map(function (array $row) use ($tasks, $origins, $names, $me, $team, $marks, $signMedios, $seen, $discards, $reasons): array {
       $task = self::taskId($row);
       return [
+        'descarte' => $discards !== null ? CallDiscards::describe($row, $reasons[(int) $row['_ID']] ?? null, time()) : null,
         'aviso' => isset($signMedios[trim((string) ($row['medio'] ?? ''))]) ? CallSigns::describe($seen[(int) $row['_ID']] ?? null) : null,
         'id' => (int) $row['_ID'],
         'fecha' => self::dateLabel($row['fecha'] ?? 0),
@@ -491,7 +497,7 @@ final class CommercialCallsService
     if ($id > 0) {
       $this->requireAct('llamadas_editar', 'No tienes permiso para editar llamadas.');
       $call = $this->accessible($id);
-      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call), 'broker' => $this->brokerData($call), 'aviso' => $this->signData($call)];
+      return ['mode' => 'edit', 'call' => $call, 'factores' => [], 'can_repeat' => $this->policy->canAct('llamadas_crear'), 'can_correct' => $this->correctable($call), 'can_correct_merit' => self::taskId($call) === 0, 'can_fix_contact' => $this->canFixTaskContact($call), 'task_id' => self::taskId($call), 'broker' => $this->brokerData($call), 'aviso' => $this->signData($call), 'descarte' => $this->discardFields($call)];
     }
     $this->requireAct('llamadas_crear', 'No tienes permiso para registrar llamadas.');
     $call = ['id_empleado' => $this->me(), 'fecha' => time(), 'indicativo' => '57'];
@@ -504,7 +510,7 @@ final class CommercialCallsService
       }
       $deserved = $this->contactDeservedTask(CommercialCallsRepository::digits((string) ($source['celular'] ?? '')));
     }
-    return ['mode' => $from > 0 ? 'repeat' : 'new', 'call' => $call, 'factores' => [], 'can_repeat' => false, 'deserved' => $deserved, 'aviso' => $this->signData(null)];
+    return ['mode' => $from > 0 ? 'repeat' : 'new', 'call' => $call, 'factores' => [], 'can_repeat' => false, 'deserved' => $deserved, 'aviso' => $this->signData(null), 'descarte' => $this->asksDiscard() ? ['tema' => '', 'fila' => null, 'puede' => true] : null];
   }
 
   /**
@@ -526,6 +532,117 @@ final class CommercialCallsService
       $detail = self::dateLabel($mark['fecha']) . ($who !== '' ? ' · ' . $who : '') . (trim((string) $mark['nota']) !== '' ? ' · ' . $mark['nota'] : '');
     }
     return ['texto' => $known['texto'], 'detalle' => $detail, 'puede' => $this->policy->canAct(BrokerMarks::ACTION)];
+  }
+
+  /** Si a esta persona ya se le pide por qué la llamada no lleva tarea. */
+  public function asksDiscard(): bool
+  {
+    return CallDiscards::enabled($this->settings, $this->me());
+  }
+
+  /**
+   * Lo que necesitan los campos del descarte en el formulario. Null si no aplica. Lo validado solo se cambia reabriéndolo.
+   * @param array<string,mixed> $call
+   * @return array{tema:string,fila:array<string,mixed>|null,puede:bool}|null
+   */
+  private function discardFields(array $call): ?array
+  {
+    $topic = trim((string) ($call['tema_ayuda'] ?? ''));
+    if (!$this->asksDiscard() || !CallDiscards::applies($topic) || self::taskId($call) > 0) {
+      return null;
+    }
+    $row = (new CallDiscards($this->db))->last([(int) $call['_ID']])[(int) $call['_ID']] ?? null;
+    return ['tema' => $topic, 'fila' => $row, 'puede' => $row === null || $row['estado'] !== CallDiscards::VALID];
+  }
+
+  /**
+   * El descarte de una llamada con su historial.
+   * @param array<string,mixed> $input id
+   * @return array<string,mixed>
+   */
+  public function discard(array $input): array
+  {
+    $call = $this->accessible((int) ($input['id'] ?? 0));
+    if (!$this->asksDiscard() || !CallDiscards::applies((string) ($call['tema_ayuda'] ?? ''))) {
+      throw new \RuntimeException('No tienes permiso para ver este descarte.');
+    }
+    $history = (new CallDiscards($this->db))->history((int) $call['_ID']);
+    $me = $this->me();
+    $row = $history[0] ?? null;
+    return [
+      'call' => $call, 'fila' => $row, 'historial' => $history, 'nombres' => $this->repository->employeeNames(), 'estado' => CallDiscards::describe($call, $row, time()),
+      'editar' => $this->policy->canAct('llamadas_editar') && self::taskId($call) === 0,
+      'aprobar' => $this->policy->canAct(CallDiscards::APPROVE) && $row !== null && $row['estado'] === CallDiscards::PENDING && $row['espera'] === 'aprobacion' && !in_array($me, [trim((string) $row['decide']), trim((string) ($call['id_empleado'] ?? ''))], true),
+      'corregir' => $row !== null && (int) $row['vence'] > 0 && (int) $row['resuelta'] === 0 && ($this->policy->canAct('llamadas_editar') || $this->policy->canAct(CallDiscards::APPROVE)),
+    ];
+  }
+
+  /**
+   * Aprobar, devolver, marcar la corrección como hecha o reabrir (la llamada vuelve a merecer tarea; no crea otra solicitud).
+   * @param array<string,mixed> $input id, operacion y razon
+   * @return array{message:string}
+   */
+  public function discardAct(array $input): array
+  {
+    $me = $this->requireMe();
+    if (!$this->asksDiscard()) {
+      throw new \RuntimeException('No tienes permiso para cambiar descartes.');
+    }
+    $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? trim(strip_tags((string) $input[$key])) : '';
+    $operation = $text('operacion');
+    if ($operation === 'reabrir' || ($operation === 'resolver' && !$this->policy->canAct(CallDiscards::APPROVE))) {
+      $this->requireAct('llamadas_editar', 'No tienes permiso para cambiar esta llamada.');
+    }
+    $discards = new CallDiscards($this->db);
+    $discards->prepare();
+    $pdo = $this->db->pdo();
+    $pdo->beginTransaction();
+    try {
+      $call = $this->accessible((int) ($input['id'] ?? 0), true);
+      if ($operation === 'reabrir') {
+        $this->assertTaskPossible($call);
+        if (trim((string) ($call['merece_ticket'] ?? '')) !== 'No') {
+          throw new \InvalidArgumentException('Esta llamada ya merece tarea.');
+        }
+        if (mb_strlen($text('razon'), 'UTF-8') < 10) {
+          throw new \InvalidArgumentException('Escribe por qué se reabre.');
+        }
+        $discards->reopen((int) $call['_ID'], mb_substr($text('razon'), 0, 400, 'UTF-8'), $me, time());
+        $data = ['merece_ticket' => 'Si', 'cct_modified' => date('Y-m-d H:i:s')];
+        if (trim((string) ($call['id_cliente'] ?? '')) === '') {
+          $data['id_cliente'] = (string) $this->ensureClient((int) $call['_ID'], $call, $me);
+        }
+        $this->repository->update((int) $call['_ID'], $data);
+        $message = 'Reabierta: ya puedes crear su tarea.';
+      } else {
+        $message = $discards->act($call, $operation, $text('razon'), $me, $this->policy, time());
+      }
+      $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+      }
+      throw $exception;
+    }
+    return ['message' => $message];
+  }
+
+  /**
+   * Guarda por qué no lleva tarea; si es un duplicado de una solicitud con tarea abierta, la llamada queda ligada a esa tarea.
+   * @param array<string,mixed> $call Como queda la llamada, con su _ID.
+   * @param array<string,mixed> $input
+   * @return array{estado:string,falta:string,tarea:int}
+   */
+  private function saveDiscard(CallDiscards $discards, array $call, array $input, string $me): array
+  {
+    $result = $discards->save($call, $input, $me, time());
+    if ($result['tarea'] > 0) {
+      $id = (int) $call['_ID'];
+      $this->repository->update($id, ['merece_ticket' => 'Si', 'id_ticket' => (string) $result['tarea'], 'id_cliente' => (string) $this->ensureClient($id, $call, $me)]);
+      $discards->reopen($id, 'Es la misma solicitud de la tarea #' . $result['tarea'] . '.', $me, time());
+      $this->noteReturn($result['tarea'], $id, $call);
+    }
+    return $result;
   }
 
   /** Si a esta persona ya se le pregunta qué aviso vio el cliente. */
@@ -640,6 +757,9 @@ final class CommercialCallsService
     // Qué aviso vio, si a esta persona ya se le pregunta.
     $signs = CallSigns::enabled($this->settings, $me) ? new CallSigns($this->db, $this->settings) : null;
     $signs?->prepare();
+    $discards = $this->preparedDiscards();
+    $asksDiscard = $discards !== null && $this->asksDiscard();
+    $discard = null;
     $pdo->beginTransaction();
     try {
       $current = null;
@@ -666,6 +786,9 @@ final class CommercialCallsService
         if ($linked > 0) {
           $this->noteReturn($linked, $id, $data);
         }
+        if ($asksDiscard && $linked === 0 && $data['merece_ticket'] === 'No' && CallDiscards::applies((string) $data['tema_ayuda'])) {
+          $discard = $this->saveDiscard($discards, ['_ID' => $id] + $data, $input, $me);
+        }
       } else {
         // Pasar a que sí merece tarea abre su tarea al guardar.
         $nowDeserves = ($data['merece_ticket'] ?? '') === 'Si' && trim((string) ($current['merece_ticket'] ?? '')) !== 'Si';
@@ -678,6 +801,13 @@ final class CommercialCallsService
         }
         $this->repository->update($id, $data);
         $signs?->save($id, $data + $current, $input, $me, time(), false);
+        if ($nowDeserves) {
+          $discards?->reopen($id, 'Se marcó que sí merece tarea.', $me, time());
+        } elseif ($asksDiscard && self::taskId($current) === 0 && trim((string) (($data + $current)['merece_ticket'] ?? '')) === 'No' && CallDiscards::applies($topic)
+          // Una llamada de antes no se obliga: solo si se elige el motivo o si acaba de pasar a que no merece.
+          && (trim((string) ($current['merece_ticket'] ?? '')) !== 'No' || (is_scalar($input['descarte_causa'] ?? null) && trim((string) $input['descarte_causa']) !== ''))) {
+          $discard = $this->saveDiscard($discards, $data + $current, $input, $me);
+        }
         // Los datos del cliente corregidos pasan a su tarea (con nota interna) y a su ficha de cliente.
         $synced = (new ContactSync($this->db))->propagate('call', $id, self::taskId($current), ContactSync::fromCall($current), ContactSync::fromCall($data + $current), $me);
       }
@@ -693,7 +823,28 @@ final class CommercialCallsService
     $message = $current === null
       ? ($linked > 0 ? 'Llamada registrada en la tarea #' . $linked . ' (mismo interés): no se creó otra tarea.' : 'Llamada registrada.')
       : 'Llamada actualizada.' . ($synced !== [] ? ' También se corrigió ' . implode(', ', $synced) . '.' : '');
+    if ($discard !== null) {
+      $message .= $discard['tarea'] > 0 ? ' Es la misma solicitud de la tarea #' . $discard['tarea'] . ' y quedó con ella.'
+        : ($discard['falta'] !== '' ? ' El descarte queda pendiente. ' . $discard['falta'] : ($discard['estado'] === CallDiscards::VALID ? ' Descarte validado.' : ' La solicitud sigue pendiente: mira en «Ver descarte» quién sigue y para cuándo.'));
+    }
     return ['id' => $id, 'next' => $next, 'message' => $message];
+  }
+
+  /** Los descartes con su tabla lista; null si no se pudo: la llamada se guarda igual. */
+  private function preparedDiscards(): ?CallDiscards
+  {
+    $discards = new CallDiscards($this->db);
+    try {
+      $discards->prepare();
+    } catch (\Throwable $exception) {
+      // A quien ya se le pide la causa no se le guarda un descarte sin ella.
+      if ($this->asksDiscard()) {
+        throw $exception;
+      }
+      error_log('[llamadas:descartes] ' . $exception->getMessage());
+      return null;
+    }
+    return $discards;
   }
 
   /**
@@ -1104,6 +1255,7 @@ final class CommercialCallsService
     $this->requireAct('llamadas_tarea', 'No tienes permiso para crear tareas desde llamadas.');
     $me = $this->requireMe();
     $id = (int) ($input['id'] ?? 0);
+    $discards = $this->preparedDiscards();
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {
@@ -1124,6 +1276,7 @@ final class CommercialCallsService
       // arriendo o venta, registra al cliente como al guardarla (ensureClient no lo duplica: lo busca por celular).
       if (trim((string) ($call['merece_ticket'] ?? '')) !== 'Si') {
         $this->repository->update($id, ['merece_ticket' => 'Si']);
+        $discards?->reopen($id, 'Se le creó su tarea.', $me, time());
         $call['merece_ticket'] = 'Si';
         $topic = is_scalar($input['tema_ayuda'] ?? null) ? trim((string) $input['tema_ayuda']) : trim((string) ($call['tema_ayuda'] ?? ''));
         if (isset(self::CLIENT_TOPICS[$topic]) && trim((string) ($call['id_cliente'] ?? '')) === '') {

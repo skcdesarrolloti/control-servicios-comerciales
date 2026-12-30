@@ -54,6 +54,8 @@ $db->pdo()->exec('CREATE TABLE information_schema.COLUMNS (TABLE_SCHEMA TEXT, TA
 $db->pdo()->exec("INSERT INTO information_schema.TABLES SELECT 'panel', name FROM main.sqlite_master WHERE type = 'table'");
 $db->pdo()->exec("INSERT INTO information_schema.COLUMNS SELECT 'panel', t.name, c.name FROM main.sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table'");
 $settings = new SCM\Core\Settings($db);
+// Por qué no lleva tarea (?descartes=1): activo para todos (tools/check-call-discards.cjs).
+if (isset($_GET['descartes'])) $settings->set(SCM\Commercial\ModuleActivation::SETTING, [SCM\Commercial\ModuleActivation::DISCARDS => ['modo' => 'activa', 'prueba' => '1']]);
 $csrf = new SCM\Core\Csrf(str_repeat('x', 40));
 $_SESSION['scm_csrf']['commercial_nonce'] = 'fixture';
 SCM\Core\App::init($db, new SCM\Core\Auth($db), $csrf, $settings);

@@ -48,6 +48,7 @@ final class CommercialCallsView
       . $select('ll_estado', 'Estado', ['pendientes' => 'Pendientes de crear tarea', 'con_tarea' => 'Con tarea', 'no_merece' => 'No merecen tarea'], $f['estado'], 'Todos')
       . $select('ll_comisionista', '¿Comisionista?', ['Si' => 'Comisionistas', 'No' => 'No comisionistas', CommercialCallsService::UNCONFIRMED => 'Por confirmar'], $f['comisionista'], 'Todos')
       . ($service->asksSign() ? $select('ll_aviso', '¿Qué aviso vio?', ['con' => 'Se sabe cuál', 'falta' => 'Falta saber cuál'], $f['aviso'] ?? '', 'Todas') : '')
+      . ($service->asksDiscard() ? $select('ll_descarte', 'Descartes', ['pendientes' => 'Pendientes', 'aprobar' => 'Por aprobar', 'visitas' => 'Pidieron visita y no tienen tarea', 'vencidos' => 'Corrección vencida', 'validados' => 'Validados', 'historicos' => 'Sin causa registrada'], $f['descarte'] ?? '', 'Todos') : '')
       . $select('ll_inmediato', '¿Cliente inmediato?', ['Si' => 'Inmediatos', 'No' => 'Para más adelante'], $f['inmediato'], 'Todos')
       . $select('ll_mes', 'Mes que necesita', $list($options['meses']), $f['mes'], 'Todos')
       . ($team ? $select('ll_empleado', 'Responsable', $employees, $f['empleado'], 'Todo el equipo') : '')
@@ -96,7 +97,10 @@ final class CommercialCallsView
           . (!empty($row['ligada']) ? '<span class="ccl-tag is-same" title="Volvió por este medio con el mismo interés: no se creó otra tarea">Mismo interés</span>' : '');
       } elseif ($row['merece'] === 'No') {
         // Marcada que no merece tarea: solo se dice. Para crearla, primero se edita la llamada y se marca que sí la merece.
-        $task = '<span class="ccl-muted">No merece tarea</span>';
+        $reason = $row['descarte'] ?? null;
+        $task = $reason === null ? '<span class="ccl-muted">No merece tarea</span>'
+          : '<span class="ccl-status' . ($reason['alerta'] || $reason['estado'] === 'pendiente' ? ' is-warning' : '') . '">' . self::e($reason['texto']) . '</span>' . ($reason['detalle'] !== '' ? '<small>' . self::e($reason['detalle']) . '</small>' : '')
+            . '<button type="button" class="ccl-link" data-ccl-discard="' . $id . '">Ver descarte</button>';
       } else {
         // Merece tarea (o no se definió en registros antiguos) y aún no la tiene: al crearla queda que sí la merecía.
         $task = $canTask && $row['editable'] ? '<button type="button" class="ccl-task-button" data-ccl-task="' . $id . '" data-ccl-pick>Crear tarea</button>' : '<span class="ccl-status is-warning">Pendiente</span>';
@@ -250,7 +254,7 @@ final class CommercialCallsView
       . '<h3>Origen</h3><div class="ccl-origin">' . $origin . '</div>' . self::signBox($data['aviso'] ?? null, $editing, $savedMedio);
     if ($editing) {
       $repeat = !empty($data['can_repeat']) ? '<button type="button" class="ccl-secondary" data-ccl-repeat="' . (int) $call['_ID'] . '">Nueva solicitud</button>' : '';
-      return $html . self::brokerBox($data['broker'] ?? null) . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
+      return $html . CallDiscardsView::fields($data['descarte'] ?? null, $v('merece_ticket') === 'No') . self::brokerBox($data['broker'] ?? null) . '</div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button>' . $repeat . '<button type="submit" class="ccl-primary">Guardar cambios</button></footer></form>';
     }
     $money = 'inputmode="numeric" autocomplete="off" data-ccl-money';
     $employees = array_map(static fn(array $employee): array => ['value' => (string) $employee['id'], 'label' => (string) $employee['name']], $options['funcionarios']);
@@ -305,7 +309,7 @@ final class CommercialCallsView
       . '<div data-ccl-linked-hide="1"><h3>Asignación</h3><div class="ccl-grid">'
       . $merit
       . self::pairField('id_empleado', 'Asignar a', $employees, $v('id_empleado'), true)
-      . '</div></div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
+      . '</div>' . CallDiscardsView::fields($data['descarte'] ?? null, false) . '</div></div><footer class="ccl-modal-foot"><button type="button" class="ccl-secondary" data-ccl-close>Cancelar</button><button type="submit" class="ccl-primary">Guardar llamada</button></footer></form>';
   }
 
   /**

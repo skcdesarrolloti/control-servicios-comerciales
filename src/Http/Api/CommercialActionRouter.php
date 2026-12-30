@@ -123,6 +123,8 @@ final class CommercialActionRouter
     'commercial_calls_card' => 'card',
     'commercial_calls_property' => 'property',
     'commercial_calls_sign' => 'sign',
+    'commercial_calls_discard' => 'discard',
+    'commercial_calls_discard_act' => 'discardAct',
     'commercial_calls_smart_fill' => 'smartFill',
   ];
 

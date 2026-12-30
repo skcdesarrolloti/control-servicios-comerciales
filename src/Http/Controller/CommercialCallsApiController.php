@@ -10,6 +10,7 @@ use SCM\Core\Csrf;
 use SCM\Core\Database;
 use SCM\Core\Settings;
 use SCM\Http\Response\JsonResponse;
+use SCM\Views\CallDiscardsView;
 use SCM\Views\CommercialCallsView;
 
 /** Actividades comerciales › Llamadas: cada endpoint valida el nonce y la pestaña; el servicio valida acción y alcance. */
@@ -118,6 +119,18 @@ final class CommercialCallsApiController
   public function sign(array $input): never
   {
     $this->guarded($input, fn(): array => $this->service->sign($input));
+  }
+
+  /** @param array<string,mixed> $input */
+  public function discard(array $input): never
+  {
+    $this->guarded($input, fn(): array => ['html' => CallDiscardsView::detail($this->service->discard($input))]);
+  }
+
+  /** @param array<string,mixed> $input */
+  public function discardAct(array $input): never
+  {
+    $this->guarded($input, fn(): array => $this->service->discardAct($input));
   }
 
   /** @param array<string,mixed> $input */
