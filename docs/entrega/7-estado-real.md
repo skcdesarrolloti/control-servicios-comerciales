@@ -34,7 +34,7 @@ Al 30 de diciembre de 2026.
 |---|---|---|---|
 | 1 | Muchas rutas antiguas de la API de Reportes responden sin clave. Primero hay que ver quién las usa: `php tools/api_accesos.php` en el servidor lo lista. Después, `REPORTES_API_MODO` en `exigir` | `reportes/backend/ApiClaves.php` | Crítica |
 | 17 | En celular, Mis tareas, el registro de Avisos en fachada y Mis solicitudes de destacado se corren hacia los lados. No se pudo repetir con las pantallas de prueba: hace falta la copia local con datos | Vistas del panel | Baja |
-| 18 | 11 revisiones de navegador siguen desactualizadas: calendario, promoción, avisos, editor de fotos, ingreso y video del inmueble, herramientas, plan estratégico, cotizaciones, estudios y las dos de precaptación | `tools/check-*.cjs` | Media |
+| 18 | 12 revisiones de navegador siguen desactualizadas (y 3 no se corrieron el 30 de diciembre: editor de actores y las dos de notificaciones): calendario, promoción, avisos, editor de fotos, ingreso y video del inmueble, herramientas, plan estratégico, cotizaciones, estudios y las dos de precaptación | `tools/check-*.cjs` | Media |
 
 ### Corregidos el 30 de diciembre
 
