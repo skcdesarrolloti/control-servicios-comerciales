@@ -175,9 +175,12 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     const followupModal = page.locator('#precaptaciones-precap-modal-1');
     await followupModal.waitFor({state:'visible'});
     await page.screenshot({path:'output/precaptacion-followup-edit.png'});
-    await followupModal.locator('[name="resultado_contacto"]').selectOption('contactado');
+    await followupModal.locator('[name="resultado_contacto"][value="contactado"]').check({ force: true });
+    // Con el propietario contactado, la fecha del próximo contacto se pide al elegir «Seguir llamando».
+    const deserves = followupModal.locator('[name="merece_ticket"]');
+    if (await deserves.first().evaluate(node => node.tagName === 'SELECT')) await deserves.selectOption('Seguir llamando');
+    else await followupModal.locator('[name="merece_ticket"][value="Seguir llamando"]').check({ force: true });
     await followupModal.locator('[name="proximo_contacto"]').fill(nextContact);
-    await followupModal.locator('[name="merece_ticket"]').selectOption('Seguir llamando');
     const savedFollowup = page.waitForResponse(response => response.request().postData()?.includes('precaptaciones_actualizar'));
     await followupModal.locator('[type="submit"]').click();
     assert.equal((await savedFollowup).status(), 200);

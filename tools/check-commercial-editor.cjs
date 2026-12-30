@@ -32,7 +32,7 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
     await page.screenshot({path:'output/studio-retouch-mask.png'});
     await editor.locator('[data-studio=heal]').click();
-    await editor.locator('.cpm-editor-status').filter({hasText:'Retoque local aplicado'}).waitFor();
+    await editor.locator('.cpm-editor-status').filter({hasText:'Retoque rápido aplicado'}).waitFor().catch(async () => { throw new Error('Estado: ' + await editor.locator('.cpm-editor-status').textContent()); });
     color=await pixel();assert.ok(color[0]<130 && color[1]>80 && color[2]>100,'El retoque debe sustituir el objeto por el fondo vecino.');
     const outside=await pixel(20,20);assert.ok(Math.abs(outside[0]-80)<=1 && Math.abs(outside[1]-120)<=1,'El retoque local no debe alterar píxeles fuera de la máscara.');
     await editor.locator('[data-edit=undo]').click();

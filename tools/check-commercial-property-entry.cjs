@@ -39,7 +39,9 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     }
     async function fillRequired() {
       const fields = {tipo_captacion:'Nueva',id_propietario:'10',titulo:'Casa registrada desde la tarea',descripcion:'Registro de prueba aislado.',tipo_oferta:'117',tipo_inmueble:'106',destinacion:'121',pertenece_regimen:'No',area_construida:'100',area_terreno:'120',tiene_parqueadero:'No',tiene_deposito:'No',tiene_vigilancia:'No',habitaciones:'2',banos:'1',precio_arriendo:'1500000',antiguedad_inmueble:'1 a 8 años',ano_construccion:'2020',avaluo_catastral:'100000000',referencia_catastral:'CAT123',estrato:'3',procedencia:'Internet',amoblado:'No',desea_aviso:'Si',pais:'Colombia',departamento:'Antioquia',ciudad:'Medellín',barrio:'El Poblado',direccion_completa:'Calle 10 #20-30',punto_referencia:'Frente al parque',direccion_fisica:'Calle 10 #20-30',tiene_rnt:'No'};
-      for (const [name,value] of Object.entries(fields)) await fillField(name,value);
+      // Título y Fotos se abren cuando lo anterior está completo: el texto va al final.
+      const last = ['titulo','descripcion'];
+      for (const [name,value] of Object.entries(fields).sort((a,b) => last.includes(a[0]) - last.includes(b[0]))) await fillField(name,value);
     }
     await fillRequired();
     assert.equal(await root.locator('[name=ruta]').inputValue(),'1');
@@ -49,10 +51,11 @@ const {chromium} = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await fillField('precio_venta','250000000');
     await fillField('acepta_permuta','No');
     await tab(3);
-    await root.locator('[data-neighborhood-status]').filter({hasText:'basadas en'}).waitFor();
+    await root.locator('[data-neighborhood-status]').filter({hasText:/pista|Marcamos|No hay alrededores|Aún no hay/}).waitFor();
     const interior = root.locator('[data-choice-group=interiores]');
     assert.equal(await interior.locator('[data-choice-value=Sala]').getAttribute('aria-pressed'),'false');
-    await interior.locator('[data-apply-suggestions]').click();
+    // Lo interno ya no se marca solo: «Común en…» es una pista y se marca a mano.
+    await interior.locator('[data-choice-value=Sala]').click();
     assert.equal(await interior.locator('[data-choice-value=Sala]').getAttribute('aria-pressed'),'true');
     assert.ok((await interior.locator('[data-choice-value=Sala] i').first().getAttribute('class')).includes('fa-couch'));
     await interior.locator('[data-feature-search]').fill('cocina');

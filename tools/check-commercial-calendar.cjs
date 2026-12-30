@@ -81,7 +81,8 @@ async function closeSwal(page) {
   const addDays = await page.locator('[data-scm-calendar-add-day]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-scm-calendar-add-day')));
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const yesterdayKey = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`;
-  assert(addDays.length > 0 && addDays.every(key => key >= yesterdayKey), 'El mes ofrece crear en días ya pasados');
+  // Los administradores (esta sesión) también registran lo que ya pasó: el mes ofrece todos los días.
+  assert(addDays.length > 0 && addDays.some(key => key < yesterdayKey || key.endsWith('-01')), 'El mes no ofrece registrar en días pasados a quien sí puede');
   assert(!(await page.locator('[data-scm-calendar-configure-categories]').count()), 'La configuración no debe quedar como botón dentro del panel');
   await page.locator('#commercial-config-trigger').click();
   assert(await page.locator('[data-commercial-config-action]').count() === 7, 'El menú Configuración debe tener 7 entradas agrupadas');
@@ -326,7 +327,7 @@ async function closeSwal(page) {
   await page.goto(endpoint + '?tab=calendario&subtab=due');
   await page.waitForFunction(() => Number(document.querySelector('[data-scm-calendar-total]').textContent) > 0);
   const dueText = await page.locator('[data-scm-calendar-grid]').textContent();
-  assert(dueText.includes('Tarea #2') && dueText.includes('Seguimiento tarea #1'), 'Faltan los vencimientos de tareas y seguimientos');
+  assert(dueText.includes('Tarea #2') && dueText.includes('Seguimiento tarea #1'), 'Faltan los vencimientos de tareas y seguimientos: ' + dueText.replace(/\s+/g, ' ').slice(0, 900));
   // Lo que venció antes del mes visible va en Atrasados, no en la grilla.
   assert((await page.locator('[data-scm-calendar-backlog]').textContent()).includes('Tarea #1'), 'Faltan las tareas atrasadas');
   assert(await page.locator('[data-scm-calendar-due-type-filter] [name="due_type"]').count() === 7, 'Faltan tipos de vencimiento comercial');

@@ -12,7 +12,7 @@ self.onmessage = function (event) {
       if (strength > 0) { var before = new Uint8ClampedArray(pixels); enhance(pixels, width, height); for (var p = 0; p < pixels.length; p++) if (p % 4 !== 3) pixels[p] = before[p] + (pixels[p] - before[p]) * strength; }
     }
     else if (job.action === "heal") {
-      var mask = new Uint8Array(job.mask);
+      var mask = new Uint8Array(job.mask), i, c;
       if (mask.length !== size) throw new Error("La máscara no corresponde a la imagen.");
       var marked = 0; for (i = 0; i < size; i++) if (mask[i]) marked++;
       if (!marked) throw new Error("Pinta primero la zona que deseas retocar.");

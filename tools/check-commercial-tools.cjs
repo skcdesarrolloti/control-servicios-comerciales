@@ -13,7 +13,7 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     await page.goto('http://127.0.0.1:8771/tests/Fixtures/commercial-tools.php');
     const tool = page.locator('[data-commercial-tool="simulador_ingreso_neto"]');
     await tool.waitFor();
-    assert.equal(await page.locator('[data-commercial-dropdown-menu="herramientas"] a').count(), 7);
+    assert.equal(await page.locator('[data-commercial-dropdown-menu="herramientas"] a').count(), 6);
     assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"]').textContent(), /Simulador de ingreso neto/);
     assert.match(await page.locator('[data-commercial-dropdown-menu="herramientas"]').textContent(), /Inteligencia inmobiliaria/);
     // Cada herramienta es su propia pestaña, como en el panel inmobiliario (sin subtab).
@@ -99,9 +99,9 @@ const { chromium } = require(process.env.SCM_PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await tool.locator('[data-pre-source]').count(), 2);
     assert.equal(await tool.locator('[data-pre-owner="email"]').inputValue(), 'marta@example.test');
     const included = tool.locator('[data-pre-source]', { hasText: 'Inmueble registrado 951' });
-    assert.equal(await included.locator('[data-pre-field="canon"]').inputValue(), '$1.000.000');
+    assert.equal(await included.locator('[data-pre-field="canon"]').inputValue(), '$1.200.000');
     assert.equal(await included.locator('[data-pre-sim="administracion"]').inputValue(), '$200.000');
-    assert.match(await included.locator('[data-pre-source-policy]').innerText(), /Inmueble registrado sin contrato ni mandato.+administración, que viene incluida/);
+    assert.match(await included.locator('[data-pre-source-policy]').innerText(), /Inmueble registrado sin contrato ni mandato.+su administración y las tarifas/);
     // 1.000.000 − comisión 10 % + IVA de 1.200.000 (142.800) − garantía 2,5 % (30.000) = 827.200; sin el mínimo del 15 %.
     assert.equal(await included.locator('[data-pre-source-net]').innerText(), '$827.200');
     assert.equal(await tool.locator('[data-pre-source]', { hasText: 'Inmueble registrado 950' }).locator('[data-pre-source-net]').innerText(), '$756.000');

@@ -247,6 +247,7 @@ const shots = process.argv[3] || '';
     await docsFrame.locator('.ps-viewer').waitFor();
     assert.equal(await docsFrame.locator('.ps-docs li.is-current [data-ps-doc]').getAttribute('data-ps-doc'), 'servicios', '«Ver asegurable»/ver= elige el documento');
     const viewerFrame = () => docs.frames().find(frame => frame.name() === 'ps-visor');
+    for (let i = 0; i < 50 && !viewerFrame(); i++) await docs.waitForTimeout(100);
     const firstUrl = viewerFrame().url();
     const asegurableHref = await docsFrame.locator('[data-ps-doc="asegurable"]').getAttribute('href');
     await docsFrame.locator('[data-ps-doc="asegurable"]').click();

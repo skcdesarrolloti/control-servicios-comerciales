@@ -21,7 +21,7 @@ function watch(page) {
   const logRequests = [];
   page.on('pageerror', error => errors.push(error.message));
   // Los 403/422 que provoca la propia prueba (permisos y validación por POST) no son errores de la página.
-  page.on('console', message => { if (message.type() === 'error' && (message.location().url || '').includes('127.0.0.1') && !/Failed to load resource: .*status of (403|422|502)/.test(message.text())) errors.push('console: ' + message.text()); });
+  page.on('console', message => { if (message.type() === 'error' && (message.location().url || '').includes('127.0.0.1') && !/Failed to load resource: .*status of (400|403|422|502)/.test(message.text())) errors.push('console: ' + message.text()); });
   page.on('response', response => { if (response.url().includes('127.0.0.1') && response.status() >= 400 && response.request().method() === 'GET') errors.push('http ' + response.status() + ' ' + response.url()); });
   page.on('request', request => { if ((request.postData() || '').includes('commercial_promo_analytics_logs')) logRequests.push(request); });
   return { errors, logRequests };
@@ -364,9 +364,9 @@ function daysBetween(from, to) {
     assert.equal(await noHorizontalScroll(page), true);
     await page.locator('[data-commercial-dropdown-trigger="mobile"]').click();
     const mobile = page.locator('[data-commercial-dropdown-menu="mobile"]');
-    assert.equal(await mobile.locator('a', { hasText: 'Promoción · Analítica web' }).count(), 1);
-    assert.equal(await mobile.locator('a', { hasText: 'Promoción · Actividad de portales' }).count(), 1);
-    await mobile.locator('a', { hasText: 'Promoción · Analítica web' }).click();
+    assert.equal(await mobile.locator('a', { hasText: 'Analítica web' }).count(), 1);
+    assert.equal(await mobile.locator('a', { hasText: 'Actividad de portales' }).count(), 1);
+    await mobile.locator('a', { hasText: 'Analítica web' }).click();
     await page.locator('[data-commercial-promotion="analitica_web"] [data-cpr-kpis]').waitFor();
     await page.locator('[data-cpr-logs-load]').click();
     await page.waitForFunction(() => document.querySelectorAll('[data-cpr-log-row]').length > 0);

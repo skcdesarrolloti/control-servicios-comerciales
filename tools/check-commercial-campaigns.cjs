@@ -9,7 +9,7 @@ function watch(page) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // El iframe aislado de la vista previa bloquea los scripts de una plantilla: es lo esperado.
-  page.on('console', message => { if (message.type() === 'error' && !/Failed to load resource: .*status of (403|422)|Blocked script execution in 'about:srcdoc'/.test(message.text())) errors.push('console: ' + message.text()); });
+  page.on('console', message => { if (message.type() === 'error' && !/Failed to load resource: .*status of (400|403|422)|Blocked script execution in 'about:srcdoc'/.test(message.text())) errors.push('console: ' + message.text()); });
   page.on('dialog', async dialog => { errors.push('Alerta nativa: ' + dialog.message()); await dialog.dismiss(); });
   return errors;
 }

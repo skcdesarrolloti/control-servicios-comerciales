@@ -1,11 +1,13 @@
 # 7. Estado real
 
-Al 27 de diciembre de 2026.
+Al 30 de diciembre de 2026.
 
 ## Terminado
 
 - Las fases 1 a 42 están en el servidor, en el panel y en Reportes (API 1.51.0).
-- Los 23 módulos de Activación están en prueba con una sola persona: comprobado en producción ese día. Nadie más los ve todavía.
+- Lo pedido después de las 42 fases está en el código y en prueba: presupuesto y búsqueda de la llamada, descartes con motivo y aprobación, quién recomendó cada caso y publicaciones con referencia propia. En Reportes, API 1.52.0 a 1.54.0: **sus archivos se suben a mano**.
+- Gestión Financiera ya tiene el cierre mensual de competencia, la entrega de cobros recuperados y el control de descartes. Falta usarlos con datos reales.
+- Los 23 módulos de Activación están en prueba con una sola persona: comprobado en producción el 27 de diciembre; después se agregaron Descartes de llamadas y Quién recomendó. Nadie más los ve todavía.
 
 ## Probado y no probado
 
@@ -22,32 +24,38 @@ Al 27 de diciembre de 2026.
 
 - Lo que no se registró antes no se puede recuperar: los traslados viejos sin historial, los portales antes del 30 de julio de 2026 y la calidad de las captaciones anteriores al 27 de diciembre.
 - Las pérdidas de venta no tienen causa hasta que se active «Cierre de ventas».
-- Los ingresos recuperados dicen «pendiente» hasta que Gestión Financiera entregue los cobros.
+- Los ingresos recuperados dicen «pendiente» hasta que Gestión Financiera entregue los cobros. La pantalla para entregarlos ya existe.
 - Con la revisión de publicidad activa y sin autorizaciones registradas, no sale ninguna publicidad.
 - Un barrio sin ruta todavía impide registrar el inmueble. El documento pedía crear una tarea para asignarla.
 
 ## Requiere corrección
 
-Salieron al documentar. Tres se corrigieron en la fase 42 ([resumen](1-resumen.md)) y los cuatro de prioridad alta, del 2 al 5, el 27 de diciembre (abajo). Quedan 14:
-
 | # | Qué pasa | Dónde | Prioridad |
 |---|---|---|---|
-| 1 | Muchas rutas antiguas de la API de Reportes responden sin clave. Antes de cerrarlas hay que identificar quién las usa | `reportes/backend/index.php` | Crítica |
-| 6 | Los plazos propios de Recaptación y de «Arriendo o venta» no se usan: toma los de Captación y Arriendo | `CommercialSlaService.php:166` | Media |
-| 7 | Un retoque «Arrendado» o «Vendido» despublica sin el permiso de despublicar y sin avisar al propietario | `CommercialSignService.php:357` | Media |
-| 8 | Si no se pudo pegar un aviso, el inmueble queda como si el propietario no quisiera aviso | `CommercialSignService.php:341` | Media |
-| 9 | En fincas, el formulario muestra dos valores por m²: uno por el terreno y otro por lo construido | `PropertyChecks.php:88` | Media |
-| 10 | El banner queda en uso al subirlo, antes de pulsar Guardar | `CommercialSettingsService.php:836` | Media |
-| 11 | Si se atrasa la cola, los envíos masivos atrasados quedan todos a la misma hora | `CampaignEngine::holdOutsideHours` | Media |
-| 12 | Dos aliados del Club registrados a la vez podrían quedar con la misma tarjeta | `ClubPphService.php:531` | Media |
-| 13 | Inicio dice «60 días» fijo, aunque el plazo se cambia en Configuración | `CommercialDashboardView.php:2179` | Baja |
-| 14 | El video dice «opcional», pero publicar lo exige | `CommercialPropertyMediaView.php:43` | Baja |
-| 15 | El enlace a Reportes del Plan estratégico no firma quién entra | `StrategicPlanView.php:71` | Baja |
-| 16 | `CommercialPropertyBuildingTest` tiene dos errores desde antes de estas fases | `tests/Unit` | Baja |
-| 17 | En celular, Mis tareas, el registro de Avisos en fachada y Mis solicitudes de destacado se corren hacia los lados | Comprobado en la copia local | Baja |
-| 18 | 17 revisiones de navegador están desactualizadas desde antes de estas fases | `tools/check-*.cjs` | Media |
+| 1 | Muchas rutas antiguas de la API de Reportes responden sin clave. Primero hay que ver quién las usa: `php tools/api_accesos.php` en el servidor lo lista. Después, `REPORTES_API_MODO` en `exigir` | `reportes/backend/ApiClaves.php` | Crítica |
+| 17 | En celular, Mis tareas, el registro de Avisos en fachada y Mis solicitudes de destacado se corren hacia los lados. No se pudo repetir con las pantallas de prueba: hace falta la copia local con datos | Vistas del panel | Baja |
+| 18 | 11 revisiones de navegador siguen desactualizadas: calendario, promoción, avisos, editor de fotos, ingreso y video del inmueble, herramientas, plan estratégico, cotizaciones, estudios y las dos de precaptación | `tools/check-*.cjs` | Media |
 
-Los números 6 a 15 salen de leer el código: falta comprobarlos en pantalla antes de corregirlos.
+### Corregidos el 30 de diciembre
+
+Tienen prueba automática, salvo los marcados con *. No se han mirado en producción.
+
+| # | Qué pasaba | Cómo quedó |
+|---|---|---|
+| 6 | Recaptación y «Arriendo o venta» usaban el plazo de Captación y de Arriendo | Cada tema usa el suyo. Con lo configurado hoy, «Arriendo o venta» pasa de 5 a **3 días** |
+| 7 | Un retoque «Arrendado» o «Vendido» despublicaba sin el permiso | Sin el permiso, el retoque se guarda, el inmueble sigue publicado y se avisa al consultor/a y a los marcados. Hoy les aplica a los cargos 9 y 10, que registran avisos y no despublican. Al propietario no se le escribe: lo decide Gerencia |
+| 8 | Si no se podía pegar el aviso, quedaba como si el propietario no lo quisiera | Solo cambia si se pegó o si el motivo es «No quiere promoción» |
+| 9* | En fincas salían dos valores por m² | El resumen usa el área construida, la misma de la revisión de precio, y el otro dice «por m² de terreno» |
+| 10 | El banner quedaba en uso al subirlo | Queda en uso al pulsar Guardar |
+| 11 | Los envíos masivos atrasados quedaban todos a la misma hora | Conservan los lotes y el máximo al día de su campaña |
+| 12* | Dos aliados a la vez podían quedar con la misma tarjeta | El segundo espera su turno |
+| 13* | Inicio decía «60 días» fijo | Dice «por vencer, según el plazo de cada negocio» |
+| 14* | El video decía «opcional» | Dice «obligatorio para publicar» |
+| 15 | El enlace a Reportes del Plan estratégico no firmaba | Pasa por la página que firma, con su año y su actividad |
+| 16 | `CommercialPropertyBuildingTest` tenía dos errores | Pasa |
+| Nuevo | El retoque rápido del editor de fotos fallaba siempre («i is not defined») | Funciona: comprobado en el navegador |
+
+De las revisiones de navegador quedaron al día las de reportes y campañas.
 
 ### Corregidos el 27 de diciembre
 

@@ -27,7 +27,7 @@ const { chromium } = require(process.argv[2] ? path.join(process.argv[2], 'playw
     await page.reload();
     await page.locator('[data-precaptaciones-row-id="1"] .precaptaciones__editar').click();
     const edit = page.locator('#precaptaciones-precap-modal-1');
-    await edit.locator('[name="resultado_contacto"]').selectOption('no_contesto');
+    await edit.locator('[name="resultado_contacto"][value="no_contesto"]').check({ force: true });
     await edit.locator('[name="resultado"]').fill('Tercer intento sin respuesta');
     assert.ok(await edit.locator('[name="proximo_contacto"]').isDisabled());
     const saved = page.waitForResponse(r => r.request().postData()?.includes('precaptaciones_actualizar'));
