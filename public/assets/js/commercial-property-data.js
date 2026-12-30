@@ -33,7 +33,7 @@
     if (measure && !texts.length) Object.keys(prices).forEach(function (line) {
       if (!prices[line]) return;
       var unit = base === "por_m2" ? prices[line] : prices[line] / measure;
-      texts.push((line === "arriendo" ? "Arriendo" : "Venta") + ": $ " + Math.round(unit).toLocaleString("es-CO") + " por m²" + (base === "por_m2" ? ", $ " + Math.round(prices[line] * measure).toLocaleString("es-CO") + " en total" : "") + ".");
+      texts.push((line === "arriendo" ? "Arriendo" : "Venta") + ": $ " + Math.round(unit).toLocaleString("es-CO") + " por m² de terreno" + (base === "por_m2" ? ", $ " + Math.round(prices[line] * measure).toLocaleString("es-CO") + " en total" : "") + ".");
     });
     hint.textContent = texts.join(" ");
   }

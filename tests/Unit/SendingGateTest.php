@@ -231,7 +231,17 @@ final class SendingGateTest extends TestCase
     self::assertSame(0, CampaignEngine::holdOutsideHours($this->db, new \DateTimeImmutable('2026-11-09 11:00:00', $zone)));
     self::assertGreaterThan(0, CampaignEngine::holdOutsideHours($this->db, new \DateTimeImmutable('2026-11-09 22:00:00', $zone)));
     self::assertSame(['2026-11-10 12:00:00'], array_values(array_unique(array_column($this->db->getResults('SELECT scheduled_at FROM skc_notification_queue'), 'scheduled_at'))));
+    self::assertSame(0, CampaignEngine::holdOutsideHours($this->db, new \DateTimeImmutable('2026-11-09 22:05:00', $zone)), 'Repetirlo no mueve nada.');
     self::assertGreaterThan(0, CampaignEngine::holdOutsideHours($this->db, new \DateTimeImmutable('2026-11-10 18:55:00', $zone)), 'Lo que alcanzaría a salir justo después del cierre también espera.');
+
+    // Lo atrasado conserva el ritmo de su campaña: un mensaje cada 15 minutos y no todos a las 7:00.
+    $this->db->pdo()->exec('UPDATE wp_jet_cct_campaign_config SET batch_size = 1, batch_interval_minutes = 15');
+    $total = (int) $this->db->getVar('SELECT COUNT(*) FROM skc_notification_queue');
+    self::assertGreaterThan(1, $total);
+    CampaignEngine::holdOutsideHours($this->db, new \DateTimeImmutable('2026-11-11 22:00:00', $zone));
+    $times = array_column($this->db->getResults('SELECT scheduled_at FROM skc_notification_queue ORDER BY scheduled_at'), 'scheduled_at');
+    self::assertCount($total, array_unique($times));
+    self::assertSame(['2026-11-12 12:00:00', '2026-11-12 12:15:00'], array_slice($times, 0, 2));
   }
 
   public function testAWrongNumberDoesNotEvenReceiveServiceNotices(): void

@@ -68,7 +68,7 @@ final class StrategicPlanView
     $budget = $context['budget'] ?? [];
     $budgetConfig = json_encode([
       'informe' => !empty($budget['informe']) ? $baseUrl . '/index.php?' . http_build_query(['tab' => 'presupuesto_resultado']) : '',
-      'gerenciales' => !empty($budget['gerenciales']) ? CommercialDashboardView::MANAGEMENT_REPORTS_URL : '',
+      'gerenciales' => !empty($budget['gerenciales']) ? $baseUrl . '/reportes-gerenciales.php' : '',
       'personas_todos' => !empty($budget['personas_todos']),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
     $tabs = '';

@@ -423,7 +423,12 @@ final class CampaignEngine
    */
   public function scheduledAt(array $pace, int $position): string
   {
-    $start = ($this->clock)()->setTimezone(new \DateTimeZone(self::TIMEZONE));
+    return self::slot(($this->clock)()->setTimezone(new \DateTimeZone(self::TIMEZONE)), $pace, $position);
+  }
+
+  /** @param array<string,int> $pace */
+  private static function slot(\DateTimeImmutable $start, array $pace, int $position): string
+  {
     $start = self::workingTime($start);
     // Cada día caben los lotes que alcanzan antes del cierre, sin pasar del máximo: lo que no cabe sigue al otro día con su ritmo.
     $at = $start;
@@ -457,17 +462,43 @@ final class CampaignEngine
   /**
    * Los mensajes de campañas que ya tocaría enviar fuera del horario (por una pausa que se reanuda, un reintento o una cola
    * atrasada) pasan a la primera hora permitida. Lo corre también el proceso de cada cinco minutos, por eso mira diez minutos
-   * adelante. @return int mensajes movidos
+   * adelante. Cada campaña conserva su ritmo (lotes y máximo al día): lo atrasado y lo que venía detrás se reparten desde esa
+   * hora, sin adelantar nada. @return int mensajes movidos
    */
   public static function holdOutsideHours(Database $db, \DateTimeImmutable $now): int
   {
     $now = $now->setTimezone(new \DateTimeZone(self::TIMEZONE));
     $soon = $now->modify('+10 minutes');
     if (self::workingTime($now) == $now && self::workingTime($soon) == $soon) return 0;
-    $next = self::workingTime(self::workingTime($now) == $now ? $soon : $now)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-    $statement = $db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `scheduled_at` = ?, `next_attempt_at` = NULL WHERE `status` = 'pending' AND `source_module` = ? AND `scheduled_at` < ?");
+    $start = self::workingTime(self::workingTime($now) == $now ? $soon : $now);
+    $next = $start->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    // Sin campaña no hay ritmo que cuidar: pasan todos a esa hora.
+    $statement = $db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `scheduled_at` = ?, `next_attempt_at` = NULL WHERE `status` = 'pending' AND `source_module` = ? AND `scheduled_at` < ? AND `gda_campaign_tag` IS NULL");
     $statement->execute([$next, self::SOURCE_MODULE, $next]);
-    return $statement->rowCount();
+    $moved = $statement->rowCount();
+    foreach ($db->getCol('SELECT DISTINCT `gda_campaign_tag` FROM `' . self::QUEUE . "` WHERE `status` = 'pending' AND `source_module` = ? AND `scheduled_at` < ? AND `gda_campaign_tag` IS NOT NULL", [self::SOURCE_MODULE, $next]) as $tag) {
+      $pace = self::paceOf($db, (string) $tag);
+      $slots = [];
+      foreach ($db->getResults('SELECT `id`, `scheduled_at` FROM `' . self::QUEUE . "` WHERE `status` = 'pending' AND `source_module` = ? AND `gda_campaign_tag` = ? ORDER BY `scheduled_at`, `id`", [self::SOURCE_MODULE, $tag]) as $position => $row) {
+        $slot = self::slot($start, $pace, $position);
+        if ((string) $row['scheduled_at'] < $slot) $slots[$slot][] = (int) $row['id'];
+      }
+      foreach ($slots as $slot => $ids) foreach (array_chunk($ids, 500) as $chunk) {
+        $statement = $db->pdo()->prepare('UPDATE `' . self::QUEUE . "` SET `scheduled_at` = ?, `next_attempt_at` = NULL WHERE `status` = 'pending' AND `id` IN (" . implode(',', $chunk) . ')');
+        $statement->execute([$slot]);
+        $moved += $statement->rowCount();
+      }
+    }
+    return $moved;
+  }
+
+  /** Ritmo guardado de la campaña; sin él, el de siempre. @return array<string,int> */
+  private static function paceOf(Database $db, string $tag): array
+  {
+    $row = $db->getRow('SELECT * FROM `' . $db->table('jet_cct_campaign_config') . '` WHERE campaign_tag = ? LIMIT 1', [$tag]) ?? [];
+    $pace = self::PACE_DEFAULTS;
+    foreach ($pace as $key => $value) if ((int) ($row[$key] ?? 0) > 0) $pace[$key] = (int) $row[$key];
+    return $pace;
   }
 
   /** Enlaces del correo al sitio propio con utm_source=correo, utm_medium=correo y la campaña, para la Analítica web. */

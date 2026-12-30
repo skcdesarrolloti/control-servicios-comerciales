@@ -273,7 +273,10 @@ final class CommercialMarketingClosureTest extends TestCase
         return $field === 'banner_image' && $max === 1 ? ['https://example.test/subido.jpg'] : [];
       }
     };
-    self::assertSame('https://example.test/subido.jpg', $service->saveBannerUpload($files));
+    $before = $this->db->getVar("SELECT imagen FROM {$table} WHERE funcion = 'banner'");
+    self::assertSame('https://example.test/subido.jpg', $service->storeBannerUpload($files));
+    self::assertSame($before, $this->db->getVar("SELECT imagen FROM {$table} WHERE funcion = 'banner'"), 'Subirla no la pone en uso: falta Guardar.');
+    $service->save('banner_revista', ['banner_url' => 'https://example.test/subido.jpg', 'link_revista' => 'https://revista.test/']);
     self::assertSame('https://example.test/subido.jpg', $this->db->getVar("SELECT imagen FROM {$table} WHERE funcion = 'banner'"));
     $empty = new class extends PopFiles {
       public function store(string $field, int $max): array
@@ -282,7 +285,7 @@ final class CommercialMarketingClosureTest extends TestCase
       }
     };
     $this->expectException(\InvalidArgumentException::class);
-    $service->saveBannerUpload($empty);
+    $service->storeBannerUpload($empty);
   }
 
   public function testTheEmailBannerFallsBackToTheEditableRow(): void

@@ -29,5 +29,6 @@ if (!CommercialDashboardView::canSeeManagementReports($policy)) {
 
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
-header('Location: ' . ReportesGerencialesLink::signed(CommercialDashboardView::managementReportsUrl(), Auth::employeeId()));
+// Plan estratégico llega con el año y la actividad de la meta; el menú, sin nada (el año en curso).
+header('Location: ' . ReportesGerencialesLink::signed(CommercialDashboardView::managementReportsUrl(null, $_GET['anio'] ?? '', $_GET['actividad'] ?? ''), Auth::employeeId()));
 exit;

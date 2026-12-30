@@ -2177,7 +2177,7 @@ final class CommercialDashboardView
                 <h4 class="font-headline-sm text-[15px] font-semibold text-on-surface">Actualización Inmuebles</h4>
                 <p class="font-body-sm text-body-sm text-on-surface-variant">
                   <?php if ($propertyPending > 0): ?>
-                    <strong><?php echo esc_html((string) $propertyExpired); ?> vencidos</strong> y <?php echo esc_html((string) $propertyAlert); ?> en alerta por superar 60 días sin verificar.
+                    <strong><?php echo esc_html((string) $propertyExpired); ?> vencidos</strong> y <?php echo esc_html((string) $propertyAlert); ?> por vencer, según el plazo de actualización de cada negocio.
                   <?php else: ?>
                     Todos los inmuebles públicos tienen vigencia y datos al día.
                   <?php endif; ?>
@@ -6253,11 +6253,12 @@ final class CommercialDashboardView
   /** Tablero externo de reportes gerenciales: se abre en otra pestaña desde Reportes e informes (permiso reportes_gerenciales). */
   public const MANAGEMENT_REPORTS_URL = 'https://reportes-gerenciales-skc.netlify.app/dashboard/informe-anual';
 
-  /** Enlace a los reportes gerenciales con el año en curso (Bogotá) y la actividad Precaptaciones. */
-  public static function managementReportsUrl(?int $now = null): string
+  /** Enlace a los reportes gerenciales: el año en curso (Bogotá) y Precaptaciones, si no se piden otros. */
+  public static function managementReportsUrl(?int $now = null, mixed $year = '', mixed $activity = ''): string
   {
-    $year = (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone(new \DateTimeZone('America/Bogota'))->format('Y');
-    return self::MANAGEMENT_REPORTS_URL . '?' . http_build_query(['anio' => $year, 'actividad' => 'Precaptaciones']);
+    $year = is_string($year) && preg_match('/^20\d{2}$/D', $year) === 1 ? $year : (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone(new \DateTimeZone('America/Bogota'))->format('Y');
+    $activity = is_string($activity) ? mb_substr(trim($activity), 0, 120) : '';
+    return self::MANAGEMENT_REPORTS_URL . '?' . http_build_query(['anio' => $year, 'actividad' => $activity !== '' ? $activity : 'Precaptaciones']);
   }
 
   /**

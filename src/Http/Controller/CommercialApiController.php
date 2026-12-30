@@ -336,7 +336,7 @@ final class CommercialApiController
   {
     $this->verify($input);
     try {
-      JsonResponse::success(['message' => 'Banner guardado.', 'url' => $this->settingsService()->saveBannerUpload(new \SCM\Commercial\Promotion\Pop\PopFiles())]);
+      JsonResponse::success(['message' => 'Imagen subida.', 'url' => $this->settingsService()->storeBannerUpload(new \SCM\Commercial\Promotion\Pop\PopFiles())]);
     } catch (\InvalidArgumentException $exception) {
       JsonResponse::error($exception->getMessage(), 422);
     } catch (\RuntimeException $exception) {

@@ -825,15 +825,14 @@ final class CommercialSettingsService
     return new CommercialPropertyVideoService($this->db, $this->settings);
   }
 
-  /** Guarda la imagen subida como banner: la reduce el almacenamiento del panel y queda con enlace firmado. */
-  public function saveBannerUpload(PopFiles $files): string
+  /** Imagen del banner: se sube al elegirla (la reduce el almacenamiento del panel) y queda en uso al pulsar Guardar. */
+  public function storeBannerUpload(PopFiles $files): string
   {
     $this->authorizePromotion('banner_revista', true);
     $urls = $files->store('banner_image', 1);
     if ($urls === []) {
       throw new \InvalidArgumentException('Elige la imagen del banner.');
     }
-    $this->saveBanner($urls[0]);
     return $urls[0];
   }
 

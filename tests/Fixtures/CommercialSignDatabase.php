@@ -14,7 +14,7 @@ final class CommercialSignDatabase
   {
     $db = PrecaptacionDatabase::create($dsn);
     $tables = [
-      'jet_cct_inmuebles'=>['codigo','direccion','barrio','ciudad','ruta','punto_referencia','tipo_inmueble','tipo_negocio','destinacion','ubicacion_google_maps','presenta_aviso','fecha_aviso','fecha_actualizacion','fecha_retoque','desea_aviso','fue_retocado','estado'],
+      'jet_cct_inmuebles'=>['codigo','id_funcionario','direccion','barrio','ciudad','ruta','punto_referencia','tipo_inmueble','tipo_negocio','destinacion','ubicacion_google_maps','presenta_aviso','fecha_aviso','fecha_actualizacion','fecha_retoque','desea_aviso','fue_retocado','estado'],
       'jet_cct_retoques'=>['fecha','tipo_aviso','id_inmueble','id_ticket','ruta','barrio','punto_referencia','tipo_inmueble','categoria','cantidad','pego_aviso','razon','aviso_senuelo','creador','id_empleado','sucursal','fotos','promocionado_por','competencia'],
       'jet_cct_historial_del_inmueble'=>['fecha','id_inmueble','id_ticket','id_empleado','funcionario','tipo_reporte','observacion'],
       'jet_cct_historial_del_ticket'=>['fecha','id_ticket','id_aviso','id_inmueble','id_empleado','nombre','correo','celular','respuesta','fue_editada'],

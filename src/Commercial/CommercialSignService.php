@@ -265,6 +265,12 @@ final class CommercialSignService
       $data['con_ubicacion'] = true;
     }
     $data['unpublish'] = $data['tipo_aviso'] === 'Retoque' && $data['pego_aviso'] === 'No' && in_array($data['razon'], ['Arrendado','Vendido','No quiere promocion'], true);
+    // Sin el permiso de despublicar, el retoque se guarda y se avisa, pero el inmueble sigue publicado.
+    $data['reported_state'] = '';
+    if ($data['unpublish'] && !$this->policy->canAct('inmueble_despublicar')) {
+      $data['unpublish'] = false;
+      $data['reported_state'] = $data['razon'] === 'No quiere promocion' ? 'sin interés del propietario en promoverlo' : mb_strtolower($data['razon'], 'UTF-8');
+    }
     return $data;
   }
 
@@ -337,8 +343,13 @@ final class CommercialSignService
         $meta['fecha-aviso'] = $now;
         $update['fecha_aviso'] = $now;
       } else {
-        $meta += ['avisos'=>(int) $this->postMeta($data['id_inmueble'], 'avisos') + 1,'desea-aviso'=>$data['pego_aviso'],'retocado'=>$data['pego_aviso'],'fecha-retoque'=>$now];
-        $update += ['fecha_actualizacion'=>$now,'fecha_retoque'=>$now,'desea_aviso'=>$data['pego_aviso'],'fue_retocado'=>$data['pego_aviso']];
+        $meta += ['avisos'=>(int) $this->postMeta($data['id_inmueble'], 'avisos') + 1,'retocado'=>$data['pego_aviso'],'fecha-retoque'=>$now];
+        $update += ['fecha_actualizacion'=>$now,'fecha_retoque'=>$now,'fue_retocado'=>$data['pego_aviso']];
+        // Que no se pudiera pegar no quiere decir que el propietario no quiera aviso: solo cambia si se pegó o si lo dijo.
+        if ($data['pego_aviso'] === 'Si' || $data['razon'] === 'No quiere promocion') {
+          $meta['desea-aviso'] = $data['pego_aviso'];
+          $update['desea_aviso'] = $data['pego_aviso'];
+        }
       }
       if ($data['con_ubicacion']) {
         $maps = 'https://www.google.com/maps?q=' . $data['mapa_latitud'] . ',' . $data['mapa_longitud'];
@@ -359,6 +370,7 @@ final class CommercialSignService
         $this->db->insert($this->db->table('jet_cct_despublicaciones'), $common + ['fecha'=>$now,'id_inmueble'=>$data['id_inmueble'],'estado'=>$state,'observacion_despublicacion'=>$reason,'actualizaciones'=>$this->postMeta($data['id_inmueble'], 'actualizaciones'),'id_empleado'=>$author,'empleado'=>$employee['nombre'],'id_empleado_dueno'=>$this->postMeta($data['id_inmueble'], 'id_empleado'),'tipo_publicacion'=>$property['tipo_inmueble'],'categoria_publicacion'=>$property['tipo_negocio'],'destinacion_publicacion'=>$property['destinacion']]);
         $this->history($common, $data, $employee, $now, 'Despublicado', 'El inmueble ha sido despublicado.');
       }
+      if ($data['reported_state'] !== '') $this->history($common, $data, $employee, $now, 'Retoque', 'En el retoque se encontró el inmueble como ' . $data['reported_state'] . '. Sigue publicado: lo despublica quien tenga ese permiso.');
       foreach ($meta as $key => $value) $this->setPostMeta($data['id_inmueble'], $key, (string) $value);
       $this->db->update($this->db->table('jet_cct_inmuebles'), $update, ['codigo'=>$data['id_inmueble']]);
       $message = $data['tipo_aviso'] === 'Nuevo' ? 'Hemos colocado el aviso con el fin de promocionar el inmueble y agilizar la gestión del mismo.' : ($data['pego_aviso'] === 'Si' ? 'Hemos retocado el aviso promocional con el fin de continuar con el proceso.' : 'No se pegó aviso. Motivo: ' . $data['razon'] . '.');
@@ -377,7 +389,9 @@ final class CommercialSignService
       $this->enqueueEmails($id, $data, $employee);
       $this->db->update($this->db->table('scm_commercial_sign_requests'), ['id_aviso'=>$id], ['request_id'=>$data['request_id']]);
       $pdo->commit();
-      return $this->result($id);
+      $result = $this->result($id);
+      if ($data['reported_state'] !== '') $result['message'] .= ' El inmueble sigue publicado: se avisó para que lo despublique quien tiene ese permiso.';
+      return $result;
     } catch (\Throwable $exception) {
       if ($pdo->inTransaction()) $pdo->rollBack();
       // A concurrent retry may have won the unique receipt insert.
@@ -424,10 +438,16 @@ final class CommercialSignService
     // (SIGN_NOTIFICATION_EMAILS). Si las copias del evento no van por correo, solo quien registró el aviso.
     // Un solo correo: quien registró el aviso como destinatario y los marcados (o los de siempre) en copia.
     $recipients = array_merge([(string) ($employee['correo'] ?? '')], $this->internalEmails());
+    $pending = '';
+    if ($data['reported_state'] !== '') {
+      // Quien lo encontró no puede despublicar: lo sabe también el consultor/a del inmueble, que es quien lo resuelve.
+      $recipients[] = (string) $this->db->getVar('SELECT f.correo FROM `' . $this->db->table('jet_cct_funcionarios') . '` f INNER JOIN `' . $this->db->table('jet_cct_inmuebles') . '` i ON i.id_funcionario = f.id_empleado WHERE i.codigo = ? LIMIT 1', [$data['id_inmueble']]);
+      $pending = '<p><strong>Por despublicar:</strong> en el retoque se encontró ' . EmailTemplate::e($data['reported_state']) . ' y el inmueble sigue publicado. Lo despublica, desde Inmuebles, quien tenga ese permiso.</p>';
+    }
     $subject = 'Aviso ' . $data['tipo_aviso'] . ' #' . $id . ' agregado';
     // Abre la tarea del aviso en el panel (correo con copias: sin enlace de sesión), no la página vieja mi-cuenta/aviso.
     $url = (int) $data['id_ticket'] > 0 ? \SCM\Commercial\Calls\CommercialCallsNotifier::panelUrl((int) $data['id_ticket']) : '';
-    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a>' . ($url !== '' ? ' · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a>' : '') . '</p>');
+    $html = EmailTemplate::render($subject, '<p>El funcionario <strong>' . EmailTemplate::e((string) $employee['nombre']) . '</strong> registró un aviso ' . EmailTemplate::e($data['tipo_aviso']) . ' para el inmueble <strong>#' . EmailTemplate::e($data['id_inmueble']) . '</strong>.</p><p>¿Pegó aviso? ' . EmailTemplate::e($data['pego_aviso']) . ($data['razon'] ? '. Motivo: ' . EmailTemplate::e($data['razon']) : '') . '</p><p><a href="' . EmailTemplate::e(\SCM\Support\PublicSignAccess::url($id)) . '">Ver el aviso</a>' . ($url !== '' ? ' · <a href="' . EmailTemplate::e($url) . '">Ver la tarea en el panel</a>' : '') . '</p>' . $pending);
     $unique = [];
     foreach ($recipients as $email) {
       $email = trim((string) $email);

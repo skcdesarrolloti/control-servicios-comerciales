@@ -160,12 +160,22 @@ final class CommercialSlaService
   /** @return array{warning_from:int,overdue_after:int} */
   private function findRule(string $topic): array
   {
+    // Primero el tema exacto y luego el más largo que contenga: «recaptacion» contiene «captacion» y «arriendo o venta»
+    // contiene «arriendo», y tienen su propio plazo. Reportes (TicketsSla::findRule) busca solo el tema exacto.
     $needle = $this->normalizeTopic($topic);
+    $rules = [];
     foreach ($this->config()['topics'] as $configuredTopic => $rule) {
       $configured = $this->normalizeTopic($configuredTopic);
-      if ($configured === $needle || ($needle !== '' && str_contains($needle, $configured)) || ($configured !== '' && str_contains($configured, $needle))) {
-        return $rule;
-      }
+      if ($configured !== '') $rules[$configured] ??= $rule;
+    }
+    if (isset($rules[$needle])) return $rules[$needle];
+    $best = '';
+    foreach (array_keys($rules) as $configured) {
+      if ($needle !== '' && str_contains($needle, (string) $configured) && strlen((string) $configured) > strlen($best)) $best = (string) $configured;
+    }
+    if ($best !== '') return $rules[$best];
+    foreach ($rules as $configured => $rule) {
+      if ($needle !== '' && str_contains((string) $configured, $needle)) return $rule;
     }
 
     return ['warning_from' => 4, 'overdue_after' => 5];

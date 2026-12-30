@@ -222,6 +222,9 @@ final class CommercialStrategicPlanYearsTest extends TestCase
   public function testManagementReportsLinkOpensInANewTabWithPermission(): void
   {
     self::assertSame('https://reportes-gerenciales-skc.netlify.app/dashboard/informe-anual?anio=2026&actividad=Precaptaciones', \SCM\Views\CommercialDashboardView::managementReportsUrl(strtotime('2026-12-15 12:00:00')));
+    $url = \SCM\Views\CommercialDashboardView::managementReportsUrl(strtotime('2026-12-15 12:00:00'), '2027', 'Captaciones');
+    self::assertStringEndsWith('?anio=2027&actividad=Captaciones', $url, 'El plan estratégico pide su año y su actividad.');
+    self::assertStringEndsWith('?anio=2026&actividad=Precaptaciones', \SCM\Views\CommercialDashboardView::managementReportsUrl(strtotime('2026-12-15 12:00:00'), ['x'], ['y']));
     self::assertContains('reportes_gerenciales', CommercialAccessPolicy::OPT_IN_ACTIONS);
     self::assertFalse(\SCM\Views\CommercialDashboardView::canSeeManagementReports(null));
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Views/CommercialDashboardView.php');

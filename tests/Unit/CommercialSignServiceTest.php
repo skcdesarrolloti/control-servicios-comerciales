@@ -187,8 +187,20 @@ final class CommercialSignServiceTest extends TestCase
     self::assertSame('1', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE meta_key = 'avisos'"));
   }
 
+  public function testWithoutThePermissionTheRetouchIsSavedButThePropertyStaysPublished(): void
+  {
+    $result = $this->save(['tipo_aviso'=>'Retoque','pego_aviso'=>'No','razon'=>'Arrendado','cantidad'=>'0']);
+    self::assertStringContainsString('sigue publicado', $result['message']);
+    self::assertSame('Publicado', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=500'));
+    self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_despublicaciones'));
+    self::assertSame(1, (int) $this->db->getVar("SELECT COUNT(*) FROM wp_jet_cct_historial_del_inmueble WHERE observacion LIKE '%como arrendado. Sigue publicado%'"));
+    self::assertStringContainsString('Por despublicar', (string) $this->db->getVar('SELECT message_html FROM skc_notification_queue'));
+  }
+
   public function testUnsuccessfulRetouchUnpublishesInTheCurrentDatabaseWithoutExternalSync(): void
   {
+    // Con el permiso de despublicar (aquí, un cargo administrador).
+    $_SESSION['scm_user_cargo'] = '11';
     foreach (['Arrendado'=>'Arrendado','Vendido'=>'Vendido','No quiere promocion'=>'Desistido'] as $reason => $state) {
       $result = $this->save(['request_id'=>bin2hex(random_bytes(16)),'tipo_aviso'=>'Retoque','pego_aviso'=>'No','razon'=>$reason,'cantidad'=>'0']);
       self::assertSame($state, $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=500'));
@@ -206,6 +218,9 @@ final class CommercialSignServiceTest extends TestCase
     self::assertArrayNotHasKey('warning', $result);
     self::assertSame('Publicado', $this->db->getVar('SELECT estado FROM wp_jet_cct_inmuebles WHERE codigo=500'));
     self::assertSame(0, (int) $this->db->getVar('SELECT COUNT(*) FROM wp_jet_cct_reportes_avisos'));
+    self::assertNull($this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=500 AND meta_key='desea-aviso'"), 'No poder pegarlo no es que el propietario no quiera aviso.');
+    $this->save(['request_id'=>bin2hex(random_bytes(16)),'tipo_aviso'=>'Retoque','pego_aviso'=>'No','razon'=>'No quiere promocion','cantidad'=>'0']);
+    self::assertSame('No', $this->db->getVar("SELECT meta_value FROM wp_postmeta WHERE post_id=500 AND meta_key='desea-aviso'"));
   }
 
   public function testExistingReceiptsWithRetiredSyncColumnsRemainCompatible(): void

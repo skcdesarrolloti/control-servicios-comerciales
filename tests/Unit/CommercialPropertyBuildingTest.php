@@ -25,6 +25,7 @@ final class CommercialPropertyBuildingTest extends TestCase
 
   protected function setUp(): void
   {
+    if (!defined('SCM_BASE_URL')) define('SCM_BASE_URL', 'https://panel.test/public');
     $this->previous = $_SESSION ?? [];
     $_SESSION = ['scm_user_id'=>1,'scm_employee_id'=>'101','scm_user_cargo'=>'9','scm_user'=>'Funcionario de prueba'];
     $this->db = CommercialPropertyEntryDatabase::create();

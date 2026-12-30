@@ -98,6 +98,8 @@ final class PropertyChecks
   public static function summary(array $data): array
   {
     [$area, , $name] = self::usedArea($data);
+    // En una finca el precio se compara con el sector por lo construido (MarketStatsService::area): se dice ese mismo valor.
+    if ($data['tipo'] === 'Finca' && !($data['rph'] && $data['privada'] > 0)) [$area, $name] = [$data['construida'], 'Área construida'];
     $out = [];
     $money = static fn(float $value): string => '$ ' . number_format($value, 0, ',', '.');
     foreach (['arriendo' => 'Arriendo', 'venta' => 'Venta'] as $line => $label) {

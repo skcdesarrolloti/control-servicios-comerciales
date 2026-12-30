@@ -32,6 +32,7 @@ final class ClubPphService
   public const EVENT = 'pph_registrado';
   public const TEMPLATE_STAFF = 'scm_pph_registrado_funcionario_v1';
   public const PER_PAGE = 25;
+  private const CARD_LOCK = 'scm_pph_tarjeta';
   public const CARGOS = ['Asistente', 'Conserje', 'Electricista', 'Jardinero', 'Personal de limpieza', 'Plomero', 'Portero', 'Recepcionista', 'Tecnico de mantenimiento', 'Familiar', 'Amistad', 'Funcionario'];
   /**
    * Cargos que no trabajan en una propiedad horizontal (vínculos personales o del equipo): no se les pide la
@@ -525,6 +526,24 @@ final class ClubPphService
     $consultant = $this->consultant($input);
     $today = (string) strtotime('today');
     $now = date('Y-m-d H:i:s');
+    $pdo = $this->db->pdo();
+    // Una tarjeta por aliado: dos registros a la vez esperan turno para tomar el número.
+    $mysql = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql';
+    if ($mysql && (int) $this->db->getVar('SELECT GET_LOCK(?, 10)', [self::CARD_LOCK]) !== 1) throw new \RuntimeException('Se está registrando otro aliado. Intenta de nuevo en unos segundos.');
+    try {
+      return $this->registerWithCard($input, $data, $consultant, $referrer, $referred, $today, $now);
+    } finally {
+      if ($mysql) $this->db->getVar('SELECT RELEASE_LOCK(?)', [self::CARD_LOCK]);
+    }
+  }
+
+  /**
+   * @param array<string,mixed> $input @param array<string,mixed> $data @param array{id:string,nombre:string} $consultant
+   * @param array<string,mixed>|null $referrer
+   * @return array{id:int,tarjeta:int,message:string}
+   */
+  private function registerWithCard(array $input, array $data, array $consultant, ?array $referrer, bool $referred, string $today, string $now): array
+  {
     $pdo = $this->db->pdo();
     $pdo->beginTransaction();
     try {

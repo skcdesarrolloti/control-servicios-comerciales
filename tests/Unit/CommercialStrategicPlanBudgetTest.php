@@ -190,7 +190,7 @@ final class CommercialStrategicPlanBudgetTest extends TestCase
     $admin = CommercialToolsView::context('plan_estrategico', new CommercialAccessPolicy($this->settings, $this->db, ['13']), $this->db, $this->settings);
     self::assertSame(['informe' => true, 'gerenciales' => true, 'personas_todos' => true], $admin['plan']['budget']);
     $html = CommercialToolsView::render('plan_estrategico', null, 'http://panel.test/public', $admin);
-    self::assertStringContainsString('data-plan-budget="{&quot;informe&quot;:&quot;http://panel.test/public/index.php?tab=presupuesto_resultado&quot;,&quot;gerenciales&quot;:&quot;https://reportes-gerenciales-skc.netlify.app/dashboard/informe-anual&quot;,&quot;personas_todos&quot;:true}"', $html);
+    self::assertStringContainsString('data-plan-budget="{&quot;informe&quot;:&quot;http://panel.test/public/index.php?tab=presupuesto_resultado&quot;,&quot;gerenciales&quot;:&quot;http://panel.test/public/reportes-gerenciales.php&quot;,&quot;personas_todos&quot;:true}"', $html);
     self::assertStringContainsString('data-plan-budget-sync', $html);
     self::assertStringContainsString('data-plan-people-dialog', $html);
 
