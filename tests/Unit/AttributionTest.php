@@ -9,6 +9,7 @@ use SCM\Commercial\Attribution\CampaignCosts;
 use SCM\Commercial\Attribution\CampaignEvents;
 use SCM\Commercial\Attribution\CampaignResults;
 use SCM\Commercial\Attribution\MarketingCampaigns;
+use SCM\Commercial\Attribution\MarketingPieces;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\ModuleActivation;
 use SCM\Commercial\Tools\UtmCatalog;
@@ -116,6 +117,47 @@ final class AttributionTest extends TestCase
     self::assertSame([$id, self::NOW - 86400, 'referencia'], [$row['campana'], (int) $row['ocurrido'], $row['fuente']], 'Vale cuándo llamó, no cuándo se escribió.');
   }
 
+  public function testAPieceSaysTheExactPublicationAndItsReferenceNeverChanges(): void
+  {
+    $id = $this->campaign();
+    $pieces = new MarketingPieces($this->db, $this->settings);
+    $input = ['codigo' => 'ig114086r01', 'campana' => $id, 'red' => 'instagram', 'cuenta' => '@sucasa', 'formato' => 'imagen', 'publicada' => '2027-01-04', 'tipo' => 'organica', 'linea' => 'venta', 'inmueble' => '', 'responsable' => '101'];
+    self::assertSame('IG114086R01', $pieces->save($input, '303', self::NOW));
+    self::assertSame('FB114086R01', $pieces->save(['codigo' => 'FB114086R01', 'red' => 'facebook'] + $input, '303', self::NOW));
+    $this->rejects('ya es de otra publicación', fn() => $pieces->save($input, '303', self::NOW));
+    $this->rejects('ya es de una campaña', fn() => $pieces->save(['codigo' => 'VENTAMAR27'] + $input, '303', self::NOW));
+    $this->rejects('letras y números', fn() => $pieces->save(['codigo' => 'SOLOLETRAS'] + $input, '303', self::NOW));
+    $this->rejects('No hay un inmueble', fn() => $pieces->save(['codigo' => 'IG99R01', 'inmueble' => '999999'] + $input, '303', self::NOW));
+    $this->rejects('No cambiaste nada', fn() => $pieces->save(['id' => '1'] + $input, '303', self::NOW));
+    $this->rejects('no cambia de campaña', fn() => $pieces->save(['id' => '1', 'campana' => $this->campaign(['codigo' => 'OTRA27'])] + $input, '303', self::NOW));
+    $pieces->save(['id' => '1', 'activa' => '0', 'nota' => 'Terminó'] + $input, '303', self::NOW);
+    self::assertSame([false, 3], [$pieces->all()['IG114086R01']['activa'], (int) $this->db->getVar('SELECT COUNT(*) FROM wp_scm_mkt_pieces')]);
+
+    $all = $pieces->all();
+    self::assertSame([$id => 'IG114086R01'], CampaignEvents::pieces('Hola. Ref. VENTAMAR27 · Pieza IG114086R01', $all));
+    self::assertSame([$id => 'IG114086R01'], CampaignEvents::pieces('https://x.co/?utm_campaign=ventamar27&utm_content=ig114086r01', $all));
+    self::assertSame([$id => ''], CampaignEvents::pieces('Pieza IG114086R01 y pieza FB114086R01', $all), 'Dos publicaciones: no se sabe cuál.');
+    foreach (['Pieza IG114086R011', 'IG114086R01', 'utm_content=ig114086r01-b'] as $text) self::assertSame([], CampaignEvents::pieces($text, $all), $text);
+
+    $created = date('Y-m-d H:i:s', self::NOW - 3600);
+    $call = ['cct_status' => 'publish', 'fecha' => self::NOW - 86400, 'cct_created' => $created, 'cct_modified' => $created, 'observacion' => ''];
+    $this->db->insert('wp_jet_cct_cct_llamadas', $call + ['descripcion' => 'Ref. VENTAMAR27', 'id_ticket' => '55']);
+    $first = (int) $this->db->lastInsertId();
+    $this->db->insert('wp_jet_cct_cct_llamadas', $call + ['descripcion' => 'Vio la pieza FB114086R01', 'id_ticket' => '56']);
+    $events = new CampaignEvents($this->db, $this->settings);
+    self::assertSame(2, $events->detect(self::NOW));
+    self::assertSame(['', 'FB114086R01', 'pieza', $id], [$events->ofTask(55)[0]['pieza'], $events->ofTask(56)[0]['pieza'], $events->ofTask(56)[0]['fuente'], $events->ofTask(56)[0]['campana']]);
+    $this->db->update('wp_jet_cct_cct_llamadas', ['descripcion' => 'Ref. VENTAMAR27 pieza IG114086R01'], ['_ID' => $first]);
+    self::assertSame(0, $events->detect(self::NOW));
+    $this->db->update('wp_jet_cct_cct_llamadas', ['descripcion' => 'Quiere comprar'], ['_ID' => $first]);
+    $events->detect(self::NOW);
+    self::assertSame('IG114086R01', $events->ofTask(55)[0]['pieza'], 'Editar la descripción no borra de dónde llegó.');
+    $manual = ['campana' => $id, 'campana_fecha' => $this->local(-7200), 'soporte' => 'cliente', 'motivo' => 'Mandó la captura'];
+    $this->rejects('no es de la campaña', fn() => $events->save(9, ['pieza' => 'NOEXISTE1'] + $manual, '101', self::NOW));
+    self::assertStringContainsString('publicación FB114086R01', $events->save(9, ['pieza' => 'FB114086R01'] + $manual, '101', self::NOW));
+    self::assertSame(['FB114086R01'], array_keys($events->view(9)['publicaciones']), 'La archivada no se ofrece.');
+  }
+
   public function testTheTeamCanNoteItWithProofAndTakeItOffWithoutLosingIt(): void
   {
     $id = $this->campaign();
@@ -149,6 +191,8 @@ final class AttributionTest extends TestCase
     };
     self::assertStringContainsString('Ref. VENTAMAR27', $page('campanas', true));
     self::assertStringContainsString('data-atr-dialog="gasto"', $page('gasto', true));
+    self::assertStringContainsString('data-atr-dialog="pieza"', $page('publicaciones', true));
+    self::assertStringContainsString('Todavía no hay publicaciones', $page('publicaciones', false));
     self::assertStringContainsString('Por asignar', $page('gasto', false));
     self::assertStringNotContainsString('data-atr-open', $page('gasto', false) . $page('campanas', false));
     self::assertStringContainsString('data-atr-results', $page('resultados', false));

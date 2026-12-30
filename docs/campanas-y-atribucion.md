@@ -7,6 +7,7 @@ De qué campaña llegó cada cliente, cuánto costó y qué negocios dejó. Son 
 1. **Campañas.** Se crea con su nombre, fechas, medios, a quién va dirigida, responsable, presupuesto aprobado y un **código** corto, por ejemplo `VENTAMAR27`. El código no se cambia después, porque ya está en los anuncios.
 2. **La referencia.** El mensaje del anuncio, del QR o de WhatsApp lleva «Ref. VENTAMAR27». Los enlaces llevan `utm_campaign=ventamar27`: el Generador UTM ya ofrece la campaña.
 3. **La llamada.** Si el texto que se pega al registrar la llamada trae la referencia o el enlace, el contacto queda unido a la campaña solo (`bin/follow-up-worker.php`, una vez por hora). Si no la trae pero se sabe, se anota en la tarea, en **Origen y canal**, con cuándo fue, cómo se sabe y el motivo.
+   - **Publicaciones.** Cada publicación tiene su propia referencia, que no cambia (`IG114086R01`), y pertenece a una sola campaña. Va en el mensaje («Ref. AR27ENE · Pieza IG114086R01») o en el enlace como `utm_content`. Si el texto nombra dos de la misma campaña, no se elige ninguna. Editar después la descripción de la llamada no la borra.
 4. **Gasto.** Una línea por cada línea de la factura, o varias pegadas desde la hoja de cálculo. Sin número de soporte no entra. Una factura con varias campañas se parte en varias líneas.
 5. **Resultados.** Los calcula Reportes; el panel no cuenta nada.
 
@@ -39,7 +40,8 @@ Se crean solas al usarlas. Nada se borra: cambiar o quitar deja la fila anterior
 
 - `wp_scm_mkt_campaigns`: una fila por versión; vale la última de cada `campana` (CMP-0001).
 - `wp_scm_mkt_costs`: `clave` es documento y línea, única entre lo vigente.
-- `wp_scm_mkt_events`: `evento` es único; volver a leer la misma llamada no repite el contacto.
+- `wp_scm_mkt_pieces`: una fila por versión; vale la última de cada `codigo`.
+- `wp_scm_mkt_events`: `pieza` es la publicación, vacía si no se sabe. `evento` es único; volver a leer la misma llamada no repite el contacto.
 
 Reportes las lee en `backend/CampanasMercadeo.php` (`reportes/mercadeo/campanas`): **un cambio de columnas o de valores va en los dos.** El reparto (`CampaignCosts::split`) y `CampanasMercadeo::repartir` son la misma cuenta.
 

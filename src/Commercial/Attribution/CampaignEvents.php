@@ -20,7 +20,7 @@ use SCM\Core\Settings;
  */
 final class CampaignEvents
 {
-  public const SOURCES = ['referencia' => 'La referencia está en el mensaje', 'enlace' => 'Llegó por el enlace de la campaña'];
+  public const SOURCES = ['referencia' => 'La referencia está en el mensaje', 'enlace' => 'Llegó por el enlace de la campaña', 'pieza' => 'La publicación está en el mensaje'];
   /** Días de llamadas que se vuelven a mirar: una llamada se puede corregir después. */
   private const DAYS = 7;
 
@@ -40,13 +40,25 @@ final class CampaignEvents
     $campaigns = (new MarketingCampaigns($this->db, $this->settings))->all();
     if ($campaigns === []) return 0;
     $this->prepare();
+    $pieces = (new MarketingPieces($this->db, $this->settings))->all();
     $since = (new \DateTimeImmutable('@' . ($now - self::DAYS * 86400)))->setTimezone(new \DateTimeZone('America/Bogota'))->format('Y-m-d H:i:s');
     $new = 0;
     foreach ($this->db->getResults('SELECT `_ID`, `fecha`, `cct_created`, `descripcion`, `observacion` FROM `' . $this->db->table('jet_cct_cct_llamadas') . '` WHERE `cct_created` >= ? OR `cct_modified` >= ?', [$since, $since]) as $call) {
-      foreach (self::read($call['descripcion'] . "\n" . $call['observacion'], $campaigns) as $campaign => $source) {
+      $text = $call['descripcion'] . "\n" . $call['observacion'];
+      $read = self::pieces($text, $pieces);
+      // Una publicación es de una sola campaña: si solo viene ella, la campaña se sabe.
+      $found = self::read($text, $campaigns);
+      if ($found === []) foreach ($read as $campaign => $piece) if (isset($campaigns[$campaign])) $found[$campaign] = 'pieza';
+      foreach ($found as $campaign => $source) {
         $key = 'llamada:' . (int) $call['_ID'] . ':' . $campaign;
-        if ($this->db->getVar("SELECT id FROM `{$this->table}` WHERE evento = ?", [$key]) !== null) continue;
-        $this->db->insert($this->table, ['evento' => $key, 'id_ticket' => 0, 'id_llamada' => (int) $call['_ID'], 'campana' => $campaign, 'ocurrido' => self::when($call), 'recibido' => $now, 'fuente' => $source, 'evidencia' => 'Llamada #' . (int) $call['_ID']]);
+        $piece = $read[$campaign] ?? '';
+        $before = $this->db->getRow("SELECT id, pieza FROM `{$this->table}` WHERE evento = ?", [$key]);
+        if ($before) {
+          // La publicación se escribió después: se completa. La que ya estaba no se cambia ni se borra.
+          if ((string) $before['pieza'] === '' && $piece !== '') $this->db->update($this->table, ['pieza' => $piece], ['id' => (int) $before['id']]);
+          continue;
+        }
+        $this->db->insert($this->table, ['evento' => $key, 'id_ticket' => 0, 'id_llamada' => (int) $call['_ID'], 'campana' => $campaign, 'pieza' => $piece, 'ocurrido' => self::when($call), 'recibido' => $now, 'fuente' => $source, 'evidencia' => 'Llamada #' . (int) $call['_ID']]);
         $new++;
       }
     }
@@ -65,6 +77,21 @@ final class CampaignEvents
     return $out;
   }
 
+  /**
+   * Qué publicación nombra un texto, por campaña. Si nombra dos de la misma campaña no se puede saber cuál fue y queda vacía.
+   * @param array<string,array<string,mixed>> $pieces @return array<string,string> campana => referencia
+   */
+  public static function pieces(string $text, array $pieces): array
+  {
+    $out = [];
+    foreach ($pieces as $code => $row) {
+      $code = (string) $code;
+      if (preg_match('/[?&]utm_content=' . preg_quote(UtmLinkBuilder::slug($code), '/') . '(?![\w-])/i', $text) !== 1 && preg_match('/\bpieza\s*[.:#]*\s*' . preg_quote($code, '/') . '(?![A-Za-z0-9])/iu', $text) !== 1) continue;
+      $out[(string) $row['campana']] = isset($out[(string) $row['campana']]) ? '' : $code;
+    }
+    return $out;
+  }
+
   /** Lo anotado en una tarea, contando sus llamadas. @return list<array<string,mixed>> */
   public function ofTask(int $task): array
   {
@@ -79,8 +106,9 @@ final class CampaignEvents
   {
     $campaigns = new MarketingCampaigns($this->db, $this->settings);
     $names = $campaigns->options(false);
-    return ['opciones' => $campaigns->options(), 'contactos' => array_map(static fn(array $row): array => [
-      'campana' => $names[(string) $row['campana']] ?? (string) $row['campana'], 'fecha' => date('d/m/Y H:i', (int) $row['ocurrido']),
+    $pieces = array_filter((new MarketingPieces($this->db, $this->settings))->all(), static fn(array $row): bool => $row['activa']);
+    return ['opciones' => $campaigns->options(), 'publicaciones' => array_map(static fn(array $row): string => $row['codigo'] . ' · ' . (MarketingPieces::NETWORKS[$row['red']] ?? '') . ' · ' . ($names[(string) $row['campana']] ?? ''), $pieces), 'contactos' => array_map(static fn(array $row): array => [
+      'campana' => ($names[(string) $row['campana']] ?? (string) $row['campana']) . ((string) $row['pieza'] !== '' ? ' · publicación ' . $row['pieza'] : ''), 'fecha' => date('d/m/Y H:i', (int) $row['ocurrido']),
       'soporte' => self::SOURCES[(string) $row['fuente']] ?? TaskOrigin::PROOFS[(string) $row['fuente']] ?? '', 'motivo' => (string) $row['motivo'],
     ], $this->ofTask($task))];
   }
@@ -104,6 +132,8 @@ final class CampaignEvents
     }
     $names = (new MarketingCampaigns($this->db, $this->settings))->options();
     if (!isset($names[$campaign])) throw new \InvalidArgumentException('Elige una campaña de la lista.');
+    $piece = strtoupper(AttributionInput::text($input, 'pieza', 24));
+    if ($piece !== '' && (string) ((new MarketingPieces($this->db, $this->settings))->all()[$piece]['campana'] ?? '') !== $campaign) throw new \InvalidArgumentException('Esa publicación no es de la campaña que elegiste.');
     $proof = AttributionInput::choice($input, 'soporte', TaskOrigin::PROOFS, 'Elige cómo lo sabemos.');
     $at = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', substr(AttributionInput::text($input, 'campana_fecha', 19), 0, 16), new \DateTimeZone('America/Bogota'));
     if ($at === false || $at->getTimestamp() > $now) throw new \InvalidArgumentException('Escribe cuándo nos contactó por esa campaña.');
@@ -112,8 +142,8 @@ final class CampaignEvents
     if ($before && (int) $before['anulado'] === 0) return '';
     // Uno que se había quitado y se vuelve a anotar: la fila anulada se queda como historial.
     if ($before) $this->db->update($this->table, ['evento' => $key . '#' . $before['id']], ['id' => (int) $before['id']]);
-    $this->db->insert($this->table, ['evento' => $key, 'id_ticket' => $task, 'id_llamada' => 0, 'campana' => $campaign, 'ocurrido' => $at->getTimestamp(), 'recibido' => $now, 'fuente' => $proof, 'evidencia' => '', 'motivo' => $reason, 'id_empleado' => $employee]);
-    return 'Llegó por la campaña «' . $names[$campaign] . '» el ' . $at->format('d/m/Y H:i') . '. ' . TaskOrigin::PROOFS[$proof] . '. Motivo: ' . $reason;
+    $this->db->insert($this->table, ['evento' => $key, 'id_ticket' => $task, 'id_llamada' => 0, 'campana' => $campaign, 'pieza' => $piece, 'ocurrido' => $at->getTimestamp(), 'recibido' => $now, 'fuente' => $proof, 'evidencia' => '', 'motivo' => $reason, 'id_empleado' => $employee]);
+    return 'Llegó por la campaña «' . $names[$campaign] . '»' . ($piece !== '' ? ', publicación ' . $piece . ',' : '') . ' el ' . $at->format('d/m/Y H:i') . '. ' . TaskOrigin::PROOFS[$proof] . '. Motivo: ' . $reason;
   }
 
   /** @param array<string,mixed> $call */
@@ -131,9 +161,18 @@ final class CampaignEvents
   private function prepare(): void
   {
     if ($this->ready) return;
-    AttributionInput::table($this->db, $this->table, "evento VARCHAR(90) NOT NULL, id_ticket BIGINT NOT NULL DEFAULT 0, id_llamada BIGINT NOT NULL DEFAULT 0, campana VARCHAR(20) NOT NULL, ocurrido BIGINT NOT NULL, recibido BIGINT NOT NULL, fuente VARCHAR(20) NOT NULL,"
+    AttributionInput::table($this->db, $this->table, "evento VARCHAR(90) NOT NULL, id_ticket BIGINT NOT NULL DEFAULT 0, id_llamada BIGINT NOT NULL DEFAULT 0, campana VARCHAR(20) NOT NULL, pieza VARCHAR(24) NOT NULL DEFAULT '', ocurrido BIGINT NOT NULL, recibido BIGINT NOT NULL, fuente VARCHAR(20) NOT NULL,"
       . " evidencia VARCHAR(200) NOT NULL DEFAULT '', motivo VARCHAR(300) NOT NULL DEFAULT '', id_empleado VARCHAR(40) NOT NULL DEFAULT '', anulado BIGINT NOT NULL DEFAULT 0, anulado_por VARCHAR(40) NOT NULL DEFAULT '', anulado_motivo VARCHAR(300) NOT NULL DEFAULT ''",
       'UNIQUE KEY scm_mkt_events_key (evento), KEY scm_mkt_events_task (id_ticket), KEY scm_mkt_events_call (id_llamada)');
+    // La tabla de antes no tenía la publicación.
+    if ($this->db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' && $this->db->getRow("SHOW COLUMNS FROM `{$this->table}` LIKE 'pieza'") === null) {
+      try {
+        $this->db->pdo()->exec("ALTER TABLE `{$this->table}` ADD COLUMN `pieza` VARCHAR(24) NOT NULL DEFAULT '' AFTER `campana`");
+      } catch (\PDOException $exception) {
+        // Otra petición la agregó al mismo tiempo.
+        if (!str_contains(strtolower($exception->getMessage()), 'duplicate column')) throw $exception;
+      }
+    }
     $this->ready = true;
   }
 }

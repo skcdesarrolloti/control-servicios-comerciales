@@ -30,7 +30,8 @@
     var options = Object.assign({}, info.opciones);
     if (info.contactos.length) options.ninguna = "No llegó por una campaña (quitar lo anotado)";
     return '<div class="p-3 rounded-2xl border border-surface-container space-y-3" data-origin-campaign><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + select("campana", "Campaña", "Si la referencia venía en la llamada, ya está anotada.", options, "", Object.keys(info.opciones).length ? "Sin cambios" : "No hay campañas activas") +
-      '<label class="block text-xs font-semibold text-secondary">Cuándo nos contactó por ella<input type="datetime-local" data-origin="campana_fecha" class="' + FIELD + '"></label></div>' +
+      '<label class="block text-xs font-semibold text-secondary">Cuándo nos contactó por ella<input type="datetime-local" data-origin="campana_fecha" class="' + FIELD + '"></label>' +
+      (Object.keys(info.publicaciones || {}).length ? select("pieza", "Publicación", "La que vio, si se sabe.", info.publicaciones, "", "No se sabe") : "") + "</div>" +
       info.contactos.map(function (item) {
         return '<p class="text-xs text-secondary"><strong class="text-on-surface">' + esc(item.campana) + "</strong> · " + esc(item.fecha) + " · " + esc(item.soporte) + (item.motivo ? ". " + esc(item.motivo) : "") + "</p>";
       }).join("") + "</div>";

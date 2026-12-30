@@ -195,6 +195,12 @@ final class PromotionApiController
   }
 
   /** @param array<string,mixed> $input */
+  public function attributionPiece(array $input): never
+  {
+    $this->attribution($input, true, fn(array $input): array => ['message' => 'Publicación ' . (new \SCM\Commercial\Attribution\MarketingPieces($this->db, $this->settings))->save($input, $this->author(), time()) . ' guardada.']);
+  }
+
+  /** @param array<string,mixed> $input */
   public function attributionCost(array $input): never
   {
     $this->attribution($input, true, fn(array $input): array => ['message' => (new \SCM\Commercial\Attribution\CampaignCosts($this->db, $this->settings))->save($input, $this->author(), time())]);

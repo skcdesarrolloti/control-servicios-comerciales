@@ -49,6 +49,7 @@ final class ModuleActivation
   public const PRICE_EXCEPTIONS = 'excepciones_precio';
   public const CAPTATION_QUALITY = 'calidad_captacion';
   public const DISCARDS = 'descartes';
+  public const REFERRALS = 'referidos';
   /** módulo => [nombre, qué hace, qué pasa en cada estado] */
   public const MODULES = [
     self::FOLLOW_UP => ['Alertas de seguimiento', 'Avisa cuando un cliente de arriendo o venta se queda sin atender.', [
@@ -105,6 +106,11 @@ final class ModuleActivation
       self::OFF => 'Se marca «No merece tarea» como antes, sin pedir el motivo. Lo registrado se conserva.',
       self::TRIAL => 'Solo se le pide a esa persona. Ojo: si registra que alguien no quiere mensajes, el bloqueo es real.',
       self::ACTIVE => 'Se le pide a todo el que registre llamadas. Aprueban los cargos con «Descartes: aprobar» en Permisos.',
+    ]],
+    self::REFERRALS => ['Quién recomendó', 'En las tareas de arriendo, venta y captación deja anotar qué aliado del Club PPH recomendó al cliente o el inmueble. Otra persona lo verifica. No cambia el medio, los puntos ni la atención, y no le escribe a nadie.', [
+      self::OFF => 'No se anota nada nuevo. Lo verificado sigue contando en los informes.',
+      self::TRIAL => 'El botón le sale solo a esa persona. Para verificar hace falta otra: actívalo para todos cuando quieras probar eso.',
+      self::ACTIVE => 'Lo anotan los cargos con «Origen y canal» y lo verifican los que tienen «Quién recomendó: verificar».',
     ]],
     self::SIGN_ORIGIN => ['Aviso que vio el cliente', 'Si una llamada llegó por un aviso en fachada, pregunta cuál vio. Si no se sabe, se anota por qué y se puede completar después.', [
       self::OFF => 'La llamada se registra como antes. El historial de cuándo estuvo puesto cada aviso se sigue guardando.',

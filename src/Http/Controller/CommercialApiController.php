@@ -460,6 +460,8 @@ final class CommercialApiController
     if ($this->policy->canAct(\SCM\Commercial\Recovery\MarketingRecoveries::ACTION) && \SCM\Commercial\Recovery\MarketingRecoveries::enabled($this->settings, \SCM\Core\Auth::employeeId())) {
       $detail['recovery'] = (new \SCM\Commercial\Recovery\MarketingRecoveries($this->db))->applies($detail['ticket'], trim(\SCM\Core\Auth::employeeId()));
     }
+    // Qué aliado recomendó el caso (en prueba: ModuleActivation::REFERRALS).
+    $detail['referrals'] = \SCM\Commercial\Medios\TaskReferrals::enabled($this->settings, \SCM\Core\Auth::employeeId());
     // Listas de "Editar datos" (temas y prioridades de Llamadas), solo para quien puede editar.
     if ($this->policy->canAct('tarea_editar_datos')) {
       try {
@@ -1310,6 +1312,53 @@ final class CommercialApiController
     }
     if ($note !== '') $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
     JsonResponse::success(['message' => $note . $campaign !== '' ? 'Origen y canal guardados.' : 'No hubo cambios en el origen ni en el canal.']);
+  }
+
+  /**
+   * Quién recomendó el caso (TaskReferrals); con «buscar», los aliados que coinciden.
+   * @param array<string,mixed> $input
+   */
+  public function taskReferral(array $input): never
+  {
+    [$task, $referrals, $canVerify] = $this->referralTask($input);
+    if (isset($input['buscar'])) JsonResponse::success(['aliados' => $referrals->search(is_string($input['buscar']) ? stripslashes($input['buscar']) : '')]);
+    JsonResponse::success($referrals->view($task, trim(\SCM\Core\Auth::employeeId()), $canVerify));
+  }
+
+  /** @param array<string,mixed> $input */
+  public function taskReferralSave(array $input): never
+  {
+    [$task, $referrals, $canVerify] = $this->referralTask($input);
+    $input = array_map(static fn(mixed $value): mixed => is_string($value) ? stripslashes($value) : $value, $input);
+    $review = trim((string) ($input['estado'] ?? '')) !== '';
+    if ($review ? !$canVerify : !$this->policy->canAct(\SCM\Commercial\Medios\TaskOrigin::ACTION)) JsonResponse::error('No tienes permiso para esto.', 403);
+    try {
+      $note = $referrals->{$review ? 'review' : 'save'}($task, $input, trim(\SCM\Core\Auth::employeeId()), time());
+    } catch (\InvalidArgumentException $exception) {
+      JsonResponse::error($exception->getMessage(), 422);
+    }
+    $this->db->update($this->db->table('jet_cct_tickets'), \SCM\Commercial\TaskTouch::stamp(time()), ['_ID' => (int) $task['_ID']]);
+    $this->tickets->addInternalNote((int) $task['_ID'], esc_html($note));
+    JsonResponse::success(['message' => $review ? 'Revisión guardada.' : 'Guardado. Queda por verificar.']);
+  }
+
+  /**
+   * @param array<string,mixed> $input
+   * @return array{0:array<string,mixed>,1:\SCM\Commercial\Medios\TaskReferrals,2:bool}
+   */
+  private function referralTask(array $input): array
+  {
+    $this->verify($input);
+    $this->authorize('ver_ticket', 'No tienes permiso para ver esta tarea.');
+    $canVerify = $this->policy->canAct(\SCM\Commercial\Medios\TaskReferrals::ACTION);
+    if (!$canVerify) $this->authorize(\SCM\Commercial\Medios\TaskOrigin::ACTION, 'No tienes permiso para anotar quién recomendó.');
+    if (!\SCM\Commercial\Medios\TaskReferrals::enabled($this->settings, \SCM\Core\Auth::employeeId())) JsonResponse::error('Quién recomendó todavía no está activo para ti.', 403);
+    $ticketPk = (int) ($input['ticket_pk'] ?? 0);
+    $this->authorizeTicketScope($ticketPk);
+    $task = $this->taskRow($ticketPk);
+    if ($task === []) JsonResponse::error('La tarea ya no existe.', 404);
+    if (!\SCM\Commercial\Medios\TaskReferrals::applies($task)) JsonResponse::error('Esto se anota en tareas de arriendo, venta o captación.', 422);
+    return [$task, new \SCM\Commercial\Medios\TaskReferrals($this->db), $canVerify];
   }
 
   /** Si esta persona puede anotar la campaña por la que llegó un cliente. */

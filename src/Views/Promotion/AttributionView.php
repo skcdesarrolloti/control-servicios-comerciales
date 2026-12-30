@@ -6,8 +6,10 @@ namespace SCM\Views\Promotion;
 
 use SCM\Commercial\Attribution\CampaignCosts;
 use SCM\Commercial\Attribution\MarketingCampaigns;
+use SCM\Commercial\Attribution\MarketingPieces;
 use SCM\Commercial\CommercialAccessPolicy;
 use SCM\Commercial\Medios\MedioCatalog;
+use SCM\Commercial\Medios\TaskReferrals;
 use SCM\Commercial\Tools\UtmLinkBuilder;
 use SCM\Core\Database;
 use SCM\Core\Settings;
@@ -20,7 +22,7 @@ use SCM\Core\Settings;
 final class AttributionView
 {
   public const ACTION = 'atribucion_gestionar';
-  private const TABS = ['campanas' => 'Campañas', 'gasto' => 'Gasto', 'resultados' => 'Resultados'];
+  private const TABS = ['campanas' => 'Campañas', 'publicaciones' => 'Publicaciones', 'gasto' => 'Gasto', 'resultados' => 'Resultados', 'referidos' => 'Referidos por verificar'];
   private const MONTHS = ['1' => 'Enero', '2' => 'Febrero', '3' => 'Marzo', '4' => 'Abril', '5' => 'Mayo', '6' => 'Junio', '7' => 'Julio', '8' => 'Agosto', '9' => 'Septiembre', '10' => 'Octubre', '11' => 'Noviembre', '12' => 'Diciembre'];
 
   /** @param array<string,mixed> $input @return array<string,mixed> */
@@ -28,12 +30,15 @@ final class AttributionView
   {
     $today ??= date('Y-m-d');
     $text = static fn(string $key): string => is_scalar($input[$key] ?? null) ? trim((string) $input[$key]) : '';
-    $tab = isset(self::TABS[$text('pr_vista')]) ? $text('pr_vista') : 'campanas';
+    $tabs = self::TABS;
+    if (!$policy->canAct(TaskReferrals::ACTION)) unset($tabs['referidos']);
+    $tab = isset($tabs[$text('pr_vista')]) ? $text('pr_vista') : 'campanas';
     $year = preg_match('/^20\d{2}$/', $text('pr_anio')) === 1 ? min((int) $text('pr_anio'), (int) substr($today, 0, 4) + 1) : (int) substr($today, 0, 4);
     $campaigns = (new MarketingCampaigns($db, $settings))->all();
     $people = array_column($db->getResults('SELECT id_empleado, nombre FROM `' . $db->table('jet_cct_funcionarios') . "` WHERE activo = 'Si' ORDER BY nombre"), 'nombre', 'id_empleado');
     $costs = $tab === 'gasto' ? (new CampaignCosts($db, $settings))->year($year, true) : [];
-    return ['vista' => $tab, 'anio' => $year, 'hoy' => $today, 'campanas' => $campaigns, 'personas' => $people, 'gastos' => $costs, 'puede' => $policy->canAct(self::ACTION),
+    $extra = ['tabs' => $tabs, 'publicaciones' => $tab === 'publicaciones' ? (new MarketingPieces($db, $settings))->all() : [], 'referidos' => $tab === 'referidos' ? (new TaskReferrals($db))->pending() : []];
+    return $extra + ['vista' => $tab, 'anio' => $year, 'hoy' => $today, 'campanas' => $campaigns, 'personas' => $people, 'gastos' => $costs, 'puede' => $policy->canAct(self::ACTION),
       'medios' => array_column((new MedioCatalog($db, $settings))->all(), 'nombre', 'slug'), 'linea' => $text('pr_linea'), 'mes' => $text('pr_mes'), 'campana' => $text('pr_campana'), 'publico' => $text('pr_publico')];
   }
 
@@ -41,13 +46,16 @@ final class AttributionView
   public static function render(array $c, string $baseUrl): string
   {
     $tabs = '';
-    foreach (self::TABS as $key => $label) {
+    foreach ($c['tabs'] as $key => $label) {
       $tabs .= '<a class="cpr-tab' . ($key === $c['vista'] ? ' is-active' : '') . '" data-cpr-nav href="' . PromotionUi::e(PromotionUi::url($baseUrl, ['tab' => 'atribucion', 'pr_vista' => $key, 'pr_anio' => $c['anio']])) . '"' . ($key === $c['vista'] ? ' aria-current="page"' : '') . '>' . $label . '</a>';
     }
     $actions = '';
     if ($c['puede'] && $c['vista'] === 'campanas') $actions = self::button('campana', 'add', 'Nueva campaña');
+    if ($c['puede'] && $c['vista'] === 'publicaciones') $actions = self::button('pieza', 'add', 'Nueva publicación');
     if ($c['puede'] && $c['vista'] === 'gasto') $actions = self::button('importar', 'content_paste', 'Pegar varias', 'cpr-ghost') . self::button('gasto', 'add', 'Registrar gasto');
     $body = match ($c['vista']) {
+      'publicaciones' => self::pieces($c),
+      'referidos' => self::referrals($c, $baseUrl),
       'gasto' => self::costs($c, $baseUrl),
       'resultados' => self::filters($c, $baseUrl) . '<div data-atr-results data-filters="' . PromotionUi::e(json_encode(['anio' => $c['anio'], 'mes' => $c['mes'], 'linea' => $c['linea'], 'publico' => $c['publico'], 'campana' => $c['campana']])) . '"><p class="cpr-empty">Buscando los resultados…</p></div>',
       default => self::campaigns($c),
@@ -80,6 +88,40 @@ final class AttributionView
     $headers = [['Campaña'], ['Referencia'], ['Vigencia'], ['Medios'], ['Para'], ['Responsable'], ['Presupuesto aprobado', true]];
     return '<p class="cpr-alert">Pon la referencia en el mensaje del anuncio, del QR o de WhatsApp («Hola, vi el inmueble. Ref. VENTAMAR27»). Al registrar la llamada con ese texto, el cliente queda unido a la campaña sin escribir nada más.</p>'
       . PromotionUi::tableCard('Campañas', count($c['campanas']) . (count($c['campanas']) === 1 ? ' registrada' : ' registradas'), $c['puede'] ? [...$headers, ['']] : $headers, $rows, 'Todavía no hay campañas. Lo que llegue mientras tanto se cuenta solo por su medio.');
+  }
+
+  /** @param array<string,mixed> $c */
+  private static function pieces(array $c): string
+  {
+    $rows = [];
+    foreach ($c['publicaciones'] as $code => $row) {
+      $campaign = $c['campanas'][(string) $row['campana']] ?? null;
+      $data = array_intersect_key($row, array_flip(['id', 'codigo', 'campana', 'red', 'cuenta', 'formato', 'publicada', 'tipo', 'linea', 'inmueble', 'objetivo', 'responsable'])) + ['activa' => $row['activa'] ? '1' : '0'];
+      $line = [
+        '<code>Pieza ' . PromotionUi::e($code) . '</code><span class="cpr-cell-sub">utm_content: ' . PromotionUi::e(UtmLinkBuilder::slug((string) $code)) . '</span>' . (!$row['activa'] ? '<span class="cpr-chip is-archived">Archivada</span>' : ''),
+        PromotionUi::e($campaign['nombre'] ?? $row['campana']) . '<span class="cpr-cell-sub">Ref. ' . PromotionUi::e($campaign['codigo'] ?? '') . '</span>',
+        '<span class="cpr-cell-main">' . PromotionUi::e(MarketingPieces::NETWORKS[$row['red']] ?? '') . '</span><span class="cpr-cell-sub">' . PromotionUi::e(implode(' · ', array_filter([$row['cuenta'], MarketingPieces::FORMATS[$row['formato']] ?? '', MarketingCampaigns::TYPES[$row['tipo']] ?? '']))) . '</span>',
+        PromotionUi::e(PromotionUi::day($row['publicada'])),
+        PromotionUi::e(MarketingCampaigns::LINES[$row['linea']] ?? '') . ($row['inmueble'] !== '' ? '<span class="cpr-cell-sub">Inmueble ' . PromotionUi::e($row['inmueble']) . '</span>' : ''),
+        PromotionUi::e($c['personas'][$row['responsable']] ?? 'Funcionario'),
+      ];
+      if ($c['puede']) $line[] = '<button type="button" class="cpr-ghost is-small" data-atr-open="pieza" data-atr-data="' . PromotionUi::e(json_encode($data, JSON_UNESCAPED_UNICODE)) . '">Editar</button>';
+      $rows[] = $line;
+    }
+    $headers = [['Publicación'], ['Campaña'], ['Dónde'], ['Fecha'], ['Para'], ['Responsable']];
+    return '<p class="cpr-alert">Pon la campaña y la publicación en el mensaje («Hola, vi el inmueble. Ref. VENTAMAR27 · Pieza IG114086R01») o en el enlace, como utm_campaign y utm_content. Así se sabe qué publicación trajo a cada cliente.</p>'
+      . PromotionUi::tableCard('Publicaciones', 'Cada una tiene su propia referencia, que no se cambia', $c['puede'] ? [...$headers, ['']] : $headers, $rows, 'Todavía no hay publicaciones. Mientras tanto solo se sabe la campaña.');
+  }
+
+  /** @param array<string,mixed> $c */
+  private static function referrals(array $c, string $baseUrl): string
+  {
+    $rows = [];
+    foreach ($c['referidos'] as $row) {
+      $rows[] = ['<a class="cpr-ghost is-small" href="' . PromotionUi::e(rtrim($baseUrl, '/') . '/?abrir_tarea=' . (int) $row['id_ticket']) . '">Tarea ' . (int) $row['id_ticket'] . '</a>', 'Aliado #' . (int) $row['id_pph'], PromotionUi::e(TaskReferrals::ACTORS[(int) $row['actor']] ?? ''),
+        PromotionUi::e(PromotionUi::day($row['recomendado'])), PromotionUi::e(TaskReferrals::STATES[$row['estado']] ?? ''), PromotionUi::e($row['nota'])];
+    }
+    return PromotionUi::tableCard('Referidos por verificar', 'Abre la tarea y entra a «Quién recomendó». Lo verifica una persona distinta de quien lo anotó.', [['Tarea'], ['Aliado'], ['Qué era de SuCasa'], ['Recomendó'], ['Estado'], ['Soporte']], $rows, 'No hay nada por verificar.');
   }
 
   /** @param array<string,mixed> $c */
@@ -148,6 +190,9 @@ final class AttributionView
     $html .= PromotionUi::tableCard('Por campaña', 'Cuenta para la campaña por la que llegó primero. «Ayudó» es cuando el cliente también escribió por ella, pero después.',
       [['Campaña'], ['Llegaron', true], ['Calificadas', true], ['Ayudó', true], ['Negocios', true], ['Gasto', true], ['Por calificada', true], ['Por negocio', true], ['De calificada a negocio', true]], $rows, 'Ninguna oportunidad de este período trae una campaña.');
     $rows = [];
+    foreach ($data['publicaciones'] ?? [] as $row) $rows[] = ['<code>' . PromotionUi::e($row['pieza'] ?? '') . '</code><span class="cpr-cell-sub">' . PromotionUi::e(implode(' · ', array_filter([MarketingPieces::NETWORKS[$row['red'] ?? ''] ?? '', $row['campana'] ?? '']))) . '</span>', $n($row['oportunidades'] ?? 0), $n($row['calificadas'] ?? 0), $n($row['cierres'] ?? 0)];
+    $html .= PromotionUi::tableCard('Por publicación', 'Solo los clientes que llegaron primero por una publicación con referencia.', [['Publicación'], ['Llegaron', true], ['Calificadas', true], ['Negocios', true]], $rows, 'Ninguna oportunidad de este período trae la publicación.');
+    $rows = [];
     foreach ($data['grupos'] ?? [] as $row) $rows[] = ['<span class="cpr-cell-main">' . PromotionUi::e($row['nombre'] ?? '') . '</span><span class="cpr-cell-sub">' . PromotionUi::e($row['nota'] ?? '') . '</span>', $n($row['oportunidades'] ?? 0), $n($row['calificadas'] ?? 0), $n($row['cierres'] ?? 0)];
     $html .= PromotionUi::tableCard('Cómo llegaron', 'Cada oportunidad está en un solo grupo. Un negocio puede salir en dos si el propietario y el cliente llegaron distinto: el total lo cuenta una vez.', [['Grupo'], ['Oportunidades', true], ['Calificadas', true], ['Negocios', true]], $rows, 'No hay oportunidades en este período.');
     $rows = [];
@@ -198,6 +243,14 @@ final class AttributionView
         . $select('responsable', 'Responsable *', $c['personas'], 'Selecciona') . $input('presupuesto', 'Presupuesto aprobado', 'inputmode="numeric" placeholder="600.000"', 'Lo aprobado, no lo gastado.')
         . '<label class="cpr-field is-wide"><span class="cpr-label">Estrategia</span><textarea name="estrategia" rows="2" maxlength="300"></textarea></label>'
         . $select('activa', 'Estado', ['1' => 'Activa', '0' => 'Archivada']) . $reason('nota', '¿Por qué la cambias? *') . '</div>', 'Guardar campaña')
+      . $dialog('pieza', 'Nueva publicación', 'commercial_attribution_piece', '<input type="hidden" name="id"><div class="cpr-dialog__grid">'
+        . $input('codigo', 'Referencia *', 'maxlength="24" required pattern="[A-Za-z0-9]{5,24}" placeholder="IG114086R01"', 'Letras y números. Después no se puede cambiar.') . $select('campana', 'Campaña *', $names, 'Selecciona')
+        . $select('red', 'Dónde se publica *', MarketingPieces::NETWORKS, 'Selecciona') . $input('cuenta', 'Cuenta', 'maxlength="80" placeholder="@sucasainmobiliaria"')
+        . $select('formato', 'Formato *', MarketingPieces::FORMATS, 'Selecciona') . $input('publicada', 'Fecha *', 'required', '', 'date')
+        . $select('tipo', 'Tipo *', MarketingCampaigns::TYPES) . $select('linea', 'Línea *', MarketingCampaigns::LINES)
+        . $input('inmueble', 'Código del inmueble', 'inputmode="numeric" maxlength="12"', 'Vacío si no es de un solo inmueble.') . $select('responsable', 'Responsable *', $c['personas'], 'Selecciona')
+        . '<label class="cpr-field is-wide"><span class="cpr-label">Objetivo</span><input type="text" name="objetivo" maxlength="200"></label>'
+        . $select('activa', 'Estado', ['1' => 'Activa', '0' => 'Archivada']) . $reason('nota', '¿Por qué la cambias? *') . '</div>', 'Guardar publicación')
       . $dialog('gasto', 'Registrar gasto', 'commercial_attribution_cost', '<input type="hidden" name="id" value="0"><div class="cpr-dialog__grid">'
         . $input('mes', 'Mes *', 'required', '', 'month') . $select('tipo', 'Tipo *', CampaignCosts::TYPES)
         . $input('documento', 'Factura o soporte *', 'maxlength="60" required') . $input('linea_doc', 'Línea del documento', 'maxlength="20" placeholder="1"', 'Si la factura cobra varias cosas, una línea por cada una.')
