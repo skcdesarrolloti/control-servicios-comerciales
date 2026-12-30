@@ -383,6 +383,35 @@ final class CommercialCallsService
     return [$amount, $description];
   }
 
+  /**
+   * La respuesta a «¿El cliente cuenta con presupuesto?» como dato (tiene_presupuesto), no solo en la descripción: Reportes la
+   * entrega a Gestión Financiera. budget() ya exigió la respuesta y, con Sí, el valor.
+   */
+  private static function budgetAnswer(string $amount, bool $offer): string
+  {
+    return $offer ? ($amount !== '' ? 'Si' : 'No') : '';
+  }
+
+  /** Quien pregunta por un inmueble con código: si busca ese mismo tipo y barrio, o solo le llamó la atención ese anuncio. */
+  public const AD_MATCH = ['Si', 'No', 'No sabe'];
+
+  /**
+   * ¿Busca ese mismo tipo y barrio? (busca_como_anuncio). Es opcional: sin respuesta, el tipo y el barrio siguen siendo los del
+   * anuncio y no cuentan como pedidos por el cliente. Con Si, el barrio del inmueble pasa también a barrios_pedidos.
+   * @param array<string,mixed> $input
+   */
+  private static function adMatch(array $input, bool $fromProperty, string $saved = ''): string
+  {
+    $value = is_scalar($input['busca_como_anuncio'] ?? null) ? trim((string) $input['busca_como_anuncio']) : $saved;
+    if (!$fromProperty || $value === '') {
+      return '';
+    }
+    if (!in_array($value, self::AD_MATCH, true)) {
+      throw new \InvalidArgumentException('Indica si el cliente busca ese mismo tipo y barrio.');
+    }
+    return $value;
+  }
+
   /** Lo que respondió el cliente sobre la administración: si el presupuesto que dio ya la incluye. Solo en arriendo. */
   public const ADMIN_FEE = ['Si', 'No', 'No sabe'];
 
@@ -815,7 +844,7 @@ final class CommercialCallsService
         'tema_ayuda' => $taskValue('tema_ayuda'), 'comisionista' => '', 'cliente_inmediato' => '', 'mes_inmueble' => '',
         'tipo_inmueble' => $taskValue('tipo_inmueble'), 'destinacion' => $taskValue('destinacion'), 'uso' => $taskValue('uso'),
         'id_inmueble' => (int) $taskValue('id_inmueble') > 0 ? $taskValue('id_inmueble') : '', 'barrio' => $taskValue('barrio'), 'barrios_pedidos' => $taskValue('barrios_pedidos'),
-        'presupuesto' => $taskValue('presupuesto'), 'presupuesto_minimo' => $taskValue('presupuesto_minimo'), 'incluye_administracion' => $taskValue('incluye_administracion'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
+        'presupuesto' => $taskValue('presupuesto'), 'tiene_presupuesto' => $taskValue('tiene_presupuesto'), 'busca_como_anuncio' => $taskValue('busca_como_anuncio'), 'presupuesto_minimo' => $taskValue('presupuesto_minimo'), 'incluye_administracion' => $taskValue('incluye_administracion'), 'precio' => '', 'factores_importantes' => $taskValue('factores'), 'proposito' => $taskValue('proposito'),
         'descripcion' => $note !== '' ? $note : 'Mismo interés de la tarea #' . (int) $same['_ID'] . '.',
         'merece_ticket' => 'Si', 'id_empleado' => $taskValue('id_empleado'), 'id_ticket' => (string) (int) $same['_ID'],
       ] + $this->originFields($input, null, $options);
@@ -851,6 +880,7 @@ final class CommercialCallsService
     if ($detailed && $barrio === '') {
       throw new \InvalidArgumentException(self::NEIGHBORHOOD_NEEDED);
     }
+    $adMatch = $offer ? self::adMatch($input, $ownBarrio !== '') : '';
     return $contact + [
       'tema_ayuda' => $topic,
       'comisionista' => $offer ? $choice('comisionista', ['Si', 'No', self::UNCONFIRMED], 'si es comisionista') : '',
@@ -863,8 +893,10 @@ final class CommercialCallsService
       'uso' => $offer ? $this->listed('uso', $input, 'uso') : '',
       'id_inmueble' => $offer && $code > 0 ? (string) $code : '',
       'barrio' => $barrio,
-      'barrios_pedidos' => $offer ? self::requestedNeighborhoods($input, $barrio, $ownBarrio !== '', $options['barrios']) : '',
+      'barrios_pedidos' => $offer ? self::requestedNeighborhoods($input, $barrio, $ownBarrio !== '' && $adMatch !== 'Si', $options['barrios']) : '',
+      'busca_como_anuncio' => $adMatch,
       'presupuesto' => $budget,
+      'tiene_presupuesto' => self::budgetAnswer($budget, $offer),
     ] + self::budgetDetail($input, $budget, $topic) + [
       'precio' => '',
       'factores_importantes' => implode(', ', $factors),
@@ -1036,7 +1068,7 @@ final class CommercialCallsService
     // El barrio: el del inmueble si la llamada tiene código; si no, el de la llamada o el que se escogió al registrarla.
     $call['barrio'] = $this->neighborhood(trim((string) ($call['id_inmueble'] ?? '')), trim((string) ($call['barrio'] ?? '')) ?: $barrio);
     // Los otros barrios que le sirven: los de la llamada o los que se marcaron al registrarla (si aún falta la columna).
-    $fromProperty = $this->propertyNeighborhood((string) ($call['id_inmueble'] ?? '')) !== '';
+    $fromProperty = $this->propertyNeighborhood((string) ($call['id_inmueble'] ?? '')) !== '' && trim((string) ($call['busca_como_anuncio'] ?? '')) !== 'Si';
     $others = self::otherNeighborhoods(trim((string) ($call['barrios_pedidos'] ?? '')) ?: $requested, (string) $call['barrio'], $fromProperty);
     return ['call' => $call, 'otros_barrios' => $others, 'factores' => self::factors($call['factores_importantes'] ?? ''), 'responsable' => $this->repository->employeeNames()[trim((string) ($call['id_empleado'] ?? ''))] ?? '', 'barrios' => $this->options()['barrios']];
   }
@@ -1193,8 +1225,9 @@ final class CommercialCallsService
     if ($offer) {
       $place['proposito'] = $this->purpose($input, trim((string) ($call['proposito'] ?? '')));
       $fromProperty = is_array($property) && trim((string) ($property['barrio'] ?? '')) !== '';
-      $place += self::budgetDetail($input, $budget, $topic);
-      $place['barrios_pedidos'] = self::requestedNeighborhoods($input, $place['barrio'], $fromProperty, $options['barrios'], (string) ($call['barrios_pedidos'] ?? ''));
+      $adMatch = self::adMatch($input, $fromProperty, trim((string) ($call['busca_como_anuncio'] ?? '')));
+      $place += self::budgetDetail($input, $budget, $topic) + ['tiene_presupuesto' => self::budgetAnswer($budget, true), 'busca_como_anuncio' => $adMatch];
+      $place['barrios_pedidos'] = self::requestedNeighborhoods($input, $place['barrio'], $fromProperty && $adMatch !== 'Si', $options['barrios'], (string) ($call['barrios_pedidos'] ?? ''));
     }
     return array_filter($place, static fn(string $value): bool => $value !== '') + [
       'cct_status' => 'publish', 'cct_author_id' => $me, 'cct_created' => $now, 'cct_modified' => $now,

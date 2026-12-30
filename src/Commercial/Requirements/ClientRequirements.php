@@ -599,9 +599,9 @@ final class ClientRequirements
   {
     $out = [];
     $value = static fn(string $key): string => trim((string) ($task[$key] ?? ''));
-    if ((int) $value('id_inmueble') <= 0) {
-      foreach (['tipo_inmueble', 'destinacion'] as $key) if ($value($key) !== '') $out[$key] = ['estado' => self::PREFERRED, 'valor' => $value($key)];
-    }
+    // Con anuncio, el tipo solo cuenta si el cliente dijo que busca ese mismo (la destinación no se le pregunta).
+    $own = (int) $value('id_inmueble') <= 0 ? ['tipo_inmueble', 'destinacion'] : ($value('busca_como_anuncio') === 'Si' ? ['tipo_inmueble'] : []);
+    foreach ($own as $key) if ($value($key) !== '') $out[$key] = ['estado' => self::PREFERRED, 'valor' => $value($key)];
     // Sin anuncio, el barrio de la solicitud también lo pidió el cliente.
     $places = CommercialCallsService::neighborhoodList($task['barrios_pedidos'] ?? '') ?: ((int) $value('id_inmueble') <= 0 ? CommercialCallsService::neighborhoodList($task['barrio'] ?? '') : []);
     if ($places !== []) {

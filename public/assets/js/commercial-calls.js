@@ -218,6 +218,12 @@
     if (any) box.hidden = true;
     othersSelect(form).disabled = any || !!linkedTask(form);
     box.querySelector("[data-ccl-others-hint]").hidden = !(main && main.readOnly);
+    // ¿Busca ese mismo tipo y barrio? Solo si el barrio vino del inmueble consultado y busca en arriendo o venta.
+    var ad = form.querySelector("[data-ccl-ad-field]");
+    if (ad) {
+      ad.hidden = !(main && main.readOnly) || ["Arriendo", "Venta", "Arriendo o venta"].indexOf(value(form, "tema_ayuda")) < 0;
+      if (ad.hidden) form.elements.busca_como_anuncio.value = "";
+    }
   }
 
   // Llenado inteligente: dictado con el reconocimiento de voz del navegador y la IA del servidor para completar el formulario.

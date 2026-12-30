@@ -31,6 +31,14 @@ Al guardar con algo sin llenar, arriba sale la lista de lo que falta y cada camp
 
 Si el cliente dice que cuenta con presupuesto se pide el **máximo** (`presupuesto`, obligatorio), el **mínimo** si dio un rango (`presupuesto_minimo`) y, solo en arriendo, si ese valor **incluye la administración** (`incluye_administracion`: Si, No o No sabe). El mínimo no puede pasar del máximo.
 
+La respuesta queda como dato en `tiene_presupuesto` (Si o No, en la llamada y en la tarea), además de la nota de la descripción. Reportes la entrega a Gestión Financiera. Las llamadas anteriores no la tienen: si su descripción trae la nota que escribe el formulario, Reportes la lee como No.
+
+## ¿Busca ese mismo tipo y barrio?
+
+Sale cuando la solicitud lleva el código de un inmueble (`busca_como_anuncio`: Si, No o No sabe; opcional). Con **Si**, el barrio del inmueble pasa a `barrios_pedidos` y el tipo cuenta como pedido por el cliente, aquí (ficha) y en Reportes. Sin respuesta siguen siendo solo los del anuncio.
+
+Las dos columnas se crean con `php bin/add-call-fields.php --aplicar`. Mientras no existan, el panel guarda lo demás igual.
+
 ## Otros barrios que le sirven
 
 En arriendo y venta, la llamada y la tarea permiten marcar varios barrios del catálogo en **Otros barrios que le sirven** (`otros_barrios[]`), también cuando el barrio de la solicitud es el del inmueble consultado y queda fijo. Es opcional.

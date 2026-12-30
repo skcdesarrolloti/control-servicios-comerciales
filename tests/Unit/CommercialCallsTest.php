@@ -1462,6 +1462,28 @@ final class CommercialCallsTest extends TestCase
     }
   }
 
+  public function testTheBudgetAnswerAndWhetherTheAdMatchesAreSavedAsData(): void
+  {
+    $no = $this->create(['tiene_presupuesto' => 'No', 'presupuesto' => '']);
+    self::assertSame('No', $this->row($no)['tiene_presupuesto']);
+    $task = $this->service()->createTask($this->taskInput($no, ['tiene_presupuesto' => 'No', 'presupuesto' => '']));
+    self::assertSame('No', $this->db->getVar('SELECT tiene_presupuesto FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]));
+    self::assertSame('Si', $this->row($this->create(['celular' => '3012220001', 'presupuesto' => '1.500.000']))['tiene_presupuesto']);
+    self::assertSame('', $this->row($this->create(['celular' => '3012220002', 'tema_ayuda' => 'Captacion', 'oferta' => 'Venta']))['tiene_presupuesto'], 'En captación no se pregunta.');
+
+    // Con código se guarda lo que diga el cliente; sin código no aplica y sin respuesta queda vacío.
+    $ad = $this->create(['celular' => '3012220003', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016', 'busca_como_anuncio' => 'Si']);
+    self::assertSame(['Si', 'Laureles'], [$this->row($ad)['busca_como_anuncio'], $this->row($ad)['barrios_pedidos']], 'El barrio del anuncio ya es uno que pide.');
+    self::assertSame([], $this->service()->taskData($ad)['otros_barrios'], 'Y no sale repetido entre los otros.');
+    $task = $this->service()->createTask($this->taskInput($ad, ['celular_solicitante' => '3012220003', 'id_inmueble' => '84016']));
+    self::assertSame('Si', $this->db->getVar('SELECT busca_como_anuncio FROM wp_jet_cct_tickets WHERE _ID = ?', [$task['id']]), 'La tarea hereda la respuesta.');
+    self::assertSame('', $this->row($this->create(['celular' => '3012220004', 'busca_como_anuncio' => 'Si']))['busca_como_anuncio']);
+    self::assertSame('', $this->row($this->create(['celular' => '3012220005', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016']))['busca_como_anuncio']);
+    self::assertStringContainsString('name="busca_como_anuncio"', CommercialCallsView::form($this->service()->formData([]), $this->service()->options()));
+    $this->expectExceptionMessage('busca ese mismo tipo y barrio');
+    $this->create(['celular' => '3012220006', 'tiene_codigo' => 'Si', 'id_inmueble' => '84016', 'busca_como_anuncio' => 'Quizás']);
+  }
+
   public function testClientCanAcceptOtherNeighborhoodsInTheCallAndInTheTask(): void
   {
     $this->db->pdo()->exec('CREATE TABLE wp_jet_cct_barrios (_ID INTEGER PRIMARY KEY, barrio TEXT)');

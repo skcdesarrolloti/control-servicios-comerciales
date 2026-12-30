@@ -282,6 +282,7 @@ final class CommercialCallsView
       . self::needed(self::selectField('destinacion', 'Destinación', $options['destinaciones'], '', false))
       . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], '') . '</div>'
       . self::needed(self::neighborhoodField('', $options['barrios'] ?? [], false))
+      . self::adMatchField('')
       . self::otherNeighborhoodsField($options['barrios'] ?? [], [])
       . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', $yesNo, '', false), 'oferta') . '</div>'
       . self::budgetFields([])
@@ -434,6 +435,15 @@ final class CommercialCallsView
   }
 
   /**
+   * Con código, el tipo y el barrio son los del anuncio. Se pregunta si son también los que busca el cliente, para no darlos por
+   * pedidos sin saberlo. commercial-calls.js lo muestra solo cuando el barrio viene del inmueble. No es obligatorio.
+   */
+  private static function adMatchField(string $value): string
+  {
+    return '<div data-ccl-ad-field hidden>' . self::selectField('busca_como_anuncio', '¿Busca ese mismo tipo y barrio?', CommercialCallsService::AD_MATCH, $value, false) . '</div>';
+  }
+
+  /**
    * Otros barrios que le sirven a quien busca en arriendo o venta (varios, del catálogo). Se pregunta también cuando el
    * barrio es el del inmueble consultado: ese es el del anuncio, no lo que el cliente pidió.
    * @param list<string> $barrios
@@ -503,10 +513,11 @@ final class CommercialCallsView
       // En captación no se pide el uso, solo la destinación.
       . '<div data-ccl-topic-field="detalle">' . self::listField('uso', 'Uso', $options['usos'], $v('uso')) . '</div>'
       . self::needed(self::neighborhoodField($v('barrio'), $options['barrios'] ?? [], (int) $v('id_inmueble') > 0 && $v('barrio') !== ''))
+      . self::adMatchField($v('busca_como_anuncio'))
       . self::otherNeighborhoodsField($options['barrios'] ?? [], $data['otros_barrios'] ?? [])
       . '<div data-ccl-topic-field="cliente" hidden>' . self::purposeField($options['propositos'] ?? [], $v('proposito')) . '</div>'
       . '<div data-ccl-topic-field="precio" hidden>' . self::input('precio', 'Precio', CommercialCallsService::money($v('precio')), 'text', false, 'inputmode="numeric" autocomplete="off" data-ccl-money') . '</div>'
-      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : (str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false), 'oferta') . '</div>'
+      . '<div data-ccl-topic-field="presupuesto" hidden>' . self::needed(self::selectField('tiene_presupuesto', '¿El cliente cuenta con presupuesto?', ['Si', 'No'], (int) $v('presupuesto') > 0 ? 'Si' : ($v('tiene_presupuesto') === 'No' || str_contains((string) ($call['descripcion'] ?? ''), CommercialCallsService::NO_BUDGET_NOTE) ? 'No' : ''), false), 'oferta') . '</div>'
       . self::budgetFields($call)
       . '</div><div data-ccl-topic-field="factores" hidden>' . self::factorsField('factores', $options['factores'], $data['factores']) . '</div>'
       // El asunto se arma solo y corto con tema, tipo, barrio y presupuesto mientras nadie lo escriba (commercial-calls.js).

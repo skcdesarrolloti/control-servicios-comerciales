@@ -20,7 +20,7 @@ final class QualificationListing
   /** Grupo => nombre. */
   public const GROUPS = [Qualification::PENDING => 'Por calificar', Qualification::QUALIFIED => 'Calificadas', Qualification::EXCEPTION => 'Con excepción'];
   private const COLUMNS = ['_ID', 'fecha', 'tema_ayuda', 'estado', 'estado_comercial', 'id_empleado', 'nombre_empleado', 'solicitante', 'id_inmueble', 'id_llamada', 'tipo_inmueble', 'destinacion', 'barrio', 'barrios_pedidos',
-    'presupuesto', 'presupuesto_minimo', 'incluye_administracion', 'proposito', 'celular_solicitante', 'celular_wsp', 'correo_solicitante', 'fecha_recordatorio'];
+    'presupuesto', 'presupuesto_minimo', 'incluye_administracion', 'busca_como_anuncio', 'proposito', 'celular_solicitante', 'celular_wsp', 'correo_solicitante', 'fecha_recordatorio'];
 
   public function __construct(private Database $db)
   {
